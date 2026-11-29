@@ -1472,7 +1472,7 @@ async function add(playNow: boolean): Promise<void> {
 				metadata: {
 					title: item.Name || "Emby",
 					description: `Emby · ${serverName.value}`,
-					mime: "application/vnd.apple.mpegurl",
+					mime: "application/x-mpegURL",
 					length:
 						session.duration > 0
 							? Math.ceil(session.duration)

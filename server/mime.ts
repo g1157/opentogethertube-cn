@@ -32,7 +32,11 @@ export function getMimeType(extension: string): string | undefined {
 }
 
 export function isSupportedMimeType(mimeType: string): boolean {
-	if (mimeType === "application/x-mpegURL" || mimeType === "application/dash+xml") {
+	if (
+		mimeType === "application/x-mpegURL" ||
+		mimeType === "application/vnd.apple.mpegurl" ||
+		mimeType === "application/dash+xml"
+	) {
 		return true;
 	}
 	if (SUPPORTED_VIDEO_MIME_REGEX.exec(mimeType)) {

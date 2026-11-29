@@ -806,30 +806,35 @@ async function handleCreateSession(req, res) {
 		audioChannels: 0,
 	};
 
-	try {
-		const probed = await runFfprobe(parsedSource.href);
-		probe = {
-			duration: probed.duration || probe.duration,
-			videoCodec: probed.videoCodec || probe.videoCodec,
-			pixFmt: probed.pixFmt,
-			width: probed.width,
-			height: probed.height,
-			audioCodec: probed.audioCodec || probe.audioCodec,
-			audioChannels: probed.audioChannels,
-		};
-	} catch (err) {
-		if (!(probe.duration > 0)) {
-			sendError(
-				res,
-				502,
-				`Failed to probe source media: ${err instanceof Error ? err.message : String(err)}`,
-				"PROBE_FAILED",
-			);
-			return;
+	const hasCallerMetadata = probe.duration > 0 && probe.videoCodec !== "";
+	if (!hasCallerMetadata) {
+		try {
+			const probed = await runFfprobe(parsedSource.href);
+			probe = {
+				duration: probed.duration || probe.duration,
+				videoCodec: probed.videoCodec || probe.videoCodec,
+				pixFmt: probed.pixFmt,
+				width: probed.width,
+				height: probed.height,
+				audioCodec: probed.audioCodec || probe.audioCodec,
+				audioChannels: probed.audioChannels,
+			};
+		} catch (err) {
+			if (!(probe.duration > 0)) {
+				sendError(
+					res,
+					502,
+					`Failed to probe source media: ${
+						err instanceof Error ? err.message : String(err)
+					}`,
+					"PROBE_FAILED",
+				);
+				return;
+			}
+			log("warn", "ffprobe failed; falling back to caller metadata", {
+				error: err instanceof Error ? err.message : String(err),
+			});
 		}
-		log("warn", "ffprobe failed; falling back to caller metadata", {
-			error: err instanceof Error ? err.message : String(err),
-		});
 	}
 
 	if (!(probe.duration > 0)) {
