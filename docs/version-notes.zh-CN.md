@@ -1,5 +1,16 @@
 # 版本记录（简体中文分支）
 
+-   **v1.4.34**：为 ASS 字幕内置中文字体兜底，修复手机/无中文字体环境下字幕显示为方框（豆腐块）的问题。
+    -   **原因**：`jassub` 默认自带的 `default.woff2`（Liberation Sans）不含任何中日韩字形；当 ASS
+        字幕指定 `方正准圆_GBK`、`微软雅黑` 等设备未安装的字体（尤其是手机浏览器无本地字体 API）时，
+        `libass` 回退到 Liberation Sans 会把所有中文/日文渲染成小方框。
+    -   **修复**：新增基于 SIL OFL 1.1 协议的精简 `Noto Sans SC` 字幕专用 WOFF2 子集（`2.19 MB`，
+        覆盖 10,402 字形：GB2312 简体、Big5 一级繁体、Shift_JIS 一级日文汉字、平片假名与拉丁/标点），
+        在 `DirectPlayer.vue` 创建 `JASSUB` 实例时作为 `defaultFont` 与预加载字体按需下发（不播放 ASS
+        字幕零流量，首次加载后由浏览器与 Service Worker 永久缓存）。
+    -   **验证**：真实 Chrome 无头对照渲染实测“测试中文”在未匹配字体 `方正准圆_GBK` 下不再显示方框；
+        `yarn lint-ci`、`yarn workspace ott-client build` 与客户端播放器单测全部通过。
+
 -   **v1.4.33**：修复 ASS 字幕首次初始化崩溃与 Emby 移动端字幕选择框拉伸问题。
     -   **ASS 字幕（JASSUB）修复**：`DirectPlayer.vue` 首次创建 `JASSUB` 实例时必须传入 `subUrl`；
         此前漏传导致 worker 启动时拉取 `/assets/undefined` 并喂给 libass，触发 `exit(4)` 进而报
