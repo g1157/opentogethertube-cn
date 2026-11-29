@@ -311,3 +311,9 @@ df -h
 容器上限是保护宿主机的配置，达到上限可能出现 OOM、数据库写入失败或卡顿；公开开放前需要按目标负载验收。
 Cloudflare 的日请求/数据库免费额度与此处的服务器 CPU、内存费用是不同的成本模型，见
 [Cloudflare 容量评估](docs/cloudflare-quotas.zh-CN.md)。
+
+## 可选：独立媒体转码 / 转封装网关
+
+主站服务器通常带宽有限（如 3–5 Mbps），不适合中转或转码视频。如果希望把不提供转码的 Emby MKV /
+HEVC / DTS 片源转为全浏览器（含 iOS Safari / Firefox）可播的 HLS，可在另一台大带宽服务器上部署
+[deploy/transcoder](deploy/transcoder/README.md) 中的独立网关，再由用户在 Emby 弹窗中手动填写自己的网关地址与访问密钥；主程序不内置任何转码地址，主站也不经手视频流量。
