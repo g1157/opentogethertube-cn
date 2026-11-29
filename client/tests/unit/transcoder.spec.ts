@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	TRANSCODER_MODE_STORAGE_KEY,
 	TRANSCODER_TOKEN_STORAGE_KEY,
@@ -11,9 +11,31 @@ import {
 	saveTranscoderConfig,
 } from "@/util/transcoder";
 
+function memoryStorage(): Storage {
+	const values = new Map<string, string>();
+	return {
+		get length() {
+			return values.size;
+		},
+		clear: () => values.clear(),
+		getItem: (key: string) => values.get(key) ?? null,
+		key: (index: number) => [...values.keys()][index] ?? null,
+		removeItem: (key: string) => {
+			values.delete(key);
+		},
+		setItem: (key: string, value: string) => {
+			values.set(key, String(value));
+		},
+	};
+}
+
 describe("transcoder gateway client", () => {
 	beforeEach(() => {
-		localStorage.clear();
+		vi.stubGlobal("localStorage", memoryStorage());
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
 	});
 
 	it("normalizes gateway URLs and rejects invalid ones", () => {
