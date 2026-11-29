@@ -233,6 +233,19 @@
 						</v-btn>
 						<v-btn
 							size="small"
+							:variant="
+								showTranscoderSettings || transcoderConfigured ? 'tonal' : 'text'
+							"
+							:color="transcoderConfigured ? 'success' : undefined"
+							:prepend-icon="mdiSwapHorizontal"
+							data-cy="emby-transcoder-toggle"
+							@click="showTranscoderSettings = !showTranscoderSettings"
+						>
+							{{ t("emby-browser.transcoder-toggle") }}
+							<span v-if="transcoderConfigured" class="emby-transcoder-dot"></span>
+						</v-btn>
+						<v-btn
+							size="small"
 							variant="text"
 							:prepend-icon="mdiAccountCircle"
 							data-cy="emby-disconnect"
@@ -241,6 +254,114 @@
 							{{ t("emby-browser.disconnect") }}
 						</v-btn>
 					</div>
+
+					<section
+						v-if="showTranscoderSettings"
+						class="emby-transcoder-box"
+						data-cy="emby-transcoder-box"
+					>
+						<div class="emby-transcoder-head">
+							<span class="emby-section-label">
+								{{ t("emby-browser.transcoder-title") }}
+							</span>
+							<v-chip
+								v-if="transcoderConfigured"
+								size="x-small"
+								color="success"
+								variant="tonal"
+							>
+								{{ t("emby-browser.transcoder-configured-badge") }}
+							</v-chip>
+						</div>
+						<p class="emby-transcoder-help">{{ t("emby-browser.transcoder-help") }}</p>
+						<div class="emby-transcoder-fields">
+							<v-text-field
+								v-model="transcoderUrlInput"
+								:label="t('emby-browser.transcoder-url')"
+								:placeholder="t('emby-browser.transcoder-url-placeholder')"
+								inputmode="url"
+								variant="outlined"
+								density="compact"
+								hide-details
+								data-cy="emby-transcoder-url"
+								@update:model-value="persistTranscoderConfig"
+							/>
+							<v-text-field
+								v-model="transcoderTokenInput"
+								:label="t('emby-browser.transcoder-token')"
+								:type="showTranscoderToken ? 'text' : 'password'"
+								variant="outlined"
+								density="compact"
+								hide-details
+								data-cy="emby-transcoder-token"
+								@update:model-value="persistTranscoderConfig"
+							>
+								<template #append-inner>
+									<v-btn
+										icon
+										variant="text"
+										size="x-small"
+										tabindex="-1"
+										@click="showTranscoderToken = !showTranscoderToken"
+									>
+										<v-icon
+											:icon="
+												showTranscoderToken
+													? mdiEyeOffOutline
+													: mdiEyeOutline
+											"
+											size="18"
+										/>
+									</v-btn>
+								</template>
+							</v-text-field>
+							<v-select
+								v-model="transcoderModeInput"
+								:items="transcoderModeOptions"
+								item-title="title"
+								item-value="value"
+								:label="t('emby-browser.transcoder-mode')"
+								variant="outlined"
+								density="compact"
+								hide-details
+								data-cy="emby-transcoder-mode"
+								@update:model-value="persistTranscoderConfig"
+							/>
+						</div>
+						<div class="emby-transcoder-actions">
+							<v-btn
+								size="small"
+								variant="tonal"
+								color="primary"
+								:loading="testingTranscoder"
+								:disabled="transcoderUrlInput.trim() === ''"
+								data-cy="emby-transcoder-test"
+								@click="testTranscoder"
+							>
+								{{ t("emby-browser.transcoder-test") }}
+							</v-btn>
+							<v-btn
+								v-if="
+									transcoderUrlInput.trim() !== '' ||
+									transcoderTokenInput.trim() !== ''
+								"
+								size="small"
+								variant="text"
+								data-cy="emby-transcoder-clear"
+								@click="clearTranscoder"
+							>
+								{{ t("emby-browser.transcoder-clear") }}
+							</v-btn>
+							<span
+								v-if="transcoderStatusText"
+								class="emby-transcoder-status"
+								:class="`emby-transcoder-status-${transcoderStatusKind}`"
+								data-cy="emby-transcoder-status"
+							>
+								{{ transcoderStatusText }}
+							</span>
+						</div>
+					</section>
 
 					<div class="emby-layout">
 						<div class="emby-main">
@@ -390,16 +511,25 @@
 											</span>
 											{{ specsForSelection }}
 										</span>
-										<span v-if="preparing" class="emby-status-inline">
+										<span
+											v-if="preparing || creatingTranscodeSession"
+											class="emby-status-inline"
+										>
 											<v-progress-circular
 												indeterminate
 												size="14"
 												width="2"
 											/>
-											{{ t("emby-browser.preparing") }}
+											{{
+												creatingTranscodeSession
+													? t("emby-browser.transcoder-preparing")
+													: t("emby-browser.preparing")
+											}}
 										</span>
 										<span
-											v-else-if="selectedReason"
+											v-else-if="
+												selectedReason && !canUseTranscoderForSelection
+											"
 											class="emby-unsupported"
 											data-cy="emby-unsupported"
 										>
@@ -414,6 +544,7 @@
 										</span>
 										<span
 											v-else-if="
+												!canUseTranscoderForSelection &&
 												selectedSummary &&
 												statusHint(selectedSummary) !== ''
 											"
@@ -424,6 +555,7 @@
 										<div
 											v-if="
 												!preparing &&
+												!canUseTranscoderForSelection &&
 												selectedSource &&
 												compatibilityWarnings.length > 0
 											"
@@ -440,10 +572,25 @@
 												<span>{{ warning.text }}</span>
 											</span>
 										</div>
+										<v-switch
+											v-if="
+												!preparing &&
+												transcoderConfigured &&
+												selectedRawDirectUrl
+											"
+											v-model="useTranscoder"
+											:label="t('emby-browser.transcoder-use-gateway')"
+											color="primary"
+											density="compact"
+											hide-details
+											class="emby-transcoder-switch"
+											data-cy="emby-use-transcoder"
+										/>
 										<v-select
 											v-if="
 												!preparing &&
-												selectedSource?.service === 'direct' &&
+												(selectedSource?.service === 'direct' ||
+													canUseTranscoderForSelection) &&
 												availableSubtitles.length > 0
 											"
 											v-model="selectedSubtitleUrl"
@@ -464,7 +611,7 @@
 										<v-btn
 											variant="tonal"
 											size="large"
-											:disabled="preparing || !selectedSource || busy"
+											:disabled="preparing || !canSubmitSelection || busy"
 											:prepend-icon="mdiPlaylistPlus"
 											class="emby-action"
 											data-cy="emby-add"
@@ -474,9 +621,9 @@
 										</v-btn>
 										<v-btn
 											color="primary"
-											:variant="selectedSource ? 'flat' : 'outlined'"
+											:variant="canSubmitSelection ? 'flat' : 'outlined'"
 											size="large"
-											:disabled="preparing || !selectedSource || busy"
+											:disabled="preparing || !canSubmitSelection || busy"
 											:loading="busy && playNowRequested"
 											:prepend-icon="mdiPlay"
 											class="emby-action"
@@ -489,7 +636,13 @@
 								</div>
 							</section>
 							<p v-else class="emby-hint">{{ t("emby-browser.select-hint") }}</p>
-							<p class="emby-note">{{ t("emby-browser.note") }}</p>
+							<p class="emby-note">
+								{{
+									canUseTranscoderForSelection
+										? t("emby-browser.transcoder-note")
+										: t("emby-browser.note")
+								}}
+							</p>
 						</aside>
 					</div>
 				</template>
@@ -533,6 +686,7 @@ import {
 	EMBY_USERNAME_STORAGE_KEY,
 	EmbyError,
 	authenticateEmby,
+	buildEmbyRawDirectUrl,
 	embyDeviceId,
 	embyItemImageUrl,
 	embyItemToVideoAdd,
@@ -552,12 +706,22 @@ import {
 	summarizeEmbyItemMedia,
 	summarizeEmbyPlaybackMedia,
 	type EmbyItem,
+	type EmbyMediaSource,
 	type EmbyMediaSummary,
 	type EmbyPlayabilityStatus,
 	type EmbySubtitleTrack,
 	type EmbyView,
 	type PlayableEmbySource,
 } from "@/util/emby";
+import {
+	TranscoderError,
+	checkTranscoderHealth,
+	createTranscoderSession,
+	loadTranscoderConfig,
+	normalizeTranscoderUrl,
+	saveTranscoderConfig,
+	type TranscoderMode,
+} from "@/util/transcoder";
 
 const props = defineProps<{ modelValue: boolean }>();
 const emit = defineEmits<{
@@ -683,6 +847,7 @@ const loadingMore = ref(false);
 
 const selected = ref<EmbyItem>();
 const selectedSource = ref<PlayableEmbySource>();
+const selectedMediaSource = ref<EmbyMediaSource>();
 const selectedReason = ref("");
 const selectedDirectOnly = ref(false);
 const availableSubtitles = ref<EmbySubtitleTrack[]>([]);
@@ -690,15 +855,127 @@ const selectedSubtitleUrl = ref("");
 const preparing = ref(false);
 const busy = ref(false);
 const playNowRequested = ref(false);
+const creatingTranscodeSession = ref(false);
 /** Verified media summary for the selected item, filled once PlaybackInfo answers. */
 const playbackSummary = ref<EmbyMediaSummary>();
 /** Set while the grid shows one series' episodes, so "back" can return to the library. */
 const seriesContext = ref<{ id: string; name: string }>();
 
+const initialTranscoder = loadTranscoderConfig();
+const showTranscoderSettings = ref(false);
+const transcoderUrlInput = ref(initialTranscoder.url);
+const transcoderTokenInput = ref(initialTranscoder.token);
+const transcoderModeInput = ref<TranscoderMode>(initialTranscoder.mode);
+const showTranscoderToken = ref(false);
+const testingTranscoder = ref(false);
+const transcoderStatusText = ref("");
+const transcoderStatusKind = ref<"ok" | "warn" | "error">("ok");
+const useTranscoder = ref(false);
+
+const transcoderModeOptions = computed(() => [
+	{ value: "auto" as TranscoderMode, title: t("emby-browser.transcoder-mode-auto") },
+	{ value: "remux" as TranscoderMode, title: t("emby-browser.transcoder-mode-remux") },
+	{ value: "transcode" as TranscoderMode, title: t("emby-browser.transcoder-mode-transcode") },
+]);
+
+const transcoderConfigured = computed(() => {
+	const raw = transcoderUrlInput.value.trim();
+	if (raw === "") {
+		return false;
+	}
+	try {
+		return normalizeTranscoderUrl(raw) !== "";
+	} catch {
+		return false;
+	}
+});
+
+const selectedRawDirectUrl = computed(() => {
+	if (!selected.value || !selectedMediaSource.value || !connected.value) {
+		return undefined;
+	}
+	return buildEmbyRawDirectUrl(
+		server.value,
+		token.value,
+		selected.value,
+		selectedMediaSource.value,
+	);
+});
+
+const canUseTranscoderForSelection = computed(
+	() => transcoderConfigured.value && Boolean(selectedRawDirectUrl.value) && useTranscoder.value,
+);
+
+const canSubmitSelection = computed(
+	() => Boolean(selectedSource.value) || canUseTranscoderForSelection.value,
+);
+
+function persistTranscoderConfig(): void {
+	transcoderStatusText.value = "";
+	saveTranscoderConfig({
+		url: transcoderUrlInput.value,
+		token: transcoderTokenInput.value,
+		mode: transcoderModeInput.value,
+	});
+}
+
+function clearTranscoder(): void {
+	transcoderUrlInput.value = "";
+	transcoderTokenInput.value = "";
+	transcoderModeInput.value = "auto";
+	useTranscoder.value = false;
+	transcoderStatusText.value = "";
+	saveTranscoderConfig({ url: "", token: "", mode: "auto" });
+}
+
+async function testTranscoder(): Promise<void> {
+	if (testingTranscoder.value) {
+		return;
+	}
+	testingTranscoder.value = true;
+	transcoderStatusText.value = "";
+	try {
+		const normalized = normalizeTranscoderUrl(transcoderUrlInput.value);
+		transcoderUrlInput.value = normalized;
+		saveTranscoderConfig({
+			url: normalized,
+			token: transcoderTokenInput.value,
+			mode: transcoderModeInput.value,
+		});
+		const health = await checkTranscoderHealth(normalized, transcoderTokenInput.value);
+		if (health.authRequired && !health.authorized) {
+			transcoderStatusKind.value = "warn";
+			transcoderStatusText.value = t("emby-browser.transcoder-status-unauthorized");
+		} else {
+			transcoderStatusKind.value = "ok";
+			transcoderStatusText.value = t("emby-browser.transcoder-status-ok");
+		}
+	} catch (value) {
+		transcoderStatusKind.value = "error";
+		transcoderStatusText.value = describeError(value);
+	} finally {
+		testingTranscoder.value = false;
+	}
+}
+
 let listGeneration = 0;
 let prepareGeneration = 0;
 
 function describeError(value: unknown): string {
+	if (value instanceof TranscoderError) {
+		switch (value.kind) {
+			case "invalid":
+				return t("emby-browser.errors.transcoder-invalid");
+			case "unauthorized":
+				return t("emby-browser.errors.transcoder-unauthorized");
+			case "timeout":
+				return t("emby-browser.errors.transcoder-timeout");
+			case "network":
+				return t("emby-browser.errors.transcoder-network");
+			case "http":
+				return t("emby-browser.errors.transcoder-http", { message: value.message });
+		}
+	}
 	if (value instanceof EmbyError) {
 		switch (value.kind) {
 			case "invalid":
@@ -914,10 +1191,12 @@ function resetLibrary(): void {
 	total.value = 0;
 	selected.value = undefined;
 	selectedSource.value = undefined;
+	selectedMediaSource.value = undefined;
 	selectedReason.value = "";
 	selectedDirectOnly.value = false;
 	availableSubtitles.value = [];
 	selectedSubtitleUrl.value = "";
+	useTranscoder.value = false;
 	playbackSummary.value = undefined;
 }
 
@@ -1089,10 +1368,12 @@ async function select(item: EmbyItem): Promise<void> {
 	}
 	selected.value = item;
 	selectedSource.value = undefined;
+	selectedMediaSource.value = undefined;
 	selectedReason.value = "";
 	selectedDirectOnly.value = false;
 	availableSubtitles.value = [];
 	selectedSubtitleUrl.value = "";
+	useTranscoder.value = false;
 	playbackSummary.value = undefined;
 	preparing.value = true;
 	const generation = ++prepareGeneration;
@@ -1110,22 +1391,23 @@ async function select(item: EmbyItem): Promise<void> {
 			token: token.value,
 		});
 		playbackSummary.value = summarizeEmbyPlaybackMedia(item, playback, result);
+		const mediaSource =
+			result.source?.source ?? playback.MediaSources?.[0] ?? item.MediaSources?.[0];
+		selectedMediaSource.value = mediaSource;
+		if (mediaSource) {
+			const tracks = extractEmbySubtitles(server.value, token.value, item, mediaSource);
+			availableSubtitles.value = tracks;
+			selectedSubtitleUrl.value =
+				pickDefaultEmbySubtitle(tracks, String(locale.value))?.url ?? "";
+		}
 		if (result.source) {
 			selectedSource.value = result.source;
-			if (result.source.service === "direct") {
-				const tracks = extractEmbySubtitles(
-					server.value,
-					token.value,
-					item,
-					result.source.source,
-				);
-				availableSubtitles.value = tracks;
-				selectedSubtitleUrl.value =
-					pickDefaultEmbySubtitle(tracks, String(locale.value))?.url ?? "";
-			}
+			useTranscoder.value =
+				transcoderConfigured.value && result.source.limitedCompatibility === true;
 		} else {
 			selectedReason.value = result.reason ?? "unknown";
 			selectedDirectOnly.value = result.directOnly === true;
+			useTranscoder.value = transcoderConfigured.value && Boolean(mediaSource);
 		}
 	} catch (value) {
 		if (generation === prepareGeneration) {
@@ -1142,21 +1424,79 @@ async function select(item: EmbyItem): Promise<void> {
 async function add(playNow: boolean): Promise<void> {
 	const item = selected.value;
 	const source = selectedSource.value;
-	if (!item || !source || busy.value) {
+	const useGateway = canUseTranscoderForSelection.value;
+	const rawDirectUrl = selectedRawDirectUrl.value;
+	if (!item || (!source && (!useGateway || !rawDirectUrl)) || busy.value) {
 		return;
 	}
 	busy.value = true;
 	playNowRequested.value = playNow;
 	error.value = "";
 	try {
-		const video = embyItemToVideoAdd({
-			server: server.value,
-			serverName: serverName.value,
-			token: token.value,
-			item,
-			source,
-			subtitleUrl: selectedSubtitleUrl.value || undefined,
-		});
+		let video: VideoAdd;
+		if (useGateway && rawDirectUrl) {
+			creatingTranscodeSession.value = true;
+			const mediaSource = selectedMediaSource.value;
+			const ticks = mediaSource?.RunTimeTicks ?? item.RunTimeTicks;
+			const durationSeconds =
+				typeof ticks === "number" && Number.isFinite(ticks) && ticks > 0
+					? ticks / 10_000_000
+					: undefined;
+			const videoStream = mediaSource?.MediaStreams?.find(s => s.Type === "Video");
+			const audioStream = mediaSource?.MediaStreams?.find(s => s.Type === "Audio");
+			const session = await createTranscoderSession(
+				transcoderUrlInput.value,
+				transcoderTokenInput.value,
+				{
+					sourceUrl: rawDirectUrl,
+					durationSeconds,
+					videoCodec: videoStream?.Codec,
+					audioCodec: audioStream?.Codec,
+					mode: transcoderModeInput.value,
+					subtitleUrl: selectedSubtitleUrl.value || undefined,
+				},
+			);
+			const width =
+				typeof videoStream?.Width === "number" && videoStream.Width > 0
+					? videoStream.Width
+					: undefined;
+			const height =
+				typeof videoStream?.Height === "number" && videoStream.Height > 0
+					? videoStream.Height
+					: undefined;
+			const finalSubtitle = session.subtitleUrl || selectedSubtitleUrl.value || undefined;
+			video = {
+				service: "hls",
+				id: session.hlsUrl,
+				...(finalSubtitle ? { subtitleUrl: finalSubtitle } : {}),
+				metadata: {
+					title: item.Name || "Emby",
+					description: `Emby · ${serverName.value}`,
+					mime: "application/vnd.apple.mpegurl",
+					length:
+						session.duration > 0
+							? Math.ceil(session.duration)
+							: durationSeconds
+							? Math.ceil(durationSeconds)
+							: undefined,
+					thumbnail: embyItemImageUrl(server.value, token.value, item),
+					width,
+					height,
+					cors: true,
+				},
+			};
+		} else if (source) {
+			video = embyItemToVideoAdd({
+				server: server.value,
+				serverName: serverName.value,
+				token: token.value,
+				item,
+				source,
+				subtitleUrl: selectedSubtitleUrl.value || undefined,
+			});
+		} else {
+			return;
+		}
 		if (playNow) {
 			roomapi.playNow(video);
 		} else {
@@ -1170,8 +1510,10 @@ async function add(playNow: boolean): Promise<void> {
 		emit("added", video);
 		selected.value = undefined;
 		selectedSource.value = undefined;
+		selectedMediaSource.value = undefined;
 		availableSubtitles.value = [];
 		selectedSubtitleUrl.value = "";
+		useTranscoder.value = false;
 	} catch (value) {
 		console.error("Could not add the Emby item:", value);
 		const responseError = (
@@ -1182,6 +1524,7 @@ async function add(playNow: boolean): Promise<void> {
 	} finally {
 		busy.value = false;
 		playNowRequested.value = false;
+		creatingTranscodeSession.value = false;
 	}
 }
 
@@ -1665,6 +2008,73 @@ watch(
 	flex-wrap: wrap;
 }
 
+.emby-transcoder-dot {
+	display: inline-block;
+	width: 7px;
+	height: 7px;
+	margin-left: 6px;
+	border-radius: 50%;
+	background: rgb(var(--v-theme-success));
+}
+
+.emby-transcoder-box {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin-bottom: 14px;
+	padding: 14px;
+	border-radius: 10px;
+	border: 1px solid rgba(var(--v-border-color), 0.28);
+	background: rgba(var(--v-theme-on-surface), 0.03);
+}
+
+.emby-transcoder-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.emby-transcoder-help {
+	margin: 0;
+	font-size: 0.85rem;
+	line-height: 1.45;
+	color: rgba(var(--v-theme-on-surface), 0.72);
+}
+
+.emby-transcoder-fields {
+	display: grid;
+	grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+	gap: 10px;
+}
+
+.emby-transcoder-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.emby-transcoder-status {
+	font-size: 0.85rem;
+}
+
+.emby-transcoder-status-ok {
+	color: rgb(var(--v-theme-success));
+}
+
+.emby-transcoder-status-warn {
+	color: rgb(var(--v-theme-warning));
+}
+
+.emby-transcoder-status-error {
+	color: rgb(var(--v-theme-error));
+}
+
+.emby-transcoder-switch {
+	flex: 0 0 auto;
+	margin-top: 2px;
+}
+
 /* ---------- responsive ---------- */
 
 @media (max-width: 1000px) {
@@ -1719,7 +2129,8 @@ watch(
 
 	.emby-server-row,
 	.emby-credentials,
-	.emby-toolbar {
+	.emby-toolbar,
+	.emby-transcoder-fields {
 		grid-template-columns: 1fr;
 	}
 

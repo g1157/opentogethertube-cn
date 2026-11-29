@@ -884,7 +884,9 @@ export function extractEmbySubtitles(
 		if (!url && mediaSource.Id && typeof stream.Index === "number") {
 			const rawPath = `/Videos/${encodeURIComponent(item.Id)}/${encodeURIComponent(
 				mediaSource.Id,
-			)}/Subtitles/${stream.Index}/Stream.${targetFormat}?api_key=${encodeURIComponent(token)}`;
+			)}/Subtitles/${stream.Index}/Stream.${targetFormat}?api_key=${encodeURIComponent(
+				token,
+			)}`;
 			url = absoluteUrl(server, rawPath);
 			format = targetFormat;
 		}
@@ -984,6 +986,34 @@ export interface EmbyVideoOptions {
 	subtitleUrl?: string;
 }
 
+/** Build a direct-file Emby URL for any container so an external transcoder gateway can pull it. */
+export function buildEmbyRawDirectUrl(
+	server: string,
+	token: string,
+	item: EmbyItem,
+	source: EmbyMediaSource | undefined,
+): string | undefined {
+	if (!source) {
+		return undefined;
+	}
+	if (source.DirectStreamUrl) {
+		return absoluteUrl(server, source.DirectStreamUrl);
+	}
+	if (!token || !source.Id) {
+		return undefined;
+	}
+	const container = normalizeEmbyContainer(source.Container ?? item.Container) || "mkv";
+	const query = new URLSearchParams({
+		Static: "true",
+		mediaSourceId: source.Id,
+	});
+	query.set("api_key", token);
+	return absoluteUrl(
+		server,
+		`/Videos/${encodeURIComponent(item.Id)}/stream.${container}?${query.toString()}`,
+	);
+}
+
 /** Build the queue payload. The playback URL necessarily carries this Emby token. */
 export function embyItemToVideoAdd(options: EmbyVideoOptions): VideoAdd {
 	const { server, serverName, token, item, source, subtitleUrl } = options;
@@ -1002,7 +1032,7 @@ export function embyItemToVideoAdd(options: EmbyVideoOptions): VideoAdd {
 			? videoStream.Height
 			: undefined;
 	const usableSubtitle =
-		source.service === "direct" &&
+		(source.service === "direct" || source.service === "hls") &&
 		typeof subtitleUrl === "string" &&
 		subtitleUrl !== "" &&
 		getSubtitleFormatFromUrl(subtitleUrl) !== null &&

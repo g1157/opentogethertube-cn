@@ -92,6 +92,7 @@
 				ref="player"
 				:video-url="source.hls_url ?? source.id"
 				:thumbnail="source.thumbnail"
+				:subtitle-url="source.subtitleUrl"
 				:referrer-policy="source.mediaAccess?.referrerPolicy"
 				class="player"
 				@apiready="onApiReady"

@@ -579,6 +579,30 @@ describe("native and HLS player reliability", () => {
 		expect(hlsMock.instances[1].destroy).toHaveBeenCalledOnce();
 	});
 
+	it("renders external ASS subtitles with the bundled CJK fallback font in HlsPlayer", async () => {
+		const subtitleUrl = "https://transcode.example/sub/abc123.ass";
+		({ wrapper } = mountComponent(HlsPlayer, {
+			props: {
+				videoUrl: "https://transcode.example/hls/abc123/index.m3u8",
+				subtitleUrl,
+			},
+		}));
+		const engine = hlsMock.instances[0];
+		engine.listeners.get(Hls.Events.MANIFEST_PARSED)?.(Hls.Events.MANIFEST_PARSED, {
+			audio: true,
+			video: true,
+		});
+		await flushPromises();
+		await nextTick();
+		expect(jassubMock.created).toHaveLength(1);
+		expect(jassubMock.created[0].opts.subUrl).toBe(subtitleUrl);
+		expect(jassubMock.created[0].opts.defaultFont).toBe("noto sans sc");
+		expect(jassubMock.created[0].opts.fonts).toHaveLength(1);
+		const api = wrapper.vm.$.exposed as MediaPlayer & MediaPlayerWithCaptions;
+		expect(api.isCaptionsSupported()).toBe(true);
+		expect(api.getCaptionsTracks()).toHaveLength(1);
+	});
+
 	it("uses native HLS when MSE is unavailable, and handles its native network errors", async () => {
 		hlsMock.supported = false;
 		vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("maybe");

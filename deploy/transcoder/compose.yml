@@ -1,0 +1,21 @@
+services:
+  transcoder:
+    build: .
+    restart: unless-stopped
+    environment:
+      PORT: "8095"
+      CACHE_DIR: "/var/cache/ott-transcoder"
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
+      TRANSCODER_TOKEN: "${TRANSCODER_TOKEN:-}"
+      MAX_WORKERS: "${MAX_WORKERS:-2}"
+      MAX_SESSIONS: "${MAX_SESSIONS:-16}"
+      SESSION_TTL_MINUTES: "${SESSION_TTL_MINUTES:-120}"
+      X264_PRESET: "${X264_PRESET:-veryfast}"
+      X264_CRF: "${X264_CRF:-23}"
+    volumes:
+      - transcoder-cache:/var/cache/ott-transcoder
+    ports:
+      - "127.0.0.1:8095:8095"
+
+volumes:
+  transcoder-cache:

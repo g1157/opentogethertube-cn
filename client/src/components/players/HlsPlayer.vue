@@ -20,19 +20,27 @@
 			@durationchange="onDurationChange"
 			@ended="onEnd"
 			@error="onMediaError"
-		></video>
+		>
+			<track v-if="externalVttUrl" kind="subtitles" :src="externalVttUrl" default />
+		</video>
 		<UpscaleLayer
 			v-if="upscaleMode !== 'off'"
 			:video="videoElem"
 			:mode="enhancementLayerMode(upscaleMode)"
 		/>
+		<div ref="subtitleCanvasHost" v-show="assVisible" class="jassub-canvas-host"></div>
 		<DanmakuLayer v-if="videoElem" :video="videoElem" :video-url="videoUrl" />
 	</div>
 </template>
 
 <script lang="ts" setup>
 import Hls from "hls.js";
-import { computed, onBeforeUnmount, onMounted, ref, toRefs, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRefs, watch } from "vue";
+import jassubWorkerUrl from "jassub/dist/worker/worker.js?worker&url";
+import jassubWasmUrl from "jassub/dist/wasm/jassub-worker.wasm?url";
+import jassubModernWasmUrl from "jassub/dist/wasm/jassub-worker-modern.wasm?url";
+import jassubCjkFallbackFontUrl from "@/assets/fonts/vendor/noto-sans-sc-subtitles.woff2?url";
+import { getSubtitleFormatFromUrl } from "ott-common/subtitles.js";
 import type { CaptionTrack, VideoTrack } from "@/models/media-tracks";
 import { useStore } from "@/store";
 import { enhancementLayerMode, type AudioEqPreset } from "@/stores/settings";
@@ -65,6 +73,7 @@ import type { MediaPlayerError } from "../composables/media-player";
 interface Props {
 	videoUrl: string;
 	thumbnail?: string;
+	subtitleUrl?: string;
 	/** Probed requirement of the source's host, when it differs from the browser default. */
 	referrerPolicy?: string;
 }
@@ -78,8 +87,11 @@ const LOW_MEMORY_BUFFER_BYTES = 96 * 1024 * 1024;
 const BACK_BUFFER_SECONDS = 180;
 
 const props = defineProps<Props>();
-const { videoUrl, thumbnail, referrerPolicy } = toRefs(props);
+const { videoUrl, thumbnail, subtitleUrl, referrerPolicy } = toRefs(props);
 const videoElem = ref<HTMLVideoElement | undefined>();
+const subtitleCanvasHost = ref<HTMLDivElement | undefined>();
+const assVisible = ref(false);
+const externalCaptionsActive = ref(false);
 const captions = useCaptions();
 const qualities = useQualities();
 const audioBoost = useMediaAudioBoost(videoElem);
@@ -89,6 +101,137 @@ const fillMode = computed(() => store.state.settings.videoFillMode);
 const mirror = computed(() => store.state.settings.videoMirror);
 let hls: Hls | undefined;
 let audioOnly = false;
+
+const externalSubtitle = computed(() => {
+	if (!subtitleUrl.value) {
+		return undefined;
+	}
+	return {
+		url: subtitleUrl.value,
+		format: getSubtitleFormatFromUrl(subtitleUrl.value) ?? "vtt",
+	};
+});
+const externalVttUrl = computed(() =>
+	externalSubtitle.value?.format === "vtt" ? externalSubtitle.value.url : undefined,
+);
+
+type JassubConstructor = typeof import("jassub")["default"];
+let jassubConstructor: JassubConstructor | null = null;
+let jassubInstance: InstanceType<JassubConstructor> | null = null;
+let subtitleQueue: Promise<void> = Promise.resolve();
+
+async function loadJassub(): Promise<JassubConstructor> {
+	if (!jassubConstructor) {
+		const module = await import("jassub");
+		jassubConstructor = module.default;
+	}
+	return jassubConstructor;
+}
+
+function createSubtitleCanvas(): HTMLCanvasElement | undefined {
+	const host = subtitleCanvasHost.value;
+	if (!host) {
+		return undefined;
+	}
+	const canvas = document.createElement("canvas");
+	canvas.className = "jassub-canvas";
+	host.replaceChildren(canvas);
+	return canvas;
+}
+
+function destroyJassub() {
+	const inst = jassubInstance;
+	jassubInstance = null;
+	assVisible.value = false;
+	subtitleCanvasHost.value?.replaceChildren();
+	if (inst) {
+		inst.destroy().catch(e => {
+			console.error("HlsPlayer: error destroying jassub:", e);
+		});
+	}
+}
+
+function applyExternalSubtitle(enabled: boolean): Promise<void> {
+	subtitleQueue = subtitleQueue
+		.then(() => doApplyExternalSubtitle(enabled))
+		.catch(e => {
+			console.error("HlsPlayer: failed to apply external subtitle:", e);
+		});
+	return subtitleQueue;
+}
+
+async function doApplyExternalSubtitle(enabled: boolean) {
+	const ext = externalSubtitle.value;
+	externalCaptionsActive.value = Boolean(ext && enabled);
+
+	if (videoElem.value) {
+		for (let i = 0; i < videoElem.value.textTracks.length; i++) {
+			videoElem.value.textTracks[i].mode = "hidden";
+		}
+	}
+
+	if (ext?.format === "ass" && enabled) {
+		if (!videoElem.value) {
+			return;
+		}
+		try {
+			if (!jassubInstance) {
+				const canvas = createSubtitleCanvas();
+				if (!canvas) {
+					return;
+				}
+				const JASSUB = await loadJassub();
+				jassubInstance = new JASSUB({
+					video: videoElem.value,
+					canvas,
+					subUrl: ext.url,
+					workerUrl: jassubWorkerUrl,
+					wasmUrl: jassubWasmUrl,
+					modernWasmUrl: jassubModernWasmUrl,
+					defaultFont: "noto sans sc",
+					fonts: [jassubCjkFallbackFontUrl],
+					availableFonts: {
+						"noto sans sc": jassubCjkFallbackFontUrl,
+					},
+					queryFonts: "localandremote",
+				});
+				await jassubInstance.ready;
+				if (!jassubInstance.renderer) {
+					throw new Error("JASSUB worker failed to initialize renderer");
+				}
+			} else {
+				await jassubInstance.ready;
+				if (!jassubInstance.renderer) {
+					throw new Error("JASSUB worker failed to initialize renderer");
+				}
+				await jassubInstance.renderer.setTrackByUrl(ext.url);
+			}
+		} catch (e) {
+			destroyJassub();
+			externalCaptionsActive.value = false;
+			toast.add({
+				style: ToastStyle.Error,
+				content: i18n.global.t("player.subtitle-load-failed"),
+				duration: 6000,
+			});
+			throw e;
+		}
+		assVisible.value = true;
+		return;
+	}
+
+	assVisible.value = false;
+	if (jassubInstance) {
+		await jassubInstance.ready;
+		jassubInstance.renderer.freeTrack();
+	}
+	if (ext?.format === "vtt" && enabled && videoElem.value) {
+		const track = videoElem.value.textTracks[0];
+		if (track) {
+			track.mode = "showing";
+		}
+	}
+}
 
 const emit = defineEmits<{
 	"apiready": [];
@@ -177,22 +320,40 @@ function setPosition(position: number) {
 	recovery.setPosition(position);
 }
 
+function hlsSubtitleCount(): number {
+	return hls?.subtitleTracks?.length ?? 0;
+}
+
+function externalSubtitleTrackIndex(): number {
+	return externalSubtitle.value ? hlsSubtitleCount() : -1;
+}
+
 function isCaptionsSupported(): boolean {
-	return !!hls;
+	return !!hls || Boolean(externalSubtitle.value);
 }
 
 function setCaptionsEnabled(enabled: boolean): void {
-	if (!hls) {
+	const extIdx = externalSubtitleTrackIndex();
+	if (enabled) {
+		const target =
+			captions.currentTrack.value >= 0
+				? captions.currentTrack.value
+				: extIdx >= 0
+				? extIdx
+				: 0;
+		setCaptionsTrack(target);
 		return;
 	}
-	if (enabled) {
-		hls.subtitleTrack = captions.currentTrack.value || 0;
-	} else {
+	if (hls) {
 		hls.subtitleTrack = -1;
 	}
+	void applyExternalSubtitle(false);
 }
 
 function isCaptionsEnabled(): boolean {
+	if (externalCaptionsActive.value) {
+		return true;
+	}
 	if (!hls) {
 		return false;
 	}
@@ -200,32 +361,60 @@ function isCaptionsEnabled(): boolean {
 }
 
 function getCaptionsTracks(): CaptionTrack[] {
-	console.log("HlsPlayer: getCaptionsTracks:", hls?.subtitleTracks);
-	if (!hls) {
-		console.error("player not ready");
-		return [];
+	const tracks: CaptionTrack[] = [];
+	if (hls?.subtitleTracks && hls.subtitleTracks.length > 0) {
+		for (const track of hls.subtitleTracks) {
+			tracks.push({
+				// hls.js should return either `SUBTITLES` or `CLOSED-CAPTIONS`
+				kind: track.type === "SUBTITLES" ? "subtitles" : "captions",
+				label: track.name || undefined,
+				srclang: track.lang || undefined,
+				default: track.default,
+			});
+		}
 	}
-	if (!hls.subtitleTracks || hls.subtitleTracks.length === 0) {
-		console.log("HlsPlayer: no captions tracks available");
-		return [];
+	if (externalSubtitle.value) {
+		tracks.push({
+			kind: "subtitles",
+			default: tracks.length === 0,
+		});
 	}
-	const tracks: CaptionTrack[] = hls.subtitleTracks.map(track => ({
-		// hls.js should return either `SUBTITLES` or `CLOSED-CAPTIONS`
-		kind: track.type === "SUBTITLES" ? "subtitles" : "captions",
-		label: track.name || undefined,
-		srclang: track.lang || undefined,
-		default: track.default,
-	}));
 	return tracks;
 }
 
 function setCaptionsTrack(track: number): void {
-	if (!hls) {
-		console.error("HlsPlayer: player not ready");
+	const extIdx = externalSubtitleTrackIndex();
+	if (extIdx >= 0 && track === extIdx) {
+		if (hls) {
+			hls.subtitleTrack = -1;
+		}
+		captions.currentTrack.value = extIdx;
+		captions.isCaptionsEnabled.value = true;
+		void applyExternalSubtitle(true);
 		return;
 	}
-	console.log("HlsPlayer: setCaptionsTrack:", track);
+	void applyExternalSubtitle(false);
+	if (!hls) {
+		return;
+	}
 	hls.subtitleTrack = track;
+	captions.currentTrack.value = track;
+	captions.isCaptionsEnabled.value = track !== -1;
+}
+
+function syncExternalSubtitleState(): void {
+	const tracks = getCaptionsTracks();
+	captions.captionsTracks.value = tracks;
+	const extIdx = externalSubtitleTrackIndex();
+	if (extIdx >= 0 && (!hls || hls.subtitleTrack === -1)) {
+		captions.currentTrack.value = extIdx;
+		captions.isCaptionsEnabled.value = true;
+		void applyExternalSubtitle(true);
+		return;
+	}
+	if (extIdx < 0) {
+		void applyExternalSubtitle(false);
+	}
 }
 
 function isQualitySupported(): boolean {
@@ -356,6 +545,7 @@ function attachSource() {
 		if (videoElem.value.canPlayType("application/vnd.apple.mpegurl")) {
 			videoElem.value.src = videoUrl.value;
 			videoElem.value.load();
+			syncExternalSubtitleState();
 		} else {
 			recovery.handleError({ type: "unsupported", retryable: false });
 		}
@@ -417,7 +607,7 @@ function attachSource() {
 		loadingState.refresh();
 		qualities.videoTracks.value = getVideoTracks();
 		qualities.currentVideoTrack.value = engine.autoLevelEnabled ? -1 : engine.currentLevel;
-		captions.captionsTracks.value = getCaptionsTracks();
+		syncExternalSubtitleState();
 		applyBufferBudget(engine);
 		emit("apiready");
 	});
@@ -456,7 +646,9 @@ function attachSource() {
 		}
 		captions.captionsTracks.value = getCaptionsTracks();
 		captions.isCaptionsEnabled.value = isCaptionsEnabled();
-		captions.currentTrack.value = engine.subtitleTrack;
+		if (!externalCaptionsActive.value) {
+			captions.currentTrack.value = engine.subtitleTrack;
+		}
 
 		qualities.videoTracks.value = getVideoTracks();
 		qualities.currentVideoTrack.value = engine.autoLevelEnabled ? -1 : engine.currentLevel;
@@ -594,6 +786,7 @@ onBeforeUnmount(() => {
 	document.removeEventListener("visibilitychange", onVisibilityChange);
 	loadingState.dispose();
 	recovery.dispose();
+	destroyJassub();
 	const previous = hls;
 	hls = undefined;
 	if (previous) {
@@ -608,6 +801,11 @@ onBeforeUnmount(() => {
 // A changed policy means the requests must be built differently, which only a reload does.
 watch([videoUrl, referrerPolicy], () => {
 	loadVideoSource();
+});
+
+watch(subtitleUrl, async () => {
+	await nextTick();
+	syncExternalSubtitleState();
 });
 
 watch(
@@ -667,6 +865,17 @@ defineExpose({
 	height: 100%;
 	object-fit: contain;
 	object-position: 50% 50%;
+}
+
+.hls .jassub-canvas-host {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.hls .jassub-canvas {
+	position: absolute;
+	pointer-events: none;
 }
 
 .hls.video-fill-cover video,
