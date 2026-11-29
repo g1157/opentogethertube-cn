@@ -384,6 +384,8 @@ describe("native and HLS player reliability", () => {
 		expect(api.isCaptionsEnabled()).toBe(true);
 		expect(jassubMock.created).toHaveLength(1);
 		expect(jassubMock.created[0].opts.subUrl).toBe("https://media.example/subs.ass");
+		expect(jassubMock.created[0].opts.defaultFont).toBe("noto sans sc");
+		expect(jassubMock.created[0].opts.fonts).toHaveLength(1);
 		expect(jassubMock.created[0].setTrackByUrl).not.toHaveBeenCalled();
 		expect(wrapper.find(".jassub-canvas-host").isVisible()).toBe(true);
 		expect(wrapper.find(".jassub-canvas").exists()).toBe(true);

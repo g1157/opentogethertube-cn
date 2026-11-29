@@ -53,6 +53,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRefs, watch } fr
 import jassubWorkerUrl from "jassub/dist/worker/worker.js?worker&url";
 import jassubWasmUrl from "jassub/dist/wasm/jassub-worker.wasm?url";
 import jassubModernWasmUrl from "jassub/dist/wasm/jassub-worker-modern.wasm?url";
+import jassubCjkFallbackFontUrl from "@/assets/fonts/vendor/noto-sans-sc-subtitles.woff2?url";
 import type { CaptionTrack, VideoTrack } from "@/models/media-tracks";
 import {
 	CustomMediaManifestSchema,
@@ -283,6 +284,15 @@ async function doApplyTrack(idx: number, enabled: boolean) {
 					workerUrl: jassubWorkerUrl,
 					wasmUrl: jassubWasmUrl,
 					modernWasmUrl: jassubModernWasmUrl,
+					// JASSUB's built-in Liberation Sans default has no CJK glyphs, so Chinese and
+					// Japanese ASS tracks render as tofu boxes whenever styled fonts (e.g. FangZheng
+					// or Microsoft YaHei) are missing on the device. Preload a compact Noto Sans SC
+					// fallback so CJK renders cleanly on mobile and desktop without external CDNs.
+					defaultFont: "noto sans sc",
+					fonts: [jassubCjkFallbackFontUrl],
+					availableFonts: {
+						"noto sans sc": jassubCjkFallbackFontUrl,
+					},
 					// fall back to remote font queries so styles using fonts not installed
 					// locally (e.g. CJK/decorative fonts) still render instead of falling
 					// back to the default font

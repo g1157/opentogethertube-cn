@@ -14,3 +14,4 @@ from the [Google Fonts repository](https://github.com/google/fonts).
 | Bebas Neue     | `bebas-neue-*.woff2`     | [LICENSE-Bebas-Neue.txt](LICENSE-Bebas-Neue.txt)         | [google/fonts: bebasneue](https://github.com/google/fonts/blob/main/ofl/bebasneue/OFL.txt)         |
 | Hanken Grotesk | `hanken-grotesk-*.woff2` | [LICENSE-Hanken-Grotesk.txt](LICENSE-Hanken-Grotesk.txt) | [google/fonts: hankengrotesk](https://github.com/google/fonts/blob/main/ofl/hankengrotesk/OFL.txt) |
 | Space Mono     | `space-mono-*.woff2`     | [LICENSE-Space-Mono.txt](LICENSE-Space-Mono.txt)         | [google/fonts: spacemono](https://github.com/google/fonts/blob/main/ofl/spacemono/OFL.txt)         |
+| Noto Sans SC   | `noto-sans-sc-subtitles.woff2` (GB2312 + Big5 L1 + Shift_JIS L1 + Kana/Latin subset for ASS subtitles) | [LICENSE-Noto-Sans-SC.txt](LICENSE-Noto-Sans-SC.txt) | [notofonts/noto-cjk: Sans/LICENSE](https://github.com/notofonts/noto-cjk/blob/main/Sans/LICENSE) |
