@@ -1,5 +1,10 @@
 # 版本记录（简体中文分支）
 
+-   **v1.4.36**：修复外挂转码网关提交 HLS 片源时触发 `metadata.mime: is not a supported media type` 的问题。
+
+    -   **原因**：服务端 `server/mime.ts` 仅放行 `application/x-mpegURL`，而 `EmbyBrowser.vue` 为外挂转码网关生成的 HLS 元数据填写了 `application/vnd.apple.mpegurl`，导致入队与立即播放被参数校验拦截。
+    -   **修复**：`EmbyBrowser.vue` 统一填写 `application/x-mpegURL`，同时 `server/mime.ts` 兼容放行标准 RFC 8216 MIME `application/vnd.apple.mpegurl`。
+
 -   **v1.4.35**：支持用户自填外部 HLS 转码/转封装网关，并为 HLS 播放器补齐外挂 ASS/VTT 软字幕支持。
 
     -   **用户自填外部转码网关**：在 Emby 浏览器中新增可选的「自建转码网关」设置（网关地址、可选访问
