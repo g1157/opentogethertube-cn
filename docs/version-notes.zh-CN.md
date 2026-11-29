@@ -1,6 +1,20 @@
 # 版本记录（简体中文分支）
 
+-   **v1.4.35**：支持用户自填外部 HLS 转码/转封装网关，并为 HLS 播放器补齐外挂 ASS/VTT 软字幕支持。
+
+    -   **用户自填外部转码网关**：在 Emby 浏览器中新增可选的「自建转码网关」设置（网关地址、可选访问
+        密钥与模式 `自动 / 极速转封装 / 全兼容 H.264 转码`，仅保存在浏览器 `localStorage`，主程序
+        不内置任何固定地址）。配置后，MKV / HEVC / DTS 等非直连片源默认可一键通过用户自己的网关
+        实时生成全平台 VOD HLS（支持 iPhone/iPad Safari、Firefox 与 Chrome/Edge）并可选代理字幕。
+    -   **HLS 外挂软字幕**：`OmniPlayer.vue` 与 `HlsPlayer.vue` 接通 `subtitleUrl`，支持为 HLS 播放源
+        挂载外挂 VTT 与 ASS/SSA 字幕（复用 `JASSUB` 与内置精简 `Noto Sans SC` 兜底字体）。
+    -   **独立转码网关部署模板**：在 `deploy/transcoder/` 提供零外部依赖的 Node.js 24 + FFmpeg Docker
+        独立转码网关，支持按需 VOD 分片、随机拖动（Seek）、字幕代理、SSRF 防护与可选 Bearer 鉴权。
+    -   **验证**：`yarn lint-ci`、`yarn workspace ott-client build`、客户端 52 条受影响测试以及
+        Oracle ARM64 节点实测 MKV 转封装与 x264 随机 Seek 均通过。
+
 -   **v1.4.34**：为 ASS 字幕内置中文字体兜底，修复手机/无中文字体环境下字幕显示为方框（豆腐块）的问题。
+
     -   **原因**：`jassub` 默认自带的 `default.woff2`（Liberation Sans）不含任何中日韩字形；当 ASS
         字幕指定 `方正准圆_GBK`、`微软雅黑` 等设备未安装的字体（尤其是手机浏览器无本地字体 API）时，
         `libass` 回退到 Liberation Sans 会把所有中文/日文渲染成小方框。
@@ -12,6 +26,7 @@
         `yarn lint-ci`、`yarn workspace ott-client build` 与客户端播放器单测全部通过。
 
 -   **v1.4.33**：修复 ASS 字幕首次初始化崩溃与 Emby 移动端字幕选择框拉伸问题。
+
     -   **ASS 字幕（JASSUB）修复**：`DirectPlayer.vue` 首次创建 `JASSUB` 实例时必须传入 `subUrl`；
         此前漏传导致 worker 启动时拉取 `/assets/undefined` 并喂给 libass，触发 `exit(4)` 进而报
         “字幕轨道加载失败”。现在首轨走构造参数 `subUrl`，后续切轨复用 worker 调 `setTrackByUrl`，
@@ -24,6 +39,7 @@
         与客户端 `MediaPlayers` / `EmbyBrowser` / `emby` 测试全部通过。
 
 -   **v1.4.32**：Emby 浏览器体验升级、MKV 浏览器直连兜底与外挂/内封文本字幕提取。
+
     -   **MKV 浏览器直连兜底**：服务端（`server/mime.ts`）与 Edge 预览版（`packages/ott-edge/src/media.ts`）
         放行 `video/x-matroska`；Emby 播放源选择保持 `MP4/WebM 直连 > Emby HLS/DASH 转码流 > MKV 直连兜底`
         的优先级——第三方 Emby 关闭转码且只提供 MKV 时，不再硬性禁用添加，而是以“限 Chrome/Edge 直连”
