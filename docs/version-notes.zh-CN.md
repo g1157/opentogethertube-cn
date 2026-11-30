@@ -1,5 +1,23 @@
 # 版本记录（简体中文分支）
 
+-   **v1.4.37**：`.strm` 指针类片源不再被直接判死，改为「直连尝试」。
+
+    -   **原因**：共享 Emby 的 strm 库（网盘 / Alist 生成）里，`PlaybackInfo` 只给
+        `DirectStreamUrl`，`Container` 报成 `strm`。`playableFromUrl` 先查 URL 扩展名（`stream.strm`）、
+        再查容器（`strm`），两者都不在 MIME 表里，于是 `service` 为 `undefined`、候选列表为空，界面
+        直接报「这台 Emby 只给了 strm 文件本身…浏览器放不了」——而这条路径连一个请求都没发过。
+        实际上 strm 指向的多是 MP4/MKV，浏览器本来就能播。
+    -   **修复**：`client/src/util/emby.ts` 新增未识别容器的直连候选（`unverified`），MIME 用
+        `video/x-unknown`（不伪造容器，且能通过服务端 `video/*` 白名单）；排序为
+        `已验证直连 > Emby HLS > DASH > 未识别直连尝试 > MKV 直连兜底`，Emby 真的准备了转码流时仍优先走转码。
+        浏览器无法解码的容器（`avi` / `flv` / `wmv` / `ts` / `iso` 等）保留拒绝，避免把明确提示换成黑屏。
+    -   **界面**：新增可播性状态「直连尝试」与对应提示（灰色 chip + 链接图标），说明这是猜测，
+        黑屏或无声时改用自建转码网关或换片源；`unsupported-direct-only` 文案改为只在容器确实不能解码时出现。
+    -   **验证**：新增真实本地联调用例 `client/tests/unit/emby.strm.integration.spec.ts`（真 HTTP 服务
+        模拟 Emby：登录 / 媒体库 / PlaybackInfo / `stream.strm` → `302` → 真实 MP4 字节，并断言
+        播放器拿到的地址能取回同一份字节），客户端 119 个测试文件 1343 条、服务端受影响单测、
+        `tsc --noEmit`、`biome check` 与 `vite build` 均通过。
+
 -   **v1.4.36**：修复外挂转码网关提交 HLS 片源时触发 `metadata.mime: is not a supported media type` 的问题，并优化外挂转码网关起播速度。
 
     -   **原因**：服务端 `server/mime.ts` 仅放行 `application/x-mpegURL`，而 `EmbyBrowser.vue` 为外挂转码网关生成的 HLS 元数据填写了 `application/vnd.apple.mpegurl`，导致入队与立即播放被参数校验拦截。
