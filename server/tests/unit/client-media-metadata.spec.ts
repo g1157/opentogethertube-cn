@@ -64,6 +64,17 @@ describe("client-supplied media metadata", () => {
 		expect(dash).toMatchObject({ service: "dash", mime: "application/dash+xml" });
 	});
 
+	it("accepts an unknown video MIME for a source the browser has to identify", () => {
+		// `.strm` pointers come from Emby with no container at all, so the client sends
+		// `video/x-unknown` rather than inventing one; the room must not reject that.
+		const video = videoFromClientMetadata({
+			...add(),
+			id: "https://emby.example.invalid/Videos/item/stream.strm?Static=true",
+			metadata: { title: "Pointer", mime: "video/x-unknown" },
+		});
+		expect(video).toMatchObject({ service: "direct", mime: "video/x-unknown" });
+	});
+
 	it.each([
 		"youtube",
 		"vimeo",

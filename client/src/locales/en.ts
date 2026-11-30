@@ -607,6 +607,9 @@ export default {
 		"playability-direct-limited": "Chrome/Edge direct",
 		"playability-direct-limited-hint":
 			"Emby offered no transcode stream, so this will direct-play the MKV (works in Chrome/Edge only; Safari/Firefox cannot play MKV directly; no OTT server bandwidth used).",
+		"playability-direct-unverified": "Direct attempt",
+		"playability-direct-unverified-hint":
+			"This Emby only handed out a link (such as a .strm pointer), so the real container and codecs are unknown. The browser will try to play it directly; if the picture stays black or silent, use your transcode gateway or pick an MP4/WebM item.",
 		"playability-transcode": "Needs transcoding",
 		"playability-transcode-hint": "Will play using Emby's HLS transcode stream.",
 		"playability-transcode-estimated":
@@ -661,7 +664,7 @@ export default {
 		unsupported:
 			"This source is {container}, which the browser cannot play directly. Pick an MP4/WebM source, or enable transcoding for the Emby account when you control the server.",
 		"unsupported-direct-only":
-			"This Emby only offered the {container} file itself, with no transcode stream. Shared Emby servers often disable transcoding, in which case the browser cannot play it. Pick an MP4/WebM item instead.",
+			"This Emby only offered the {container} file itself, with no transcode stream, and browsers cannot decode {container}. Pick an MP4/WebM item, or play it through your own transcode gateway.",
 		add: "Add to queue",
 		"play-now": "Play now",
 		added: "Added to the queue",

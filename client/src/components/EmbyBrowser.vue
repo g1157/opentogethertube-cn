@@ -479,7 +479,8 @@
 										:color="statusColor(selectedSummary.status)"
 										:class="{
 											'emby-chip-unknown':
-												selectedSummary.status === 'unknown',
+												selectedSummary.status === 'unknown' ||
+												selectedSummary.status === 'direct-unverified',
 										}"
 										variant="tonal"
 										:prepend-icon="statusIcon(selectedSummary.status)"
@@ -665,6 +666,7 @@ import {
 	mdiEyeOutline,
 	mdiFolderOutline,
 	mdiHelpCircleOutline,
+	mdiLinkVariant,
 	mdiMagnify,
 	mdiMovieOpenOutline,
 	mdiPlay,
@@ -1059,6 +1061,8 @@ function statusLabel(status: EmbyPlayabilityStatus): string {
 			return t("emby-browser.playability-direct");
 		case "direct-limited":
 			return t("emby-browser.playability-direct-limited");
+		case "direct-unverified":
+			return t("emby-browser.playability-direct-unverified");
 		case "transcode":
 			return t("emby-browser.playability-transcode");
 		case "unknown":
@@ -1076,6 +1080,7 @@ function statusColor(status: EmbyPlayabilityStatus): string {
 		case "transcode":
 			return "warning";
 		case "unknown":
+		case "direct-unverified":
 			return "secondary";
 		default:
 			return "error";
@@ -1096,6 +1101,8 @@ function statusIcon(status: EmbyPlayabilityStatus): string {
 			return mdiCheckCircleOutline;
 		case "direct-limited":
 			return mdiAlertOutline;
+		case "direct-unverified":
+			return mdiLinkVariant;
 		case "transcode":
 			return mdiSwapHorizontal;
 		case "unknown":
@@ -1111,6 +1118,9 @@ function statusHint(summary: EmbyMediaSummary): string {
 	}
 	if (summary.status === "direct-limited") {
 		return t("emby-browser.playability-direct-limited-hint");
+	}
+	if (summary.status === "direct-unverified") {
+		return t("emby-browser.playability-direct-unverified-hint");
 	}
 	if (summary.status === "transcode") {
 		return t(

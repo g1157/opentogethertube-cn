@@ -250,6 +250,55 @@ describe("EmbyBrowser component", () => {
 		});
 	});
 
+	it("attempts a .strm pointer from a shared Emby that offers no transcode stream", async () => {
+		installFetch({
+			Id: "ms-1",
+			Container: "strm",
+			SupportsDirectPlay: true,
+			DirectStreamUrl: "/Videos/item-1/stream.strm?Static=true&api_key=token-1",
+			RunTimeTicks: 72_000_000_000,
+		});
+		const { store } = mountComponent(EmbyBrowser, { props: { modelValue: true } });
+		store.state.room.name = "test-room";
+		await flush();
+
+		await connect();
+		await vi.waitFor(
+			() => {
+				expect(document.body.textContent).toContain("The Film");
+			},
+			{ timeout: 5000 },
+		);
+
+		document.querySelector<HTMLElement>('[data-cy="emby-item-item-1"]')!.click();
+		await vi.waitFor(
+			() => {
+				expect(
+					document.querySelector<HTMLButtonElement>('[data-cy="emby-add"]')?.disabled,
+				).toBe(false);
+			},
+			{ timeout: 5000 },
+		);
+
+		// The pointer is unknown, not refused: the panel says it will try, and never claims
+		// the browser can play it.
+		expect(document.querySelector('[data-cy="emby-unsupported"]')).toBeNull();
+		expect(document.body.textContent).toContain("直连尝试");
+
+		document.querySelector<HTMLElement>('[data-cy="emby-add"]')!.click();
+		await flush();
+		await flush();
+
+		expect(API.post).toHaveBeenCalledTimes(1);
+		const [url, payload] = API.post.mock.calls[0];
+		expect(url).toBe("/room/test-room/queue");
+		expect(payload).toMatchObject({
+			service: "direct",
+			id: "https://emby.example.com/Videos/item-1/stream.strm?Static=true&api_key=token-1",
+			metadata: { title: "The Film", mime: "video/x-unknown", length: 7200, cors: true },
+		});
+	});
+
 	it("plays an MKV through Emby's HLS transcode stream", async () => {
 		installFetch({
 			Container: "mkv",

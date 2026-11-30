@@ -475,6 +475,15 @@ it("queues browser-supplied Emby metadata without probing a private source", asy
 	});
 	assert.equal(mkv.status, 200, JSON.stringify(await mkv.json()));
 
+	// A strm pointer: Emby could not name a container, so the browser has to find out. The
+	// room must accept the placeholder MIME the client sends for that case.
+	const strm = await request(`/room/${name}/queue`, owner, "POST", {
+		service: "direct",
+		id: "http://192.168.1.20:8096/Videos/5/stream.strm?Static=true",
+		metadata: { title: "Pointer", mime: "video/x-unknown" },
+	});
+	assert.equal(strm.status, 200, JSON.stringify(await strm.json()));
+
 	const rejected = await request(`/room/${name}/queue`, owner, "POST", {
 		service: "direct",
 		id: "http://192.168.1.20:8096/videos/4/original.avi",
@@ -482,9 +491,10 @@ it("queues browser-supplied Emby metadata without probing a private source", asy
 	});
 	assert.equal(rejected.status, 400);
 	const unchanged = await (await request(`/room/${name}`, owner)).json();
-	assert.equal(unchanged.queue.length, 2);
+	assert.equal(unchanged.queue.length, 3);
 	assert.equal(unchanged.queue[0].id, second);
 	assert.equal(unchanged.queue[1].mime, "video/x-matroska");
+	assert.equal(unchanged.queue[2].mime, "video/x-unknown");
 });
 
 it("maintenance starts from a request and cleans only expired D1 records through its own alarm", async () => {

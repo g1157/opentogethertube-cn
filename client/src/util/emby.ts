@@ -138,6 +138,11 @@ export interface PlayableEmbySource {
 	source: EmbyMediaSource;
 	/** True when this is a direct MKV fallback that only plays in Chromium-based browsers. */
 	limitedCompatibility?: boolean;
+	/**
+	 * True when Emby offered a direct URL but nothing describes the media behind it (a `.strm`
+	 * pointer), so this source is an attempt, not a verified direct-play answer.
+	 */
+	unverified?: boolean;
 	compatibility?: EmbyCompatibility;
 }
 
@@ -499,6 +504,56 @@ export const LIMITED_DIRECT_MIME_BY_EXTENSION: Record<string, string> = {
 	matroska: "video/x-matroska",
 };
 
+/**
+ * MIME for a direct URL Emby handed out without describing what is behind it. `.strm` items
+ * are the common case: the path ends in `stream.strm` and `Container` repeats "strm", while
+ * the bytes are whatever URL the pointer file holds. The room only checks `video/*`, so this
+ * placeholder passes without inventing a container the source never declared.
+ */
+export const UNVERIFIED_DIRECT_MIME = "video/x-unknown";
+
+/**
+ * Containers no browser decodes. A direct URL that ends in one of these is a real dead end,
+ * and trying it would replace a clear message with a black rectangle.
+ *
+ * Everything *not* listed here is attempted instead of refused: `.strm` items and
+ * extension-less stream endpoints describe Emby's own pointer, not the media, so a strm that
+ * resolves to MP4 or MKV used to be reported as "the browser cannot play this" without a
+ * single request being made.
+ */
+const NON_NATIVE_CONTAINERS = new Set([
+	"avi",
+	"asf",
+	"divx",
+	"flv",
+	"iso",
+	"m1v",
+	"m2ts",
+	"m2v",
+	"mpg",
+	"mpeg",
+	"mts",
+	"ogm",
+	"rm",
+	"rmvb",
+	"ts",
+	"vob",
+	"wmv",
+	"xvid",
+]);
+
+/**
+ * Whether an unclassified direct URL is worth handing to the browser anyway. The container
+ * string only decides when we already know no browser decodes it.
+ */
+function isTryableDirectSource(extension: string, source: EmbyMediaSource): boolean {
+	const container = normalizeEmbyContainer(extension || source.Container);
+	if (container === "m3u8" || container === "mpd") {
+		return false;
+	}
+	return !NON_NATIVE_CONTAINERS.has(container);
+}
+
 const ASS_SUBTITLE_CODECS = new Set(["ass", "ssa"]);
 const TEXT_SUBTITLE_CODECS = new Set([
 	"vtt",
@@ -674,6 +729,7 @@ function playableFromUrl(
 	let service: PlayableEmbySource["service"] | undefined;
 	let mime = MIME_BY_EXTENSION[extension];
 	let limitedCompatibility = false;
+	let unverified = false;
 	if (mime !== undefined) {
 		service = extension === "m3u8" ? "hls" : extension === "mpd" ? "dash" : "direct";
 	} else if (kind === "direct" && LIMITED_DIRECT_MIME_BY_EXTENSION[extension] !== undefined) {
@@ -699,6 +755,14 @@ function playableFromUrl(
 			limitedCompatibility = true;
 		}
 	}
+	if (service === undefined && kind === "direct" && isTryableDirectSource(extension, source)) {
+		// Nothing identified the bytes: try the URL instead of refusing it. `.strm` libraries
+		// only ever look like this — but the pointer usually resolves to an MP4 or an MKV the
+		// browser plays fine, and a wrong guess costs one failed request at playback time.
+		service = "direct";
+		mime = UNVERIFIED_DIRECT_MIME;
+		unverified = true;
+	}
 	if (service === undefined || mime === undefined) {
 		return undefined;
 	}
@@ -714,6 +778,7 @@ function playableFromUrl(
 		container,
 		source,
 		...(limitedCompatibility ? { limitedCompatibility: true } : {}),
+		...(unverified ? { unverified: true } : {}),
 		...(service === "direct"
 			? { compatibility: analyzeEmbyCompatibility(container, source.MediaStreams) }
 			: {}),
@@ -797,9 +862,11 @@ export function pickPlayableEmbySource(
 		}
 	}
 	if (candidates.length > 0) {
-		// Universal direct play first, then server HLS/DASH transcode, then Chromium-only MKV direct play.
+		// Universal direct play first, then server HLS/DASH transcode, then an unverified direct
+		// attempt (strm pointer), then Chromium-only MKV direct play. A transcode stream beats a
+		// guess because it is the only candidate Emby actually prepared for this device.
 		const rank = (source: PlayableEmbySource) => {
-			if (source.service === "direct" && !source.limitedCompatibility) {
+			if (source.service === "direct" && !source.limitedCompatibility && !source.unverified) {
 				return 0;
 			}
 			if (source.service === "hls") {
@@ -808,7 +875,10 @@ export function pickPlayableEmbySource(
 			if (source.service === "dash") {
 				return 2;
 			}
-			return 3;
+			if (source.unverified) {
+				return 3;
+			}
+			return 4;
 		};
 		candidates.sort((a, b) => rank(a) - rank(b));
 		return { source: candidates[0] };
@@ -1085,6 +1155,7 @@ export function formatEmbyRuntime(ticks: number | undefined): string {
 export type EmbyPlayabilityStatus =
 	| "direct"
 	| "direct-limited"
+	| "direct-unverified"
 	| "transcode"
 	| "unsupported"
 	| "unknown";
@@ -1294,6 +1365,9 @@ export function summarizeEmbyPlaybackMedia(
 	let status: EmbyPlayabilityStatus;
 	if (!result.source) {
 		status = "unsupported";
+	} else if (result.source.unverified) {
+		// Nothing described the bytes behind the pointer, so this is an attempt, not a promise.
+		status = "direct-unverified";
 	} else if (result.source.service === "direct" && result.source.limitedCompatibility) {
 		status = "direct-limited";
 	} else if (result.source.service === "direct") {

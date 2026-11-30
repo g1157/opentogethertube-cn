@@ -268,6 +268,62 @@ describe("Emby client", () => {
 		expect(result.directOnly).toBe(true);
 	});
 
+	it("attempts a .strm pointer instead of refusing an unidentified container", () => {
+		const playback: EmbyPlaybackInfo = {
+			MediaSources: [
+				{
+					Id: "ms-1",
+					Container: "strm",
+					SupportsDirectPlay: true,
+					DirectStreamUrl: "/Videos/item-1/stream.strm?Static=true&api_key=token",
+				},
+			],
+		};
+		const result = pickPlayableEmbySource("https://example.com/emby", playback, ITEM);
+		// Nothing describes the bytes behind the pointer, so the player has to find out.
+		expect(result.source).toMatchObject({
+			service: "direct",
+			mime: "video/x-unknown",
+			unverified: true,
+			container: "strm",
+			url: "https://example.com/emby/Videos/item-1/stream.strm?Static=true&api_key=token",
+		});
+		expect(result.source?.limitedCompatibility).toBeUndefined();
+		expect(result.directOnly).toBeUndefined();
+		const summary = summarizeEmbyPlaybackMedia(ITEM, playback, result);
+		expect(summary.status).toBe("direct-unverified");
+		expect(summary.label).toBe("strm");
+	});
+
+	it("prefers a real transcode stream over an unidentified strm pointer", () => {
+		const playback: EmbyPlaybackInfo = {
+			MediaSources: [
+				{
+					Container: "strm",
+					DirectStreamUrl: "/Videos/item-1/stream.strm?Static=true&api_key=token",
+					TranscodingUrl: "/videos/item-1/master.m3u8?api_key=token",
+					TranscodingSubProtocol: "hls",
+				},
+			],
+		};
+		const result = pickPlayableEmbySource("https://example.com/emby", playback, ITEM);
+		expect(result.source).toMatchObject({ service: "hls", mime: "application/x-mpegURL" });
+	});
+
+	it("keeps refusing manifests mislabelled as unknown containers", () => {
+		const playback: EmbyPlaybackInfo = {
+			MediaSources: [
+				{
+					Container: "m3u8",
+					DirectStreamUrl: "/Videos/item-1/stream?Static=true&api_key=token",
+				},
+			],
+		};
+		const result = pickPlayableEmbySource("https://example.com/emby", playback, ITEM);
+		// A playlist cannot be guessed at; without a declared subprotocol there is no URL to use.
+		expect(result.source).toBeUndefined();
+	});
+
 	it("analyzes MKV video and audio codec compatibility accurately", () => {
 		expect(
 			analyzeEmbyCompatibility("mkv", [

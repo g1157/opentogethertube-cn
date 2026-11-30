@@ -589,6 +589,9 @@ export default {
 		"playability-direct-limited": "限 Chrome/Edge 直连",
 		"playability-direct-limited-hint":
 			"Emby 未提供转码流，将直连播放 MKV 原画（仅支持 Chrome/Edge，Safari/Firefox 无法播放；不走本服务器流量）。",
+		"playability-direct-unverified": "直连尝试",
+		"playability-direct-unverified-hint":
+			"这台 Emby 只给了链接（例如 .strm 指针），真实容器和编码未知。浏览器会直接尝试播放；如果黑屏或无声，请改用自建转码网关，或换一个 MP4/WebM 片源。",
 		"playability-transcode": "需要转码",
 		"playability-transcode-hint": "将通过 Emby 提供的 HLS 转码流播放。",
 		"playability-transcode-estimated": "该容器需服务端转码，选中后将确认转码流是否可用。",
@@ -639,7 +642,7 @@ export default {
 		unsupported:
 			"这个片源是 {container}，浏览器不能直接播放。请换一个 MP4/WebM 片源（自己搭建的 Emby 可以打开转码）。",
 		"unsupported-direct-only":
-			"这台 Emby 只给了 {container} 文件本身、没有转码流（共享 Emby 常常关闭转码），浏览器放不了。换一个 MP4/WebM 的片源吧。",
+			"这台 Emby 只给了 {container} 文件本身、没有转码流，而浏览器不能解码 {container}。请换一个 MP4/WebM 片源，或通过自建转码网关播放。",
 		add: "加入队列",
 		"play-now": "立即播放",
 		added: "已加入队列",
