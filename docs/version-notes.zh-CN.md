@@ -1,5 +1,78 @@
 # 版本记录（简体中文分支）
 
+-   **v1.5.0**：全项目安全与可靠性加固大版本（无数据库迁移；包含默认安全行为收紧与核心运行时依赖大版本升级）。
+
+    -   **行为收紧提示（升级前注意）**：
+        -   生产 Compose（`deploy/next-compose.yml`）的 `FORCE_INSECURE_COOKIES` 默认值由 `true` 改为
+            `false`，HTTPS 反代/Tunnel 部署默认开启会话与登录 Cookie 的 `Secure` 属性；纯本地/局域网
+            明文 HTTP 调试请在 `.env` 中显式设置 `FORCE_INSECURE_COOKIES=true`。
+        -   可选外挂转码网关（`deploy/transcoder/server.mjs`）不再在空 `TRANSCODER_TOKEN` 时默认
+            放行，未配置 token 时拒绝启动（仅显式设置 `ALLOW_UNAUTHENTICATED=1` 时放行）。
+    -   **转码网关（`deploy/transcoder/`）**：
+        -   封堵 `downloadSubtitle` 跟随 3xx 重定向导致的全回显 SSRF，改为最多 3 跳手动重定向且逐跳
+            `assertPublicUrl` 校验，并用流式读取按 `MAX_SUBTITLE_BYTES` 边读边截断消除大响应 OOM。
+        -   `assertPublicUrl` / `isPrivateIp` 支持剥离 IPv6 方括号与完整 128-bit CIDR 判定（拦截
+            `::/96`、非规范压缩回环、NAT64、6to4、Teredo、site-local 与 RFC 6890 IPv4 特殊段）；
+            媒体源预解重定向并在本地 `ffprobe`/`ffmpeg` 支持时传递 `-max_redirects 0` 与协议白名单。
+        -   新增 `validateDurationSeconds` 校验有限数与时长上限，防止伪造 `durationSeconds: Infinity`
+            或超大值跳过 `ffprobe` 触发 `buildVodPlaylist` 死循环/OOM；新增 `ffprobe` 并发信号量与输出
+            字节上限；修复 `session.lock` 异常毒化；校验 `X-Forwarded-Proto`/`Host` 头部，脱敏 502 错误；
+            加固 `compose.yml` 权限/资源上限并支持 `closeIdleConnections()` 优雅退出。
+    -   **服务端与共享层（`server/`、`common/`）**：
+        -   **房间名大小写全链路统一**：修复 `clientmanager.getClientByToken`（R1）与 `getClientsInRoom`
+            大小写不一致；Redis 房间快照键统一为 `room:<lowercase>`（含旧大小写键兼容回退读取）；
+            `RoomNotes` 增删查改改为不区分大小写，杜绝小写删房残留便签；`RESERVED_ROOM_NAMES`（`list`/
+            `create`/`generate`）改为不区分大小写拦截；`room-password.ts` 通行证与限流键统一小写。
+        -   **权限与账号安全**：封堵游客无权限调用 `PromoteRequest` 同级赋值并刷库清空 `prevQueue` 的
+            缺陷（角色持久化仅更新 `userRoles`）；修复 `usermanager` 误检 `$argon2$` 子串导致的密码错误
+            错走分支与三态枚举；`isUsernameTaken` 改为大小写不敏感且异常 fail-closed；账号登录/注册/改密
+            与房间密码共享修复竞态且带队列上限的 Argon2 并发信号量（防止 512 MiB 容器 OOM）；修复
+            `authTokenMiddleware` DB 异常时的过期 `req.ottsession` 挂起与 `deriveRequestContext` 忽略已
+            登出会话的问题；`Grants.granted()` 对未知权限名改为 fail-closed；补齐删房/撤销/投票/改密/改
+            昵称接口限流与参数类型校验。
+        -   **SSRF 与输入边界**：`client-media-metadata` 强制字符串类型校验，封堵数组绕过长度限制；
+            WS 批量 `AddRequest` 剥离非白名单字段并限制单批 50 项；`DirectVideoAdapter` 不再在 `.mp4`
+            等后缀回退分支吞掉私网 SSRF 拒绝异常；`ffprobe` 升级 128-bit IPv6 过滤、支持 `-max_redirects 0`、
+            限制 stdout/stderr 体积并为 `OnDiskPreviewFfprobe` 增加总超时；`OdyseeAdapter` 与弹幕代理
+            `danmaku.ts` 增加公网校验与重定向防护；`CustomMediaManifestSchema` 仅允许 `http:`/`https:`；
+            收紧 Google Drive / YouTube 主机名匹配与 `folderId` 校验。
+        -   **房间生命周期与限流**：`createRoomUnlocked` / `rollbackRoomCreation` / `onBeforeUnload`
+            确保取消残留防抖保存定时器，防止失败房间复活或覆写 DB；`Room.syncDirty` 先落库再广播避免
+            PG 瞬断重复广播 `seekId`；修复 `Room.undo` 撤销 `AddRequest` 误清无关播放项与批量匹配错乱；
+            修补 `addToQueue`/`playNow` 并发重复与满队列丢项；`removeFromQueue` 日志脱敏视频 id；
+            WebSocket 升级增加按真实客户端 IP 的并发连接上限；`/api/playback/quality` 内存限流表设硬上限；
+            `/api/room/list` 分页 offset 设上限。
+    -   **客户端（`client/`）**：
+        -   修复切房进入密码房时弹窗误向旧房间名提交密码，并为房间路由/WS 参数补齐 `encodeURIComponent`。
+        -   `danmaku-bindings` 落盘前剥离 `api_key`/`token`/`X-Emby-Token` 等敏感参数并加 256 条 LRU 上限，
+            杜绝 Emby 令牌持久化进 `localStorage`。
+        -   修复 WebGPU Anime4K 在 HLS/DASH ABR 切分辨率瞬间误抛 `OperationError` 触发错误降档，并保护
+            零尺寸帧、卸载释放 WebGL2 上下文、捕获 `webgpu-probe` 超时后 `mapAsync` rejection。
+        -   修复大小写混合房间 URL 触发 `Room.vue` 整页卸载重建与双次 WS 加入；修复 `DirectPlayer`/`HlsPlayer`
+            JASSUB 异步加载与卸载竞态（泄漏 Worker/WASM 与误报字幕失败），且不再阻塞首帧视频加载；修复
+            `DirectPlayer` 旧可达性探针串源；修复 `DashPlayer` 单根节点、恢复态事件守卫与 `-1` 字幕重开。
+        -   修复 `ProcessedText` 多 URL 丢中间文本与 prop 监听失效、`VideoSettings` 非 BCP-47 `srclang` 崩溃、
+            `ClientSettingsDialog` 全屏切提示音失效与保存覆写无关设置、受限 `localStorage` 真正内存令牌回退、
+            401 刷新单飞锁与 `store.ts` 动态导入告警；`dropConsoleLogs` Vite 插件改为仅按模块处理 `/src/`。
+    -   **Cloudflare Edge、部署、Rust 与 CI**：
+        -   `packages/ott-edge` 创建房间时显式拒绝不支持的 `password` 参数（返回 400），补齐单 IP 连接槽位
+            上限与 WS/HTTP `AddRequest` 外部探测限流。
+        -   `docker/with-balancer.docker-compose.yml` 将 collector 绑定改为 `127.0.0.1:8000:8000`，移除
+            `ott-collector` 与通配符 CORS 冲突的 `Allow-Credentials: true`；修复 `ott-balancer` 启动明文打
+            印 `api_key`、本地区下线后跨区回退失效、`/api/room/LIST` 大小写绕过与代理失败返回 200 的问题。
+        -   `.github/workflows/main.yml` 与 `rust.yml` 补齐顶层最小权限 `permissions: { contents: read }`；
+            `deploy/next-compose.yml` 为 `migrate` 容器补齐安全/资源限制，同步更新 `DEPLOYMENT.md` 与
+            `deploy/transcoder/README.md`。
+    -   **依赖安全升级**：
+        -   `zod` `3.22.4` → `4.6.7`（`zod-validation-error` `3.0.2` → `5.0.0`），清零 High 告警
+            `GHSA-mrhx-c7xc-m3w5`。
+        -   `vue-i18n` `9.2.2` → `11.4.25`，清零 `vue-i18n` 全部 High/Moderate/Low 告警。
+        -   `vite` `8.0.14` → `8.4.1`，清零 `vite` 全部 7 条告警。
+    -   **验证**：`yarn lint-ci` 退出 0（0 error / 26 既有 warning，10 主题 130 对比对通过）；`yarn build`
+        全 workspace 退出 0；`scripts/check-runtime-dependencies.mjs` 退出 0；全套测试 2,831 项跟踪用例
+        全绿（tooling 18、client 1,346 / 24 跳过、server 1,294、common 103、edge 32、ott-vis 2、datasource 6、
+        panel 30）；Rust 改动在主干推送后由 GitHub Actions `rust.yml`（Linux + Windows MSVC）验证。
+
 -   **v1.4.37**：`.strm` 指针类片源不再被直接判死，改为「直连尝试」。
 
     -   **原因**：共享 Emby 的 strm 库（网盘 / Alist 生成）里，`PlaybackInfo` 只给
