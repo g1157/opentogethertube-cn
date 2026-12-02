@@ -8,6 +8,7 @@ import {
 } from "ott-common/danmaku.js";
 import express from "express";
 import { z } from "zod";
+import { assertPublicMediaUrl } from "../ffprobe.js";
 import { getLogger } from "../logger.js";
 import { consumeRateLimitPoints } from "../rate-limit.js";
 import { asyncHandler } from "../util/async-handler.js";
@@ -189,7 +190,9 @@ async function fetchText(
 	const timer = setTimeout(() => controller.abort(), timeoutMs);
 	timer.unref();
 	try {
+		await assertPublicMediaUrl(url);
 		const response = await fetch(url, {
+			redirect: "error",
 			signal: controller.signal,
 			headers: { "User-Agent": "opentogethertube-cn/danmaku-proxy", Accept: "*/*" },
 		});

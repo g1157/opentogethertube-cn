@@ -352,6 +352,9 @@ export class Grants {
 		} else {
 			return false;
 		}
+		if (checkmask === 0) {
+			return false;
+		}
 		const fullmask = this.getMask(role);
 		const isGranted = (fullmask & checkmask) === checkmask;
 		return isGranted;

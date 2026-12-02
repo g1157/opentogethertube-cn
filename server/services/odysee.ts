@@ -9,6 +9,7 @@ import type { Video, VideoMetadata, VideoService } from "ott-common/models/video
 import { Parser as M3U8Parser } from "m3u8-parser";
 import type { Manifest } from "m3u8-parser";
 import { getMimeType } from "../mime.js";
+import { assertPublicMediaUrl } from "../ffprobe.js";
 
 const log = getLogger("odysee");
 
@@ -29,7 +30,9 @@ const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 50 });
 const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 50 });
 const httpc = axios.create({
 	timeout: AXIOS_TIMEOUT_MS,
-	maxRedirects: 5,
+	maxRedirects: 0,
+	maxContentLength: 2 * 1024 * 1024,
+	maxBodyLength: 2 * 1024 * 1024,
 	httpAgent,
 	httpsAgent,
 	headers: {
@@ -473,6 +476,7 @@ function responseFinalUrl(
 // Parse M3U8 master and pick the highest-quality variant
 async function pickBestHlsVariant(masterUrl: string): Promise<string> {
 	try {
+		await assertPublicMediaUrl(masterUrl);
 		const v = await verifyStream(masterUrl);
 		if (!v.ok) {
 			log.debug?.("pickBestHlsVariant: master not verifiable", {
@@ -481,7 +485,9 @@ async function pickBestHlsVariant(masterUrl: string): Promise<string> {
 			});
 			return masterUrl;
 		}
-		const r = await httpc.get(masterUrl, {
+		const targetMaster = v.finalUrl ?? masterUrl;
+		await assertPublicMediaUrl(targetMaster);
+		const r = await httpc.get(targetMaster, {
 			responseType: "text",
 			headers: {
 				Accept: "application/vnd.apple.mpegurl,application/x-mpegurl,*/*",
@@ -528,32 +534,54 @@ async function pickBestHlsVariant(masterUrl: string): Promise<string> {
 async function verifyStream(
 	url: string,
 ): Promise<{ ok: boolean; status?: number; mime?: string; finalUrl?: string; message?: string }> {
+	let targetUrl = url;
 	try {
-		const head = await httpc.head(url, {
-			validateStatus: s => (s >= 200 && s < 300) || s === 405,
-			headers: { Accept: "application/json,text/plain,*/*" },
-		});
-		const mime = head.headers?.["content-type"];
-		const loc = head.headers?.["location"];
-		const finalUrl = responseFinalUrl(
-			head.request?.res?.responseUrl,
-			typeof loc === "string" ? loc : undefined,
-			url,
-		);
-
+		await assertPublicMediaUrl(targetUrl);
+	} catch (e: unknown) {
 		return {
-			ok: head.status >= 200 && head.status < 300,
-			status: head.status,
-			mime: typeof mime === "string" ? mime : undefined,
-			finalUrl,
+			ok: false,
+			message: e instanceof Error ? e.message : String(e),
 		};
+	}
+	try {
+		for (let hop = 0; hop <= 3; hop++) {
+			const head = await httpc.head(targetUrl, {
+				validateStatus: s => (s >= 200 && s < 400) || s === 405,
+				headers: { Accept: "application/json,text/plain,*/*" },
+			});
+			const loc = head.headers?.["location"];
+			if (head.status >= 300 && head.status < 400 && typeof loc === "string") {
+				if (hop === 3) {
+					return { ok: false, status: head.status, message: "Too many redirects" };
+				}
+				targetUrl = new URL(loc, targetUrl).href;
+				await assertPublicMediaUrl(targetUrl);
+				continue;
+			}
+			const mime = head.headers?.["content-type"];
+			const finalUrl = responseFinalUrl(
+				head.request?.res?.responseUrl,
+				typeof loc === "string" ? loc : undefined,
+				targetUrl,
+			);
+
+			return {
+				ok: head.status >= 200 && head.status < 300,
+				status: head.status,
+				mime: typeof mime === "string" ? mime : undefined,
+				finalUrl,
+			};
+		}
+		return { ok: false, message: "Too many redirects" };
 	} catch {
 		// Fallback: some Odysee servers/CDNs either block HEAD, hide content-type on HEAD,
 		// or only expose the effective redirect chain on real GET requests.
 		// Use the smallest possible GET via Range to avoid data transfer.
 		try {
-			const get = await httpc.get(url, {
+			await assertPublicMediaUrl(targetUrl);
+			const get = await httpc.get(targetUrl, {
 				responseType: "arraybuffer",
+				maxContentLength: 64 * 1024,
 				validateStatus: s => s === 206 || s === 200,
 				headers: {
 					Range: "bytes=0-1",
@@ -565,7 +593,7 @@ async function verifyStream(
 			const finalUrl = responseFinalUrl(
 				get.request?.res?.responseUrl,
 				typeof loc === "string" ? loc : undefined,
-				url,
+				targetUrl,
 			);
 			return {
 				ok: true,

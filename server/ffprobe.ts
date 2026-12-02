@@ -22,17 +22,97 @@ const log = getLogger("infoextract/ffprobe");
 // Hard ffprobe cap. Duration/mime probing must never wedge a slow source
 // onto the room tick for long; a probe that fails fast degrades to no length.
 // Hex form of an IPv4-mapped address: ::ffff:7f00:1 is 127.0.0.1 without dots.
-const IPV4_MAPPED_HEX_PATTERN = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/;
 const IPV6_HOST_BRACKETS = /^\[|\]$/g;
+const IPV6_GROUP_PATTERN = /^[0-9a-f]{1,4}$/;
+const MAX_FFPROBE_OUTPUT_BYTES = 2 * 1024 * 1024;
+const MAX_FFPROBE_STDERR_BYTES = 64 * 1024;
 
 const FFPROBE_TIMEOUT_MS = 20000;
 /** Only redirect headers are needed here; keep the resolver's share of the probe budget short. */
 const MEDIA_RESOLVE_TIMEOUT_MS = 5000;
 
+const ffprobeMaxRedirectsCache = new Map<string, boolean>();
+
+function supportsFfprobeMaxRedirects(ffprobePath: string): boolean {
+	const cached = ffprobeMaxRedirectsCache.get(ffprobePath);
+	if (cached !== undefined) {
+		return cached;
+	}
+	let supported = false;
+	try {
+		const help = childProcess.execFileSync(
+			ffprobePath,
+			["-hide_banner", "-h", "protocol=http"],
+			{
+				encoding: "utf8",
+				timeout: 3000,
+				stdio: ["ignore", "pipe", "pipe"],
+			},
+		);
+		supported = help.includes("-max_redirects");
+	} catch {
+		supported = false;
+	}
+	ffprobeMaxRedirectsCache.set(ffprobePath, supported);
+	return supported;
+}
+
+function ipv4ToUint32(ip: string): number | null {
+	const parts = ip.split(".").map(Number);
+	if (parts.length !== 4 || parts.some(n => !Number.isInteger(n) || n < 0 || n > 255)) {
+		return null;
+	}
+	return (((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3]) >>> 0;
+}
+
+function uint32ToIpv4(value: number): string {
+	return `${(value >>> 24) & 0xff}.${(value >>> 16) & 0xff}.${(value >>> 8) & 0xff}.${value & 0xff}`;
+}
+
+function parseIpv6ToBigInt(address: string): bigint | null {
+	let normalized = address.toLowerCase().split("%")[0];
+	const lastColon = normalized.lastIndexOf(":");
+	if (lastColon !== -1 && normalized.slice(lastColon + 1).includes(".")) {
+		const v4 = ipv4ToUint32(normalized.slice(lastColon + 1));
+		if (v4 === null) {
+			return null;
+		}
+		const hi = ((v4 >>> 16) & 0xffff).toString(16);
+		const lo = (v4 & 0xffff).toString(16);
+		normalized = `${normalized.slice(0, lastColon + 1)}${hi}:${lo}`;
+	}
+	const halves = normalized.split("::");
+	if (halves.length > 2) {
+		return null;
+	}
+	const left = halves[0] ? halves[0].split(":") : [];
+	const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+	if (halves.length === 1 && left.length !== 8) {
+		return null;
+	}
+	if (halves.length === 2 && left.length + right.length >= 8) {
+		return null;
+	}
+	const missing = halves.length === 2 ? 8 - (left.length + right.length) : 0;
+	const groups = [...left, ...Array<string>(missing).fill("0"), ...right];
+	if (groups.length !== 8) {
+		return null;
+	}
+	let result = 0n;
+	for (const group of groups) {
+		if (!IPV6_GROUP_PATTERN.test(group)) {
+			return null;
+		}
+		result = (result << 16n) | BigInt(Number.parseInt(group, 16));
+	}
+	return result;
+}
+
 /** Reject private, loopback, link-local and other non-public targets for user supplied URLs. */
 export function isPrivateAddress(address: string): boolean {
-	if (net.isIPv4(address)) {
-		const [a, b, c] = address.split(".").map(Number);
+	const bare = address.trim().replace(IPV6_HOST_BRACKETS, "").split("%")[0];
+	if (net.isIPv4(bare)) {
+		const [a, b, c] = bare.split(".").map(Number);
 		return (
 			a === 0 ||
 			a === 10 ||
@@ -41,49 +121,52 @@ export function isPrivateAddress(address: string): boolean {
 			(a === 169 && b === 254) ||
 			(a === 172 && b >= 16 && b <= 31) ||
 			(a === 192 && b === 168) ||
-			// 192.0.0.0/24 (IETF protocol assignments) and 198.18.0.0/15 (benchmarks)
-			(a === 192 && b === 0 && c === 0) ||
+			// RFC 6890 special ranges: IETF protocol assignments, TEST-NET-1/2/3, 6to4 relay, benchmarks
+			(a === 192 && b === 0 && (c === 0 || c === 2)) ||
+			(a === 192 && b === 88 && c === 99) ||
 			(a === 198 && (b === 18 || b === 19)) ||
+			(a === 198 && b === 51 && c === 100) ||
+			(a === 203 && b === 0 && c === 113) ||
 			a >= 224
 		);
 	}
-	if (net.isIPv6(address)) {
-		const ip = address.toLowerCase();
-		if (ip.startsWith("::ffff:")) {
-			const mapped = ip.slice("::ffff:".length);
-			if (net.isIPv4(mapped)) {
-				return isPrivateAddress(mapped);
-			}
-			// Hex form like ::ffff:7f00:1 is 127.0.0.1 written without dots.
-			const hex = mapped.match(IPV4_MAPPED_HEX_PATTERN);
-			if (hex) {
-				const hi = parseInt(hex[1], 16);
-				const lo = parseInt(hex[2], 16);
-				return isPrivateAddress(
-					`${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`,
-				);
-			}
+	if (net.isIPv6(bare)) {
+		const value = parseIpv6ToBigInt(bare);
+		if (value === null) {
 			return true;
 		}
+		if (value === 0n || value === 1n) {
+			return true; // :: and ::1
+		}
+		const top96 = value >> 32n;
+		if (top96 === 0n) {
+			return true; // ::/96 deprecated IPv4-compatible
+		}
+		if (top96 === 0xffffn) {
+			return isPrivateAddress(uint32ToIpv4(Number(value & 0xffffffffn)));
+		}
+		if (top96 === 0x0064ff9b0000000000000000n) {
+			return isPrivateAddress(uint32ToIpv4(Number(value & 0xffffffffn))); // 64:ff9b::/96 NAT64
+		}
+		const top48 = value >> 80n;
+		if (top48 === 0x0064ff9b0001n) {
+			return true; // 64:ff9b:1::/48 local-use NAT64
+		}
+		const top64 = value >> 64n;
+		if (top64 === 0x0100000000000000n) {
+			return true; // 100::/64 discard
+		}
+		const top32 = value >> 96n;
+		if (top32 === 0x20010000n || top32 === 0x20010db8n) {
+			return true; // 2001::/32 Teredo, 2001:db8::/32 documentation
+		}
+		const top16 = Number(value >> 112n);
 		return (
-			ip === "::" ||
-			ip === "::1" ||
-			ip.startsWith("fc") ||
-			ip.startsWith("fd") ||
-			// Link-local (fe80::/10) and deprecated site-local (fec0::/10).
-			ip.startsWith("fe8") ||
-			ip.startsWith("fe9") ||
-			ip.startsWith("fea") ||
-			ip.startsWith("feb") ||
-			ip.startsWith("fec") ||
-			ip.startsWith("fed") ||
-			ip.startsWith("fee") ||
-			ip.startsWith("fef") ||
-			// Transition prefixes can embed a private IPv4 destination: NAT64
-			// (64:ff9b::/96, 64:ff9b:1::/48) and 6to4 (2002::/16).
-			ip.startsWith("64:ff9b:") ||
-			ip.startsWith("2002:") ||
-			ip.startsWith("ff")
+			top16 === 0x2002 || // 2002::/16 6to4
+			(top16 & 0xfe00) === 0xfc00 || // fc00::/7 ULA
+			(top16 & 0xffc0) === 0xfe80 || // fe80::/10 link-local
+			(top16 & 0xffc0) === 0xfec0 || // fec0::/10 deprecated site-local
+			(top16 & 0xff00) === 0xff00 // ff00::/8 multicast
 		);
 	}
 	return true;
@@ -148,7 +231,7 @@ interface MediaDownloadOptions {
  * consumers that fetch it themselves (ffprobe). A HEAD/GET probe is used because some hosts
  * only redirect GET requests; the body is destroyed as soon as the headers arrive.
  */
-async function resolvePublicMediaUrl(uri: string): Promise<string> {
+export async function resolvePublicMediaUrl(uri: string): Promise<string> {
 	let current = uri;
 	const signal = AbortSignal.timeout(MEDIA_RESOLVE_TIMEOUT_MS);
 	for (let hop = 0; ; hop++) {
@@ -341,12 +424,27 @@ function streamDataIntoFfprobe(
 			source.pause();
 			log.debug(`ffprobe stdin error: ${String(error)}`);
 		});
+		let stdoutBytes = 0;
+		let stderrBytes = 0;
 		child.stdout.on("data", data => {
+			stdoutBytes += Buffer.byteLength(data);
+			if (stdoutBytes > MAX_FFPROBE_OUTPUT_BYTES) {
+				try {
+					child.kill("SIGKILL");
+				} catch {
+					// best effort
+				}
+				finish(new FfprobeError("ffprobe stdout exceeded size limit"));
+				return;
+			}
 			log.debug(`ffprobe output: ${data}`);
 			resultJson += data;
 		});
 		child.stderr.on("data", data => {
-			stderr += data;
+			stderrBytes += Buffer.byteLength(data);
+			if (stderrBytes <= MAX_FFPROBE_STDERR_BYTES) {
+				stderr += data;
+			}
 		});
 		child.on("close", (code, signal) => {
 			finish(
@@ -511,6 +609,7 @@ export class RunFfprobe extends FfprobeStrategy {
 			"http,https,tcp,tls",
 			"-rw_timeout",
 			"12000000",
+			...(supportsFfprobeMaxRedirects(this.ffprobePath) ? ["-max_redirects", "0"] : []),
 			// Cap the analysis work: extracting duration/mime needs the container index,
 			// not a full decode pass. This turns multi-second probes on slow sources into
 			// a couple of Range reads when the index is reachable early.
@@ -532,6 +631,9 @@ export class RunFfprobe extends FfprobeStrategy {
 		registerFfprobeChild(child);
 		let out = "";
 		let err = "";
+		let outBytes = 0;
+		let errBytes = 0;
+		let overflowed = false;
 
 		let timedOut = false;
 
@@ -544,8 +646,25 @@ export class RunFfprobe extends FfprobeStrategy {
 				log.debug(`ffprobe hard-kill error: ${String(e)}`);
 			}
 		}, FFPROBE_TIMEOUT_MS);
-		child.stdout.on("data", d => (out += d));
-		child.stderr.on("data", d => (err += d));
+		child.stdout.on("data", d => {
+			outBytes += Buffer.byteLength(d);
+			if (outBytes > MAX_FFPROBE_OUTPUT_BYTES) {
+				overflowed = true;
+				try {
+					child.kill("SIGKILL");
+				} catch {
+					// best effort
+				}
+				return;
+			}
+			out += d;
+		});
+		child.stderr.on("data", d => {
+			errBytes += Buffer.byteLength(d);
+			if (errBytes <= MAX_FFPROBE_STDERR_BYTES) {
+				err += d;
+			}
+		});
 		await new Promise<void>((resolve, reject) => {
 			child.on("error", err => {
 				if (hardKiller) {
@@ -562,6 +681,9 @@ export class RunFfprobe extends FfprobeStrategy {
 				}
 				if (timedOut) {
 					return reject(new FfprobeTimeoutError());
+				}
+				if (overflowed) {
+					return reject(new FfprobeError("ffprobe stdout exceeded size limit"));
 				}
 				if (code === 0) {
 					return resolve();
@@ -589,6 +711,8 @@ export class OnDiskPreviewFfprobe extends FfprobeStrategy {
 			const httpAgent = new http.Agent({ keepAlive: false });
 			const httpsAgent = new https.Agent({ keepAlive: false });
 			const controller = new AbortController();
+			const downloadDeadline = setTimeout(() => controller.abort(), FFPROBE_TIMEOUT_MS);
+			downloadDeadline.unref();
 			let handle: fs.FileHandle | undefined;
 			try {
 				handle = await fs.open(tmpfile, "w");
@@ -620,6 +744,7 @@ export class OnDiskPreviewFfprobe extends FfprobeStrategy {
 					handle.createWriteStream(),
 				);
 			} finally {
+				clearTimeout(downloadDeadline);
 				controller.abort();
 				httpAgent.destroy();
 				httpsAgent.destroy();
@@ -643,6 +768,9 @@ export class OnDiskPreviewFfprobe extends FfprobeStrategy {
 			registerFfprobeChild(child);
 			let out = "";
 			let err = "";
+			let outBytes = 0;
+			let errBytes = 0;
+			let overflowed = false;
 
 			let timedOut = false;
 
@@ -657,8 +785,25 @@ export class OnDiskPreviewFfprobe extends FfprobeStrategy {
 					log.debug(`ffprobe hard-kill error: ${String(e)}`);
 				}
 			}, FFPROBE_TIMEOUT_MS);
-			child.stdout.on("data", d => (out += d));
-			child.stderr.on("data", d => (err += d));
+			child.stdout.on("data", d => {
+				outBytes += Buffer.byteLength(d);
+				if (outBytes > MAX_FFPROBE_OUTPUT_BYTES) {
+					overflowed = true;
+					try {
+						child.kill("SIGKILL");
+					} catch {
+						// best effort
+					}
+					return;
+				}
+				out += d;
+			});
+			child.stderr.on("data", d => {
+				errBytes += Buffer.byteLength(d);
+				if (errBytes <= MAX_FFPROBE_STDERR_BYTES) {
+					err += d;
+				}
+			});
 			await new Promise<void>((resolve, reject) => {
 				child.on("error", err => {
 					if (hardKiller) {
@@ -675,6 +820,9 @@ export class OnDiskPreviewFfprobe extends FfprobeStrategy {
 					}
 					if (timedOut) {
 						return reject(new FfprobeTimeoutError());
+					}
+					if (overflowed) {
+						return reject(new FfprobeError("ffprobe stdout exceeded size limit"));
 					}
 					if (code === 0) {
 						return resolve();

@@ -144,21 +144,26 @@ const counterDroppedFrames = new Counter({
 });
 
 const lastReportAt = new Map<string, number>();
+const MAX_TRACKED_REPORTERS = 1024;
 
 /**
  * One report per client per interval. Reports are cumulative counters, so a burst adds
- * nothing; the map is pruned once it grows past the size one process should track.
+ * nothing; the map is pruned and bounded so rotated IPs cannot trigger O(N^2) scans.
  */
 export function isRateLimited(key: string, now: number) {
 	const last = lastReportAt.get(key) ?? 0;
 	if (now - last < REPORT_INTERVAL_MS) {
 		return true;
 	}
+	// Refresh insertion order so the oldest entries stay at the front for O(1) eviction.
+	lastReportAt.delete(key);
 	lastReportAt.set(key, now);
-	if (lastReportAt.size > 1024) {
+	if (lastReportAt.size > MAX_TRACKED_REPORTERS) {
 		for (const [address, at] of lastReportAt) {
-			if (now - at > 60_000) {
+			if (now - at > 60_000 || lastReportAt.size > MAX_TRACKED_REPORTERS) {
 				lastReportAt.delete(address);
+			} else {
+				break;
 			}
 		}
 	}

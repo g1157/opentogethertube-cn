@@ -187,10 +187,14 @@ export default class DirectVideoAdapter extends ServiceAdapter {
 		let cors: boolean | undefined;
 		let mediaAccess: MediaAccess | undefined;
 		const appOrigin = appOriginFromHostname(conf.get("hostname"));
+		// Reject private/non-public destinations before entering the fallback catch below so
+		// extension-matched URLs (e.g. http://127.0.0.1/a.mp4) can never slip into the queue.
+		await assertPublicMediaUrl(link);
+		const accessPromise = probeMediaAccess(link, appOrigin);
 		try {
 			const [info, access] = await Promise.all([
 				probeMediaInfo(this.ffprobe, link),
-				probeMediaAccess(link, appOrigin),
+				accessPromise,
 			]);
 			fileInfo = info;
 			cors = access.cors;
@@ -204,7 +208,7 @@ export default class DirectVideoAdapter extends ServiceAdapter {
 			// with unknown length instead of failing the whole add. The player streams
 			// the file directly, so playback does not depend on the probe result.
 			log.warn(`ffprobe failed for ${link}, queueing with unknown metadata: ${String(e)}`);
-			const access = await probeMediaAccess(link, appOrigin);
+			const access = await accessPromise;
 			cors = access.cors;
 			mediaAccess = access.mediaAccess;
 		}

@@ -1,11 +1,32 @@
 import WebSocket from "ws";
 import { getLogger } from "./logger.js";
 import { conf } from "./ott-config.js";
-import type { Server } from "node:http";
+import type { IncomingMessage, Server } from "node:http";
 import type { Socket } from "node:net";
 
 const log = getLogger("websockets");
 export const wss = new WebSocket.Server({ noServer: true, maxPayload: 256 * 1024 });
+const MAX_WS_CONNECTIONS_PER_IP = 32;
+const activeConnectionsByIp = new Map<string, number>();
+
+function clientIpFromUpgrade(req: IncomingMessage): string {
+	const trustProxy = conf.get("trust_proxy");
+	if (trustProxy > 0) {
+		const raw = req.headers["x-forwarded-for"];
+		const forwarded = Array.isArray(raw) ? raw.join(",") : raw;
+		if (forwarded) {
+			const hops = forwarded
+				.split(",")
+				.map(s => s.trim())
+				.filter(Boolean);
+			if (hops.length > 0) {
+				const idx = Math.max(0, hops.length - trustProxy);
+				return hops[idx];
+			}
+		}
+	}
+	return req.socket?.remoteAddress || "unknown";
+}
 
 function allowedOriginsForHost(host: string | undefined): Set<string> {
 	const allowed = new Set<string>();
@@ -82,7 +103,30 @@ export function setup(httpServer: Server) {
 			socket.destroy();
 			return;
 		}
+		const clientIp = clientIpFromUpgrade(req);
+		const currentCount = activeConnectionsByIp.get(clientIp) ?? 0;
+		if (conf.get("env") !== "test" && currentCount >= MAX_WS_CONNECTIONS_PER_IP) {
+			log.warn(`Rejecting websocket upgrade: IP ${clientIp} reached ${currentCount} sockets`);
+			socket.write("HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n");
+			socket.destroy();
+			return;
+		}
+		activeConnectionsByIp.set(clientIp, currentCount + 1);
+		let released = false;
+		const releaseConnection = () => {
+			if (released) {
+				return;
+			}
+			released = true;
+			const next = (activeConnectionsByIp.get(clientIp) ?? 1) - 1;
+			if (next <= 0) {
+				activeConnectionsByIp.delete(clientIp);
+			} else {
+				activeConnectionsByIp.set(clientIp, next);
+			}
+		};
 		wss.handleUpgrade(req, socket as Socket, head, ws => {
+			ws.once("close", releaseConnection);
 			wss.emit("connection", ws, req);
 		});
 	});

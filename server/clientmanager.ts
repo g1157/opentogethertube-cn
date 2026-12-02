@@ -711,6 +711,14 @@ async function onClientMessage(client: Client, msg: ClientMessage) {
 						max: MAX_CHAT_MESSAGE_LENGTH,
 					});
 				}
+			} else if (msg.request.type === RoomRequestType.AddRequest) {
+				const videos = (msg.request as { videos?: unknown }).videos;
+				if (Array.isArray(videos) && videos.length > 50) {
+					throw new BadApiArgumentException(
+						"videos",
+						"WebSocket batch add is limited to 50 items per request",
+					);
+				}
 			}
 			await makeRoomRequest(client, msg.request);
 		} else if (msg.action === "voice") {
@@ -1036,7 +1044,7 @@ function getClientByToken(token: AuthToken, roomName: string): Client {
 		if (!client.token) {
 			continue;
 		}
-		if (client.token === token && client.room === roomName) {
+		if (client.token === token && client.room.toLowerCase() === roomName.toLowerCase()) {
 			return client;
 		}
 	}
@@ -1053,7 +1061,17 @@ function getClient(id: ClientId): Client | undefined {
 }
 
 function getClientsInRoom(roomName: string): Client[] {
-	return roomJoins.get(roomName) ?? [];
+	const direct = roomJoins.get(roomName);
+	if (direct) {
+		return direct;
+	}
+	const lower = roomName.toLowerCase();
+	for (const [key, clients] of roomJoins) {
+		if (key.toLowerCase() === lower) {
+			return clients;
+		}
+	}
+	return [];
 }
 
 /**

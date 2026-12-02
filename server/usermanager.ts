@@ -40,6 +40,7 @@ import {
 import { ZodError } from "zod";
 import { fromZodError } from "zod-validation-error";
 import { asyncHandler } from "./util/async-handler.js";
+import { withPasswordHashSlot } from "./room-password.js";
 
 const log = getLogger("usermanager");
 export const router = express.Router();
@@ -48,6 +49,7 @@ const PASSWORD_HAS_UPPERCASE_REGEX = /^(?=.*[A-Z])/;
 const PASSWORD_HAS_NUMBER_REGEX = /^(?=.*[0-9])/;
 const PASSWORD_HAS_SYMBOL_REGEX = /^(?=.*[!@#$%^&*])/;
 const PASSWORD_MIN_LENGTH_REGEX = /^(?=.{8,})/;
+const ARGON2_HASH_PREFIX_REGEX = /^\$argon2(id|i|d)?\$/;
 const TRAILING_NULL_BYTES_REGEX = /\0+$/;
 
 export type UserManagerEvents = "userModified" | "login" | "logout";
@@ -132,7 +134,10 @@ router.post(
 	"/",
 	nocache(),
 	asyncHandler(async (req, res) => {
-		if (!req.body.username) {
+		if (!(await consumeRateLimitPoints(res, req.ip, 5))) {
+			return;
+		}
+		if (typeof req.body?.username !== "string" || req.body.username.length === 0) {
 			res.status(400).json({
 				success: false,
 				error: {
@@ -565,7 +570,9 @@ async function authCallback(emailOrUser: string, password: string, done) {
 			done(null, user);
 		} else {
 			if (
-				user.hash.toString().replace(TRAILING_NULL_BYTES_REGEX, "").indexOf("$argon2$") > -1
+				ARGON2_HASH_PREFIX_REGEX.test(
+					user.hash.toString().replace(TRAILING_NULL_BYTES_REGEX, ""),
+				)
 			) {
 				log.debug(`User ${user.username} (${user.id}): Hash is invalid`);
 				done(new Error("Email or password is incorrect."), false);
@@ -592,13 +599,18 @@ async function verifyUserPassword(user: User, password: string): Promise<boolean
 	// argon2.verify expects a completely valid base64-encoded hash string.
 	// Since our stored hashes are binary data that may contain trailing null bytes added
 	// by "Buffer", we must trim them before verification.
+	const salt = user.salt;
 	const hash = user.hash.toString().replace(TRAILING_NULL_BYTES_REGEX, "");
-	const result = await argon2.verify(hash, Buffer.concat([user.salt, Buffer.from(password)]));
+	const result = await withPasswordHashSlot(() =>
+		argon2.verify(hash, Buffer.concat([salt, Buffer.from(password)])),
+	);
 
 	if (result && argon2.needsRehash(hash)) {
 		log.debug(`User ${user.username} (${user.id}): Hash is valid, needs rehash`);
 		user.hash = Buffer.from(
-			await argon2.hash(Buffer.concat([user.salt, Buffer.from(password)])),
+			await withPasswordHashSlot(() =>
+				argon2.hash(Buffer.concat([salt, Buffer.from(password)])),
+			),
 		);
 		await user.save();
 	} else if (result) {
@@ -708,8 +720,11 @@ async function registerUser({ email, username, password }): Promise<User> {
 	if (!conf.get("users.enable_registration")) {
 		throw new FeatureDisabledException("Disabled by administrator.");
 	}
-	if (!isPasswordValid(password)) {
+	if (typeof password !== "string" || !isPasswordValid(password)) {
 		throw new BadPasswordError();
+	}
+	if (typeof username !== "string") {
+		throw new LengthOutOfRangeException("Username length", { max: USERNAME_LENGTH_MAX });
 	}
 	if (username.length > USERNAME_LENGTH_MAX) {
 		throw new LengthOutOfRangeException("Username length", { max: USERNAME_LENGTH_MAX });
@@ -719,7 +734,9 @@ async function registerUser({ email, username, password }): Promise<User> {
 	}
 
 	const salt = crypto.randomBytes(128);
-	const hash = Buffer.from(await argon2.hash(Buffer.concat([salt, Buffer.from(password)])));
+	const hash = Buffer.from(
+		await withPasswordHashSlot(() => argon2.hash(Buffer.concat([salt, Buffer.from(password)]))),
+	);
 
 	// HACK: the unique constraint on the model is fucking broken
 	if (await isUsernameTaken(username)) {
@@ -879,17 +896,18 @@ function onUserModified(token: AuthToken) {
 }
 
 async function isUsernameTaken(username: string): Promise<boolean> {
-	// FIXME: remove when https://github.com/sequelize/sequelize/issues/12415 is fixed
-	return await UserModel.findOne({ where: { username } })
-		.then(room => (room ? true : false))
-		.catch(() => false);
+	const existing = await UserModel.findOne({
+		where: Sequelize.where(
+			Sequelize.fn("lower", Sequelize.col("username")),
+			username.toLowerCase(),
+		),
+	});
+	return existing !== null;
 }
 
 async function isEmailTaken(email: string): Promise<boolean> {
-	// FIXME: remove when https://github.com/sequelize/sequelize/issues/12415 is fixed
-	return await UserModel.findOne({ where: { email } })
-		.then(room => (room ? true : false))
-		.catch(() => false);
+	const existing = await UserModel.findOne({ where: { email } });
+	return existing !== null;
 }
 
 function isEmailRequest(request: OttApiRequestAccountRecoveryStart): request is { email: string } {
@@ -1042,7 +1060,11 @@ async function changeUserPassword(
 		throw new BadPasswordError();
 	}
 	const newSalt = crypto.randomBytes(128);
-	const hash = Buffer.from(await argon2.hash(Buffer.concat([newSalt, Buffer.from(newPassword)])));
+	const hash = Buffer.from(
+		await withPasswordHashSlot(() =>
+			argon2.hash(Buffer.concat([newSalt, Buffer.from(newPassword)])),
+		),
+	);
 	user.hash = hash;
 	user.salt = newSalt;
 	await user.save();

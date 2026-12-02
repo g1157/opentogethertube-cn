@@ -230,9 +230,13 @@ describe("client room request authorization boundary", () => {
 		expect(room.danmakuSource).toMatchObject({ label: "probe" });
 
 		// Only the owner may change role grants; the wire-format conversion is what is
-		// being tested here, so act as the room owner.
+		// being tested here, so act as the room owner with a matching logged-in session.
 		guest.user_id = owner.id;
 		guest.user = owner as unknown as User;
+		vi.spyOn(tokens, "getSessionInfo").mockResolvedValue({
+			isLoggedIn: true,
+			user_id: owner.id,
+		});
 		const chatOnly = permissions.parseIntoGrantMask(["chat"]);
 		await request({
 			type: RoomRequestType.ApplySettingsRequest,

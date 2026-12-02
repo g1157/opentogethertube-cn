@@ -63,7 +63,8 @@ export default class GoogleDriveAdapter extends ServiceAdapter {
 
 	canHandleURL(link: string): boolean {
 		const url = new URL(link);
-		return url.host.endsWith("drive.google.com");
+		const host = url.hostname.toLowerCase();
+		return host === "drive.google.com" || host.endsWith(".drive.google.com");
 	}
 
 	isCollectionURL(link: string): boolean {
@@ -130,6 +131,9 @@ export default class GoogleDriveAdapter extends ServiceAdapter {
 	}
 
 	async fetchFolderVideos(folderId: string): Promise<Video[]> {
+		if (!GOOGLE_DRIVE_VIDEO_ID_REGEX.exec(folderId)) {
+			throw new InvalidVideoIdException(this.serviceId, folderId);
+		}
 		try {
 			const result: AxiosResponse<GoogleDriveListResponse> = await this.api.get("/files", {
 				params: {

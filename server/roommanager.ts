@@ -202,6 +202,25 @@ export async function createRoom(
 	await withRoomOperation(options.name, () => createRoomUnlocked(options));
 }
 
+function roomRedisKey(name: string): string {
+	return `room:${name.toLowerCase()}`;
+}
+
+function roomSyncRedisKey(name: string): string {
+	return `room-sync:${name.toLowerCase()}`;
+}
+
+async function deleteRoomRedisKeys(name: string): Promise<void> {
+	const keys = new Set([roomRedisKey(name), roomSyncRedisKey(name)]);
+	if (name !== name.toLowerCase()) {
+		keys.add(`room:${name}`);
+		keys.add(`room-sync:${name}`);
+	}
+	for (const key of keys) {
+		await redisClient.del(key);
+	}
+}
+
 async function createRoomUnlocked(
 	options: Partial<RoomOptions> & { name: string; password?: string },
 ): Promise<void> {
@@ -211,7 +230,11 @@ async function createRoomUnlocked(
 			throw new RoomNameTakenException(options.name);
 		}
 	}
-	if (await redisClient.exists(`room:${options.name}`)) {
+	if (
+		(await redisClient.exists(roomRedisKey(options.name))) ||
+		(options.name !== options.name.toLowerCase() &&
+			(await redisClient.exists(`room:${options.name}`)))
+	) {
 		log.warn("can't create room, already in redis");
 		throw new RoomNameTakenException(options.name);
 	}
@@ -221,8 +244,15 @@ async function createRoomUnlocked(
 	}
 	const room = new Room(options);
 	if (!room.isTemporary) {
-		const saved = await storage.saveRoom(room);
+		let saved = false;
+		try {
+			saved = await storage.saveRoom(room);
+		} catch (error) {
+			room.cancelPendingPersistence();
+			throw error;
+		}
 		if (!saved) {
+			room.cancelPendingPersistence();
 			// A permanent room without a database row would retry its checkpoint
 			// forever; fail the create instead of admitting a doomed room.
 			throw new Error(`Failed to save room ${options.name} to storage`);
@@ -250,10 +280,11 @@ async function rollbackRoomCreation(room: Room): Promise<void> {
 		await room.onBeforeUnload();
 	} catch (error) {
 		log.warn(`Failed to settle a rejected room ${room.name}: ${String(error)}`);
+	} finally {
+		room.cancelPendingPersistence();
 	}
 	try {
-		await redisClient.del(`room:${room.name}`);
-		await redisClient.del(`room-sync:${room.name}`);
+		await deleteRoomRedisKeys(room.name);
 		if (room.isTemporary) {
 			await redisClient.del(temporaryPasswordKey(room.name));
 		}
@@ -302,7 +333,15 @@ async function getRoomUnlocked(
 	}
 
 	let fixedState: ReturnType<typeof redisStateToState> | null = null;
-	const redisState = await redisClient.get(`room:${roomName}`);
+	let redisKey = roomRedisKey(roomName);
+	let redisState = await redisClient.get(redisKey);
+	if (!redisState && roomName !== roomName.toLowerCase()) {
+		const legacyKey = `room:${roomName}`;
+		redisState = await redisClient.get(legacyKey);
+		if (redisState) {
+			redisKey = legacyKey;
+		}
+	}
 	if (redisState) {
 		log.debug("found room in redis");
 		try {
@@ -314,7 +353,7 @@ async function getRoomUnlocked(
 		} catch (e) {
 			// A corrupt snapshot must not wedge every load; drop it and fall back to the DB.
 			log.error(`Failed to parse redis state for room ${roomName}, discarding it: ${e}`);
-			await redisClient.del(`room:${roomName}`);
+			await redisClient.del(redisKey);
 		}
 	}
 	if (fixedState) {
@@ -392,8 +431,7 @@ async function unloadRoomUnlocked(
 	}
 	rooms.splice(idx, 1);
 	if (!opts.preserveRedis) {
-		await redisClient.del(`room:${room.name}`);
-		await redisClient.del(`room-sync:${room.name}`);
+		await deleteRoomRedisKeys(room.name);
 		if (room.isTemporary) {
 			await redisClient.del(temporaryPasswordKey(room.name));
 		}

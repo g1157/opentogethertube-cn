@@ -122,7 +122,8 @@ router.get("/list", async (req, res, next) => {
 					(room.visibility === Visibility.Public || isAuthorized) &&
 					room.users.length > 0,
 			).length;
-			const needed = Math.max(0, offset + limit - activeCount);
+			const cappedOffset = Math.min(offset, 10_000);
+			const needed = Math.max(0, cappedOffset + limit - activeCount);
 			let savedOffset = 0;
 			while (rooms.length < needed) {
 				const batchLimit = Math.min(ROOM_LIST_MAX_LIMIT, needed - rooms.length);
@@ -376,6 +377,9 @@ const deleteRoom: RequestHandler<
 	unknown,
 	{ permanent?: string }
 > = async (req, res) => {
+	if (!(await consumeRateLimitPoints(res, req.ip, 5))) {
+		return;
+	}
 	// If permanent=true, allow the room owner to permanently delete their own room (DB + unload)
 	const permanent = req.query.permanent === "true";
 
@@ -419,10 +423,11 @@ const deleteRoom: RequestHandler<
 			return;
 		}
 
-		// Unload and delete from storage
-		await roommanager.unloadRoom(req.params.name, UnloadReason.Admin);
+		// Unload and delete from storage using canonical room name
+		const canonicalName = room.name;
+		await roommanager.unloadRoom(canonicalName, UnloadReason.Admin);
 		try {
-			await storage.deleteRoom(req.params.name);
+			await storage.deleteRoom(canonicalName);
 		} catch (err) {
 			if (err instanceof Error) {
 				log.error(`Failed to delete room from storage: ${err.message} ${err.stack}`);
@@ -466,6 +471,9 @@ const deleteRoom: RequestHandler<
 };
 
 const undoEvent: RequestHandler<{ name: string }> = async (req, res) => {
+	if (!(await consumeRateLimitPoints(res, req.ip, 2))) {
+		return;
+	}
 	if (!req.token) {
 		throw new OttException("Missing token");
 	}
@@ -490,6 +498,9 @@ const undoEvent: RequestHandler<{ name: string }> = async (req, res) => {
 };
 
 const addVote: RequestHandler<{ name: string }, unknown, OttApiRequestVote> = async (req, res) => {
+	if (!(await consumeRateLimitPoints(res, req.ip, 1))) {
+		return;
+	}
 	const body = OttApiRequestVoteSchema.parse(req.body);
 
 	if (!req.token) {
@@ -511,6 +522,9 @@ const removeVote: RequestHandler<{ name: string }, unknown, OttApiRequestVote> =
 	req,
 	res,
 ) => {
+	if (!(await consumeRateLimitPoints(res, req.ip, 1))) {
+		return;
+	}
 	const body = OttApiRequestVoteSchema.parse(req.body);
 
 	if (!req.token) {
@@ -824,6 +838,9 @@ async function getRoomChecked(req: express.Request<{ name: string }>): Promise<R
 }
 
 const setRoomPasswordHandler: RequestHandler<{ name: string }> = async (req, res) => {
+	if (!(await consumeRateLimitPoints(res, req.ip, 10))) {
+		return;
+	}
 	const body = RoomPasswordSetSchema.parse(req.body);
 	const room = (await roommanager.getRoom(req.params.name)).unwrap();
 	if (!req.user || !room.owner || room.owner.id !== req.user.id) {
@@ -853,7 +870,9 @@ const verifyRoomPasswordHandler: RequestHandler<{ name: string }> = async (req, 
 		throw new InvalidRoomPassword();
 	}
 	await clearRoomPasswordFailures(room.name, req.ip);
-	await grantRoomAccess(room, req.token!);
+	if (req.token) {
+		await grantRoomAccess(room, req.token);
+	}
 	res.json({ success: true });
 };
 

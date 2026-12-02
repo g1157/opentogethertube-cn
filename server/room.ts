@@ -1233,7 +1233,10 @@ export class Room implements RoomState {
 			this._keepAlivePing.add(conf.get("room.unload_after") * 0.9, "second").isBefore(dayjs())
 		) {
 			this._keepAlivePing = dayjs();
-			await redisClient.expire(`room:${this.name}`, conf.get("room.expire_after"));
+			await redisClient.expire(
+				`room:${this.name.toLowerCase()}`,
+				conf.get("room.expire_after"),
+			);
 		}
 
 		// Sort queue according to queue mode. A tick with no vote or queue change would
@@ -1356,7 +1359,7 @@ export class Room implements RoomState {
 
 	private async saveStateToRedis(): Promise<void> {
 		this.log.debug("saving full state in redis");
-		await redisClient.set(`room:${this.name}`, this.serializeState(), {
+		await redisClient.set(`room:${this.name.toLowerCase()}`, this.serializeState(), {
 			EX: conf.get("room.expire_after"),
 		});
 	}
@@ -1460,15 +1463,17 @@ export class Room implements RoomState {
 			if (isAnyDirtyStorable) {
 				await this.saveStateToRedisDebounced();
 			}
-			if (!_.isEmpty(msg)) {
-				this.log.debug("sending sync message");
-				await this.publish(msg);
-			}
+			// Persist durable permanent-room state before broadcasting so a transient Postgres
+			// outage does not repeatedly broadcast `seekId` to clients while retrying the write.
 			if (!this.isTemporary && !_.isEmpty(settings)) {
 				const persisted = await storage.updateRoom({ name: this.name, ...settings });
 				if (!persisted) {
 					throw new Error("Failed to persist permanent room state");
 				}
+			}
+			if (!_.isEmpty(msg)) {
+				this.log.debug("sending sync message");
+				await this.publish(msg);
 			}
 		} catch (error) {
 			for (const prop of dirty) {
@@ -1476,6 +1481,11 @@ export class Room implements RoomState {
 			}
 			throw error;
 		}
+	}
+
+	public cancelPendingPersistence(): void {
+		this.throttledSync.cancel();
+		this.saveStateToRedisDebounced.cancel();
 	}
 
 	public async syncUser(info: RoomUserInfo): Promise<void> {
@@ -1505,8 +1515,12 @@ export class Room implements RoomState {
 			this.markDirty("currentSource");
 		}
 		this.throttledSync.cancel();
-		await this.sync();
-		await this.saveStateToRedisDebounced.flush();
+		try {
+			await this.sync();
+			await this.saveStateToRedisDebounced.flush();
+		} finally {
+			this.cancelPendingPersistence();
+		}
 	}
 
 	/**
@@ -1594,7 +1608,13 @@ export class Room implements RoomState {
 		}
 		if (authorization.clientId) {
 			const user = this.getUser(authorization.clientId);
-			if (user && user.token === authorization.token) {
+			const sessionMatchesMember =
+				user !== undefined &&
+				user.token === authorization.token &&
+				(session.isLoggedIn
+					? user.user_id === session.user_id
+					: user.user_id === undefined);
+			if (user && sessionMatchesMember) {
 				return {
 					username: user.username,
 					role: this.getRole(user),
@@ -2236,7 +2256,16 @@ export class Room implements RoomState {
 	private async resolveAddedVideos(videos: VideoAdd[]): Promise<Video[]> {
 		const supplied = videos.map(video => videoFromClientMetadata(video));
 		if (supplied.every(video => video === undefined)) {
-			return InfoExtract.getManyVideoInfo(videos);
+			// Strip arbitrary client-supplied fields before bulk extraction so WS/REST
+			// callers cannot inject unvalidated metadata into non-cache-safe services.
+			const sanitized = videos.map(video => ({
+				service: video.service,
+				id: video.id,
+				...(typeof video.subtitleUrl === "string"
+					? { subtitleUrl: video.subtitleUrl }
+					: {}),
+			}));
+			return InfoExtract.getManyVideoInfo(sanitized);
 		}
 		return Promise.all(
 			videos.map(async (request, index) => {
@@ -2312,6 +2341,10 @@ export class Room implements RoomState {
 				await this.assertUsableSubtitleUrl(request.video.subtitleUrl);
 				video.subtitleUrl = request.video.subtitleUrl;
 			}
+			// Re-check after async resolution to prevent concurrent duplicate inserts.
+			if (this.isVideoInQueue(video)) {
+				throw new VideoAlreadyQueuedException();
+			}
 			await this.queue.enqueue(video);
 			// Do not log the id: client-supplied playback URLs may contain access tokens.
 			this.log.info(`Video added: ${video.service} (${video.id.length} chars)`);
@@ -2320,7 +2353,7 @@ export class Room implements RoomState {
 			counterMediaQueued.labels({ service: video.service }).inc();
 		} else if (request.videos) {
 			const videos = await this.resolveAddedVideos(request.videos);
-
+			const seen = new Set<string>();
 			for (let i = 0; i < videos.length; i++) {
 				const video = videos[i];
 				if (video === undefined) {
@@ -2332,18 +2365,23 @@ export class Room implements RoomState {
 				if (video.subtitleUrl) {
 					await this.assertUsableSubtitleUrl(video.subtitleUrl);
 				}
-				if (this.isVideoInQueue(video)) {
+				const key = `${video.service}:${video.id}`;
+				if (seen.has(key) || this.isVideoInQueue(video)) {
 					videos.splice(i--, 1);
+				} else {
+					seen.add(key);
 				}
 			}
-			if (videos.length === 0) {
+			// Final duplicate check right before enqueue after all subtitle awaits settle.
+			const uniqueVideos = videos.filter(video => !this.isVideoInQueue(video));
+			if (uniqueVideos.length === 0) {
 				throw new VideoAlreadyQueuedException();
 			}
 
-			await this.queue.enqueue(...videos);
-			this.log.info(`added ${videos.length} videos`);
-			await this.publishRoomEvent(request, context, { videos });
-			for (const vid of videos) {
+			await this.queue.enqueue(...uniqueVideos);
+			this.log.info(`added ${uniqueVideos.length} videos`);
+			await this.publishRoomEvent(request, context, { videos: uniqueVideos });
+			for (const vid of uniqueVideos) {
 				counterMediaQueued.labels({ service: vid.service }).inc();
 			}
 		} else {
@@ -2391,7 +2429,7 @@ export class Room implements RoomState {
 		}
 		// remove the item from the queue
 		const [matchIdx, removed] = await this.queue.evict(request.video);
-		this.log.info(`Video removed: ${JSON.stringify(removed)}`);
+		this.log.info(`Video removed: ${removed.service} (${removed.id.length} chars)`);
 		this.votes.delete(request.video.service + request.video.id);
 		this.markDirty("voteCounts");
 		await this.publishRoomEvent(request, context, { video: removed, queueIdx: matchIdx });
@@ -2753,26 +2791,29 @@ export class Room implements RoomState {
 				break;
 			case RoomRequestType.AddRequest: {
 				this.grants.check(context.role, "manage-queue.remove");
-				// A batch add records `additional.videos` and has no `request.video`, so the
-				// old single-video check fell through to clearing `currentSource` — undoing a
-				// batch deleted whatever was playing and kept every video it added.
 				const added =
 					event.additional.videos ?? (event.request.video ? [event.request.video] : []);
-				const undoable = added.filter(video => this.isVideoInQueue(video));
-				if (undoable.length > 0) {
-					for (const video of undoable) {
+				const queuedToRemove = added.filter(video => this.queue.contains(video));
+				const matchesCurrent =
+					this.currentSource !== null &&
+					added.some(
+						video =>
+							video.service === this.currentSource?.service &&
+							video.id === this.currentSource?.id,
+					);
+				if (queuedToRemove.length > 0) {
+					for (const video of queuedToRemove) {
 						const removeReq: RemoveRequest = {
 							type: RoomRequestType.RemoveRequest,
 							video,
 						};
 						await this.processRequest(removeReq, context);
 					}
-					break;
 				}
-				// Nothing of the add is still in the queue: only then does the room fall back
-				// to dropping the item that is playing.
-				this.grants.check(context.role, "playback.skip");
-				this.currentSource = null;
+				if (matchesCurrent) {
+					this.grants.check(context.role, "playback.skip");
+					this.currentSource = null;
+				}
 				break;
 			}
 			case RoomRequestType.RemoveRequest:
@@ -2802,7 +2843,7 @@ export class Room implements RoomState {
 	private findRecentEvent(echo: ServerMessageEvent): ServerMessageEvent | undefined {
 		const fields = (event: ServerMessageEvent) => ({
 			type: event.request.type,
-			additional: _.pick(event.additional, ["video", "prevPosition", "queueIdx"]),
+			additional: _.pick(event.additional, ["video", "videos", "prevPosition", "queueIdx"]),
 			video: (event.request as { video?: unknown }).video,
 		});
 		const wanted = fields(echo);
@@ -2897,6 +2938,11 @@ export class Room implements RoomState {
 		if (targetCurrentRole === Role.UnregisteredUser || targetCurrentRole === Role.Owner) {
 			throw new ImpossiblePromotionException();
 		}
+		if (request.role === targetCurrentRole) {
+			// A no-op role assignment has no permission branch above; reject it so guests
+			// cannot trigger DB writes or user-update broadcasts.
+			throw new ImpossiblePromotionException();
+		}
 		if (targetUser.user_id !== undefined) {
 			for (let i = Role.Administrator; i >= Role.TrustedUser; i--) {
 				const set = this.userRoles.get(i);
@@ -2915,7 +2961,7 @@ export class Room implements RoomState {
 		await this.syncUser(this.getUserInfo(targetUser.id));
 		if (!this.isTemporary) {
 			try {
-				await storage.updateRoom(this);
+				await storage.updateRoom({ name: this.name, userRoles: this.userRoles });
 			} catch (err: unknown) {
 				if (err instanceof Error) {
 					this.log.error(`Failed to update room: ${err.message} ${err.stack}`);
@@ -3085,8 +3131,10 @@ export class Room implements RoomState {
 		const suppliedVideo = videoFromClientMetadata(request.video);
 
 		let videoToPlay: Video;
+		let evictedIdx = -1;
 		if (alreadyInQueue) {
-			const [_, item] = await this.queue.evict(request.video);
+			const [idx, item] = await this.queue.evict(request.video);
+			evictedIdx = idx;
 			videoToPlay = item;
 		} else {
 			videoToPlay =
@@ -3098,7 +3146,14 @@ export class Room implements RoomState {
 		}
 		if (this.currentSource) {
 			this.currentSource.startAt = this.realPlaybackPosition;
-			await this.queue.pushTop(this.currentSource);
+			try {
+				await this.queue.pushTop(this.currentSource);
+			} catch (err) {
+				if (alreadyInQueue && evictedIdx >= 0) {
+					await this.queue.insert(videoToPlay, evictedIdx).catch(() => undefined);
+				}
+				throw err;
+			}
 		}
 		this.currentSource = videoToPlay;
 		this.markDirty("queue");

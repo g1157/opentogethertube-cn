@@ -167,8 +167,9 @@ export default class YouTubeAdapter extends ServiceAdapter {
 
 	canHandleURL(link: string): boolean {
 		const url = new URL(link);
+		const host = url.hostname.toLowerCase();
 
-		if (url.host.endsWith("youtube.com")) {
+		if (host === "youtube.com" || host.endsWith(".youtube.com")) {
 			return (
 				(url.pathname.startsWith("/watch") && !!url.searchParams.get("v")) ||
 				(url.pathname.startsWith("/channel/") && url.pathname.length > 9) ||
@@ -178,9 +179,9 @@ export default class YouTubeAdapter extends ServiceAdapter {
 				url.pathname.startsWith("/shorts/") ||
 				url.pathname.startsWith("/live/") ||
 				(url.pathname.startsWith("/@") && url.pathname.length > 2) ||
-				(url.host === "studio.youtube.com" && url.pathname.startsWith("/video/"))
+				(host === "studio.youtube.com" && url.pathname.startsWith("/video/"))
 			);
-		} else if (url.host.endsWith("youtu.be")) {
+		} else if (host === "youtu.be" || host.endsWith(".youtu.be")) {
 			return url.pathname.length > 1;
 		} else {
 			return false;

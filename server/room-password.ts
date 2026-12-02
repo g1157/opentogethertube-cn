@@ -24,19 +24,28 @@ const MAX_WRONG_ATTEMPTS = 10;
  * slots keep the memory ceiling predictable without making a single viewer wait.
  */
 const MAX_CONCURRENT_PASSWORD_HASHES = 2;
+const MAX_PASSWORD_HASH_WAITERS = 32;
 let activePasswordHashes = 0;
 const passwordHashWaiters: (() => void)[] = [];
 
-async function withPasswordHashSlot<T>(run: () => Promise<T>): Promise<T> {
+export async function withPasswordHashSlot<T>(run: () => Promise<T>): Promise<T> {
 	if (activePasswordHashes >= MAX_CONCURRENT_PASSWORD_HASHES) {
+		if (passwordHashWaiters.length >= MAX_PASSWORD_HASH_WAITERS) {
+			throw new Error("Password verification queue is busy, please try again shortly");
+		}
 		await new Promise<void>(resolve => passwordHashWaiters.push(resolve));
+	} else {
+		activePasswordHashes++;
 	}
-	activePasswordHashes++;
 	try {
 		return await run();
 	} finally {
-		activePasswordHashes--;
-		passwordHashWaiters.shift()?.();
+		const next = passwordHashWaiters.shift();
+		if (next) {
+			next();
+		} else {
+			activePasswordHashes--;
+		}
 	}
 }
 
@@ -50,7 +59,7 @@ function grantKey(room: Room, token: AuthToken): string {
 		.update(room.passwordHash ?? "")
 		.digest("hex")
 		.slice(0, 16);
-	return `room-password:${room.name}:${version}:${token}`;
+	return `room-password:${room.name.toLowerCase()}:${version}:${token}`;
 }
 
 /**
@@ -144,7 +153,7 @@ function getLimiter(): RateLimiterAbstract {
 }
 
 function limiterKey(roomName: string, ip: string): string {
-	return `${roomName}_${ip}`;
+	return `${roomName.toLowerCase()}_${ip}`;
 }
 
 /**

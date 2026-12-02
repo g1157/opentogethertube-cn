@@ -14,7 +14,7 @@ import {
 } from "../../balancer.js";
 import { BalancerClient, Client, DirectClient } from "../../client.js";
 import WebSocket from "ws";
-import type { OttWebsocketError } from "ott-common/models/types.js";
+import type { AuthToken, OttWebsocketError } from "ott-common/models/types.js";
 import { buildClients } from "../../redisclient.js";
 import { type Result, ok } from "ott-common/result.js";
 import roommanager from "../../roommanager.js";
@@ -133,6 +133,15 @@ describe("ClientManager", () => {
 		const client = new TestClient("foo");
 		clientmanager.addClient(client);
 		expect(clientmanager.getClient(client.id)).toBe(client);
+	});
+
+	it("should find a client when room name casing differs", () => {
+		const client = new TestClient("Foo");
+		client.token = "case-token" as AuthToken;
+		clientmanager.addClient(client);
+
+		expect(clientmanager.getClientByToken("case-token" as AuthToken, "foo")).toBe(client);
+		client.emit("disconnect", client);
 	});
 
 	it("should add clients to roomJoins when they auth", async () => {

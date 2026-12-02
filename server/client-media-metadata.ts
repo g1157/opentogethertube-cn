@@ -38,7 +38,10 @@ function hasControlCharacters(value: string, allowNewlines: boolean): boolean {
 	return false;
 }
 
-function parseHttpUrl(raw: string, field: string): URL {
+function parseHttpUrl(raw: unknown, field: string): URL {
+	if (typeof raw !== "string") {
+		throw new BadApiArgumentException(field, "must be a string URL");
+	}
 	let url: URL;
 	try {
 		url = new URL(raw);
@@ -56,11 +59,14 @@ function parseHttpUrl(raw: string, field: string): URL {
 }
 
 function boundedText(
-	value: string,
+	value: unknown,
 	field: string,
 	maxLength: number,
 	allowNewlines: boolean,
 ): string {
+	if (typeof value !== "string") {
+		throw new BadApiArgumentException(field, "must be a string");
+	}
 	if (value.length > maxLength) {
 		throw new BadApiArgumentException(field, `must be at most ${maxLength} characters`);
 	}
@@ -133,13 +139,20 @@ export function videoFromClientMetadata(video: VideoAdd): Video | undefined {
 	if (metadata === undefined) {
 		return undefined;
 	}
+	if (typeof metadata !== "object" || metadata === null || Array.isArray(metadata)) {
+		throw new BadApiArgumentException("metadata", "must be an object");
+	}
 	if (!URL_METADATA_SERVICES.has(video.service)) {
 		throw new BadApiArgumentException(
 			"metadata",
 			"only direct, hls and dash sources accept client metadata",
 		);
 	}
-	if (video.id.length === 0 || video.id.length > MAX_VIDEO_ID_LENGTH) {
+	if (
+		typeof video.id !== "string" ||
+		video.id.length === 0 ||
+		video.id.length > MAX_VIDEO_ID_LENGTH
+	) {
 		throw new BadApiArgumentException("id", "invalid video id");
 	}
 	parseHttpUrl(video.id, "id");
@@ -153,7 +166,7 @@ export function videoFromClientMetadata(video: VideoAdd): Video | undefined {
 	if (title.length === 0) {
 		throw new BadApiArgumentException("metadata.title", "must not be empty");
 	}
-	if (!isSupportedMimeType(metadata.mime)) {
+	if (typeof metadata.mime !== "string" || !isSupportedMimeType(metadata.mime)) {
 		throw new BadApiArgumentException("metadata.mime", "is not a supported media type");
 	}
 
@@ -168,6 +181,9 @@ export function videoFromClientMetadata(video: VideoAdd): Video | undefined {
 				);
 	let thumbnail: string | undefined;
 	if (metadata.thumbnail !== undefined) {
+		if (typeof metadata.thumbnail !== "string") {
+			throw new BadApiArgumentException("metadata.thumbnail", "must be a string");
+		}
 		if (metadata.thumbnail.length > MAX_CLIENT_METADATA_THUMBNAIL_LENGTH) {
 			throw new BadApiArgumentException(
 				"metadata.thumbnail",
