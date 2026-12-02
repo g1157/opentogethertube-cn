@@ -31,6 +31,16 @@ async function createRoom(
 	generated: boolean,
 ): Promise<Response> {
 	const body = await readJson(request);
+	if (
+		body &&
+		typeof body === "object" &&
+		"password" in body &&
+		(body as { password?: unknown }).password !== undefined &&
+		(body as { password?: unknown }).password !== null &&
+		(body as { password?: unknown }).password !== ""
+	) {
+		throw new ApiError(400, "Cloudflare 预览版暂不支持房间密码。");
+	}
 	const options: z.infer<typeof createSchema> = generated
 		? {
 				...z

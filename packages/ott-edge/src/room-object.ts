@@ -7,7 +7,7 @@ import { commandSchema, type Command } from "./commands";
 import { applyExtras, Probe, resolveAdd, resolveMedia } from "./media";
 import { checkpointMilliseconds, idleMilliseconds, indexValues } from "./room-index";
 import { createSnapshot, RoomState, sameVideo, type Member, type Snapshot } from "./room-state";
-import { digest, findSession } from "./session";
+import { digest, findSession, limit } from "./session";
 import { ApiError, errorResponse, json, type Env, type GuestSession } from "./types";
 
 interface Attachment {
@@ -17,6 +17,7 @@ interface Attachment {
 	authDeadline: number;
 	window: number;
 	count: number;
+	ipHash?: string;
 	closed?: boolean;
 }
 interface StoredRoom {
@@ -245,17 +246,28 @@ export class RoomObject extends DurableObject<Env> {
 		);
 	}
 
-	private async resolve(command: Command): Promise<QueueItem[]> {
+	private async resolve(command: Command, identityId: string): Promise<QueueItem[]> {
 		const probe = new Probe();
 		const known = [
 			...(this.room?.snapshot.queue ?? []),
 			this.room?.snapshot.currentSource ?? null,
 		];
-		const resolve = (video: VideoAdd) => {
+		let probeLimited = false;
+		const ensureProbeQuota = async () => {
+			if (!probeLimited) {
+				probeLimited = true;
+				await limit(this.env.DB, `media:${identityId}`, 30);
+			}
+		};
+		const resolve = async (video: VideoAdd) => {
 			const existing = known.find(candidate => sameVideo(candidate, video));
-			return existing
-				? Promise.resolve(applyExtras(existing, video))
-				: resolveAdd(this.env, video, probe);
+			if (existing) {
+				return applyExtras(existing, video);
+			}
+			if (!video.metadata) {
+				await ensureProbeQuota();
+			}
+			return resolveAdd(this.env, video, probe);
 		};
 		if (command.type === R.AddRequest) {
 			if (
@@ -265,6 +277,7 @@ export class RoomObject extends DurableObject<Env> {
 				throw new ApiError(400, "每次添加请提供一种视频参数。");
 			}
 			if (command.url) {
+				await ensureProbeQuota();
 				return [await resolveMedia(this.env, command.url)];
 			}
 			const result: QueueItem[] = [];
@@ -296,7 +309,7 @@ export class RoomObject extends DurableObject<Env> {
 				room.checkCommand(command, this.member(session));
 			});
 			// External metadata I/O must not block pause/seek or another viewer's departure.
-			const resolved = await this.resolve(command);
+			const resolved = await this.resolve(command, session.identity_id);
 			return await this.serial(async () => {
 				const room = await this.live();
 				const member = this.member(session);
@@ -321,9 +334,15 @@ export class RoomObject extends DurableObject<Env> {
 					throw new ApiError(426, "需要 WebSocket 连接。");
 				}
 				const sockets = this.sockets();
+				const ip = request.headers.get("CF-Connecting-IP");
+				const ipHash = ip ? await digest(ip) : undefined;
 				if (
 					sockets.length >= 100 ||
-					sockets.filter(([, peer]) => !peer.session).length >= 16
+					sockets.filter(([, peer]) => !peer.session).length >= 16 ||
+					(ipHash !== undefined &&
+						(sockets.filter(([, peer]) => !peer.session && peer.ipHash === ipHash)
+							.length >= 4 ||
+							sockets.filter(([, peer]) => peer.ipHash === ipHash).length >= 16))
 				) {
 					throw new ApiError(429, "房间连接较多，请稍后再试。");
 				}
@@ -335,6 +354,7 @@ export class RoomObject extends DurableObject<Env> {
 					authDeadline: Date.now() + 10_000,
 					window: Date.now(),
 					count: 0,
+					...(ipHash ? { ipHash } : {}),
 				};
 				this.ctx.acceptWebSocket(pair[1]);
 				pair[1].serializeAttachment(attachment);
@@ -461,7 +481,11 @@ export class RoomObject extends DurableObject<Env> {
 				}
 				if (message.action === "req") {
 					room.checkCommand(message.request, member);
-					return { command: message.request, id: member.id };
+					return {
+						command: message.request,
+						id: member.id,
+						identityId: member.session.identity_id,
+					};
 				}
 				if (message.action === "kickme") {
 					this.close(socket, 1000, "Left room");
@@ -498,7 +522,7 @@ export class RoomObject extends DurableObject<Env> {
 				await this.commit();
 			});
 			if (intent) {
-				const resolved = await this.resolve(intent.command);
+				const resolved = await this.resolve(intent.command, intent.identityId);
 				await this.serial(async () => {
 					const room = await this.live();
 					const member = room.members.get(intent.id);

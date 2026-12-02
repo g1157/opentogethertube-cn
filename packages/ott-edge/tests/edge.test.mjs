@@ -666,6 +666,11 @@ it("concurrent creation reserves one canonical room and rejects unsupported sett
 		(await request("/room/create", owner, "POST", { name: "dj-room", queueMode: "dj" })).status,
 		400,
 	);
+	assert.equal(
+		(await request("/room/create", owner, "POST", { name: "pw-room", password: "secret123" }))
+			.status,
+		400,
+	);
 });
 
 it("public discovery, guest ownership and deletion respect room boundaries", async t => {
