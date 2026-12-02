@@ -190,6 +190,36 @@ export function getDanmakuApiBase(): string {
 	return apiBase;
 }
 
+const MAX_STORED_BINDINGS = 256;
+const SENSITIVE_QUERY_KEYS = new Set([
+	"api_key",
+	"apikey",
+	"token",
+	"x-emby-token",
+	"access_token",
+]);
+
+/**
+ * Strip transient authentication query parameters (such as Emby `api_key`) before using
+ * a playback URL as a persistent localStorage key, so tokens never land on disk and
+ * bindings still match across sessions.
+ */
+export function normalizeBindingKey(videoUrl: string): string {
+	try {
+		const parsed = new URL(videoUrl);
+		let changed = false;
+		for (const key of [...parsed.searchParams.keys()]) {
+			if (SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) {
+				parsed.searchParams.delete(key);
+				changed = true;
+			}
+		}
+		return changed ? parsed.toString() : videoUrl;
+	} catch {
+		return videoUrl;
+	}
+}
+
 function persist() {
 	try {
 		localStorage.setItem(STORAGE_KEY, JSON.stringify(bindings.value));
@@ -199,7 +229,8 @@ function persist() {
 }
 
 export function getBinding(videoUrl: string): DanmakuBinding | null {
-	return bindings.value[videoUrl] ?? null;
+	const key = normalizeBindingKey(videoUrl);
+	return bindings.value[key] ?? bindings.value[videoUrl] ?? null;
 }
 
 /**
@@ -210,7 +241,7 @@ export function roomSourceBinding(
 	videoUrl: string,
 	source: RoomDanmakuSource | null | undefined,
 ): DanmakuBinding | null {
-	if (!source || source.videoUrl !== videoUrl) {
+	if (!source || normalizeBindingKey(source.videoUrl) !== normalizeBindingKey(videoUrl)) {
 		return null;
 	}
 	return {
@@ -223,7 +254,8 @@ export function roomSourceBinding(
 }
 
 export function rememberBinding(videoUrl: string, binding: DanmakuBinding) {
-	const current = bindings.value[videoUrl];
+	const key = normalizeBindingKey(videoUrl);
+	const current = bindings.value[key];
 	if (
 		current?.provider === binding.provider &&
 		current?.episodeId === binding.episodeId &&
@@ -235,15 +267,31 @@ export function rememberBinding(videoUrl: string, binding: DanmakuBinding) {
 	) {
 		return;
 	}
-	bindings.value = { ...bindings.value, [videoUrl]: binding };
+	const next = { ...bindings.value };
+	// Remove any legacy raw-URL entry with embedded token when saving the sanitized key.
+	if (key !== videoUrl) {
+		delete next[videoUrl];
+	}
+	delete next[key];
+	next[key] = binding;
+	const keys = Object.keys(next);
+	while (keys.length > MAX_STORED_BINDINGS) {
+		const oldest = keys.shift();
+		if (oldest !== undefined) {
+			delete next[oldest];
+		}
+	}
+	bindings.value = next;
 	persist();
 }
 
 export function forgetBinding(videoUrl: string) {
-	if (!(videoUrl in bindings.value)) {
+	const key = normalizeBindingKey(videoUrl);
+	if (!(key in bindings.value) && !(videoUrl in bindings.value)) {
 		return;
 	}
 	const next = { ...bindings.value };
+	delete next[key];
 	delete next[videoUrl];
 	bindings.value = next;
 	persist();

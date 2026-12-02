@@ -71,6 +71,9 @@ export async function startAnime4KRenderer(
 	await waitForDecodedFrame(video, signal);
 	const width = video.videoWidth;
 	const height = video.videoHeight;
+	if (width <= 0 || height <= 0) {
+		throw new Error("Video frame has no dimensions");
+	}
 
 	// Some implementations only hand out an adapter when performance is requested.
 	const adapter =
@@ -185,6 +188,12 @@ export async function startAnime4KRenderer(
 		 */
 		drawFrame = () => {
 			if (stopped || video.readyState < video.HAVE_CURRENT_DATA) {
+				return;
+			}
+			// ABR switches can shrink videoWidth/videoHeight before UpscaleLayer's debounced
+			// rebuild fires; skip mismatched frames instead of throwing OperationError and
+			// falsely triggering a fatal tier downgrade.
+			if (video.videoWidth !== width || video.videoHeight !== height) {
 				return;
 			}
 			device.queue.copyExternalImageToTexture(

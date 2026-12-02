@@ -139,7 +139,11 @@ function createSubtitleCanvas(): HTMLCanvasElement | undefined {
 	return canvas;
 }
 
+let jassubGeneration = 0;
+let playerDisposed = false;
+
 function destroyJassub() {
+	jassubGeneration++;
 	const inst = jassubInstance;
 	jassubInstance = null;
 	assVisible.value = false;
@@ -161,6 +165,10 @@ function applyExternalSubtitle(enabled: boolean): Promise<void> {
 }
 
 async function doApplyExternalSubtitle(enabled: boolean) {
+	if (playerDisposed) {
+		return;
+	}
+	const myGen = ++jassubGeneration;
 	const ext = externalSubtitle.value;
 	externalCaptionsActive.value = Boolean(ext && enabled);
 
@@ -181,7 +189,10 @@ async function doApplyExternalSubtitle(enabled: boolean) {
 					return;
 				}
 				const JASSUB = await loadJassub();
-				jassubInstance = new JASSUB({
+				if (playerDisposed || myGen !== jassubGeneration || !videoElem.value) {
+					return;
+				}
+				const created = new JASSUB({
 					video: videoElem.value,
 					canvas,
 					subUrl: ext.url,
@@ -195,18 +206,30 @@ async function doApplyExternalSubtitle(enabled: boolean) {
 					},
 					queryFonts: "localandremote",
 				});
-				await jassubInstance.ready;
-				if (!jassubInstance.renderer) {
+				jassubInstance = created;
+				await created.ready;
+				if (playerDisposed || myGen !== jassubGeneration || jassubInstance !== created) {
+					created.destroy().catch(() => undefined);
+					return;
+				}
+				if (!created.renderer) {
 					throw new Error("JASSUB worker failed to initialize renderer");
 				}
 			} else {
-				await jassubInstance.ready;
-				if (!jassubInstance.renderer) {
+				const inst = jassubInstance;
+				await inst.ready;
+				if (playerDisposed || myGen !== jassubGeneration || jassubInstance !== inst) {
+					return;
+				}
+				if (!inst.renderer) {
 					throw new Error("JASSUB worker failed to initialize renderer");
 				}
-				await jassubInstance.renderer.setTrackByUrl(ext.url);
+				await inst.renderer.setTrackByUrl(ext.url);
 			}
 		} catch (e) {
+			if (playerDisposed || myGen !== jassubGeneration) {
+				return;
+			}
 			destroyJassub();
 			externalCaptionsActive.value = false;
 			toast.add({
@@ -216,14 +239,19 @@ async function doApplyExternalSubtitle(enabled: boolean) {
 			});
 			throw e;
 		}
-		assVisible.value = true;
+		if (!playerDisposed && myGen === jassubGeneration) {
+			assVisible.value = true;
+		}
 		return;
 	}
 
 	assVisible.value = false;
-	if (jassubInstance) {
-		await jassubInstance.ready;
-		jassubInstance.renderer.freeTrack();
+	const existing = jassubInstance;
+	if (existing) {
+		await existing.ready;
+		if (!playerDisposed && jassubInstance === existing && existing.renderer) {
+			existing.renderer.freeTrack();
+		}
 	}
 	if (ext?.format === "vtt" && enabled && videoElem.value) {
 		const track = videoElem.value.textTracks[0];
@@ -783,6 +811,7 @@ function onVisibilityChange() {
 }
 
 onBeforeUnmount(() => {
+	playerDisposed = true;
 	document.removeEventListener("visibilitychange", onVisibilityChange);
 	loadingState.dispose();
 	recovery.dispose();

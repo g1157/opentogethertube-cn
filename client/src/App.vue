@@ -169,10 +169,16 @@
 				<a class="ml-2" href="/source-code.tar.gz">{{ $t("landing.hero.btns.source") }}</a>
 			</p>
 			<ClientUpdateNotice />
-			<!-- Keying by full path forces a real remount when navigating between rooms,
-			     otherwise the Room component is reused while its websocket still belongs
-			     to the previous room and the URL gets rewritten back to the old room. -->
-			<router-view v-if="!isEdgePreview || identityReady" :key="$route.fullPath" />
+			<!-- Keying by lowercased room id remounts when switching between rooms while
+			     letting canonical-case URL normalization keep the active Room instance alive. -->
+			<router-view
+				v-if="!isEdgePreview || identityReady"
+				:key="
+					$route.name === 'room'
+						? `room:${String($route.params.roomId ?? '').toLowerCase()}`
+						: $route.fullPath
+				"
+			/>
 			<div v-else class="room-creation-progress" role="status">
 				<span>{{
 					identityFailed ? $t("edge-preview.connection-failed") : $t("common.loading")
@@ -220,8 +226,18 @@ import {
 	mdiDotsHorizontal,
 	mdiGithub,
 } from "@mdi/js";
-import { defineComponent, onMounted, onUnmounted, ref, computed, watch, watchEffect } from "vue";
+import {
+	defineComponent,
+	inject,
+	onMounted,
+	onUnmounted,
+	ref,
+	computed,
+	watch,
+	watchEffect,
+} from "vue";
 import { API } from "@/common-http";
+import { sfxInjectKey } from "@/plugins/sfx";
 import ClientUpdateNotice from "@/components/ClientUpdateNotice.vue";
 import CreateRoomForm from "@/components/CreateRoomForm.vue";
 import LogInForm from "@/components/LogInForm.vue";
@@ -290,6 +306,17 @@ const App = defineComponent({
 		const { lgAndUp } = useDisplay();
 		let unsubscribe: (() => void) | undefined;
 		onUnmounted(() => unsubscribe?.());
+		const sfx = inject(sfxInjectKey, null);
+		if (sfx) {
+			watch(
+				() => [store.state.settings.sfxEnabled, store.state.settings.sfxVolume] as const,
+				([enabled, volume]) => {
+					sfx.enabled = enabled;
+					sfx.volume.value = volume;
+				},
+				{ immediate: true },
+			);
+		}
 		watch(
 			() => store.state.settings.theme,
 			theme => {

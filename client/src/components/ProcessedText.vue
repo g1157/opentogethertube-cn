@@ -6,6 +6,7 @@
 				v-else-if="item.type === 'link'"
 				class="link text-primary"
 				:href="item.text"
+				rel="noopener noreferrer"
 				@click="e => onLinkClick(e, item.text)"
 			>
 				<span>
@@ -65,7 +66,7 @@ function processText() {
 	// biome-ignore lint/suspicious/noAssignInExpressions: biome migration
 	while ((match = urlRegex.exec(text.value.substring(index))) !== null) {
 		// console.log("msg:", this.text, "match", match, "content", this.content);
-		if (match.index > index) {
+		if (match.index > 0) {
 			content.value.push({
 				type: "text",
 				text: text.value.slice(index, index + match.index),
@@ -87,12 +88,9 @@ onMounted(() => {
 	processText();
 });
 
-watch(
-	() => text,
-	() => {
-		processText();
-	},
-);
+watch(text, () => {
+	processText();
+});
 </script>
 
 <style lang="scss" scoped>

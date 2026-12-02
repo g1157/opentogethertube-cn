@@ -64,25 +64,22 @@ function dropConsoleLogs() {
 		name: "ott-drop-console-logs",
 		apply: "build",
 		enforce: "post",
-		renderChunk(code, chunk) {
-			// Only this application's own code. A dependency may log through its own console
-			// plumbing (dash.js, the jassub worker, Vuetify's debug output, the WebGL shader
-			// compiler) and expects to; rewriting its bundle is not this plugin's business.
-			const isAppChunk = Object.keys(chunk.modules ?? {}).some(
-				id => id.includes("/src/") && !id.includes("/node_modules/"),
-			);
-			if (!isAppChunk) {
+		transform(code, id) {
+			// Run per-module so vendor code bundled into mixed app chunks (dash.js, hls.js,
+			// jassub, Vuetify) is never rewritten.
+			const cleanId = id.split("?")[0];
+			if (!cleanId.includes("/src/") || cleanId.includes("/node_modules/")) {
 				return null;
 			}
 			if (!pattern.test(code)) {
 				return null;
 			}
 			pattern.lastIndex = 0;
-			// Keep the statement valid without evaluating the arguments, and leave the callee's
-			// own `window.console.log`/`.bind` forms alone.
+			// Preserve any trailing delimiter (semicolon, comma, paren) so expression
+			// contexts remain valid JavaScript.
 			const stripped = code.replace(
-				/(?<![.\w$])console\.(log|info)\((?:[^()]|\([^()]*\))*\)\s*;?/g,
-				"void 0;",
+				/(?<![.\w$])console\.(log|info)\((?:[^()]|\([^()]*\))*\)/g,
+				"void 0",
 			);
 			return { code: stripped, map: null };
 		},

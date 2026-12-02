@@ -1035,12 +1035,18 @@ const currentSubtitleDisplay = computed(() => {
 });
 
 function formatCaption(track: CaptionTrack): string {
-	const localiedLabel =
-		track.srclang &&
-		new Intl.DisplayNames([track.srclang], { type: "language", fallback: "none" }).of(
-			track.srclang,
-		);
-	const label = track.label ?? localiedLabel ?? track.srclang ?? t("player.settings.unknown");
+	let localizedLabel: string | undefined;
+	if (track.srclang) {
+		try {
+			localizedLabel = new Intl.DisplayNames([track.srclang], {
+				type: "language",
+				fallback: "none",
+			}).of(track.srclang);
+		} catch {
+			localizedLabel = undefined;
+		}
+	}
+	const label = track.label ?? localizedLabel ?? track.srclang ?? t("player.settings.unknown");
 	return label;
 }
 

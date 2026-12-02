@@ -12,6 +12,7 @@ import {
 	resetLatencySamples,
 	subscribeServerClock,
 } from "@/util/connection-latency";
+import { getAuthToken } from "@/util/token";
 
 /** A generic close may be transient; retry a couple of times before giving up. */
 const MAX_UNKNOWN_RECONNECTS = 2;
@@ -154,9 +155,9 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 	get connectionUrl() {
 		return `${window.location.protocol.startsWith("https") ? "wss" : "ws"}://${
 			window.location.host
-		}${(import.meta.env.OTT_BASE_URL as string | undefined) ?? ""}/api/room/${
-			this.roomName.value
-		}`;
+		}${(import.meta.env.OTT_BASE_URL as string | undefined) ?? ""}/api/room/${encodeURIComponent(
+			this.roomName.value,
+		)}`;
 	}
 
 	connect(roomName: string) {
@@ -260,7 +261,7 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 		if (!this.active.value || !this.connected.value) {
 			return;
 		}
-		const token = window.localStorage.getItem("token");
+		const token = getAuthToken();
 		if (!token) {
 			return;
 		}
@@ -275,7 +276,7 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 		try {
 			const authMsg: ClientMessageAuthenticate = {
 				action: "auth",
-				token: window.localStorage.getItem("token") as AuthToken,
+				token: getAuthToken() as AuthToken,
 			};
 			this.socket!.send(JSON.stringify(authMsg));
 		} catch {

@@ -227,7 +227,11 @@ function createSubtitleCanvas(): HTMLCanvasElement | undefined {
 	return canvas;
 }
 
+let jassubGeneration = 0;
+let playerDisposed = false;
+
 function destroyJassub() {
+	jassubGeneration++;
 	const inst = jassubInstance;
 	jassubInstance = null;
 	assVisible.value = false;
@@ -255,6 +259,10 @@ function applyActiveTrack(idx: number, enabled: boolean): Promise<void> {
 }
 
 async function doApplyTrack(idx: number, enabled: boolean) {
+	if (playerDisposed) {
+		return;
+	}
+	const myGen = ++jassubGeneration;
 	const source = idx >= 0 ? subtitleSources.value[idx] : undefined;
 
 	if (videoElem.value) {
@@ -274,10 +282,13 @@ async function doApplyTrack(idx: number, enabled: boolean) {
 					return;
 				}
 				const JASSUB = await loadJassub();
+				if (playerDisposed || myGen !== jassubGeneration || !videoElem.value) {
+					return;
+				}
 				// JASSUB's worker constructor always initializes libass via
 				// `subContent ?? fetchtext(subUrl)`. Omitting both fetches `/assets/undefined`
 				// (which returns SPA HTML and crashes libass with exit(4)).
-				jassubInstance = new JASSUB({
+				const created = new JASSUB({
 					video: videoElem.value,
 					canvas,
 					subUrl: source.url,
@@ -298,18 +309,30 @@ async function doApplyTrack(idx: number, enabled: boolean) {
 					// back to the default font
 					queryFonts: "localandremote",
 				});
-				await jassubInstance.ready;
-				if (!jassubInstance.renderer) {
+				jassubInstance = created;
+				await created.ready;
+				if (playerDisposed || myGen !== jassubGeneration || jassubInstance !== created) {
+					created.destroy().catch(() => undefined);
+					return;
+				}
+				if (!created.renderer) {
 					throw new Error("JASSUB worker failed to initialize renderer");
 				}
 			} else {
-				await jassubInstance.ready;
-				if (!jassubInstance.renderer) {
+				const inst = jassubInstance;
+				await inst.ready;
+				if (playerDisposed || myGen !== jassubGeneration || jassubInstance !== inst) {
+					return;
+				}
+				if (!inst.renderer) {
 					throw new Error("JASSUB worker failed to initialize renderer");
 				}
-				await jassubInstance.renderer.setTrackByUrl(source.url);
+				await inst.renderer.setTrackByUrl(source.url);
 			}
 		} catch (e) {
+			if (playerDisposed || myGen !== jassubGeneration) {
+				return;
+			}
 			// The worker can resolve ready after a failed fetch; a half-working instance
 			// would then silently show nothing forever. Drop it so the next attempt rebuilds,
 			// and tell the viewer instead of pretending captions are on.
@@ -321,14 +344,19 @@ async function doApplyTrack(idx: number, enabled: boolean) {
 			});
 			throw e;
 		}
-		assVisible.value = true;
+		if (!playerDisposed && myGen === jassubGeneration) {
+			assVisible.value = true;
+		}
 		return;
 	}
 
 	assVisible.value = false;
-	if (jassubInstance) {
-		await jassubInstance.ready;
-		jassubInstance.renderer.freeTrack();
+	const existing = jassubInstance;
+	if (existing) {
+		await existing.ready;
+		if (!playerDisposed && jassubInstance === existing && existing.renderer) {
+			existing.renderer.freeTrack();
+		}
 	}
 	if (source?.format === "vtt" && enabled && videoElem.value) {
 		const track = videoElem.value.textTracks[nativeTrackIndex(idx)];
@@ -672,15 +700,17 @@ async function resolveVideoSource(generation: number) {
 	const defaultTrackIdx = subtitleSources.value.findIndex(t => t.default);
 	captions.currentTrack.value = defaultTrackIdx;
 	captions.isCaptionsEnabled.value = defaultTrackIdx !== -1;
-	if (defaultTrackIdx !== -1) {
-		await applyActiveTrack(defaultTrackIdx, true);
-	}
 
 	if (!videoElem.value || generation !== sourceGeneration) {
 		return;
 	}
 	videoElem.value.src = activeMediaUrl;
 	videoElem.value.load();
+	if (defaultTrackIdx !== -1) {
+		// Load ASS/VTT subtitles concurrently so fetching the JASSUB worker/ASS file never
+		// delays starting video playback.
+		void applyActiveTrack(defaultTrackIdx, true);
+	}
 	// Refresh capabilities now that a custom manifest's quality and caption tracks are known.
 	emit("apiready");
 }
@@ -788,12 +818,16 @@ async function onError() {
 	console.warn("DirectPlayer: media error:", videoElem.value?.error);
 	if (error.type === "unsupported") {
 		// Code 4 cannot tell an unplayable format from an unreachable host, so ask the network.
+		const generation = sourceGeneration;
 		if (!sourceProbe) {
 			sourceProbe = probeSourceReachability(activeMediaUrl);
 		}
-		void sourceProbe.then(unreachable =>
-			recovery.handleError({ ...error, sourceUnreachable: unreachable }),
-		);
+		void sourceProbe.then(unreachable => {
+			if (generation !== sourceGeneration) {
+				return;
+			}
+			recovery.handleError({ ...error, sourceUnreachable: unreachable });
+		});
 		return;
 	}
 	recovery.handleError(error);
@@ -829,6 +863,7 @@ watch(subtitleUrl, async (_url, previousUrl) => {
 });
 
 onBeforeUnmount(() => {
+	playerDisposed = true;
 	destroyJassub();
 	loadingState.dispose();
 	sourceGeneration++;

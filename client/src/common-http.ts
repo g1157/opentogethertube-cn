@@ -1,6 +1,8 @@
 import axios, { type AxiosError, type AxiosRequestConfig } from "axios";
 import { i18n } from "@/i18n";
 import { ToastStyle } from "@/models/toast";
+import toast from "@/util/toast";
+import { getAuthToken, setAuthToken } from "@/util/token";
 
 const baseURL = `${(import.meta.env.OTT_BASE_URL as string | undefined) ?? ""}/api`;
 
@@ -11,7 +13,7 @@ export const API = axios.create({
 	baseURL,
 	transformRequest: [
 		(data, headers) => {
-			const token = window.localStorage.getItem("token");
+			const token = getAuthToken();
 			if (token) {
 				headers.Authorization = `Bearer ${token}`;
 			}
@@ -38,24 +40,36 @@ interface RetriableConfig extends AxiosRequestConfig {
 	_ottRetried?: boolean;
 }
 
+let pendingTokenRefresh: Promise<string | null> | null = null;
+
 async function refreshAuthToken(): Promise<string | null> {
-	try {
-		// A bare client: this request must not run through the interceptor below. Send the
-		// current token when there is one so the server reuses a still-valid session
-		// instead of always minting a new guest token.
-		const current = window.localStorage.getItem("token");
-		const response = await axios.get<{ token?: unknown }>(`${baseURL}/auth/grant`, {
-			headers: current ? { Authorization: `Bearer ${current}` } : undefined,
-		});
-		const token = response.data?.token;
-		if (typeof token === "string" && token.length > 0) {
-			window.localStorage.setItem("token", token);
-			return token;
-		}
-	} catch (error) {
-		console.warn("Could not refresh the auth token", error);
+	if (pendingTokenRefresh) {
+		return pendingTokenRefresh;
 	}
-	return null;
+	pendingTokenRefresh = (async () => {
+		try {
+			// A bare client: this request must not run through the interceptor below. Send the
+			// current token when there is one so the server reuses a still-valid session
+			// instead of always minting a new guest token.
+			const current = getAuthToken();
+			const response = await axios.get<{ token?: unknown }>(`${baseURL}/auth/grant`, {
+				headers: current ? { Authorization: `Bearer ${current}` } : undefined,
+			});
+			const token = response.data?.token;
+			if (typeof token === "string" && token.length > 0) {
+				setAuthToken(token);
+				return token;
+			}
+		} catch (error) {
+			console.warn("Could not refresh the auth token", error);
+		}
+		return null;
+	})();
+	try {
+		return await pendingTokenRefresh;
+	} finally {
+		pendingTokenRefresh = null;
+	}
 }
 
 /**
@@ -79,8 +93,7 @@ API.interceptors.response.use(
 		config._ottRetried = true;
 		const token = await refreshAuthToken();
 		if (token === null) {
-			const { store } = await import("@/store");
-			store.commit("toast/ADD_TOAST", {
+			toast.add({
 				style: ToastStyle.Error,
 				content: i18n.global.t("errors.session-expired"),
 				duration: 6000,

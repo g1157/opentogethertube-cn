@@ -29,8 +29,8 @@
 			:mode="enhancementLayerMode(upscaleMode)"
 		/>
 		<DanmakuLayer v-if="videoElem" :video="videoElem" :video-url="videoUrl" />
+		<div id="dashplayer-ttml-rendering" ref="ttlmCaption"></div>
 	</div>
-	<div id="dashplayer-ttml-rendering" ref="ttlmCaption"></div>
 </template>
 
 <script lang="ts" setup>
@@ -243,7 +243,8 @@ function setCaptionsEnabled(enabled: boolean): void {
 		return;
 	}
 	if (enabled) {
-		dash.value.setTextTrack(captions.currentTrack.value || 0);
+		const idx = captions.currentTrack.value;
+		dash.value.setTextTrack(idx !== null && idx >= 0 ? idx : 0);
 	} else {
 		dash.value.setTextTrack(-1);
 	}
@@ -603,15 +604,25 @@ function onReady() {
 }
 
 function onPlaying() {
+	if (
+		recovery.isFailed() ||
+		((recovery.isRecovering() || recovery.isSeeking()) && !recovery.canPlay())
+	) {
+		return;
+	}
 	emit("playing");
 }
 
 function onPaused() {
-	emit("paused");
+	if (!recovery.isRecovering() && !recovery.isFailed()) {
+		emit("paused");
+	}
 }
 
 function onBuffering() {
-	emit("buffering");
+	if (!recovery.isFailed()) {
+		emit("buffering");
+	}
 }
 
 function onStalled() {

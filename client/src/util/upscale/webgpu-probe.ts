@@ -149,7 +149,10 @@ async function canWriteStorageTexture(device: GPUDevice): Promise<boolean> {
 	}
 	// A device whose GPU process is gone leaves mapAsync pending forever.
 	const mapped = await Promise.race([
-		readback.mapAsync(GPUMapMode.READ).then(() => true),
+		readback
+			.mapAsync(GPUMapMode.READ)
+			.then(() => true)
+			.catch(() => false),
 		new Promise<boolean>(resolve => setTimeout(() => resolve(false), PROBE_TIMEOUT)),
 	]);
 	if (!mapped) {

@@ -957,6 +957,16 @@ onBeforeUnmount(() => {
 	document.removeEventListener("fullscreenchange", handleViewportChange);
 	detachVideo(props.video);
 	stopRenderers();
+	if (canvases.webgl2) {
+		try {
+			const gl = canvases.webgl2.getContext("webgl2");
+			gl?.getExtension("WEBGL_lose_context")?.loseContext();
+		} catch {
+			// Best effort GPU context teardown.
+		}
+		canvases.webgl2 = null;
+	}
+	canvases.webgpu = null;
 	// The panel would otherwise keep showing the last tier's target after the layer is gone.
 	reportEnhancementTarget(null);
 });

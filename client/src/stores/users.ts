@@ -6,6 +6,7 @@ import type {
 import { type ClientId, Role, type RoomUserInfo } from "ott-common/models/types";
 import type { Module } from "vuex/types";
 import { API } from "@/common-http";
+import { getAuthToken, setAuthToken } from "@/util/token";
 import { reactive } from "vue";
 import type { GrantMask } from "ott-common/permissions";
 import type { FullOTTStoreState } from "../store";
@@ -20,29 +21,12 @@ export interface UsersState {
 /** The grant currently in flight, so overlapping callers share one identity instead of two. */
 let pendingGrant: Promise<void> | null = null;
 
-/**
- * Storage is not always writable: private browsing and storage-quota errors throw from
- * setItem, and reading can throw too when access is blocked. A thrown write used to abort
- * the password-reset flow after the server had already changed the password.
- */
 function readToken(): string | null {
-	try {
-		return window.localStorage.getItem("token");
-	} catch {
-		return null;
-	}
+	return getAuthToken();
 }
 
 function writeToken(token: string | null): void {
-	try {
-		if (token === null) {
-			window.localStorage.removeItem("token");
-		} else {
-			window.localStorage.setItem("token", token);
-		}
-	} catch {
-		// The token still lives in memory for this session; only persistence is lost.
-	}
+	setAuthToken(token);
 }
 
 export const usersModule: Module<UsersState, FullOTTStoreState> = {

@@ -63,7 +63,9 @@ async function submit() {
 	submitting.value = true;
 	error.value = "";
 	try {
-		await API.post(`/room/${props.roomName}/password`, { password: password.value });
+		await API.post(`/room/${encodeURIComponent(props.roomName)}/password`, {
+			password: password.value,
+		});
 		password.value = "";
 		emit("verified");
 	} catch (err) {

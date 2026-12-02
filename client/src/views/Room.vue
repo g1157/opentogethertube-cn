@@ -1575,9 +1575,17 @@ export default defineComponent({
 			connection.connected.value ? "success" : "warning",
 		);
 		const passwordPromptVisible = ref(false);
-		const roomNameForPassword = computed(
-			() => store.state.room.name || (route.params.roomId as string) || "",
-		);
+		const roomNameForPassword = computed(() => {
+			const routeRoomId = (route.params.roomId as string) || "";
+			if (
+				store.state.room.name &&
+				routeRoomId &&
+				store.state.room.name.toLowerCase() === routeRoomId.toLowerCase()
+			) {
+				return store.state.room.name;
+			}
+			return routeRoomId || store.state.room.name || "";
+		});
 		const showDisconnectedOverlay = computed(
 			() => !!connection.kickReason.value && !passwordPromptVisible.value,
 		);
@@ -1749,6 +1757,8 @@ export default defineComponent({
 				clearTimeout(roomCreatedTimer);
 				roomCreatedTimer = null;
 			}
+			clearTimeout(mediaEndedTimer);
+			nextPrefetch.reset();
 			clearPreparedStartTimers();
 			stopServerClockSubscription?.();
 			stopServerClockSubscription = null;

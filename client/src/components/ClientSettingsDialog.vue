@@ -237,6 +237,8 @@ watch(autoSkipCategories, categories => {
 	};
 });
 
+let openedSnapshot: ExposedSettings = loadSettings();
+
 function loadSettings(): ExposedSettings {
 	const copy = cloneDeep(store.state.settings);
 	const filtered = omit(copy, EXCLUDED);
@@ -244,7 +246,17 @@ function loadSettings(): ExposedSettings {
 }
 
 function applySettings() {
-	store.commit("settings/UPDATE", settings.value);
+	// Commit only fields the user changed while this dialog was open so live toggles
+	// made elsewhere (mute, danmaku, EQ, notes, upscale) are never clobbered.
+	const changed: Partial<ExposedSettings> = {};
+	for (const key of Object.keys(settings.value) as (keyof ExposedSettings)[]) {
+		if (JSON.stringify(settings.value[key]) !== JSON.stringify(openedSnapshot[key])) {
+			(changed as Record<string, unknown>)[key] = settings.value[key];
+		}
+	}
+	if (Object.keys(changed).length > 0) {
+		store.commit("settings/UPDATE", changed);
+	}
 	show.value = false;
 }
 
@@ -256,8 +268,14 @@ function cancelSettings() {
 	show.value = false;
 }
 
-watch(show, () => {
-	settings.value = loadSettings();
+watch(show, isOpen => {
+	if (isOpen) {
+		const fresh = loadSettings();
+		openedSnapshot = cloneDeep(fresh);
+		settings.value = fresh;
+		autoSkipCategories.value =
+			fresh.defaultRoomSettings?.autoSkipSegmentCategories ?? ALL_SKIP_CATEGORIES;
+	}
 });
 
 watch(
