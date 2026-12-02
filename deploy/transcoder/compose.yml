@@ -2,12 +2,21 @@ services:
   transcoder:
     build: .
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: ${TRANSCODER_MEM_LIMIT:-1g}
+    cpus: ${TRANSCODER_CPUS:-2}
+    pids_limit: 128
     environment:
       PORT: "8095"
       CACHE_DIR: "/var/cache/ott-transcoder"
       PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
-      TRANSCODER_TOKEN: "${TRANSCODER_TOKEN:-}"
+      TRANSCODER_TOKEN: "${TRANSCODER_TOKEN:?TRANSCODER_TOKEN is required (or set ALLOW_UNAUTHENTICATED=1)}"
+      ALLOW_UNAUTHENTICATED: "${ALLOW_UNAUTHENTICATED:-0}"
       MAX_WORKERS: "${MAX_WORKERS:-2}"
+      MAX_PROBES: "${MAX_PROBES:-4}"
       MAX_SESSIONS: "${MAX_SESSIONS:-16}"
       SESSION_TTL_MINUTES: "${SESSION_TTL_MINUTES:-120}"
       X264_PRESET: "${X264_PRESET:-veryfast}"

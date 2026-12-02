@@ -11,7 +11,7 @@
 -   **快速起播**：调用方已提供时长与视频编码时（如 Emby 前端）跳过冗余 `ffprobe`，立即返回完整 VOD `.m3u8` 并预热首片。
 -   **按需 VOD HLS + 随机拖动（Seek）**：拖动进度条时自动从目标分片启动 FFmpeg（使用 `-start_number` 与 `temp_file` 原子落盘）。
 -   **可选字幕代理**：自动缓存所选 ASS/VTT 字幕并随网关域返回，避免 Emby 令牌暴露或部分房间成员无法直连 Emby 字幕。
--   **安全边界**：支持可选 `TRANSCODER_TOKEN` 鉴权、拒绝内网/回环/元数据 IP（SSRF 防护）、并发 worker 限制与空闲自动清理。
+-   **安全边界**：默认强制要求配置 `TRANSCODER_TOKEN`（仅显式设置 `ALLOW_UNAUTHENTICATED=1` 时才允许无鉴权启动）、拒绝内网/回环/元数据/特殊保留 IP 与重定向绕过（SSRF 防护）、流式字幕大小限制、探测与 worker 并发上限及空闲自动清理。
 
 ## 流量流向与带宽说明
 
