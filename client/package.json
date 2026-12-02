@@ -38,7 +38,7 @@
 		"validator": "^13.15.20",
 		"vue": "^3.5.22",
 		"vue-axios": "^2.1.5",
-		"vue-i18n": "9.2.2",
+		"vue-i18n": "^11.4.25",
 		"vue-router": "^4.1.5",
 		"vue-slider-component": "4.1.0-beta.6",
 		"vuetify": "^3.9.4",
@@ -58,7 +58,7 @@
 		"eslint-plugin-vue": "^9.9.0",
 		"jsdom": "^21.1.0",
 		"sass": "^1.93.1",
-		"vite": "^8",
+		"vite": "^8.4.1",
 		"vite-plugin-vuetify": "2.1.2",
 		"vitest": "^1.2.2"
 	}

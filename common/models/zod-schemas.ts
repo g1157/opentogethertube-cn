@@ -16,6 +16,15 @@ import { z } from "zod";
 // These strings are not allowed to be used as room names.
 const RESERVED_ROOM_NAMES = ["list", "create", "generate"];
 
+function isHttpOrHttpsUrl(raw: string): boolean {
+	try {
+		const parsed = new URL(raw);
+		return parsed.protocol === "http:" || parsed.protocol === "https:";
+	} catch {
+		return false;
+	}
+}
+
 const CategorySchema = z.enum([
 	"sponsor",
 	"intro",
@@ -38,7 +47,7 @@ export const OttApiRequestRoomCreateSchema = z
 			.min(3, "too short, must be atleast 3 characters")
 			.max(32, "too long, must be at most 32 characters")
 			.regex(ROOM_NAME_REGEX)
-			.refine(name => !RESERVED_ROOM_NAMES.includes(name), {
+			.refine(name => !RESERVED_ROOM_NAMES.includes(name.toLowerCase()), {
 				message: "not allowed (reserved)",
 			}),
 		title: z
@@ -211,18 +220,19 @@ const CUSTOM_MEDIA_SOURCE_CONTENT_TYPES = [
 ] as const;
 
 const CustomMediaSourceSchema = z.object({
-	url: z.string().url("source url must be a valid URL"),
+	url: z
+		.string()
+		.url("source url must be a valid URL")
+		.refine(isHttpOrHttpsUrl, "source url must use http or https"),
 	contentType: z.enum(CUSTOM_MEDIA_SOURCE_CONTENT_TYPES, {
-		errorMap: () => ({
-			message: `contentType must be one of: ${CUSTOM_MEDIA_SOURCE_CONTENT_TYPES.join(", ")}`,
-		}),
+		error: `contentType must be one of: ${CUSTOM_MEDIA_SOURCE_CONTENT_TYPES.join(", ")}`,
 	}),
 	quality: z
-		.number({ invalid_type_error: "quality must be a number" })
+		.number({ error: "quality must be a number" })
 		.positive("quality must be positive")
 		.finite("quality must be finite"),
 	bitrate: z
-		.number({ invalid_type_error: "bitrate must be a number" })
+		.number({ error: "bitrate must be a number" })
 		.positive("bitrate must be positive")
 		.finite("bitrate must be finite")
 		.optional(),
@@ -241,9 +251,12 @@ const CustomMediaSourceSchema = z.object({
 // });
 
 const CustomMediaTextTrackSchema = z.object({
-	url: z.string().url("text track url must be a valid URL"),
+	url: z
+		.string()
+		.url("text track url must be a valid URL")
+		.refine(isHttpOrHttpsUrl, "text track url must use http or https"),
 	contentType: z.enum(["text/vtt", "text/x-ssa"], {
-		invalid_type_error: "contentType must be text/vtt or text/x-ssa",
+		error: "contentType must be text/vtt or text/x-ssa",
 	}),
 	name: z
 		.string()
@@ -264,11 +277,15 @@ export const CustomMediaManifestSchema = z.object({
 		.min(1, "title must not be empty")
 		.max(100, "title must be at most 100 characters"),
 	duration: z
-		.number({ invalid_type_error: "duration must be a number" })
+		.number({ error: "duration must be a number" })
 		.nonnegative("duration must be non-negative")
 		.finite("duration must be finite"),
 	live: z.boolean().optional().default(false),
-	thumbnail: z.string().url("thumbnail must be a valid URL").optional(),
+	thumbnail: z
+		.string()
+		.url("thumbnail must be a valid URL")
+		.refine(isHttpOrHttpsUrl, "thumbnail must use http or https")
+		.optional(),
 	sources: z.array(CustomMediaSourceSchema).min(1, "at least one source is required"),
 	// audioTracks: z.array(CustomMediaAudioTrackSchema).optional(),
 	textTracks: z.array(CustomMediaTextTrackSchema).optional(),
