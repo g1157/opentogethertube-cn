@@ -200,13 +200,13 @@ impl Service<Request<IncomingBody>> for BalancerService {
                     };
 
                     let room_name: RoomName = room_name.to_owned().into();
-                    if room_name.to_string() == "list" {
+                    if room_name.to_string().eq_ignore_ascii_case("list") {
                         // special case for listing rooms -- "list" is never a valid room name
                         return match list_rooms(ctx.clone()).await {
                             Ok(res) => Ok(res),
                             Err(e) => {
                                 error!("error listing rooms: {}", e);
-                                mk_response("error listing rooms".to_owned())
+                                Ok(interval_server_error())
                             }
                         };
                     }
@@ -282,7 +282,7 @@ impl Service<Request<IncomingBody>> for BalancerService {
                                     .with_label_values(&["room"])
                                     .inc();
                                 error!("error proxying request: {}", err);
-                                mk_response("error proxying request".to_owned())
+                                Ok(bad_gateway())
                             }
                         }
                     } else {
@@ -311,7 +311,7 @@ impl Service<Request<IncomingBody>> for BalancerService {
                                     .with_label_values(&["other"])
                                     .inc();
                                 error!("error proxying request: {}", err);
-                                mk_response("error proxying request".to_owned())
+                                Ok(bad_gateway())
                             }
                         }
                     } else {
@@ -337,6 +337,13 @@ fn interval_server_error() -> Response<Full<Bytes>> {
     Response::builder()
         .status(StatusCode::INTERNAL_SERVER_ERROR)
         .body(Full::new("internal server error".into()))
+        .unwrap()
+}
+
+fn bad_gateway() -> Response<Full<Bytes>> {
+    Response::builder()
+        .status(StatusCode::BAD_GATEWAY)
+        .body(Full::new("error proxying request".into()))
         .unwrap()
 }
 

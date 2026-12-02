@@ -47,7 +47,7 @@ services:
       dockerfile: deploy/collector.Dockerfile
       target: production-stage
     ports:
-      - 8000:8000
+      - "127.0.0.1:8000:8000"
     volumes:
       - "../env:/app/env"
     restart: "${DOCKER_RESTART_POLICY:-unless-stopped}"

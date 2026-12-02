@@ -287,9 +287,16 @@ impl BalancerContext {
         let m = self.monoliths.remove(&monolith_id);
         if let Some(m) = m {
             let region = m.region().to_string();
-            self.monoliths_by_region.entry(region).and_modify(|v| {
-                v.retain(|x| *x != monolith_id);
-            });
+            let remove_region = match self.monoliths_by_region.get_mut(&region) {
+                Some(v) => {
+                    v.retain(|x| *x != monolith_id);
+                    v.is_empty()
+                }
+                None => false,
+            };
+            if remove_region {
+                self.monoliths_by_region.remove(&region);
+            }
         }
 
         self.rooms_to_monoliths
@@ -432,7 +439,7 @@ impl BalancerContext {
     pub fn filter_monoliths(&self) -> Vec<&BalancerMonolith> {
         let region = BalancerConfig::get().region.get();
         let in_region = self.monoliths_by_region.get(region.as_str());
-        if let Some(in_region) = in_region {
+        if let Some(in_region) = in_region.filter(|v| !v.is_empty()) {
             return in_region
                 .iter()
                 .flat_map(|id| self.monoliths.get(id))

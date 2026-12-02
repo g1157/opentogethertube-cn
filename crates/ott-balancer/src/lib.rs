@@ -98,7 +98,12 @@ pub async fn run() -> anyhow::Result<()> {
         .with(fmt_layer)
         .init();
     info!("Args: {:?}", args);
-    info!("Loaded config: {:?}", config);
+    info!(
+        port = config.port,
+        region = ?config.region.get(),
+        has_api_key = config.api_key.is_some(),
+        "Loaded config"
+    );
 
     let (discovery_tx, discovery_rx) = tokio::sync::mpsc::channel(2);
 
