@@ -20,8 +20,7 @@ import type {
 import type { z } from "zod";
 
 export type OttResponseBody<T = unknown, E extends OttApiError = OttApiError> =
-	| OttSuccessResponseBody<T>
-	| OttErrorResponseBody<E>;
+	OttSuccessResponseBody<T> | OttErrorResponseBody<E>;
 
 export type OttSuccessResponseBody<T = undefined> = T & {
 	success: true;

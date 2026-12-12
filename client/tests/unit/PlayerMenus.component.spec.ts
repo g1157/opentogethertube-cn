@@ -117,6 +117,12 @@ describe("player menu placement", () => {
 		vi.stubGlobal("visualViewport", viewport);
 		vi.stubGlobal("innerWidth", viewport.width);
 		vi.stubGlobal("innerHeight", viewport.height);
+		vi.spyOn(document.documentElement, "clientWidth", "get").mockImplementation(
+			() => viewport.width,
+		);
+		vi.spyOn(document.documentElement, "clientHeight", "get").mockImplementation(
+			() => viewport.height,
+		);
 		vi.stubGlobal("ResizeObserver", TestResizeObserver);
 		vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
 			window.setTimeout(() => callback(performance.now()), 16),
@@ -241,63 +247,63 @@ describe("player menu placement", () => {
 		expect(rect.bottom).toBeLessThanOrEqual(viewport.offsetTop + viewport.height - 12);
 	}
 
-	it.each([
-		"settings",
-		"rate",
-	] as const)("anchors the %s menu to its button and repositions within a narrow viewport on rotation", async kind => {
-		const { wrapper } = await mountMenu(kind);
-		const button = wrapper.get(selectors[kind]);
-		await button.trigger("click");
-		await settle();
+	it.each(["settings", "rate"] as const)(
+		"anchors the %s menu to its button and repositions within a narrow viewport on rotation",
+		async kind => {
+			const { wrapper } = await mountMenu(kind);
+			const button = wrapper.get(selectors[kind]);
+			await button.trigger("click");
+			await settle();
 
-		const menu = wrapper.getComponent(VMenu).vm as unknown as { activatorEl: HTMLElement };
-		expect(menu.activatorEl).toBe(button.element);
-		expect(button.attributes("aria-expanded")).toBe("true");
-		const content = menuContent();
-		expectInViewport(content);
-		const previousLeft = content.style.left;
+			const menu = wrapper.getComponent(VMenu).vm as unknown as { activatorEl: HTMLElement };
+			expect(menu.activatorEl).toBe(button.element);
+			expect(button.attributes("aria-expanded")).toBe("true");
+			const content = menuContent();
+			expectInViewport(content);
+			const previousLeft = content.style.left;
 
-		viewport.width = 640;
-		viewport.height = 320;
-		buttonRect = rectangle(560, 240, 48, 48);
-		window.dispatchEvent(new Event("resize"));
-		viewport.dispatchEvent(new Event("resize"));
-		await settle();
-		// Expanding max-width changes the rendered menu width; browsers then deliver
-		// its ResizeObserver notification before painting the corrected placement.
-		TestResizeObserver.resize(content);
-		await settle();
+			viewport.width = 640;
+			viewport.height = 320;
+			buttonRect = rectangle(560, 240, 48, 48);
+			window.dispatchEvent(new Event("resize"));
+			viewport.dispatchEvent(new Event("resize"));
+			await settle();
+			// Expanding max-width changes the rendered menu width; browsers then deliver
+			// its ResizeObserver notification before painting the corrected placement.
+			TestResizeObserver.resize(content);
+			await settle();
 
-		expect(content.style.left).not.toBe(previousLeft);
-		expectInViewport(content);
-	});
+			expect(content.style.left).not.toBe(previousLeft);
+			expectInViewport(content);
+		},
+	);
 
-	it.each([
-		"settings",
-		"rate",
-	] as const)("closes the %s menu across fullscreen changes and reopens inside the player attachment", async kind => {
-		const { wrapper, store } = await mountMenu(kind);
-		const button = wrapper.get(selectors[kind]);
-		const player = wrapper.get(".player-menu-host").element;
-		await button.trigger("click");
-		await settle();
-		expect(player.contains(menuContent())).toBe(false);
+	it.each(["settings", "rate"] as const)(
+		"closes the %s menu across fullscreen changes and reopens inside the player attachment",
+		async kind => {
+			const { wrapper, store } = await mountMenu(kind);
+			const button = wrapper.get(selectors[kind]);
+			const player = wrapper.get(".player-menu-host").element;
+			await button.trigger("click");
+			await settle();
+			expect(player.contains(menuContent())).toBe(false);
 
-		store.commit("SET_FULLSCREEN", true);
-		await settle();
-		expect(button.attributes("aria-expanded")).toBe("false");
-		expect(document.querySelector(".v-menu.v-overlay--active")).toBeNull();
+			store.commit("SET_FULLSCREEN", true);
+			await settle();
+			expect(button.attributes("aria-expanded")).toBe("false");
+			expect(document.querySelector(".v-menu.v-overlay--active")).toBeNull();
 
-		await button.trigger("click");
-		await settle();
-		expect(player.contains(menuContent())).toBe(true);
-		expectInViewport(menuContent());
+			await button.trigger("click");
+			await settle();
+			expect(player.contains(menuContent())).toBe(true);
+			expectInViewport(menuContent());
 
-		store.commit("SET_FULLSCREEN", false);
-		await settle();
-		expect(button.attributes("aria-expanded")).toBe("false");
-		expect(document.querySelector(".v-menu.v-overlay--active")).toBeNull();
-	});
+			store.commit("SET_FULLSCREEN", false);
+			await settle();
+			expect(button.attributes("aria-expanded")).toBe("false");
+			expect(document.querySelector(".v-menu.v-overlay--active")).toBeNull();
+		},
+	);
 
 	it("keeps a taller settings submenu inside the viewport when its contents change", async () => {
 		menuHeight = 160;
@@ -635,7 +641,11 @@ describe("player menu placement", () => {
 		viewport.width = 568;
 		viewport.height = 320;
 		for (const media of Array.from(mediaQueries)) {
-			media.dispatchEvent(new Event("change"));
+			media.dispatchEvent(
+				Object.assign(new Event("change"), {
+					matches: (media as unknown as MediaQueryList).matches,
+				}),
+			);
 		}
 		await settle();
 		expect(page.wrapper.get(".video-controls").classes()).not.toContain("compact-controls");
@@ -669,14 +679,22 @@ describe("player menu placement", () => {
 
 		viewport.width = 1024;
 		for (const media of Array.from(mediaQueries)) {
-			media.dispatchEvent(new Event("change"));
+			media.dispatchEvent(
+				Object.assign(new Event("change"), {
+					matches: (media as unknown as MediaQueryList).matches,
+				}),
+			);
 		}
 		await settle();
 		expect(page.wrapper.findAll("button")).toHaveLength(3);
 
 		viewport.width = 390;
 		for (const media of Array.from(mediaQueries)) {
-			media.dispatchEvent(new Event("change"));
+			media.dispatchEvent(
+				Object.assign(new Event("change"), {
+					matches: (media as unknown as MediaQueryList).matches,
+				}),
+			);
 		}
 		await settle();
 		expect(page.wrapper.findAll("button")).toHaveLength(2);

@@ -66,10 +66,10 @@ Firefox 上行为一致：这不是浏览器特有缺陷，而是这个档位从
 
 **浏览器差异（实测，同一实验页、同一段代码）。**
 
-| 观察 | Firefox 142 | Chromium 153 |
-| --- | --- | --- |
-| 暂停后画布是否保帧 | 是（三张截图 MD5 相同） | 是 |
-| 从未绘制过的画布 | **透明，看见底层 video** | **纯黑，看不见 video** |
+| 观察                         | Firefox 142                    | Chromium 153             |
+| ---------------------------- | ------------------------------ | ------------------------ |
+| 暂停后画布是否保帧           | 是（三张截图 MD5 相同）        | 是                       |
+| 从未绘制过的画布             | **透明，看见底层 video**       | **纯黑，看不见 video**   |
 | 反转 `<video>` 的 CSS filter | 画面跟着变（说明看的是 video） | 画面不变（看的是黑画布） |
 
 对照实验用的是绕过渲染器直接插入的空画布，所以它同时说明两件事：浏览器的这个行为没有变，
@@ -85,12 +85,12 @@ Firefox 上行为一致：这不是浏览器特有缺陷，而是这个档位从
 
 **跳转与闪帧（补充实测）。** 用页内 `MediaRecorder` 录一段可 seek 的片源后：
 
-| 场景 | Firefox 142 | Chromium 141（headless） |
-| --- | --- | --- |
-| 暂停后 seek，画布内容（8×8 采样均值） | 62.57 → 62.58 | 62.76 → 62.67 |
-| 暂停后 seek，反转 video 的截图 | 与基准 MD5 相同 | — |
-| 播放中重建层，之后 16 次采样 | 全部有内容（61.3–62.5） | 全部有内容（61.0–62.7） |
-| 对照：一张从未绘制的画布 | 0（透出 video） | 0（黑） |
+| 场景                                  | Firefox 142             | Chromium 141（headless） |
+| ------------------------------------- | ----------------------- | ------------------------ |
+| 暂停后 seek，画布内容（8×8 采样均值） | 62.57 → 62.58           | 62.76 → 62.67            |
+| 暂停后 seek，反转 video 的截图        | 与基准 MD5 相同         | —                        |
+| 播放中重建层，之后 16 次采样          | 全部有内容（61.3–62.5） | 全部有内容（61.0–62.7）  |
+| 对照：一张从未绘制的画布              | 0（透出 video）         | 0（黑）                  |
 
 也就是说：修复前"重建 → 空白 → 下一帧才有内容"的窗口就是用户看到的"闪一两帧"，而暂停与
 跳转时这个窗口不会自己关闭。修复后 16/16 次采样都有内容，窗口已经不存在。
@@ -116,12 +116,12 @@ requestAdapter threw: WebGPU is only available on Windows, and in Nightly and Ea
 
 于是出现「档位看得见、永远不生效」的最差组合。平台矩阵（gpuweb 实现状态页，2026-08）：
 
-| 平台 | Firefox 的 WebGPU |
-| --- | --- |
-| Windows | 141+ 默认开启 |
+| 平台                   | Firefox 的 WebGPU                    |
+| ---------------------- | ------------------------------------ |
+| Windows                | 141+ 默认开启                        |
 | macOS（Apple Silicon） | 145+（macOS 26）/ 147+（全部 macOS） |
-| macOS（Intel）、Linux | 仅 Nightly |
-| Android | 需 flag |
+| macOS（Intel）、Linux  | 仅 Nightly                           |
+| Android                | 需 flag                              |
 
 **我们依赖的能力。** Anime4K 的 WebGPU 移植需要：compute pass、`rgba16float` 的**写存储纹理**、
 以及把 `<video>` 帧送进纹理（`copyExternalImageToTexture`）。这些在 Firefox 的 wgpu 后端上
@@ -134,12 +134,12 @@ GLSL 的 **WebGL** 移植，带 `VideoUpscaler.attachVideo(videoElement, canvas)
 mpv 的 `//!HOOK/SAVE/BIND` 体系改写成 uniform 与固定 pass 即可（本仓库移植 EASU/CAS 时已经
 做过同类工作）。代价是权重体积与编译时间：
 
-| 官方文件 | 体积 | 说明 |
-| --- | --- | --- |
-| `Anime4K_Restore_CNN_S/M/L/VL/UL` | 17 / 36 / 70 / 144 / 309 KB | 修复档，每上一档约翻倍耗时 |
-| `Anime4K_Upscale_CNN_x2_S/M/L/VL/UL` | 19 / 38 / 73 / 147 / 290 KB | 放大档 |
-| `Anime4K_Upscale_GAN_x3_VL` / `x4_UUL` | 426 KB / 1.09 MB | 终极档，编译与显存风险最高 |
-| `Clamp_Highlights` / `AutoDownscalePre_x2` | 2.8 KB / 1.5 KB | 前后处理 |
+| 官方文件                                   | 体积                        | 说明                       |
+| ------------------------------------------ | --------------------------- | -------------------------- |
+| `Anime4K_Restore_CNN_S/M/L/VL/UL`          | 17 / 36 / 70 / 144 / 309 KB | 修复档，每上一档约翻倍耗时 |
+| `Anime4K_Upscale_CNN_x2_S/M/L/VL/UL`       | 19 / 38 / 73 / 147 / 290 KB | 放大档                     |
+| `Anime4K_Upscale_GAN_x3_VL` / `x4_UUL`     | 426 KB / 1.09 MB            | 终极档，编译与显存风险最高 |
+| `Clamp_Highlights` / `AutoDownscalePre_x2` | 2.8 KB / 1.5 KB             | 前后处理                   |
 
 **路线建议（B 已落地）。**
 
@@ -192,19 +192,19 @@ mpv 的 `//!HOOK/SAVE/BIND` 体系改写成 uniform 与固定 pass 即可（本�
 
 ## 五、本次改动
 
-| 文件 | 改动 |
-| --- | --- |
-| `client/src/util/upscale/film.ts` | `flat` → `flatness`；导出 clean 着色器；暂停/启动显式绘制；`preserveDrawingBuffer` |
-| `client/src/util/upscale/cas.ts` | 同上（清晰化档）；渲染目标同时接受 `EXT_color_buffer_float` |
-| `client/src/util/upscale/anime4k.ts` | 暂停/启动显式绘制 |
-| `client/src/util/upscale/anime4k-glsl.ts` | 新增（生成）：官方 Anime4K v4.0.1 S 档的 9 段 WebGL2 片元着色器 |
-| `client/src/util/upscale/anime4k-webgl.ts` | 新增：WebGL2 版 Anime4K 驱动（restore → x2 upscale → 呈现） |
-| `scripts/anime4k-glsl-to-webgl2.mjs` | 新增：从官方 GLSL 生成上面那个模块的转换脚本 |
-| `client/src/components/players/UpscaleLayer.vue` | AI 两档：WebGPU 优先，失败自动改用 WebGL2 |
-| `client/src/locales/{zh-CN,en}.ts` | 两档的说明补上 WebGL2 回退 |
-| `client/tests/unit/upscale-shaders.spec.ts` | 新增：GLSL 保留字防回归（含生成的 9 段） |
-| `client/tests/unit/upscale-anime4k-webgl.spec.ts` | 新增：链路编排（9/4 pass、阈值、接线） |
-| `client/tests/unit/upscale-layer.component.spec.ts` | 新增：WebGPU 失败改用 WebGL2、无 WebGPU 时跳过尝试 |
+| 文件                                                | 改动                                                                               |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `client/src/util/upscale/film.ts`                   | `flat` → `flatness`；导出 clean 着色器；暂停/启动显式绘制；`preserveDrawingBuffer` |
+| `client/src/util/upscale/cas.ts`                    | 同上（清晰化档）；渲染目标同时接受 `EXT_color_buffer_float`                        |
+| `client/src/util/upscale/anime4k.ts`                | 暂停/启动显式绘制                                                                  |
+| `client/src/util/upscale/anime4k-glsl.ts`           | 新增（生成）：官方 Anime4K v4.0.1 S 档的 9 段 WebGL2 片元着色器                    |
+| `client/src/util/upscale/anime4k-webgl.ts`          | 新增：WebGL2 版 Anime4K 驱动（restore → x2 upscale → 呈现）                        |
+| `scripts/anime4k-glsl-to-webgl2.mjs`                | 新增：从官方 GLSL 生成上面那个模块的转换脚本                                       |
+| `client/src/components/players/UpscaleLayer.vue`    | AI 两档：WebGPU 优先，失败自动改用 WebGL2                                          |
+| `client/src/locales/{zh-CN,en}.ts`                  | 两档的说明补上 WebGL2 回退                                                         |
+| `client/tests/unit/upscale-shaders.spec.ts`         | 新增：GLSL 保留字防回归（含生成的 9 段）                                           |
+| `client/tests/unit/upscale-anime4k-webgl.spec.ts`   | 新增：链路编排（9/4 pass、阈值、接线）                                             |
+| `client/tests/unit/upscale-layer.component.spec.ts` | 新增：WebGPU 失败改用 WebGL2、无 WebGPU 时跳过尝试                                 |
 
 验证：`yarn workspace ott-client` 单测全绿（含新增用例）、`tsc --noEmit` 无输出、
 `biome check` 干净。真机实测（Chromium 141/153、Firefox 142，headless 与有头）：

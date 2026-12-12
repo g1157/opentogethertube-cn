@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import {
 	createPlayerFullscreen,
 	PORTRAIT_QUERY,
@@ -10,7 +10,7 @@ describe("player fullscreen", () => {
 	let nativeElement: Element | null;
 	let target: HTMLDivElement;
 	let controller: PlayerFullscreen;
-	let onChange: ReturnType<typeof vi.fn>;
+	let onChange: Mock<NonNullable<Parameters<typeof createPlayerFullscreen>[1]>>;
 
 	beforeEach(() => {
 		nativeElement = null;
@@ -29,7 +29,7 @@ describe("player fullscreen", () => {
 			nativeElement = null;
 			document.dispatchEvent(new Event("fullscreenchange"));
 		});
-		onChange = vi.fn();
+		onChange = vi.fn<NonNullable<Parameters<typeof createPlayerFullscreen>[1]>>();
 		controller = createPlayerFullscreen(() => target, onChange);
 	});
 

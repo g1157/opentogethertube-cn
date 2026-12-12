@@ -19,23 +19,23 @@
 
 ## 一、Cloudflare 侧资源清单
 
-| 资源 | 是否必需 | 说明 |
-| --- | --- | --- |
-| Cloudflare 账号 | 是 | 免费账号即可开始；Realtime TURN 按量计费 |
-| TURN Key | 是 | 控制台或 API 创建；长期密钥，只放服务端 |
-| TURN Key API Token | 是 | 创建 Key 时生成，用于签发短期凭据；只放服务端 |
-| Workers / Durable Objects / D1 / R2 / Queues | 否 | TURN 不需要任何计算或存储产品 |
-| 源站公网端口 | 否 | TURN 走 `turn.cloudflare.com`，与源站入口无关 |
-| 域名 / Tunnel | 否 | 不改变现有 Cloudflare Tunnel 或裸 IP 入口 |
-| 监控 | 建议 | Cloudflare Realtime 分析（约 30 秒延迟）+ `/api/status/voice` |
+| 资源                                         | 是否必需 | 说明                                                          |
+| -------------------------------------------- | -------- | ------------------------------------------------------------- |
+| Cloudflare 账号                              | 是       | 免费账号即可开始；Realtime TURN 按量计费                      |
+| TURN Key                                     | 是       | 控制台或 API 创建；长期密钥，只放服务端                       |
+| TURN Key API Token                           | 是       | 创建 Key 时生成，用于签发短期凭据；只放服务端                 |
+| Workers / Durable Objects / D1 / R2 / Queues | 否       | TURN 不需要任何计算或存储产品                                 |
+| 源站公网端口                                 | 否       | TURN 走 `turn.cloudflare.com`，与源站入口无关                 |
+| 域名 / Tunnel                                | 否       | 不改变现有 Cloudflare Tunnel 或裸 IP 入口                     |
+| 监控                                         | 建议     | Cloudflare Realtime 分析（约 30 秒延迟）+ `/api/status/voice` |
 
 ### TURN 地址与端口
 
-| 协议 | 地址 | 端口 |
-| --- | --- | --- |
-| STUN/UDP | `stun.cloudflare.com` | 3478 |
+| 协议     | 地址                  | 端口      |
+| -------- | --------------------- | --------- |
+| STUN/UDP | `stun.cloudflare.com` | 3478      |
 | TURN/UDP | `turn.cloudflare.com` | 3478、443 |
-| TURN/TCP | `turn.cloudflare.com` | 3478、80 |
+| TURN/TCP | `turn.cloudflare.com` | 3478、80  |
 | TURN/TLS | `turn.cloudflare.com` | 5349、443 |
 
 - TURN/TLS 443 是穿透只放行 HTTPS 的网络的关键；UDP 被封锁时浏览器会回退到 TCP/TLS。
@@ -67,12 +67,13 @@ curl -X POST \
   独立 cap**，不是渠道共享 700 GB。按配置顺序**优先 cf-a**，只有它达到 700 GB 或不可用
   （凭据签发失败）时才切到 cf-b；不做轮询、不平均分流。
 - **配置**（`server/ott-config.ts`）：
-  - `VOICE_TURN_CHANNELS`：渠道组 JSON，每个 key 单独设置 `monthlyLimitMb`，例如：
-    ```json
-    [{"id":"cloudflare","kind":"cloudflare","keys":[{"id":"cf-a","keyId":"...","apiToken":"...","monthlyLimitMb":700000},{"id":"cf-b","keyId":"...","apiToken":"...","monthlyLimitMb":700000}]}]
-    ```
-  - `VOICE_MONTHLY_RELAY_MB=0`：取消旧的全局 500 GB 刹车。
-  - `VOICE_CLOUDFLARE_TURN_TTL_SECONDS`（默认 86400，代码钳制 300–172800）：各 Key 共用 TTL。
+    - `VOICE_TURN_CHANNELS`：渠道组 JSON，每个 key 单独设置 `monthlyLimitMb`，例如：
+
+        ```json
+        [{"id":"cloudflare","kind":"cloudflare","keys":[{"id":"cf-a","keyId":"...","apiToken":"...","monthlyLimitMb":700000},{"id":"cf-b","keyId":"...","apiToken":"...","monthlyLimitMb":700000}]}]
+        ```
+    - `VOICE_MONTHLY_RELAY_MB=0`：取消旧的全局 500 GB 刹车。
+    - `VOICE_CLOUDFLARE_TURN_TTL_SECONDS`（默认 86400，代码钳制 300–172800）：各 Key 共用 TTL。
 - **凭据**（`server/voice.ts`）：每个 endpoint（TURN Key）独立缓存；按 TTL 的 80% 后台刷新；
   失败冷却 30 秒、保留仍有效的旧凭据；过滤端口 53；启动时预热所有 endpoint。
 - **房间分配**（`server/clientmanager.ts`）：每个语音房间固定一个渠道/endpoint，直到房间语音结束；
@@ -94,35 +95,35 @@ curl -X POST \
 
 ### 单场（全中继，保守上界）
 
-| 房间 | 时长 | 单向流数 | 数据量 | 费用 | 1 TB 可覆盖 |
-| --- | --- | --- | --- | --- | --- |
-| 2 人 | 1 小时 | 2 | 36 MB | $0.0018 | 约 27,700 场 |
-| 6 人 | 1 小时 | 30 | 540 MB | $0.027 | 约 1,850 场 |
-| 6 人 | 3 小时 | 30 | 1.62 GB | $0.081 | 约 617 场 |
-| 6 人 | 6 小时 | 30 | 3.24 GB | $0.162 | 约 308 场 |
+| 房间 | 时长   | 单向流数 | 数据量  | 费用    | 1 TB 可覆盖  |
+| ---- | ------ | -------- | ------- | ------- | ------------ |
+| 2 人 | 1 小时 | 2        | 36 MB   | $0.0018 | 约 27,700 场 |
+| 6 人 | 1 小时 | 30       | 540 MB  | $0.027  | 约 1,850 场  |
+| 6 人 | 3 小时 | 30       | 1.62 GB | $0.081  | 约 617 场    |
+| 6 人 | 6 小时 | 30       | 3.24 GB | $0.162  | 约 308 场    |
 
 实际只有部分 peer 需要中继（消费级约 8%–20%，企业网可达 60%–70%）；把上表按实际 relay
 比例折算即可。Cloudflare 只对「Cloudflare→TURN 客户端」方向计费，直连部分免费。
 
 ### 月度场景（6 人房，3 小时/场，30 天）
 
-| 并发房间 | 场次/月 | 全中继流量 | 超出免费额度 | 估算账单 |
-| --- | --- | --- | --- | --- |
-| 10 | 300 | 486 GB | 0 | **$0** |
-| 30 | 900 | 1.46 TB | 458 GB | 约 **$22.9** |
-| 100 | 3,000 | 4.86 TB | 3.86 TB | 约 **$193** |
+| 并发房间 | 场次/月 | 全中继流量 | 超出免费额度 | 估算账单     |
+| -------- | ------- | ---------- | ------------ | ------------ |
+| 10       | 300     | 486 GB     | 0            | **$0**       |
+| 30       | 900     | 1.46 TB    | 458 GB       | 约 **$22.9** |
+| 100      | 3,000   | 4.86 TB    | 3.86 TB      | 约 **$193**  |
 
 把「全中继」换成实际 10%–30% 的中继比例，账单大致除以 3–10。上线后通过
 `/api/status/voice` 与 Cloudflare 分析页观察真实 relay 比例。
 
 ### 与其它方案的单场对比
 
-| 方案 | 6 人 3 小时 | 备注 |
-| --- | --- | --- |
-| Cloudflare TURN（全中继） | 约 $0.08 | 1 TB 内免费 |
-| 自建 coturn | 约 1.3 元流量费 | 需开 UDP/relay 端口 |
-| 腾讯云 TRTC | 约 7.56 元 | 无需端口，含 3A/弱网优化 |
-| Agora | 约 $1.07 | 按参与者分钟 |
+| 方案                      | 6 人 3 小时     | 备注                     |
+| ------------------------- | --------------- | ------------------------ |
+| Cloudflare TURN（全中继） | 约 $0.08        | 1 TB 内免费              |
+| 自建 coturn               | 约 1.3 元流量费 | 需开 UDP/relay 端口      |
+| 腾讯云 TRTC               | 约 7.56 元      | 无需端口，含 3A/弱网优化 |
+| Agora                     | 约 $1.07        | 按参与者分钟             |
 
 ## 五、限制与风险
 
@@ -144,16 +145,18 @@ curl -X POST \
 
 1. Cloudflare 控制台创建 TURN Key，保存 Key ID 与 API Token。
 2. 在 `compose.override.yml` 增加两个环境变量（Token 用 secret 管理，不要进 Git）：
-   ```yaml
-   VOICE_CLOUDFLARE_TURN_KEY_ID: "<key-id>"
-   VOICE_CLOUDFLARE_TURN_API_TOKEN: "<api-token>"
-   ```
-   v1.4.15 已包含服务端签发与缓存，填完重启应用容器即可，不需要重新构建镜像。
+
+    ```yaml
+    VOICE_CLOUDFLARE_TURN_KEY_ID: "<key-id>"
+    VOICE_CLOUDFLARE_TURN_API_TOKEN: "<api-token>"
+    ```
+
+    v1.4.15 已包含服务端签发与缓存，填完重启应用容器即可，不需要重新构建镜像。
 3. 验证：
-   - `/api/status/voice` 的 `relayConfigured` 变为 `true`；
-   - 两个不同网络的客户端加入同一房间，界面显示「直连」或「中继」；
-   - 在 UDP 被封锁的网络（手机热点/公司网）验证 TURN/TLS 443 能建立；
-   - 观察 Cloudflare Realtime 用量与 `/api/status/voice` 的估算是否接近。
+    - `/api/status/voice` 的 `relayConfigured` 变为 `true`；
+    - 两个不同网络的客户端加入同一房间，界面显示「直连」或「中继」；
+    - 在 UDP 被封锁的网络（手机热点/公司网）验证 TURN/TLS 443 能建立；
+    - 观察 Cloudflare Realtime 用量与 `/api/status/voice` 的估算是否接近。
 4. **每个账号独立 700 GB/月**；cf-a 到 700 GB 或不可用后切 cf-b，cf-b 也有自己的 700 GB。
    先跑 1–2 周，记录 relay 比例与大陆 RTT/丢包，再决定是否调整 cap、自建 coturn 或换 TRTC。
 

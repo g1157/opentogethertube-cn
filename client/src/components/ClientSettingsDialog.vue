@@ -194,7 +194,6 @@ const settings: Ref<ExposedSettings> = ref(loadSettings());
 const sfx = useSfx();
 const chatOverlayOptions = computed(() =>
 	CHAT_OVERLAY_SECONDS_OPTIONS.map(seconds => ({
-		// biome-ignore lint/nursery/noVueRefAsOperand: seconds is a numeric option, not a Vue ref.
 		title: seconds > 0 ? t("player.interactions.seconds", { count: seconds }) : t("common.off"),
 		value: seconds,
 	})),
@@ -207,7 +206,6 @@ const controlsHideOptions = computed(() =>
 );
 const roomNoticeOptions = computed(() =>
 	ROOM_NOTICE_SECONDS_OPTIONS.map(seconds => ({
-		// biome-ignore lint/nursery/noVueRefAsOperand: seconds is a numeric option, not a Vue ref.
 		title: seconds > 0 ? t("player.interactions.seconds", { count: seconds }) : t("common.off"),
 		value: seconds,
 	})),
@@ -289,14 +287,12 @@ watch(
 
 const layouts = computed(() =>
 	enumKeys(RoomLayoutMode).map(value => ({
-		// biome-ignore lint/nursery/noVueRefAsOperand: value is an enum member, not a Vue ref.
 		title: t(`client-settings.layouts.${value}`),
 		value,
 	})),
 );
 const themes = computed(() =>
 	enumKeys(Theme).map(value => ({
-		// biome-ignore lint/nursery/noVueRefAsOperand: value is an enum member, not a Vue ref.
 		title: t(`client-settings.themes.${value}`),
 		value,
 	})),

@@ -28,7 +28,6 @@ defineProps<{
 
 const items = computed(() =>
 	ALL_SKIP_CATEGORIES.map(category => ({
-		// biome-ignore lint/nursery/noVueRefAsOperand: category is a SponsorBlock name, not a Vue ref.
 		title: t(`room-settings.auto-skip-text-${category}`),
 		value: category,
 	})),

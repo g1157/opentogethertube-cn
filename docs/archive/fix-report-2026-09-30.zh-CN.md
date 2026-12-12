@@ -9,12 +9,12 @@
 **核实方法**
 
 - 逐条读代码复核审查的行号与结论；跑得动的实际跑：
-  - `yarn workspace ott-server exec tsc --noEmit` → 通过（无输出）
-  - `yarn workspace ott-client exec tsc --noEmit` → 通过（无输出）
-  - `NODE_ENV=test yarn workspace ott-server exec vitest run` → **48 文件 / 763 用例全通过**
-  - `NODE_ENV=test yarn workspace ott-client exec vitest run` → **69 文件 / 785 用例通过、24 跳过**（本报告新增用例计入其中）
-  - `biome check`（改动文件）→ 无问题
-  - `eslint`（改动文件，两个 workspace）→ 0 error（仅剩仓库既有的 `restrict-template-expressions` warning）
+    - `yarn workspace ott-server exec tsc --noEmit` → 通过（无输出）
+    - `yarn workspace ott-client exec tsc --noEmit` → 通过（无输出）
+    - `NODE_ENV=test yarn workspace ott-server exec vitest run` → **48 文件 / 763 用例全通过**
+    - `NODE_ENV=test yarn workspace ott-client exec vitest run` → **69 文件 / 785 用例通过、24 跳过**（本报告新增用例计入其中）
+    - `biome check`（改动文件）→ 无问题
+    - `eslint`（改动文件，两个 workspace）→ 0 error（仅剩仓库既有的 `restrict-template-expressions` warning）
 - 跑不到的仍然标注：Rust 侧无 `cargo`，未编译、未跑 `cargo test`；无真机 WebGPU / 多设备环境，画质增强仍为代码级结论。
 
 **结论摘要**
@@ -104,8 +104,8 @@
 **修法**（`server/clientmanager.ts`）
 
 - 每连接令牌桶（`WeakMap<Client, …>`，断开即回收）：
-  - 通用：桶容量 40，回填 10/s；聊天单独一类：容量 5，回填 0.5/s（聊天洪水会推给房间里每个人，代价最高）。
-  - 超限时回一条 `{action:"error", name:"TooManyRequests"}` 并 `return`，不断开连接、不写 error 日志刷屏；错误发送抽成 `sendClientError()`，与本就存在的 catch 分支共用。
+    - 通用：桶容量 40，回填 10/s；聊天单独一类：容量 5，回填 0.5/s（聊天洪水会推给房间里每个人，代价最高）。
+    - 超限时回一条 `{action:"error", name:"TooManyRequests"}` 并 `return`，不断开连接、不写 error 日志刷屏；错误发送抽成 `sendClientError()`，与本就存在的 catch 分支共用。
 - `msg.action === "ping"` 分支：`DirectClient` 在 `onData` 里回 pong，经 balancer 的客户端消息会落到 `onClientMessage`，此前只记 `Unknown client message`，`connection-latency` 永远采不到样本。现在直接回 `{action:"pong", t0}`（同样受上述桶约束）。
 - `notify → usernameChanged` 触发的用户缓存失效也随之被限制在 10 次/秒，审查中「客户端可无限触发缓存清理」的问题一并缓解。
 
@@ -113,15 +113,15 @@
 
 ## 三、客户端（非画质增强）
 
-| # | 问题 | 核实 | 修法 |
-| --- | --- | --- | --- |
-| 二.1 | `J` 键变前进 | 成立 | `client/src/views/Room.vue`：`backward = ArrowLeft \|\| KeyJ`，并加注释；新增 2 条用例锁定方向 |
-| 二.2 | 音量 watcher 随首个组件卸载失效 | 成立 | `media-player.ts`：watcher 放进 `effectScope(true)`（detached），随页面存活；`UPDATE` 仍只提交一次 |
-| 二.3 | HLS 的 `end` 未转发、DASH 不发 `end` | 成立 | `OmniPlayer.vue` 给 HlsPlayer/DashPlayer 接 `@end="onEnd"`；`DashPlayer.vue` 的 `<video>` 加 `@ended` 并 `emit("end")`（补进 `defineEmits`） |
-| 二.4 | zh-CN 缺 `room.tabs.queue-pending` | 成立 | `zh-CN.ts` 补 `"queue-pending": "待播 {count}"` |
-| 二.5 | 长按 `→` 在 500ms 窗口内重复 seek | 成立 | `Room.vue`：`e.repeat` 的自动重复不再 seek（只保留首次），长按仍是加速手势；新增用例 |
-| 二.6 | 统计面板断点 760 与 800 不一致 | 成立 | `PlayerStatsPanel.vue` 改为 800px 并注明与 `util/breakpoints.ts` 的同步关系 |
-| 二.7 | 登录后未对已打开的 socket 重新鉴权（注释不准确） | 成立（注释问题） | 未改行为：轮换 token 后重连才生效是既有设计。本次只把 `PasswordReset.vue` 的 token 采纳补上（见三.4） |
+| #    | 问题                                             | 核实             | 修法                                                                                                                                         |
+| ---- | ------------------------------------------------ | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 二.1 | `J` 键变前进                                     | 成立             | `client/src/views/Room.vue`：`backward = ArrowLeft \|\| KeyJ`，并加注释；新增 2 条用例锁定方向                                               |
+| 二.2 | 音量 watcher 随首个组件卸载失效                  | 成立             | `media-player.ts`：watcher 放进 `effectScope(true)`（detached），随页面存活；`UPDATE` 仍只提交一次                                           |
+| 二.3 | HLS 的 `end` 未转发、DASH 不发 `end`             | 成立             | `OmniPlayer.vue` 给 HlsPlayer/DashPlayer 接 `@end="onEnd"`；`DashPlayer.vue` 的 `<video>` 加 `@ended` 并 `emit("end")`（补进 `defineEmits`） |
+| 二.4 | zh-CN 缺 `room.tabs.queue-pending`               | 成立             | `zh-CN.ts` 补 `"queue-pending": "待播 {count}"`                                                                                              |
+| 二.5 | 长按 `→` 在 500ms 窗口内重复 seek                | 成立             | `Room.vue`：`e.repeat` 的自动重复不再 seek（只保留首次），长按仍是加速手势；新增用例                                                         |
+| 二.6 | 统计面板断点 760 与 800 不一致                   | 成立             | `PlayerStatsPanel.vue` 改为 800px 并注明与 `util/breakpoints.ts` 的同步关系                                                                  |
+| 二.7 | 登录后未对已打开的 socket 重新鉴权（注释不准确） | 成立（注释问题） | 未改行为：轮换 token 后重连才生效是既有设计。本次只把 `PasswordReset.vue` 的 token 采纳补上（见三.4）                                        |
 
 `room.notes-collapse`/`room.notes-expand` 缺键（审查第六节）：**已修**——键一直在 `player.*` 命名空间且各语言都有，改 `Room.vue` 两处引用，不再新增重复键。
 
@@ -172,15 +172,15 @@
 
 ## 五、画质增强
 
-| # | 问题 | 核实 | 修法 |
-| --- | --- | --- | --- |
-| 一.1 | WebGPU「质量」档改倍率不生效 | 成立 | `UpscaleLayer.vue` 的 scale watcher 从仅 `anime4k` 改为 `anime4k \|\| anime4k-quality`（两者都可能走「构建时固化尺寸」的 WebGPU 管线） |
-| 一.2 | 播放详情「渲染目标」永远为空 | 成立 | 各渲染器在首帧同步上报 target，而 `start()` 在返回后清空它。改为 `start()` **开始处**（`stopRenderers()` 之后）清空、卸载时也清空，成功路径不再清 |
-| 一.3 | 自动降档写进 localStorage | 成立 | settings store 抽出 `normalizeSettings`/`persistSettings`，新增 `UPDATE_TRANSIENT`（只改内存不落盘）；降档用 `UPDATE_TRANSIENT`。失败回退（设备确实跑不动）仍持久化——那是稳定事实，不是瞬态 |
-| 一.4 | 影视档锐化滑块被禁用但着色器在读它 | 成立 | `VideoSettings.vue`：滑块对 `sharpen` 与 `film` 都启用（`film.ts` 每帧读 `getStrength()`，是实时的） |
-| 一.5 | 文案与 v1.2.5 新行为矛盾 | 成立 | `zh-CN.ts`/`en.ts`：`scale-auto`、`scale-hint`、`intro-anime4k-quality`、帮助页 `enhance.text` 全部改写为「跟随显示尺寸；AI 档在鼠标设备上不低于 1.25× 源；无 WebGPU 时走 WebGL2」 |
+| #    | 问题                               | 核实 | 修法                                                                                                                                                                                                                             |
+| ---- | ---------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 一.1 | WebGPU「质量」档改倍率不生效       | 成立 | `UpscaleLayer.vue` 的 scale watcher 从仅 `anime4k` 改为 `anime4k \|\| anime4k-quality`（两者都可能走「构建时固化尺寸」的 WebGPU 管线）                                                                                           |
+| 一.2 | 播放详情「渲染目标」永远为空       | 成立 | 各渲染器在首帧同步上报 target，而 `start()` 在返回后清空它。改为 `start()` **开始处**（`stopRenderers()` 之后）清空、卸载时也清空，成功路径不再清                                                                                |
+| 一.3 | 自动降档写进 localStorage          | 成立 | settings store 抽出 `normalizeSettings`/`persistSettings`，新增 `UPDATE_TRANSIENT`（只改内存不落盘）；降档用 `UPDATE_TRANSIENT`。失败回退（设备确实跑不动）仍持久化——那是稳定事实，不是瞬态                                      |
+| 一.4 | 影视档锐化滑块被禁用但着色器在读它 | 成立 | `VideoSettings.vue`：滑块对 `sharpen` 与 `film` 都启用（`film.ts` 每帧读 `getStrength()`，是实时的）                                                                                                                             |
+| 一.5 | 文案与 v1.2.5 新行为矛盾           | 成立 | `zh-CN.ts`/`en.ts`：`scale-auto`、`scale-hint`、`intro-anime4k-quality`、帮助页 `enhance.text` 全部改写为「跟随显示尺寸；AI 档在鼠标设备上不低于 1.25× 源；无 WebGPU 时走 WebGL2」                                               |
 | 一.6 | CNN 倍率下限被套用到不需要它的档位 | 成立 | `scale.ts` 新增 `isCnnUpscaleTier()`（`anime4k`/`anime4k-quality`/`anime4k-ultra`，三者的放大阶段都受 1.2× 门槛约束）；`UpscaleLayer`/`player-stats`/`VideoQueueItem` 三处改为 `isCnnUpscaleTier(mode) && canAffordCnnUpscale()` |
-| 一.7 | 统计面板断点 760 vs 800 | 成立 | 见三.6 |
+| 一.7 | 统计面板断点 760 vs 800            | 成立 | 见三.6                                                                                                                                                                                                                           |
 
 ---
 
@@ -203,14 +203,14 @@
 
 ## 八、明确未修（含原因）
 
-| 项 | 原因 |
-| --- | --- |
+| 项                                                           | 原因                                                                                                                |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | P2-4 非英语言大面积缺 key（de/es/fr/pt-br/ru 缺 396–475 个） | 产品取舍：要么投入长期维护，要么在语言选择器里标注覆盖度，不是本轮能「顺手修」的。默认语言 zh-CN 与 en 的缺口已补齐 |
-| P3-3 无障碍覆盖不均衡 | 需要逐组件设计与读屏实测，属独立工作项 |
-| P1-3 中「把 SponsorBlock 移出关键路径」 | 需要重新设计 `room.update()` 的 IO 边界与缓存，风险大于收益；已加耗时指标以便量化后再做 |
-| 四.2 的 DNS 重绑定 | 需要出口代理 / DNS pinning，属基础设施改动 |
-| `corsFromHeaders` 乐观判定 | 有意识保留（见四.7） |
-| 页脚指向上游的链接 | 页脚那一行本就标注为「上游项目」，是应当保留的署名；只把首页「更多功能」链接改成指向本 fork 的 issue 列表 |
+| P3-3 无障碍覆盖不均衡                                        | 需要逐组件设计与读屏实测，属独立工作项                                                                              |
+| P1-3 中「把 SponsorBlock 移出关键路径」                      | 需要重新设计 `room.update()` 的 IO 边界与缓存，风险大于收益；已加耗时指标以便量化后再做                             |
+| 四.2 的 DNS 重绑定                                           | 需要出口代理 / DNS pinning，属基础设施改动                                                                          |
+| `corsFromHeaders` 乐观判定                                   | 有意识保留（见四.7）                                                                                                |
+| 页脚指向上游的链接                                           | 页脚那一行本就标注为「上游项目」，是应当保留的署名；只把首页「更多功能」链接改成指向本 fork 的 issue 列表           |
 
 ---
 

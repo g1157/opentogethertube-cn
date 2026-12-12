@@ -9,275 +9,265 @@ import { Room } from "../../room.js";
 import { roomToDb, roomToDbPartial } from "../../storage/room.js";
 import { buildClients } from "../../redisclient.js";
 
-describe(
-	"Storage: Room Spec",
-	() => {
-		beforeAll(async () => {
-			loadModels();
-			await buildClients();
-		});
+describe("Storage: Room Spec", { retry: 3 }, () => {
+	beforeAll(async () => {
+		loadModels();
+		await buildClients();
+	});
 
-		afterEach(async () => {
-			await DbRoom.destroy({ where: { name: "example" } });
-			await DbRoom.destroy({ where: { name: "Example" } });
-			await DbRoom.destroy({ where: { name: "capitalizedexampleroom" } });
-			await DbRoom.destroy({ where: { name: "CapitalizedExampleRoom" } });
-		});
+	afterEach(async () => {
+		await DbRoom.destroy({ where: { name: "example" } });
+		await DbRoom.destroy({ where: { name: "Example" } });
+		await DbRoom.destroy({ where: { name: "capitalizedexampleroom" } });
+		await DbRoom.destroy({ where: { name: "CapitalizedExampleRoom" } });
+	});
 
-		it("roomToDb and roomToDbPartial should return the same object", () => {
-			const user = new User();
-			user.id = 1;
-			const room = new Room({
+	it("roomToDb and roomToDbPartial should return the same object", () => {
+		const user = new User();
+		user.id = 1;
+		const room = new Room({
+			name: "example",
+			title: "Example Room",
+			description: "This is an example room.",
+			owner: user,
+		});
+		const dbroom = roomToDb(room);
+		const dbroomPartial = roomToDbPartial(room);
+		expect(dbroom).toMatchObject(dbroomPartial);
+	});
+
+	it("persists the permissions revision so a role removal survives a reload", async () => {
+		const permission = permissions.PERMISSIONS.find(
+			p => p.name === "configure-room.set-danmaku-source",
+		);
+		expect(permission).toBeDefined();
+		const grants = new permissions.Grants();
+		grants.setRoleGrants(
+			Role.UnregisteredUser,
+			grants.getMask(Role.UnregisteredUser) & ~permission!.mask,
+		);
+
+		await DbRoom.destroy({ where: { name: "permrevision" } });
+		const room = new Room({
+			name: "permrevision",
+			isTemporary: false,
+			grants,
+			permissionsRevision: permissions.ROOM_PERMISSIONS_REVISION,
+		});
+		expect(await storage.saveRoom(room)).toBe(true);
+
+		const reloaded = await storage.getRoomByName("permrevision");
+		expect(reloaded).not.toBeNull();
+		expect(reloaded!.permissionsRevision).toBe(permissions.ROOM_PERMISSIONS_REVISION);
+		// Loading must not re-apply the additions over the owner's removal.
+		expect(reloaded!.grants.granted(Role.UnregisteredUser, permission!.name)).toBe(false);
+		await DbRoom.destroy({ where: { name: "permrevision" } });
+	});
+
+	it("should return room object without extra properties", async () => {
+		await storage.saveRoom(
+			new Room({
 				name: "example",
 				title: "Example Room",
 				description: "This is an example room.",
-				owner: user,
-			});
-			const dbroom = roomToDb(room);
-			const dbroomPartial = roomToDbPartial(room);
-			expect(dbroom).toMatchObject(dbroomPartial);
-		});
+				visibility: Visibility.Public,
+				queueMode: QueueMode.Vote,
+			}),
+		);
 
-		it("persists the permissions revision so a role removal survives a reload", async () => {
-			const permission = permissions.PERMISSIONS.find(
-				p => p.name === "configure-room.set-danmaku-source",
-			);
-			expect(permission).toBeDefined();
-			const grants = new permissions.Grants();
-			grants.setRoleGrants(
-				Role.UnregisteredUser,
-				grants.getMask(Role.UnregisteredUser) & ~permission!.mask,
-			);
+		await new Promise(resolve => setTimeout(resolve, 200));
 
-			await DbRoom.destroy({ where: { name: "permrevision" } });
-			const room = new Room({
-				name: "permrevision",
-				isTemporary: false,
-				grants,
-				permissionsRevision: permissions.ROOM_PERMISSIONS_REVISION,
-			});
-			expect(await storage.saveRoom(room)).toBe(true);
+		const room = await storage.getRoomByName("example");
+		expect(room).not.toBeNull();
+		expect(room).toBeDefined();
+		expect(typeof room).toEqual("object");
+		expect(room).not.toBeInstanceOf(DbRoom);
+		expect(room).toEqual(
+			expect.objectContaining({
+				name: "example",
+				title: "Example Room",
+				description: "This is an example room.",
+				visibility: Visibility.Public,
+				queueMode: QueueMode.Vote,
+				owner: null,
+			}),
+		);
+	});
 
-			const reloaded = await storage.getRoomByName("permrevision");
-			expect(reloaded).not.toBeNull();
-			expect(reloaded!.permissionsRevision).toBe(permissions.ROOM_PERMISSIONS_REVISION);
-			// Loading must not re-apply the additions over the owner's removal.
-			expect(reloaded!.grants.granted(Role.UnregisteredUser, permission!.name)).toBe(false);
-			await DbRoom.destroy({ where: { name: "permrevision" } });
-		});
-
-		it("should return room object without extra properties", async () => {
-			await storage.saveRoom(
-				new Room({
-					name: "example",
-					title: "Example Room",
-					description: "This is an example room.",
-					visibility: Visibility.Public,
-					queueMode: QueueMode.Vote,
-				}),
-			);
-
-			await new Promise(resolve => setTimeout(resolve, 200));
-
-			const room = await storage.getRoomByName("example");
-			expect(room).not.toBeNull();
-			expect(room).toBeDefined();
-			expect(typeof room).toEqual("object");
-			expect(room).not.toBeInstanceOf(DbRoom);
-			expect(room).toEqual(
-				expect.objectContaining({
-					name: "example",
-					title: "Example Room",
-					description: "This is an example room.",
-					visibility: Visibility.Public,
-					queueMode: QueueMode.Vote,
-					owner: null,
-				}),
-			);
-		});
-
-		it("should return room object from room name, case insensitive", async () => {
-			await storage.saveRoom(
-				new Room({
-					name: "CapitalizedExampleRoom",
-					title: "Example Room",
-					description: "This is an example room.",
-					visibility: Visibility.Public,
-				}),
-			);
-
-			const room = await storage.getRoomByName("capitalizedexampleroom");
-			expect(room).toMatchObject({
+	it("should return room object from room name, case insensitive", async () => {
+		await storage.saveRoom(
+			new Room({
 				name: "CapitalizedExampleRoom",
 				title: "Example Room",
 				description: "This is an example room.",
 				visibility: Visibility.Public,
-				owner: null,
-			});
+			}),
+		);
+
+		const room = await storage.getRoomByName("capitalizedexampleroom");
+		expect(room).toMatchObject({
+			name: "CapitalizedExampleRoom",
+			title: "Example Room",
+			description: "This is an example room.",
+			visibility: Visibility.Public,
+			owner: null,
 		});
+	});
 
-		it("should load queueMode from storage", async () => {
-			await storage.saveRoom(new Room({ name: "example", queueMode: QueueMode.Vote }));
+	it("should load queueMode from storage", async () => {
+		await storage.saveRoom(new Room({ name: "example", queueMode: QueueMode.Vote }));
 
-			const room = await storage.getRoomByName("example");
-			expect(_.pick(room, "queueMode")).toEqual({
-				queueMode: QueueMode.Vote,
-			});
+		const room = await storage.getRoomByName("example");
+		expect(_.pick(room, "queueMode")).toEqual({
+			queueMode: QueueMode.Vote,
 		});
+	});
 
-		it("round-trips bufferGateMode through full and partial database writes", async () => {
+	it("round-trips bufferGateMode through full and partial database writes", async () => {
+		await storage.saveRoom(new Room({ name: "example", bufferGateMode: BufferGateMode.Pause }));
+		expect((await storage.getRoomByName("example"))?.bufferGateMode).toBe(BufferGateMode.Pause);
+		await storage.updateRoom({ name: "example", bufferGateMode: BufferGateMode.Off });
+		expect((await storage.getRoomByName("example"))?.bufferGateMode).toBe(BufferGateMode.Off);
+	});
+
+	it("should create room in database", async () => {
+		expect(await DbRoom.findOne({ where: { name: "example" } })).toBeNull();
+
+		expect(
 			await storage.saveRoom(
-				new Room({ name: "example", bufferGateMode: BufferGateMode.Pause }),
-			);
-			expect((await storage.getRoomByName("example"))?.bufferGateMode).toBe(
-				BufferGateMode.Pause,
-			);
-			await storage.updateRoom({ name: "example", bufferGateMode: BufferGateMode.Off });
-			expect((await storage.getRoomByName("example"))?.bufferGateMode).toBe(
-				BufferGateMode.Off,
-			);
-		});
-
-		it("should create room in database", async () => {
-			expect(await DbRoom.findOne({ where: { name: "example" } })).toBeNull();
-
-			expect(
-				await storage.saveRoom(
-					new Room({
-						name: "example",
-						title: "Example Room",
-						description: "This is an example room.",
-						visibility: Visibility.Public,
-					}),
-				),
-			).toBe(true);
-
-			await new Promise(resolve => setTimeout(resolve, 200));
-
-			const room = await DbRoom.findOne({ where: { name: "example" } });
-			expect(room).toBeInstanceOf(DbRoom);
-			expect(room?.id).toBeDefined();
-			expect(room).toMatchObject({
-				name: "example",
-				title: "Example Room",
-				description: "This is an example room.",
-				visibility: Visibility.Public,
-			});
-		});
-
-		it("should not create room if name matches existing room, case insensitive", async () => {
-			await storage.saveRoom(
-				new Room({ name: "CapitalizedExampleRoom", visibility: Visibility.Public }),
-			);
-
-			expect(
-				await storage.saveRoom(
-					new Room({ name: "capitalizedexampleroom", visibility: Visibility.Public }),
-				),
-			).toBe(false);
-		});
-
-		it("should update the matching room in the database with the provided properties", async () => {
-			expect(await DbRoom.findOne({ where: { name: "example" } })).toBeNull();
-			expect(await storage.saveRoom(new Room({ name: "example" }))).toBe(true);
-
-			expect(
-				await storage.updateRoom({
+				new Room({
 					name: "example",
 					title: "Example Room",
 					description: "This is an example room.",
-					visibility: Visibility.Unlisted,
+					visibility: Visibility.Public,
 				}),
-			).toBe(true);
+			),
+		).toBe(true);
 
-			// HACK: wait for the database to update. This test is flaky without this.
-			await new Promise(resolve => setTimeout(resolve, 200));
+		await new Promise(resolve => setTimeout(resolve, 200));
 
-			const room = await DbRoom.findOne({ where: { name: "example" } });
-			expect(room).toBeInstanceOf(DbRoom);
-			expect(room?.id).toBeDefined();
-			expect(room).toMatchObject({
+		const room = await DbRoom.findOne({ where: { name: "example" } });
+		expect(room).toBeInstanceOf(DbRoom);
+		expect(room?.id).toBeDefined();
+		expect(room).toMatchObject({
+			name: "example",
+			title: "Example Room",
+			description: "This is an example room.",
+			visibility: Visibility.Public,
+		});
+	});
+
+	it("should not create room if name matches existing room, case insensitive", async () => {
+		await storage.saveRoom(
+			new Room({ name: "CapitalizedExampleRoom", visibility: Visibility.Public }),
+		);
+
+		expect(
+			await storage.saveRoom(
+				new Room({ name: "capitalizedexampleroom", visibility: Visibility.Public }),
+			),
+		).toBe(false);
+	});
+
+	it("should update the matching room in the database with the provided properties", async () => {
+		expect(await DbRoom.findOne({ where: { name: "example" } })).toBeNull();
+		expect(await storage.saveRoom(new Room({ name: "example" }))).toBe(true);
+
+		expect(
+			await storage.updateRoom({
 				name: "example",
 				title: "Example Room",
 				description: "This is an example room.",
 				visibility: Visibility.Unlisted,
-			});
+			}),
+		).toBe(true);
+
+		// HACK: wait for the database to update. This test is flaky without this.
+		await new Promise(resolve => setTimeout(resolve, 200));
+
+		const room = await DbRoom.findOne({ where: { name: "example" } });
+		expect(room).toBeInstanceOf(DbRoom);
+		expect(room?.id).toBeDefined();
+		expect(room).toMatchObject({
+			name: "example",
+			title: "Example Room",
+			description: "This is an example room.",
+			visibility: Visibility.Unlisted,
 		});
+	});
 
-		it("should fail to update if provided properties does not include name", () => {
-			return expect(
-				storage.updateRoom({
-					title: "Example Room",
-					description: "This is an example room.",
-					visibility: Visibility.Unlisted,
-				}),
-			).rejects.toThrow();
-		});
+	it("should fail to update if provided properties does not include name", () => {
+		return expect(
+			storage.updateRoom({
+				title: "Example Room",
+				description: "This is an example room.",
+				visibility: Visibility.Unlisted,
+			}),
+		).rejects.toThrow();
+	});
 
-		it("should return true if room name is taken", async () => {
-			expect(await DbRoom.findOne({ where: { name: "example" } })).toBeNull();
-			expect(await storage.isRoomNameTaken("example")).toBe(false);
-			expect(await storage.saveRoom(new Room({ name: "example" }))).toBe(true);
-			expect(await storage.isRoomNameTaken("example")).toBe(true);
-		});
+	it("should return true if room name is taken", async () => {
+		expect(await DbRoom.findOne({ where: { name: "example" } })).toBeNull();
+		expect(await storage.isRoomNameTaken("example")).toBe(false);
+		expect(await storage.saveRoom(new Room({ name: "example" }))).toBe(true);
+		expect(await storage.isRoomNameTaken("example")).toBe(true);
+	});
 
-		it("should return true if room name is taken, case insensitive", async () => {
-			await storage.saveRoom(new Room({ name: "Example" }));
-			expect(await storage.isRoomNameTaken("example")).toBe(true);
-			expect(await storage.isRoomNameTaken("exAMple")).toBe(true);
-		});
+	it("should return true if room name is taken, case insensitive", async () => {
+		await storage.saveRoom(new Room({ name: "Example" }));
+		expect(await storage.isRoomNameTaken("example")).toBe(true);
+		expect(await storage.isRoomNameTaken("exAMple")).toBe(true);
+	});
 
-		it("should save and load permissions correctly", async () => {
-			const grants = permissions.defaultPermissions();
-			grants.masks[0] ^= permissions.parseIntoGrantMask(["playback"]);
-			await storage.saveRoom(new Room({ name: "example", grants: grants }));
+	it("should save and load permissions correctly", async () => {
+		const grants = permissions.defaultPermissions();
+		grants.masks[0] ^= permissions.parseIntoGrantMask(["playback"]);
+		await storage.saveRoom(new Room({ name: "example", grants: grants }));
 
-			let room = await storage.getRoomByName("example");
-			expect(room?.grants).toEqual(grants);
+		let room = await storage.getRoomByName("example");
+		expect(room?.grants).toEqual(grants);
 
-			grants.masks[0] ^= permissions.parseIntoGrantMask(["manage-queue"]);
-			await storage.updateRoom({ name: "example", grants });
+		grants.masks[0] ^= permissions.parseIntoGrantMask(["manage-queue"]);
+		await storage.updateRoom({ name: "example", grants });
 
-			room = await storage.getRoomByName("example");
-			expect(room?.grants).toEqual(grants);
-		});
+		room = await storage.getRoomByName("example");
+		expect(room?.grants).toEqual(grants);
+	});
 
-		it("should load permissions as an instance of Grants", async () => {
-			await storage.saveRoom(new Room({ name: "example", grants: new permissions.Grants() }));
+	it("should load permissions as an instance of Grants", async () => {
+		await storage.saveRoom(new Room({ name: "example", grants: new permissions.Grants() }));
 
-			const room = await storage.getRoomByName("example");
-			expect(room?.grants).toBeInstanceOf(permissions.Grants);
-			expect(room?.grants).toEqual(new permissions.Grants());
-		});
+		const room = await storage.getRoomByName("example");
+		expect(room?.grants).toBeInstanceOf(permissions.Grants);
+		expect(room?.grants).toEqual(new permissions.Grants());
+	});
 
-		it("should save and load userRoles correctly", async () => {
-			let userRoles = new Map([
-				[2, new Set([1, 2, 3])],
-				[3, new Set([4])],
-				[4, new Set([8, 9])],
-			]);
-			await storage.saveRoom(new Room({ name: "example", userRoles }));
+	it("should save and load userRoles correctly", async () => {
+		let userRoles = new Map([
+			[2, new Set([1, 2, 3])],
+			[3, new Set([4])],
+			[4, new Set([8, 9])],
+		]);
+		await storage.saveRoom(new Room({ name: "example", userRoles }));
 
-			await new Promise(resolve => setTimeout(resolve, 200));
+		await new Promise(resolve => setTimeout(resolve, 200));
 
-			let room = await storage.getRoomByName("example");
-			expect(room?.userRoles).toEqual(userRoles);
+		let room = await storage.getRoomByName("example");
+		expect(room?.userRoles).toEqual(userRoles);
 
-			userRoles = new Map([
-				[2, new Set([1, 3])],
-				[3, new Set([4, 7])],
-				[4, new Set([8])],
-			]);
-			await storage.updateRoom({ name: "example", userRoles });
+		userRoles = new Map([
+			[2, new Set([1, 3])],
+			[3, new Set([4, 7])],
+			[4, new Set([8])],
+		]);
+		await storage.updateRoom({ name: "example", userRoles });
 
-			await new Promise(resolve => setTimeout(resolve, 200));
+		await new Promise(resolve => setTimeout(resolve, 200));
 
-			room = await storage.getRoomByName("example");
-			expect(room?.userRoles).toEqual(userRoles);
-		});
-	},
-	{ retry: 3 },
-);
+		room = await storage.getRoomByName("example");
+		expect(room?.userRoles).toEqual(userRoles);
+	});
+});
 
 describe("Storage: CachedVideos Spec", () => {
 	afterEach(async () => {

@@ -9,7 +9,7 @@ describe("room position clock", () => {
 	let position = 0;
 	let pendingSeekTarget: number | null = null;
 	let length: number | null = 600;
-	let onTick: ReturnType<typeof vi.fn<[], boolean>>;
+	let onTick: ReturnType<typeof vi.fn<() => boolean>>;
 	let order: string[] = [];
 
 	beforeEach(() => {
@@ -18,7 +18,7 @@ describe("room position clock", () => {
 		pendingSeekTarget = null;
 		length = 600;
 		order = [];
-		onTick = vi.fn<[], boolean>(() => false);
+		onTick = vi.fn<() => boolean>(() => false);
 		wrapper = mount(
 			defineComponent({
 				setup() {

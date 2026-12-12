@@ -61,7 +61,6 @@ const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 const theme = computed(() => store.state.settings.theme);
 const themes = computed(() =>
 	enumKeys(Theme).map(value => ({
-		// biome-ignore lint/nursery/noVueRefAsOperand: value is an enum member, not a Vue ref.
 		title: t(`client-settings.themes.${value}`),
 		value,
 	})),

@@ -6,16 +6,16 @@
 
 ## 1. 先比较架构和控制边界
 
-| 产品 | 用户入口与媒体路径 | 同步权威与控制能力 | 画质处理位置 | 成本与适用场景 |
-| --- | --- | --- | --- | --- |
-| 本项目 | 浏览器房间；每位观众独立读取 MP4 / HLS / DASH 或平台 iframe | Node 房间权威时钟；原生视频可微调速率；有 JS API 的 iframe 依平台能力；Bilibili 只能粗同步 | 原片独立解码，客户端可选 WebGL2 / WebGPU 增强；服务器无需 GPU | 自托管 Node + Redis + PG；媒体流量来自各片源；适合开放队列与可控直链 |
-| CyTube | 浏览器频道、队列、聊天；多平台播放器和直链适配 | leader / autolead 与媒体更新；客户端按 accuracy 硬跳；负时间表示起播 lead-in | 依播放器和源画质；所审同步模块没有本项目这样的增强链 | 与本项目最接近；维护平台适配与频道权限的成本较高 |
-| Syncplay | 桌面客户端控制 mpv 等播放器；成员自行取得媒体 | 明确区分主动 seek 与被动漂移；支持播放器能力和 ready 状态 | 本机桌面播放器，可沿用用户的 mpv 滤镜和解码配置 | 原片不需要再次屏幕编码；需要安装客户端、匹配片源，不能直接等同浏览器房间 |
-| Jellyfin SyncPlay | 自托管媒体库、Jellyfin 客户端；由 Jellyfin 提供媒体 | 组状态机、Ready / Buffering / Waiting、按未来时间安排命令 | 媒体服务器与客户端协商直放 / 转码；画质依客户端与编码策略 | 适合已有自有媒体库；需要承担媒体存储和可能的转码成本 |
-| VideoTogether | 用户脚本 / 扩展接入既有网页，观众在各自网页播放 | 房间主状态外推；读取网页 video 的 currentTime、paused、rate 并修正 | 原网站解码和画质；扩展不天然取得跨域纹理读取权 | 覆盖已有网页的投入小于逐个平台新建播放器；需要站点适配、脚本权限和扩展安装 |
-| Metastream 历史归档 | Web 会话 + 浏览器扩展，跨 iframe 桥接 | startTime + serverClockSkew + playbackRate；admin / DJ 权限 | 由嵌入网站播放；扩展桥接网页播放器 | 可参考隔离会话和能力探测；2024-08 后实现不再开源，历史代码不能视为当前维护基线 |
-| Watch2Gether | 官方托管房间；公开介绍包括队列、聊天、Webcam、平台内容 | 官方声明同步播放器；当前私有同步算法未审查 | 依平台路径；没有取得其增强链实现的证据 | 开房无需账号，邀请流程短；运维由平台承担，可借鉴可发现性和上手流程 |
-| Hyperbeam | 共享云虚拟电脑，再向参与者传输共同画面和声音 | 多人控制同一个远端浏览器 / 电脑，避免让每人操纵不同网页播放器 | 云端渲染和共享输出，用户接收流 | 无需每位观众安装扩展；增加云算力、编码与输出流量，适合无法逐站控制的内容 |
+| 产品                | 用户入口与媒体路径                                          | 同步权威与控制能力                                                                         | 画质处理位置                                                  | 成本与适用场景                                                                 |
+| ------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| 本项目              | 浏览器房间；每位观众独立读取 MP4 / HLS / DASH 或平台 iframe | Node 房间权威时钟；原生视频可微调速率；有 JS API 的 iframe 依平台能力；Bilibili 只能粗同步 | 原片独立解码，客户端可选 WebGL2 / WebGPU 增强；服务器无需 GPU | 自托管 Node + Redis + PG；媒体流量来自各片源；适合开放队列与可控直链           |
+| CyTube              | 浏览器频道、队列、聊天；多平台播放器和直链适配              | leader / autolead 与媒体更新；客户端按 accuracy 硬跳；负时间表示起播 lead-in               | 依播放器和源画质；所审同步模块没有本项目这样的增强链          | 与本项目最接近；维护平台适配与频道权限的成本较高                               |
+| Syncplay            | 桌面客户端控制 mpv 等播放器；成员自行取得媒体               | 明确区分主动 seek 与被动漂移；支持播放器能力和 ready 状态                                  | 本机桌面播放器，可沿用用户的 mpv 滤镜和解码配置               | 原片不需要再次屏幕编码；需要安装客户端、匹配片源，不能直接等同浏览器房间       |
+| Jellyfin SyncPlay   | 自托管媒体库、Jellyfin 客户端；由 Jellyfin 提供媒体         | 组状态机、Ready / Buffering / Waiting、按未来时间安排命令                                  | 媒体服务器与客户端协商直放 / 转码；画质依客户端与编码策略     | 适合已有自有媒体库；需要承担媒体存储和可能的转码成本                           |
+| VideoTogether       | 用户脚本 / 扩展接入既有网页，观众在各自网页播放             | 房间主状态外推；读取网页 video 的 currentTime、paused、rate 并修正                         | 原网站解码和画质；扩展不天然取得跨域纹理读取权                | 覆盖已有网页的投入小于逐个平台新建播放器；需要站点适配、脚本权限和扩展安装     |
+| Metastream 历史归档 | Web 会话 + 浏览器扩展，跨 iframe 桥接                       | startTime + serverClockSkew + playbackRate；admin / DJ 权限                                | 由嵌入网站播放；扩展桥接网页播放器                            | 可参考隔离会话和能力探测；2024-08 后实现不再开源，历史代码不能视为当前维护基线 |
+| Watch2Gether        | 官方托管房间；公开介绍包括队列、聊天、Webcam、平台内容      | 官方声明同步播放器；当前私有同步算法未审查                                                 | 依平台路径；没有取得其增强链实现的证据                        | 开房无需账号，邀请流程短；运维由平台承担，可借鉴可发现性和上手流程             |
+| Hyperbeam           | 共享云虚拟电脑，再向参与者传输共同画面和声音                | 多人控制同一个远端浏览器 / 电脑，避免让每人操纵不同网页播放器                              | 云端渲染和共享输出，用户接收流                                | 无需每位观众安装扩展；增加云算力、编码与输出流量，适合无法逐站控制的内容       |
 
 关键差别是**共享播放状态**还是**共享已经渲染的画面**。本项目、Syncplay 等允许每位观众独立解码原片；Hyperbeam 共享远端电脑，减少各客户端播放器状态差异，却引入另一条传输与编码链。两种架构的画质、成本和延迟不能用一个“支持网站数”来排名。
 
@@ -32,16 +32,16 @@ flowchart LR
 
 ## 2. 同步机制逐项对照
 
-| 机制 | 本项目现状 | 可核实的同类做法 | 应学习的具体内容 |
-| --- | --- | --- | --- |
-| 时钟外推 | 共用 timestamp 公式；客户端以最近 8 个 RTT 的 min / 2 修正接收锚点 | Metastream 历史实现有 serverClockSkew；VideoTogether 以 timeOffset 和消息年龄 × rate 外推；Syncplay 对 messageAge 前移 | 明确区分服务器时钟偏差、消息在途时间与播放器漂移，避免重复补偿 |
-| 温和纠偏 | 300 / 150 ms 迟滞；±8%，1–3 s 漂移逐步放宽到 ±15%；保持同方向速率；8–30 s 截止 | Syncplay 固定 0.95 slow-down，低于 0.1 s 退出，持续落后才 fast-forward | 本项目已实现速率弯曲和迟滞；新增收益主要来自对真实音频连续性和收敛期限的标定 |
-| 主动 seek 与被动漂移 | 房间指令先应用；周期 tick 与收到 sync 的被动硬跳阈值仍不同 | Syncplay 的 doSeek、sender 身份和 drift 路径明确分开 | 保持显式操作及时；把两个被动入口的阈值与统计口径整理为共享策略 |
-| 起播就绪 | 首帧 + MP4 3 s / HLS-DASH 6 s 跑道；eligible 快照，8 s partial、20 s forced，多人 +1 s 开始 | Jellyfin Ready 校验 playlistItemId、When、位置；根据 highest ping ×2 与下界安排未来 Unpause | 在现有准备轮次上加入 RTT 和时钟不确定性预算，保留上下界，不能简单无限增加等待 |
-| 缓冲等待 | 可选缓冲门，15 s 上限、后台成员排除和冷却 | Jellyfin 用 TickCount64 的 30 s 截止；重复 buffering 不续命，超时忽略阻塞成员 | 内部等待预算迁移到单调时钟，线上协议继续使用可交换的 wall-clock 时间 |
-| 片源身份 | 多条异步路径已绑定 source / requestId / generation | Jellyfin Ready 的 playlistItemId 检查；CyTube update 按 media ID 重新加载 | 在所有异步字幕、弹幕、解析和诊断路径上维护同一轮次的归属检查 |
-| 操作排队 | 队列内锁、同名房间锁；全局 tick 仍串行 await 房间持久化 | CyTube AsyncQueue 对任务设置 20 s 期限 | 借鉴“串行有界”，并隔离不同房间的慢 I/O；不能照抄一个队列覆盖所有房间 |
-| 播放失败 | 原生媒体恢复、增强失败提示；自动播放受阻可要求手动播放 | VideoTogether 在 play Promise 失败或仍 paused 时明确提示手动播放 | 真实错误与支持状态应同时出现在当前片源 UI；不能只用保存的偏好表示成功 |
+| 机制                 | 本项目现状                                                                                  | 可核实的同类做法                                                                                                       | 应学习的具体内容                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| 时钟外推             | 共用 timestamp 公式；客户端以最近 8 个 RTT 的 min / 2 修正接收锚点                          | Metastream 历史实现有 serverClockSkew；VideoTogether 以 timeOffset 和消息年龄 × rate 外推；Syncplay 对 messageAge 前移 | 明确区分服务器时钟偏差、消息在途时间与播放器漂移，避免重复补偿                |
+| 温和纠偏             | 300 / 150 ms 迟滞；±8%，1–3 s 漂移逐步放宽到 ±15%；保持同方向速率；8–30 s 截止              | Syncplay 固定 0.95 slow-down，低于 0.1 s 退出，持续落后才 fast-forward                                                 | 本项目已实现速率弯曲和迟滞；新增收益主要来自对真实音频连续性和收敛期限的标定  |
+| 主动 seek 与被动漂移 | 房间指令先应用；周期 tick 与收到 sync 的被动硬跳阈值仍不同                                  | Syncplay 的 doSeek、sender 身份和 drift 路径明确分开                                                                   | 保持显式操作及时；把两个被动入口的阈值与统计口径整理为共享策略                |
+| 起播就绪             | 首帧 + MP4 3 s / HLS-DASH 6 s 跑道；eligible 快照，8 s partial、20 s forced，多人 +1 s 开始 | Jellyfin Ready 校验 playlistItemId、When、位置；根据 highest ping ×2 与下界安排未来 Unpause                            | 在现有准备轮次上加入 RTT 和时钟不确定性预算，保留上下界，不能简单无限增加等待 |
+| 缓冲等待             | 可选缓冲门，15 s 上限、后台成员排除和冷却                                                   | Jellyfin 用 TickCount64 的 30 s 截止；重复 buffering 不续命，超时忽略阻塞成员                                          | 内部等待预算迁移到单调时钟，线上协议继续使用可交换的 wall-clock 时间          |
+| 片源身份             | 多条异步路径已绑定 source / requestId / generation                                          | Jellyfin Ready 的 playlistItemId 检查；CyTube update 按 media ID 重新加载                                              | 在所有异步字幕、弹幕、解析和诊断路径上维护同一轮次的归属检查                  |
+| 操作排队             | 队列内锁、同名房间锁；全局 tick 仍串行 await 房间持久化                                     | CyTube AsyncQueue 对任务设置 20 s 期限                                                                                 | 借鉴“串行有界”，并隔离不同房间的慢 I/O；不能照抄一个队列覆盖所有房间          |
+| 播放失败             | 原生媒体恢复、增强失败提示；自动播放受阻可要求手动播放                                      | VideoTogether 在 play Promise 失败或仍 paused 时明确提示手动播放                                                       | 真实错误与支持状态应同时出现在当前片源 UI；不能只用保存的偏好表示成功         |
 
 本项目并不缺“速率弯曲”“首帧握手”“请求代际”等基本机制。这些已存在，应继续完善测量、边界和共享策略，避免重复制造第二套设置或状态机。
 
@@ -99,13 +99,13 @@ flowchart LR
 
 ## 4. 画质与缓冲应向媒体工具学习什么
 
-| 参考 | 已有实现与证据 | 本项目的改善方向 |
-| --- | --- | --- |
-| mpv / Anime4K | [Anime4K v4.0.1](https://github.com/bloc97/Anime4K/tree/v4.0.1)提供不同网络与目标尺寸闸门；本项目 GLSL 由脚本生成，保留权重 | 对齐同一网络、同一段视频、同一目标尺寸后再比画质；“AI”名称、边缘能量和 pass 数都不能单独证明更好 |
-| AMD FSR1 | [官方 EASU / RCAS 源码](https://github.com/GPUOpen-Effects/FidelityFX-FSR/blob/master/ffx-fsr/ffx_fsr1.h) | 本项目清晰化是 EASU + 自有邻域限幅锐化，不能把后段叫 AMD CAS 或官方 RCAS；维持准确命名 |
-| hls.js | [1.6.12 API](https://github.com/video-dev/hls.js/blob/v1.6.12/docs/API.md)区分前向时间目标、最大值和字节预算 | 保留深缓冲；字节预算按设备能力，后台页按可见性策略；直播交由 live-edge 机制 |
-| dash.js | [5.0.3 Settings](https://github.com/Dash-Industry-Forum/dash.js/blob/v5.0.3/src/core/Settings.js)分别定义 normal / top-quality / long-form buffer | 三个目标已同步并即时响应同一偏好；继续补齐与 HLS 对等的内存和隐藏页策略 |
-| 浏览器平台 | [rVFC](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback)、[GPUDevice.lost](https://developer.mozilla.org/en-US/docs/Web/API/GPUDevice/lost)、[CORS](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS) | 解码帧回调、GPU 提交、GPU 完成和最终合成是不同测量层；能力必须真实探测并有可见失败路径 |
+| 参考          | 已有实现与证据                                                                                                                                                                                                                                                | 本项目的改善方向                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| mpv / Anime4K | [Anime4K v4.0.1](https://github.com/bloc97/Anime4K/tree/v4.0.1)提供不同网络与目标尺寸闸门；本项目 GLSL 由脚本生成，保留权重                                                                                                                                   | 对齐同一网络、同一段视频、同一目标尺寸后再比画质；“AI”名称、边缘能量和 pass 数都不能单独证明更好 |
+| AMD FSR1      | [官方 EASU / RCAS 源码](https://github.com/GPUOpen-Effects/FidelityFX-FSR/blob/master/ffx-fsr/ffx_fsr1.h)                                                                                                                                                     | 本项目清晰化是 EASU + 自有邻域限幅锐化，不能把后段叫 AMD CAS 或官方 RCAS；维持准确命名           |
+| hls.js        | [1.6.12 API](https://github.com/video-dev/hls.js/blob/v1.6.12/docs/API.md)区分前向时间目标、最大值和字节预算                                                                                                                                                  | 保留深缓冲；字节预算按设备能力，后台页按可见性策略；直播交由 live-edge 机制                      |
+| dash.js       | [5.0.3 Settings](https://github.com/Dash-Industry-Forum/dash.js/blob/v5.0.3/src/core/Settings.js)分别定义 normal / top-quality / long-form buffer                                                                                                             | 三个目标已同步并即时响应同一偏好；继续补齐与 HLS 对等的内存和隐藏页策略                          |
+| 浏览器平台    | [rVFC](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback)、[GPUDevice.lost](https://developer.mozilla.org/en-US/docs/Web/API/GPUDevice/lost)、[CORS](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS) | 解码帧回调、GPU 提交、GPU 完成和最终合成是不同测量层；能力必须真实探测并有可见失败路径           |
 
 本项目本轮同源实测中，WebGL S 链为 10 个 pass（含最终呈现），质量链为 47 个，纹理申请存储分别约 59.77 / 390.23 MiB。质量链成本不能以“55 段 shader”或“仅多几个预设 pass”推断。WebGPU 与 WebGL2 的融合方式不同，跨后端也不能只数 API pass 就下结论。完整测量方法与数据见审查报告。
 
@@ -113,16 +113,16 @@ flowchart LR
 
 ## 5. 已吸收的改善与后续学习路线
 
-| 状态 | 学习内容 | 本次落地或后续验收 |
-| --- | --- | --- |
-| 已落地 | 能力由运行时决定，失败要可见 | Direct CORS 回退与 iframe 源禁用不可用的增强操作，保留全局偏好；Chrome / Firefox 验证 |
-| 已落地 | 帧调度与资源跟随播放器生命周期 | 共用 rVFC 循环、暂停 / seek / resize 重绘、代际取消、设备丢失回退、CNN 闲置目标释放 |
-| 已落地 | 共享设置、缓冲目标与取消责任 | DASH 三目标即时更新；Edge probe 用 AbortController；Grafana 查询取消关闭连接与 HTTP 订阅 |
-| 已落地 | 有界串行与请求身份 | 同名房间装载锁、首帧回执等待成员建立、SponsorBlock 脱离全局 tick 并绑定片源 |
-| 下一批 P1 | 真实 GPU 完成与内存预算 | 在同源持续播放下记录增强完成时间、在途提交、资源高水位、p95 截止失约；不得把 video rVFC 当增强完成帧率 |
-| 下一批 P1 | 房间间 I/O 隔离和落盘合并 | 注入一间慢 DB 房间，其余房间 tick / pause / seek 不受拖累；减少 prevQueue 写放大并保持恢复暂停 |
-| 下一批 P1 | Chrome / Firefox 真机覆盖 | Windows 双浏览器、Android、iOS / Safari 的首帧、CORS、全屏、字幕、语音、持续负载矩阵 |
-| 独立设计 P2 | RTT 预算起播、单调截止 | 比较 fixed +1 s 与有界 RTT 预算；注入系统时钟跳变、丢包、后台成员和新加入者，验证无无限等待 |
-| 独立选项 P2 | 扩展桥接 / 云共享房间 | 先列确有需求但当前不能控制的网站，再估算桥接维护成本或云计算 / 编码 / 流量；不预设替换架构 |
+| 状态        | 学习内容                       | 本次落地或后续验收                                                                                     |
+| ----------- | ------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| 已落地      | 能力由运行时决定，失败要可见   | Direct CORS 回退与 iframe 源禁用不可用的增强操作，保留全局偏好；Chrome / Firefox 验证                  |
+| 已落地      | 帧调度与资源跟随播放器生命周期 | 共用 rVFC 循环、暂停 / seek / resize 重绘、代际取消、设备丢失回退、CNN 闲置目标释放                    |
+| 已落地      | 共享设置、缓冲目标与取消责任   | DASH 三目标即时更新；Edge probe 用 AbortController；Grafana 查询取消关闭连接与 HTTP 订阅               |
+| 已落地      | 有界串行与请求身份             | 同名房间装载锁、首帧回执等待成员建立、SponsorBlock 脱离全局 tick 并绑定片源                            |
+| 下一批 P1   | 真实 GPU 完成与内存预算        | 在同源持续播放下记录增强完成时间、在途提交、资源高水位、p95 截止失约；不得把 video rVFC 当增强完成帧率 |
+| 下一批 P1   | 房间间 I/O 隔离和落盘合并      | 注入一间慢 DB 房间，其余房间 tick / pause / seek 不受拖累；减少 prevQueue 写放大并保持恢复暂停         |
+| 下一批 P1   | Chrome / Firefox 真机覆盖      | Windows 双浏览器、Android、iOS / Safari 的首帧、CORS、全屏、字幕、语音、持续负载矩阵                   |
+| 独立设计 P2 | RTT 预算起播、单调截止         | 比较 fixed +1 s 与有界 RTT 预算；注入系统时钟跳变、丢包、后台成员和新加入者，验证无无限等待            |
+| 独立选项 P2 | 扩展桥接 / 云共享房间          | 先列确有需求但当前不能控制的网站，再估算桥接维护成本或云计算 / 编码 / 流量；不预设替换架构             |
 
 详细完善清单以 [全项目审查](archive/project-review-2026-11-17.zh-CN.md) 的编号为准；这里记录学习依据与决策理由。成本估计和平台能力应在实际实施时再次核实。

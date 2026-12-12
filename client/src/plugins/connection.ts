@@ -67,9 +67,7 @@ export function useConnection(): OttRoomConnection {
 type ConnectionEventKind = "connected" | "disconnected" | "kicked";
 
 export type ConnectionEvent =
-	| ConnectionEventConnected
-	| ConnectionEventDisconnected
-	| ConnectionEventKicked;
+	ConnectionEventConnected | ConnectionEventDisconnected | ConnectionEventKicked;
 
 export interface ConnectionEventConnected {
 	kind: "connected";

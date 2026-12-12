@@ -3,12 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 import validator from "validator";
 import convict from "convict";
-import toml from "toml";
+import { parse as parseToml } from "smol-toml";
 import type winston from "winston";
 import { ALL_VIDEO_SERVICES } from "ott-common/constants.js";
 import { type Result, err, ok, intoResult } from "ott-common/result.js";
 
-convict.addParser({ extension: "toml", parse: toml.parse });
+convict.addParser({ extension: "toml", parse: parseToml });
 
 // Note that all schema objects MUST include `default`, even if its set to null
 // A default value of null and nullable == false will make the option required

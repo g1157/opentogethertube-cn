@@ -6,11 +6,13 @@ import {
 	probeSourceReachability,
 } from "@/util/media-recovery";
 
+type RecoveryOptions = Parameters<typeof createMediaRecovery>[0];
+
 describe("media error recovery", () => {
 	let media: HTMLVideoElement;
-	let restart: Mock<[MediaPlayerError, boolean], void | Promise<void>>;
-	let onError: ReturnType<typeof vi.fn>;
-	let onRecovering: ReturnType<typeof vi.fn>;
+	let restart: Mock<RecoveryOptions["restart"]>;
+	let onError: Mock<RecoveryOptions["onError"]>;
+	let onRecovering: Mock<NonNullable<RecoveryOptions["onRecovering"]>>;
 	let recovery: ReturnType<typeof createMediaRecovery>;
 
 	beforeEach(() => {
@@ -22,9 +24,9 @@ describe("media error recovery", () => {
 		});
 		vi.spyOn(media, "play").mockResolvedValue(undefined);
 		vi.spyOn(media, "pause").mockImplementation(() => undefined);
-		restart = vi.fn();
-		onError = vi.fn();
-		onRecovering = vi.fn();
+		restart = vi.fn<RecoveryOptions["restart"]>();
+		onError = vi.fn<RecoveryOptions["onError"]>();
+		onRecovering = vi.fn<NonNullable<RecoveryOptions["onRecovering"]>>();
 		recovery = createMediaRecovery({ media: () => media, restart, onError, onRecovering });
 		recovery.canPlay();
 	});

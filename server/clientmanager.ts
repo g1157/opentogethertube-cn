@@ -915,8 +915,8 @@ async function onBalancerMessage(conn: BalancerConnection, message: MsgB2M) {
 	await handler(message as any); // this cast is safe because the type is checked and narrowed above
 }
 
-function onBalancerError(conn: BalancerConnection, error: WebSocket.ErrorEvent) {
-	log.error(`Error from balancer ${conn.id}: ${error}`);
+function onBalancerError(conn: BalancerConnection, error: Error) {
+	log.error(`Error from balancer ${conn.id}: ${error.message}`);
 }
 
 async function makeRoomRequest(client: Client, request: RoomRequest): Promise<void> {

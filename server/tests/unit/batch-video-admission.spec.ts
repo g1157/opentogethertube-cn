@@ -273,17 +273,17 @@ describe("batch media admission", () => {
 	it.each([
 		{ service: "peertube" as const, cacheSafe: false },
 		{ service: "invidious" as const, cacheSafe: true },
-	])("correlates $service aliases whose service and ID both change", async ({
-		service,
-		cacheSafe,
-	}) => {
-		const adapter = register(service, cacheSafe);
-		const aliased = completeVideo("direct", "https://example.invalid/resolved.mp4");
-		adapter.responses.set("instance|original", aliased);
-		const input: VideoId = { service, id: "instance|original" };
-		expect(await InfoExtractor.getManyVideoInfo([input])).toEqual([aliased]);
-		expect(input).toEqual({ service, id: "instance|original" });
-	});
+	])(
+		"correlates $service aliases whose service and ID both change",
+		async ({ service, cacheSafe }) => {
+			const adapter = register(service, cacheSafe);
+			const aliased = completeVideo("direct", "https://example.invalid/resolved.mp4");
+			adapter.responses.set("instance|original", aliased);
+			const input: VideoId = { service, id: "instance|original" };
+			expect(await InfoExtractor.getManyVideoInfo([input])).toEqual([aliased]);
+			expect(input).toEqual({ service, id: "instance|original" });
+		},
+	);
 
 	it("does not mutate a caller's ID when a same-ID direct source becomes HLS", async () => {
 		const adapter = register("direct", false);

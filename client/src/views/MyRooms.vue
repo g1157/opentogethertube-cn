@@ -172,9 +172,8 @@ async function loadRooms() {
 	isLoading.value = true;
 	loadFailed.value = false;
 	try {
-		const result = await API.get<OttResponseBody<{ data: RoomListItem[] }>>(
-			"/user/owned-rooms",
-		);
+		const result =
+			await API.get<OttResponseBody<{ data: RoomListItem[] }>>("/user/owned-rooms");
 		if (result.data.success !== true || !Array.isArray(result.data.data)) {
 			throw new Error("Unable to load owned rooms");
 		}

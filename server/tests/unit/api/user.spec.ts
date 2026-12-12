@@ -696,13 +696,15 @@ describe("User API", () => {
 		});
 
 		describe("POST /user/register", () => {
-			let onUserLogInSpy: Mock<[User, AuthToken]>;
+			let onUserLogInSpy: Mock<(user: User, token: AuthToken) => void>;
 			const registeredUsers: User[] = [];
 
 			beforeAll(() => {
-				onUserLogInSpy = vi.fn().mockImplementation((user, token) => {
-					registeredUsers.push(user);
-				});
+				onUserLogInSpy = vi
+					.fn<(user: User, token: AuthToken) => void>()
+					.mockImplementation((user, token) => {
+						registeredUsers.push(user);
+					});
 				usermanager.on("login", onUserLogInSpy);
 			});
 

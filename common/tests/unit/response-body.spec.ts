@@ -26,14 +26,12 @@ describe("bounded response text", () => {
 		expect(await readBoundedText(new Response(null), 0)).toBe("");
 	});
 
-	it.each([
-		-1,
-		0.5,
-		Number.NaN,
-		Number.POSITIVE_INFINITY,
-	])("rejects an invalid limit: %s", async limit => {
-		await expect(readBoundedText(new Response("x"), limit)).rejects.toThrow(RangeError);
-	});
+	it.each([-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY])(
+		"rejects an invalid limit: %s",
+		async limit => {
+			await expect(readBoundedText(new Response("x"), limit)).rejects.toThrow(RangeError);
+		},
+	);
 
 	it("cancels a declared oversized body before buffering it", async () => {
 		const cancel = vi.fn();
@@ -44,25 +42,24 @@ describe("bounded response text", () => {
 		expect(cancel).toHaveBeenCalledTimes(1);
 	});
 
-	it.each([
-		undefined,
-		"1",
-		"not-a-size",
-	])("counts actual bytes with Content-Length %s", async length => {
-		const cancel = vi.fn();
-		const response = new Response(
-			new ReadableStream({
-				start(controller) {
-					controller.enqueue(new Uint8Array(3));
-					controller.enqueue(new Uint8Array(2));
-				},
-				cancel,
-			}),
-			{ headers: length === undefined ? {} : { "Content-Length": length } },
-		);
-		await expect(readBoundedText(response, 4)).rejects.toThrow("byte limit");
-		expect(cancel).toHaveBeenCalledTimes(1);
-	});
+	it.each([undefined, "1", "not-a-size"])(
+		"counts actual bytes with Content-Length %s",
+		async length => {
+			const cancel = vi.fn();
+			const response = new Response(
+				new ReadableStream({
+					start(controller) {
+						controller.enqueue(new Uint8Array(3));
+						controller.enqueue(new Uint8Array(2));
+					},
+					cancel,
+				}),
+				{ headers: length === undefined ? {} : { "Content-Length": length } },
+			);
+			await expect(readBoundedText(response, 4)).rejects.toThrow("byte limit");
+			expect(cancel).toHaveBeenCalledTimes(1);
+		},
+	);
 
 	it("aborts a stalled read without waiting for the producer's cancellation", async () => {
 		const controller = new AbortController();

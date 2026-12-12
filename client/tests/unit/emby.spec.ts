@@ -103,9 +103,9 @@ describe("Emby client", () => {
 		const [url, init] = fetchImpl.mock.calls[0];
 		expect(url).toBe("https://emby.example.com/Users/AuthenticateByName");
 		expect(init?.method).toBe("POST");
-		expect((init?.headers as Record<string, string>)["X-Emby-Authorization"]).toContain(
-			'DeviceId="device-1"',
-		);
+		expect(
+			(init?.headers as Record<string, string> | undefined)?.["X-Emby-Authorization"],
+		).toContain('DeviceId="device-1"');
 		expect(JSON.parse(String(init?.body))).toEqual({ Username: "alice", Pw: "" });
 	});
 
@@ -130,7 +130,9 @@ describe("Emby client", () => {
 		expect(url).toContain("EnableDirectPlay=true");
 		const body = JSON.parse(String(init?.body));
 		expect(body.DeviceProfile.DirectPlayProfiles[0].Container).toContain("mp4");
-		expect((init?.headers as Record<string, string>)["X-Emby-Token"]).toBe("token");
+		expect((init?.headers as Record<string, string> | undefined)?.["X-Emby-Token"]).toBe(
+			"token",
+		);
 	});
 
 	it("prefers a direct MP4 and resolves relative URLs", () => {

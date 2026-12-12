@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import convict from "convict";
-import toml from "toml";
+import { parse as parseToml } from "smol-toml";
 
 if (process.env.NODE_ENV !== "production") {
 	const rootDir = path.resolve(process.cwd());
@@ -11,7 +11,7 @@ if (process.env.NODE_ENV !== "production") {
 	}
 }
 
-convict.addParser({ extension: "toml", parse: toml.parse });
+convict.addParser({ extension: "toml", parse: parseToml });
 
 // HACK: we can't import the config here because sequelize-cli doesn't support typescript imports
 // which is actually really really annoying

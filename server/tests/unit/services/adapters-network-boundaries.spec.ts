@@ -33,18 +33,18 @@ describe("metadata adapter network boundaries", () => {
 	});
 
 	describe("PeerTube", () => {
-		it.each([
-			"unlisted.example:video",
-			"approved.example@unlisted.example:video",
-		])("rejects a service/id admission outside the instance policy: %s", async id => {
-			const adapter = new PeertubeAdapter();
-			adapter.allowedHosts = ["approved.example"];
-			const get = vi.spyOn(adapter.api, "get").mockResolvedValue({ data: VIDEO });
-			await expect(adapter.fetchVideoInfo(id)).rejects.toBeInstanceOf(
-				InvalidVideoIdException,
-			);
-			expect(get).not.toHaveBeenCalled();
-		});
+		it.each(["unlisted.example:video", "approved.example@unlisted.example:video"])(
+			"rejects a service/id admission outside the instance policy: %s",
+			async id => {
+				const adapter = new PeertubeAdapter();
+				adapter.allowedHosts = ["approved.example"];
+				const get = vi.spyOn(adapter.api, "get").mockResolvedValue({ data: VIDEO });
+				await expect(adapter.fetchVideoInfo(id)).rejects.toBeInstanceOf(
+					InvalidVideoIdException,
+				);
+				expect(get).not.toHaveBeenCalled();
+			},
+		);
 
 		it("rejects a private instance before connecting even when configured", async () => {
 			vi.stubEnv("NODE_ENV", "production");

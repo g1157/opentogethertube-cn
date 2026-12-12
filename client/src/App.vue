@@ -123,8 +123,11 @@
 			:inert="!drawer"
 		>
 			<div class="drawer-heading">
-				<span class="label-mono">{{ $t("common.nav-menu") }}</span
-				><v-btn icon variant="text" :aria-label="$t('common.close')" @click="drawer = false"
+				<span class="label-mono">{{ $t("common.nav-menu") }}</span><v-btn
+					icon
+					variant="text"
+					:aria-label="$t('common.close')"
+					@click="drawer = false"
 					><v-icon :icon="mdiClose"
 				/></v-btn>
 			</div>
@@ -270,7 +273,7 @@ const routeTitleKeys: Record<string, string> = {
 	"themes": "page-title.themes",
 };
 
-// biome-ignore lint/nursery/noVueOptionsApi: TODO: convert to setup
+// biome-ignore lint/style/noVueOptionsApi: TODO: convert to setup
 const App = defineComponent({
 	name: "app",
 	components: {
@@ -455,11 +458,11 @@ const App = defineComponent({
 	},
 });
 
-// biome-ignore lint/nursery/noVueOptionsApi: TODO: convert to setup
+// biome-ignore lint/style/noVueOptionsApi: TODO: convert to setup
 export default App;
 </script>
 
-<!-- biome-ignore lint/nursery/useScopedStyles: app-wide theme -->
+<!-- biome-ignore lint/suspicious/useScopedStyles: app-wide theme -->
 <style lang="scss">
 @use "./fonts.scss";
 @use "./common.scss";

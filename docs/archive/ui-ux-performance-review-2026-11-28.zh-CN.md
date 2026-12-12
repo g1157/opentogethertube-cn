@@ -29,34 +29,34 @@
 -   房间列表接口为了取 `prevQueue[0]`，会把每个公开房间的完整 `prevQueue` JSON 全部读出来；
     在 200 条队列上限下这是数量级可观的无效 DB IO，且列表无分页/服务端缓存。
 
-| 编号 | 级别 | 结论 | 主要证据 |
-| --- | --- | --- | --- |
-| D1 | P1（可访问性） | light / strawberry / mint 三个主题的主色按钮、链接、warning 文字与 focus ring 未达 WCAG AA | 实测对比度表，`cinema.scss` + `vuetify.ts` |
-| A1 | P1（可访问性） | 音量静音是裸 `<v-icon @click>`；音量滑块无可访问名 | `VolumeControl.vue:2-5` |
-| A2 | P1（可访问性） | 房间语音的加入/静音、离开按钮只有 tooltip，没有可访问名 | `Room.vue:70-115` |
-| U1 | P2（体验） | 默认 `zh-CN` 且不读取浏览器语言；非中文用户首次进入会看到中文 | `i18n.ts:9`、`settings.ts:383` |
-| U2 | P2（体验） | 5 个可选语言包缺 64–73% 的键（pirate 93.7%）；虽有英文回退，但界面中英混杂 | i18n 键差集 |
-| A3 | P2（可访问性） | 房间标题编辑 `ClickToEdit` 只能鼠标点击，无法用键盘进入 | `ClickToEdit.vue:17` |
-| A4 | P2（可访问性） | 聊天新消息没有 live region，读屏用户不会被告知 | `Chat.vue:21` |
-| A5 | P2（可访问性） | 队列排序只有拖拽手柄，没有键盘替代 | `VideoQueue.vue:51-61` |
-| A6 | P2（可访问性） | 创建房间按钮用了无效的 `role="Submit"`；错误文本没有 `role="alert"` | `CreateRoomForm.vue:75,80` |
-| A7 | P2（体验） | 登录/注册输入框缺少 `autocomplete`，密码管理器无法可靠填充 | `LogInForm.vue:38-55` |
-| PF2 | P2（性能） | Vue Query 仅 Account 使用，却在启动 `vendor` 中 | 构建产物 + 独立打包 |
-| PF3 | P2（性能） | 10 处 `import _ from "lodash"` 拉入全量 lodash | 10 个文件；独立打包对比 |
-| PF4 | P2（性能） | en 与 zh-CN 两份完整语言包随首屏进入 | `i18n.ts:2-3`；index 同时 import 两个 chunk |
-| PF5 | P2（体验/性能） | anime4k WebGPU 驱动 3.45 MB / 945 KB gzip，启用时无进度反馈 | `lib-*.js`、`UpscaleLayer.vue:578-596` |
-| PF6 | P2（性能） | `/api/room/list` 读取全部公开房间的完整 `prevQueue`；无分页/服务端缓存 | `storage/room.ts:15-40` |
-| U3 | P2（体验） | Account 页加载失败只在 toast 里说一句，页面空白且无重试 | `Account.vue:246-296` |
-| D4 | P3（设计） | 主题色在 `cinema.scss` 与 `vuetify.ts` 两处重复，修对比度必须同步改 | 两份 10 主题定义 |
-| U4 | P3（体验） | 浏览页没有搜索/筛选/分页；房间数增长后只能一直滚 | `RoomList.vue` |
-| D2 | P3（设计） | `index.html` 硬编码中文与深色 `theme-color`，无 OG/Twitter 卡片 | `index.html` |
-| A8 | P3（可访问性） | 队列容器与条目缺少列表语义 | `VideoQueue.vue`、`VideoQueueItem.vue` |
-| PF7 | P3（性能） | 进度条每 250 ms 更新时用 `onUpdated` 查询 DOM 给滑块补 `aria-label` | `VideoProgressSlider.vue:64-80` |
-| PF8 | P3（性能） | PeerTube 播放器注册事件后没有卸载清理 | `PeertubePlayer.vue:34-44` |
-| PF9 | P3（构建） | 8 个 Roboto 字体文件在拉丁/中文页面基本不用，仍进构建 | `fonts.scss` |
-| PF10 | P3（构建） | Vuetify 全量 CSS 仍以 `vuetify/styles` 引入 | `vendor-*.css` 148 KB / 20.5 KB gzip |
-| Q1 | P3（维护） | `Room.vue` 3,333 行、20 个 ref、35 个 computed、54 个函数 | 文件统计 |
-| Q2 | P3（维护） | 全局样式与 scoped 样式混用；`center-shit` 等命名；散落魔法数值 | 18 scoped / 27 global |
+| 编号 | 级别            | 结论                                                                                       | 主要证据                                    |
+| ---- | --------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| D1   | P1（可访问性）  | light / strawberry / mint 三个主题的主色按钮、链接、warning 文字与 focus ring 未达 WCAG AA | 实测对比度表，`cinema.scss` + `vuetify.ts`  |
+| A1   | P1（可访问性）  | 音量静音是裸 `<v-icon @click>`；音量滑块无可访问名                                         | `VolumeControl.vue:2-5`                     |
+| A2   | P1（可访问性）  | 房间语音的加入/静音、离开按钮只有 tooltip，没有可访问名                                    | `Room.vue:70-115`                           |
+| U1   | P2（体验）      | 默认 `zh-CN` 且不读取浏览器语言；非中文用户首次进入会看到中文                              | `i18n.ts:9`、`settings.ts:383`              |
+| U2   | P2（体验）      | 5 个可选语言包缺 64–73% 的键（pirate 93.7%）；虽有英文回退，但界面中英混杂                 | i18n 键差集                                 |
+| A3   | P2（可访问性）  | 房间标题编辑 `ClickToEdit` 只能鼠标点击，无法用键盘进入                                    | `ClickToEdit.vue:17`                        |
+| A4   | P2（可访问性）  | 聊天新消息没有 live region，读屏用户不会被告知                                             | `Chat.vue:21`                               |
+| A5   | P2（可访问性）  | 队列排序只有拖拽手柄，没有键盘替代                                                         | `VideoQueue.vue:51-61`                      |
+| A6   | P2（可访问性）  | 创建房间按钮用了无效的 `role="Submit"`；错误文本没有 `role="alert"`                        | `CreateRoomForm.vue:75,80`                  |
+| A7   | P2（体验）      | 登录/注册输入框缺少 `autocomplete`，密码管理器无法可靠填充                                 | `LogInForm.vue:38-55`                       |
+| PF2  | P2（性能）      | Vue Query 仅 Account 使用，却在启动 `vendor` 中                                            | 构建产物 + 独立打包                         |
+| PF3  | P2（性能）      | 10 处 `import _ from "lodash"` 拉入全量 lodash                                             | 10 个文件；独立打包对比                     |
+| PF4  | P2（性能）      | en 与 zh-CN 两份完整语言包随首屏进入                                                       | `i18n.ts:2-3`；index 同时 import 两个 chunk |
+| PF5  | P2（体验/性能） | anime4k WebGPU 驱动 3.45 MB / 945 KB gzip，启用时无进度反馈                                | `lib-*.js`、`UpscaleLayer.vue:578-596`      |
+| PF6  | P2（性能）      | `/api/room/list` 读取全部公开房间的完整 `prevQueue`；无分页/服务端缓存                     | `storage/room.ts:15-40`                     |
+| U3   | P2（体验）      | Account 页加载失败只在 toast 里说一句，页面空白且无重试                                    | `Account.vue:246-296`                       |
+| D4   | P3（设计）      | 主题色在 `cinema.scss` 与 `vuetify.ts` 两处重复，修对比度必须同步改                        | 两份 10 主题定义                            |
+| U4   | P3（体验）      | 浏览页没有搜索/筛选/分页；房间数增长后只能一直滚                                           | `RoomList.vue`                              |
+| D2   | P3（设计）      | `index.html` 硬编码中文与深色 `theme-color`，无 OG/Twitter 卡片                            | `index.html`                                |
+| A8   | P3（可访问性）  | 队列容器与条目缺少列表语义                                                                 | `VideoQueue.vue`、`VideoQueueItem.vue`      |
+| PF7  | P3（性能）      | 进度条每 250 ms 更新时用 `onUpdated` 查询 DOM 给滑块补 `aria-label`                        | `VideoProgressSlider.vue:64-80`             |
+| PF8  | P3（性能）      | PeerTube 播放器注册事件后没有卸载清理                                                      | `PeertubePlayer.vue:34-44`                  |
+| PF9  | P3（构建）      | 8 个 Roboto 字体文件在拉丁/中文页面基本不用，仍进构建                                      | `fonts.scss`                                |
+| PF10 | P3（构建）      | Vuetify 全量 CSS 仍以 `vuetify/styles` 引入                                                | `vendor-*.css` 148 KB / 20.5 KB gzip        |
+| Q1   | P3（维护）      | `Room.vue` 3,333 行、20 个 ref、35 个 computed、54 个函数                                  | 文件统计                                    |
+| Q2   | P3（维护）      | 全局样式与 scoped 样式混用；`center-shit` 等命名；散落魔法数值                             | 18 scoped / 27 global                       |
 
 ---
 
@@ -67,27 +67,27 @@
 用标准 WCAG 2.x 相对亮度公式对本机 `cinema.scss` 的 10 套主题逐对计算（脚本只读文件，不改样式）。
 7 套深色主题抽查的正文、弱化文字、主色按钮、链接均 ≥ 4.5:1；3 套浅色主题存在明确失败：
 
-| 主题 | 组合 | 实测 | 阈值 4.5（正文/按钮文字），3.0（focus ring 等非文本） |
-| --- | --- | --- | --- |
-| light | `--primary-foreground`（#fff8ec）在 `--primary`（#d97706）上 | **3.02** | 失败 |
-| light | `--primary` 文字在 `--background`（#f6efe1）上 | **2.78** | 失败 |
-| light | `--primary` 文字在 `--card`（#fffdf8）上 | **3.13** | 失败 |
-| light | `--signal` 链接在 `--background` 上（全局 `a` 用 signal） | **3.59** | 失败 |
-| light | `--signal` 链接在 `--card` 上 | **4.05** | 失败 |
-| light | `--warning` 文字在 `--card` 上 | **3.56** | 失败 |
-| light | `--accent-foreground` 在 `--accent` 上（筛选/标签） | **4.26** | 失败 |
-| light | focus ring（`--ring` = #d97706）在 `--background` 上 | **2.78** | 失败（< 3.0） |
-| strawberry | `--signal` 链接在 `--background` 上 | **3.46** | 失败 |
-| strawberry | `--signal` 链接在 `--card` 上 | **3.70** | 失败 |
-| strawberry | `--primary` 文字在 `--background` 上 | **4.13** | 失败 |
-| strawberry | `--primary` 文字在 `--card` 上 | **4.41** | 失败 |
-| strawberry | `--warning` 文字在 `--card` 上 | **2.79** | 失败 |
-| mint | `--primary-foreground` 在 `--primary` 上 | **3.90** | 失败 |
-| mint | `--primary` 文字在 `--background` 上 | **3.68** | 失败 |
-| mint | `--primary` 文字在 `--card` 上 | **3.98** | 失败 |
-| mint | `--signal` 链接在 `--background` 上 | **4.07** | 失败 |
-| mint | `--signal` 链接在 `--card` 上 | **4.41** | 失败 |
-| mint | `--warning` 文字在 `--card` 上 | **3.59** | 失败 |
+| 主题       | 组合                                                         | 实测     | 阈值 4.5（正文/按钮文字），3.0（focus ring 等非文本） |
+| ---------- | ------------------------------------------------------------ | -------- | ----------------------------------------------------- |
+| light      | `--primary-foreground`（#fff8ec）在 `--primary`（#d97706）上 | **3.02** | 失败                                                  |
+| light      | `--primary` 文字在 `--background`（#f6efe1）上               | **2.78** | 失败                                                  |
+| light      | `--primary` 文字在 `--card`（#fffdf8）上                     | **3.13** | 失败                                                  |
+| light      | `--signal` 链接在 `--background` 上（全局 `a` 用 signal）    | **3.59** | 失败                                                  |
+| light      | `--signal` 链接在 `--card` 上                                | **4.05** | 失败                                                  |
+| light      | `--warning` 文字在 `--card` 上                               | **3.56** | 失败                                                  |
+| light      | `--accent-foreground` 在 `--accent` 上（筛选/标签）          | **4.26** | 失败                                                  |
+| light      | focus ring（`--ring` = #d97706）在 `--background` 上         | **2.78** | 失败（< 3.0）                                         |
+| strawberry | `--signal` 链接在 `--background` 上                          | **3.46** | 失败                                                  |
+| strawberry | `--signal` 链接在 `--card` 上                                | **3.70** | 失败                                                  |
+| strawberry | `--primary` 文字在 `--background` 上                         | **4.13** | 失败                                                  |
+| strawberry | `--primary` 文字在 `--card` 上                               | **4.41** | 失败                                                  |
+| strawberry | `--warning` 文字在 `--card` 上                               | **2.79** | 失败                                                  |
+| mint       | `--primary-foreground` 在 `--primary` 上                     | **3.90** | 失败                                                  |
+| mint       | `--primary` 文字在 `--background` 上                         | **3.68** | 失败                                                  |
+| mint       | `--primary` 文字在 `--card` 上                               | **3.98** | 失败                                                  |
+| mint       | `--signal` 链接在 `--background` 上                          | **4.07** | 失败                                                  |
+| mint       | `--signal` 链接在 `--card` 上                                | **4.41** | 失败                                                  |
+| mint       | `--warning` 文字在 `--card` 上                               | **3.59** | 失败                                                  |
 
 位置：`client/src/styles/cinema.scss` 的 `[data-theme="light"]`（64 行起）、`[data-theme="strawberry"]`
 （222 行起）、`[data-theme="mint"]`（380 行起）。Vuetify 组件实际取的是
@@ -183,16 +183,16 @@
 
 把 8 个语言包按扁平键集合与 `en.ts` 对比（`en` 869 个键）：
 
-| 语言 | 键数 | 缺失 | 占比 | 过期多余键 |
-| --- | --- | --- | --- | --- |
-| en | 869 | 0 | 0% | 0 |
-| zh-CN | 869 | 0 | 0% | 0 |
-| de | 322 | 559 | 64.3% | 12 |
-| es | 303 | 578 | 66.5% | 12 |
-| fr | 249 | 632 | 72.7% | 12 |
-| pt-br | 306 | 575 | 66.2% | 12 |
-| ru | 321 | 560 | 64.4% | 12 |
-| pirate | 55 | 814 | 93.7% | 0 |
+| 语言   | 键数 | 缺失 | 占比  | 过期多余键 |
+| ------ | ---- | ---- | ----- | ---------- |
+| en     | 869  | 0    | 0%    | 0          |
+| zh-CN  | 869  | 0    | 0%    | 0          |
+| de     | 322  | 559  | 64.3% | 12         |
+| es     | 303  | 578  | 66.5% | 12         |
+| fr     | 249  | 632  | 72.7% | 12         |
+| pt-br  | 306  | 575  | 66.2% | 12         |
+| ru     | 321  | 560  | 64.4% | 12         |
+| pirate | 55   | 814  | 93.7% | 0          |
 
 好消息：`fallbackLocale: "en"` 生效，缺键不会显示原始 key；语言菜单也会标注
 `common.partial-translation`（`LocaleSelector.vue`），没有假装完整。问题是实际界面会中英/英德
@@ -327,16 +327,16 @@
 
 ### PF1 启动 vendor 与路由 chunk（现状）
 
-| 产物 | 原始 | gzip | 说明 |
-| --- | --- | --- | --- |
-| `vendor-*.js` | 872.05 KB | 289.21 KB | 首屏共享依赖 |
-| `index-*.js` | 81.97 KB | 25.31 KB | 应用入口 |
-| `Room-*.js` | 265.85 KB | 77.77 KB | 房间页（异步路由） |
-| `vendor-*.css` | 148.13 KB | 20.50 KB | Vuetify 全量样式 |
-| `DashPlayer-*.js` | 944.93 KB | 283.79 KB | 仅 DASH 源，异步 |
-| `HlsPlayer-*.js` | 515.26 KB | 157.60 KB | 仅 HLS 源，异步 |
-| `lib-*.js`（anime4k-webgpu） | 3,449.34 KB | 944.56 KB | 仅增强开启，异步 |
-| `jassub-worker*.wasm`（2 个） | 2.18 MB / 2.11 MB | — | 仅 ASS 字幕，异步 |
+| 产物                          | 原始              | gzip      | 说明               |
+| ----------------------------- | ----------------- | --------- | ------------------ |
+| `vendor-*.js`                 | 872.05 KB         | 289.21 KB | 首屏共享依赖       |
+| `index-*.js`                  | 81.97 KB          | 25.31 KB  | 应用入口           |
+| `Room-*.js`                   | 265.85 KB         | 77.77 KB  | 房间页（异步路由） |
+| `vendor-*.css`                | 148.13 KB         | 20.50 KB  | Vuetify 全量样式   |
+| `DashPlayer-*.js`             | 944.93 KB         | 283.79 KB | 仅 DASH 源，异步   |
+| `HlsPlayer-*.js`              | 515.26 KB         | 157.60 KB | 仅 HLS 源，异步    |
+| `lib-*.js`（anime4k-webgpu）  | 3,449.34 KB       | 944.56 KB | 仅增强开启，异步   |
+| `jassub-worker*.wasm`（2 个） | 2.18 MB / 2.11 MB | —         | 仅 ASS 字幕，异步  |
 
 分块策略本身是合理的：`vite.config.js:139-163` 把 hls.js、dashjs、three、anime4k-webgpu、jassub、
 Vimeo、PeerTube、Sortable 都排除出启动 vendor；播放器用 `defineAsyncComponent`
@@ -421,6 +421,7 @@ currentSource: room.prevQueue?.[0] ?? null,
 Edge 版本反而有 `LIMIT 200`（`packages/ott-edge/src/index.ts:232-243`），主服务端没有。
 
 建议：
+
 1. 存储层只取第一项（SQL 方言不同，可用 `prevQueue->0` / `json_extract`，或新增
    `current_source_title` / `current_source_thumbnail` 冗余列并在换源时更新）；
 2. 列表加 `limit` + 游标（按 `user_count DESC, name ASC`），客户端做“加载更多”；
@@ -493,18 +494,18 @@ CJK 走系统字体，只有 Hanken 加载失败或缺少西里尔字形时才�
 
 这一节只覆盖与 UI/UX/性能直接相关的点，不重复 2026-11-23 已完成的后端修复。
 
-| 项目 | 结论 | 证据 |
-| --- | --- | --- |
-| 会话 Cookie | `httpOnly`、`sameSite=lax`、非明文部署时 `secure` | `server/usermanager.ts:358-360, 971-973` |
-| 密码存储 | argon2（`$argon2id$`），并兼容历史上的空字节截断 | `server/usermanager.ts:3, 568-592` |
-| API 缓存 | 全 API 默认 `no-store`；需要缓存的路由单独覆盖 | 2026-11-23 N06 |
-| 房间列表隐私 | 未授权响应会把密码房的 `currentSource` 置空 | `server/api/room.ts:109-112` |
-| 房间列表性能 | 见 PF6：全量 `prevQueue`、无分页/服务端缓存 | `server/storage/room.ts:15-40` |
-| Edge 限流与上限 | `media` 预览 20 次预算、房间列表 `LIMIT 200`、创建房间每 owner 20 个 | `packages/ott-edge/src/index.ts:49-52, 232-243, 318` |
-| Edge 维护 | 过期会话/媒体缓存/限流清理 + 过期房间实例清理 | `packages/ott-edge/src/maintenance-object.ts:20-45` |
-| Rust 请求体 | 代理请求体限制 16 MiB | 2026-11-23 N33；`crates/ott-balancer` |
-| Rust 编译 | `cargo check --workspace` 通过（14.95 s，2026-11-28） | 本机执行 |
-| Rust 测试 | `cargo test --workspace` 进入 `harness` 包的 3 个依赖真实进程的用例后，超过 3 分钟仍未结束（另有 5 项已通过）；为避免悬挂进程手动终止，退出码 1，本轮不据此声称 Rust 测试全绿 | 本机执行，见“运行验证” |
+| 项目            | 结论                                                                                                                                                                          | 证据                                                 |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| 会话 Cookie     | `httpOnly`、`sameSite=lax`、非明文部署时 `secure`                                                                                                                             | `server/usermanager.ts:358-360, 971-973`             |
+| 密码存储        | argon2（`$argon2id$`），并兼容历史上的空字节截断                                                                                                                              | `server/usermanager.ts:3, 568-592`                   |
+| API 缓存        | 全 API 默认 `no-store`；需要缓存的路由单独覆盖                                                                                                                                | 2026-11-23 N06                                       |
+| 房间列表隐私    | 未授权响应会把密码房的 `currentSource` 置空                                                                                                                                   | `server/api/room.ts:109-112`                         |
+| 房间列表性能    | 见 PF6：全量 `prevQueue`、无分页/服务端缓存                                                                                                                                   | `server/storage/room.ts:15-40`                       |
+| Edge 限流与上限 | `media` 预览 20 次预算、房间列表 `LIMIT 200`、创建房间每 owner 20 个                                                                                                          | `packages/ott-edge/src/index.ts:49-52, 232-243, 318` |
+| Edge 维护       | 过期会话/媒体缓存/限流清理 + 过期房间实例清理                                                                                                                                 | `packages/ott-edge/src/maintenance-object.ts:20-45`  |
+| Rust 请求体     | 代理请求体限制 16 MiB                                                                                                                                                         | 2026-11-23 N33；`crates/ott-balancer`                |
+| Rust 编译       | `cargo check --workspace` 通过（14.95 s，2026-11-28）                                                                                                                         | 本机执行                                             |
+| Rust 测试       | `cargo test --workspace` 进入 `harness` 包的 3 个依赖真实进程的用例后，超过 3 分钟仍未结束（另有 5 项已通过）；为避免悬挂进程手动终止，退出码 1，本轮不据此声称 Rust 测试全绿 | 本机执行，见“运行验证”                               |
 
 `packages/ott-edge/migrations/0001_initial.sql` 的房间表已有 `visibility`、`expires_at`、`owner_id`
 索引，列表查询条件与索引匹配；主服务端 `server/migrations/20261005140000-add-rooms-lower-name-index.js`
@@ -595,16 +596,16 @@ CJK 走系统字体，只有 Hanken 加载失败或缺少西里尔字形时才�
 
 ## 八、运行验证与复现
 
-| 命令 | 结果 |
-| --- | --- |
-| `yarn workspace ott-client run lint-ci` | 退出 0 |
-| `yarn workspace ott-client run build` | 退出 0，23.10 s（本机有并发负载）；vendor CSS 148.1 KB / 20.5 KB gzip；Roboto 2 文件 25.4 KB |
-| `yarn workspace ott-client run test` | 115 文件通过 / 3 skip；1,305 项通过 / 24 skip（本机同时有其它 Node 测试在跑，耗时约 231 s） |
-| `yarn workspace ott-server run test` | 83 文件；1,249 项通过 |
-| `yarn workspace ott-common run test` | 12 文件；103 项通过 |
-| `yarn workspace ott-edge run test` | 31 项通过 |
-| `cargo check --workspace` | 通过，14.95 s |
-| `cargo test --workspace` | `harness` 包 5 项通过；3 项依赖真实进程的用例超过 3 分钟未结束，手动终止（退出 1），本轮不据此下结论 |
+| 命令                                    | 结果                                                                                                 |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `yarn workspace ott-client run lint-ci` | 退出 0                                                                                               |
+| `yarn workspace ott-client run build`   | 退出 0，23.10 s（本机有并发负载）；vendor CSS 148.1 KB / 20.5 KB gzip；Roboto 2 文件 25.4 KB         |
+| `yarn workspace ott-client run test`    | 115 文件通过 / 3 skip；1,305 项通过 / 24 skip（本机同时有其它 Node 测试在跑，耗时约 231 s）          |
+| `yarn workspace ott-server run test`    | 83 文件；1,249 项通过                                                                                |
+| `yarn workspace ott-common run test`    | 12 文件；103 项通过                                                                                  |
+| `yarn workspace ott-edge run test`      | 31 项通过                                                                                            |
+| `cargo check --workspace`               | 通过，14.95 s                                                                                        |
+| `cargo test --workspace`                | `harness` 包 5 项通过；3 项依赖真实进程的用例超过 3 分钟未结束，手动终止（退出 1），本轮不据此下结论 |
 
 对比度复现：`client/src/styles/theme-palettes.json` 是唯一真源，
 `node client/scripts/check-contrast.mjs --verbose` 会按 WCAG 相对亮度公式打印 10 套 × 13 对
@@ -635,23 +636,23 @@ i18n 复现：去掉语言包顶部的 `ott-common` import，为 `BehaviorOption
 
 本文的 1–11 项已全部实现，落地在 `b1785fd` 之后的提交里；上面各节描述的是修复前的基线，数字不要混用。
 
-| 项 | 落地内容 | 验证 |
-| --- | --- | --- |
-| D1 | 三套浅色主题换色（light `#a85800`/`#0b6f73`、strawberry `#c40047`/`#1c6f3e`、mint `#0a6f5f`/`#266d92`，warning 与 accent-foreground 统一 `#8a5000`）；D4 后色值只在 `theme-palettes.json` 维护 | `client/scripts/check-contrast.mjs` 进 lint-ci，10 套主题 130 对全过；最差 4.5193（light） |
-| A1–A8 / U3 / U4 | 静音按钮、两个滑块、房间语音按钮拿到可访问名与 `aria-pressed`；ClickToEdit 可键盘激活；聊天用 `role="log"` 且浮层不播报；队列可菜单/Alt+↑↓ 重排并有列表语义；建房/登录表单修正 role 与 autocomplete；Account 失败态有 `role="alert"` 面板与重试；浏览页加搜索、排序、加载更多 | 上述键盘与读屏路径都有组件测试；client 全绿（最终 1,305 项通过） |
-| U1 / U2 / D2 | 首次访问按 `navigator.languages` 选语言（`zh-*` 仍落 `zh-CN`），挂载前 await 语言包；`theme-color` 跟随主题；补 OG/Twitter 基础标签；5 个部分语言包各删 12 个过期键 | 内置 `detect-locale` 单测；`main.ts` 在 mount 前加载 |
-| PF2 / PF3 / PF4 | vue-query 与 lodash 全部改为按需；入口 chunk 只保留 `en`，其余语言按需加载 | vendor **872 KB → 796 KB（289 → 264 KB gzip）**；`index.html` 不再 preload `zh-CN` |
-| PF5 / PF8 | AI 超分准备态提示（300 ms 后才出现，不假造百分比）、save-data 默认降级；PeerTube 卸载时移除监听并 `destroy()` | 新增组件测试；失败回退路径未改 |
-| PF6 | 列表查询只取 `prevQueue[0]`（sqlite/mysql `json_extract`，pg `->0`，未知方言回退），加 `limit`/`offset` 与 5 s 缓存，保留密码房脱敏 | 服务端 1267 项测试通过（含新增 18 项） |
+| 项              | 落地内容                                                                                                                                                                                                                                                                      | 验证                                                                                       |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| D1              | 三套浅色主题换色（light `#a85800`/`#0b6f73`、strawberry `#c40047`/`#1c6f3e`、mint `#0a6f5f`/`#266d92`，warning 与 accent-foreground 统一 `#8a5000`）；D4 后色值只在 `theme-palettes.json` 维护                                                                                | `client/scripts/check-contrast.mjs` 进 lint-ci，10 套主题 130 对全过；最差 4.5193（light） |
+| A1–A8 / U3 / U4 | 静音按钮、两个滑块、房间语音按钮拿到可访问名与 `aria-pressed`；ClickToEdit 可键盘激活；聊天用 `role="log"` 且浮层不播报；队列可菜单/Alt+↑↓ 重排并有列表语义；建房/登录表单修正 role 与 autocomplete；Account 失败态有 `role="alert"` 面板与重试；浏览页加搜索、排序、加载更多 | 上述键盘与读屏路径都有组件测试；client 全绿（最终 1,305 项通过）                           |
+| U1 / U2 / D2    | 首次访问按 `navigator.languages` 选语言（`zh-*` 仍落 `zh-CN`），挂载前 await 语言包；`theme-color` 跟随主题；补 OG/Twitter 基础标签；5 个部分语言包各删 12 个过期键                                                                                                           | 内置 `detect-locale` 单测；`main.ts` 在 mount 前加载                                       |
+| PF2 / PF3 / PF4 | vue-query 与 lodash 全部改为按需；入口 chunk 只保留 `en`，其余语言按需加载                                                                                                                                                                                                    | vendor **872 KB → 796 KB（289 → 264 KB gzip）**；`index.html` 不再 preload `zh-CN`         |
+| PF5 / PF8       | AI 超分准备态提示（300 ms 后才出现，不假造百分比）、save-data 默认降级；PeerTube 卸载时移除监听并 `destroy()`                                                                                                                                                                 | 新增组件测试；失败回退路径未改                                                             |
+| PF6             | 列表查询只取 `prevQueue[0]`（sqlite/mysql `json_extract`，pg `->0`，未知方言回退），加 `limit`/`offset` 与 5 s 缓存，保留密码房脱敏                                                                                                                                           | 服务端 1267 项测试通过（含新增 18 项）                                                     |
 
 遗留的 Q1 / D4 / PF9 / PF10 也已落地，和上面的修复分开成两组提交：
 
-| 项 | 落地内容 | 验证 |
-| --- | --- | --- |
-| Q1 | 拆出 `room-fullscreen`（46 行）、`room-clock`（65 行）、`room-notices`（96 行）、`room-gestures`（198 行）四个 composable；`Room.vue` 3,333 → 3,179 行；`timestampUpdate` 统一走 `clock.tick()`，`getServerClockOffsetMs()` 在读数前执行；亮度只有一份 `usePlayerBrightness()` | 新增 14 项 fake-timer 单测；`RoomInteraction`/`RoomLifecycle`/`player-gestures`/`player-fullscreen` 83 项通过；tsc/eslint/prettier 全绿 |
-| D4 | `theme-palettes.json` 成为唯一真源；`vuetify.ts` 直接构造 10 套 `ThemeDefinition`；`generate-theme-css.mjs` 生成 `_theme-vars.generated.scss`（`cinema.scss` 用 `@use`），`lint-ci` 跑 `--check`；对比度脚本改为读同一份 JSON，默认只打印汇总 | 10 套主题、130 对对比度全过；生成文件与 JSON 同步检查通过 |
-| PF9 | 删除 Roboto italic/500/700 六份 `@font-face` 与六个 woff2，只保留 400 latin + cyrillic | `dist` 中 Roboto 8 文件 104.3 KB → 2 文件 25.4 KB；构建通过 |
-| PF10 | 复核确认 `vite-plugin-vuetify` 已按组件注入 CSS；保留共享 base 层，不改入口；新增 `check-bundle-css.mjs` 并挂到 `build`，断言 vendor CSS ≤ 170 KB / 24 KB gzip 且不出现未使用组件/utilities | vendor CSS 148.1 KB / 20.5 KB gzip（全量 598.3 KB / 73.7 KB gzip），无 `.v-data-table`/`.v-color-picker`/`.bg-red`；build 退出 0 |
+| 项   | 落地内容                                                                                                                                                                                                                                                                       | 验证                                                                                                                                    |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Q1   | 拆出 `room-fullscreen`（46 行）、`room-clock`（65 行）、`room-notices`（96 行）、`room-gestures`（198 行）四个 composable；`Room.vue` 3,333 → 3,179 行；`timestampUpdate` 统一走 `clock.tick()`，`getServerClockOffsetMs()` 在读数前执行；亮度只有一份 `usePlayerBrightness()` | 新增 14 项 fake-timer 单测；`RoomInteraction`/`RoomLifecycle`/`player-gestures`/`player-fullscreen` 83 项通过；tsc/eslint/prettier 全绿 |
+| D4   | `theme-palettes.json` 成为唯一真源；`vuetify.ts` 直接构造 10 套 `ThemeDefinition`；`generate-theme-css.mjs` 生成 `_theme-vars.generated.scss`（`cinema.scss` 用 `@use`），`lint-ci` 跑 `--check`；对比度脚本改为读同一份 JSON，默认只打印汇总                                  | 10 套主题、130 对对比度全过；生成文件与 JSON 同步检查通过                                                                               |
+| PF9  | 删除 Roboto italic/500/700 六份 `@font-face` 与六个 woff2，只保留 400 latin + cyrillic                                                                                                                                                                                         | `dist` 中 Roboto 8 文件 104.3 KB → 2 文件 25.4 KB；构建通过                                                                             |
+| PF10 | 复核确认 `vite-plugin-vuetify` 已按组件注入 CSS；保留共享 base 层，不改入口；新增 `check-bundle-css.mjs` 并挂到 `build`，断言 vendor CSS ≤ 170 KB / 24 KB gzip 且不出现未使用组件/utilities                                                                                    | vendor CSS 148.1 KB / 20.5 KB gzip（全量 598.3 KB / 73.7 KB gzip），无 `.v-data-table`/`.v-color-picker`/`.bg-red`；build 退出 0        |
 
 顺带修掉的两个测试稳定性问题：`RoomDisconnected` 不再为了一个 `:roomId` 参数 lazy-load 整个
 `Room.vue`（改用 stub route，单测 5.2 s → 0.09 s）；`EdgePreview` 的授权编辑用例在慢机器上

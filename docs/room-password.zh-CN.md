@@ -41,13 +41,13 @@
 
 ### 校验点（统一收口）
 
-| 入口 | 行为 |
-| --- | --- |
-| WS 加入（`clientmanager.joinAuthenticatedClient`） | 在首条 sync 之前检查；不通过 → 关闭码 `ROOM_PASSWORD_REQUIRED = 4006` |
+| 入口                                                                                           | 行为                                                                            |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| WS 加入（`clientmanager.joinAuthenticatedClient`）                                             | 在首条 sync 之前检查；不通过 → 关闭码 `ROOM_PASSWORD_REQUIRED = 4006`           |
 | REST `GET /api/room/:name`、`PATCH /api/room/:name`、`POST/PATCH/DELETE /api/room/:name/queue` | 统一走 `api/room.ts` 的 `getRoomChecked()`；不通过 → `401 RoomPasswordRequired` |
-| `POST /api/room/:name/password` | 校验密码并给当前 token 发通行证；`401 InvalidRoomPassword` |
-| `PATCH /api/room/:name/password` | 设置（`{password}`）或清除（`{password: null}`）；**仅房主** |
-| 管理端 | 正确 `apikey` 旁路 |
+| `POST /api/room/:name/password`                                                                | 校验密码并给当前 token 发通行证；`401 InvalidRoomPassword`                      |
+| `PATCH /api/room/:name/password`                                                               | 设置（`{password}`）或清除（`{password: null}`）；**仅房主**                    |
+| 管理端                                                                                         | 正确 `apikey` 旁路                                                              |
 
 `vote` / `undo` 依赖已加入的 WS 连接（`getClientByToken`），被 WS 门自动覆盖。
 

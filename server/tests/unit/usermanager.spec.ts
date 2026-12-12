@@ -36,10 +36,10 @@ describe("Usermanager spec", () => {
 		expect(usermanager.isPasswordValid("11111111111111")).toBe(false);
 	});
 
-	it("should not register social user when registration is disabled", () => {
+	it("should not register social user when registration is disabled", async () => {
 		conf.set("users.enable_registration", false);
 
-		expect(
+		await expect(
 			usermanager.registerUserSocial({
 				username: "foo",
 				discordId: "123456789",

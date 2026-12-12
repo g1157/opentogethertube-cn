@@ -59,14 +59,14 @@ Rust（balancer/collector/harness）；构建 Vite；lint Biome + 旧 ESLint/Pre
 系统的根本任务：**让 N 个异构、互不可信、网络各异的浏览器，围绕一条不被本系统控制的媒体
 时间轴达成感知一致的播放。**
 
-| 不可约约束 | 设计应对 | 落点 |
-| --- | --- | --- |
-| 播放器控制力分层（iframe 只能 seek，原生可改速率） | 分层纠偏：rate-bend → hard seek | `client/src/util/playback-sync.ts` |
-| 延迟不对称、抖动、不可测 | 单程延迟估计（min RTT/2）+ 锚点前移 | `connection-latency.ts`、`stores/room.ts` |
-| 客户端时钟不可信 | 只做相对外推，不用绝对时间戳 | `common/timestamp.ts` |
-| 房间状态是共享可变状态 | 服务端权威时钟 + 脏属性增量广播 + Mutex | `server/room.ts` |
-| 第三方源不稳定（配额/反爬/CORS） | 适配器 + 多层缓存 + fallback（YouTube 网页解析、Invidious 代理） | `server/infoextractor.ts`、`server/services/*` |
-| 单实例容量有限 | 房间单节点持有 +（设计好的）balancer 水平扩展 | `server/balancer.ts`、`crates/ott-balancer` |
+| 不可约约束                                         | 设计应对                                                         | 落点                                           |
+| -------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------- |
+| 播放器控制力分层（iframe 只能 seek，原生可改速率） | 分层纠偏：rate-bend → hard seek                                  | `client/src/util/playback-sync.ts`             |
+| 延迟不对称、抖动、不可测                           | 单程延迟估计（min RTT/2）+ 锚点前移                              | `connection-latency.ts`、`stores/room.ts`      |
+| 客户端时钟不可信                                   | 只做相对外推，不用绝对时间戳                                     | `common/timestamp.ts`                          |
+| 房间状态是共享可变状态                             | 服务端权威时钟 + 脏属性增量广播 + Mutex                          | `server/room.ts`                               |
+| 第三方源不稳定（配额/反爬/CORS）                   | 适配器 + 多层缓存 + fallback（YouTube 网页解析、Invidious 代理） | `server/infoextractor.ts`、`server/services/*` |
+| 单实例容量有限                                     | 房间单节点持有 +（设计好的）balancer 水平扩展                    | `server/balancer.ts`、`crates/ott-balancer`    |
 
 **承重假设的逐条判决**（"哪些假设其实不成立"）见对抗式审查文档的 §0——
 一句话版本：时钟/外推/纠偏的数学是成立的；不成立的是对"播放器会主动汇报状态""Redis 写总会成功"
@@ -86,10 +86,10 @@ Rust（balancer/collector/harness）；构建 Vite；lint Biome + 旧 ESLint/Pre
 
 ### 4.2 消息面（`common/models/messages.ts`，Zod 校验于 `server/ws-schemas.ts`）
 
-| 方向 | 消息 |
-| --- | --- |
+| 方向            | 消息                                                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | 服务端 → 客户端 | `sync`、`user`、`you`、`notes`、`event`/`eventcustom`、`chat`、`announcement`、`voice`、`signal`、`pong`、`error`、`unload` |
-| 客户端 → 服务端 | `auth`、`kickme`、`status`（播放器状态/就绪确认）、`notify`、`req`（房间请求，白名单）、`voice`、`signal`、`ping` |
+| 客户端 → 服务端 | `auth`、`kickme`、`status`（播放器状态/就绪确认）、`notify`、`req`（房间请求，白名单）、`voice`、`signal`、`ping`           |
 
 ### 4.3 延迟估计与锚定
 
@@ -100,15 +100,15 @@ Rust（balancer/collector/harness）；构建 Vite；lint Biome + 旧 ESLint/Pre
 
 ### 4.4 客户端纠偏状态机（`client/src/util/playback-sync.ts`，250ms 一拍）
 
-| 常量 | 值 | 含义 |
-| --- | --- | --- |
-| BEND_START / BEND_STOP | 0.3s / 0.15s | 进入微调 / 退出微调（迟滞死区） |
-| BEND_FULL | 0.5s | 漂移达到该值时节流阀满 |
-| MAX_BEND | ±8% | 温和微调上限 |
-| CATCHUP_FULL / CATCHUP_MAX_BEND | 1.0s / ±15% | 追赶区 |
-| HARD_SEEK_DRIFT | 3s（不可 bend 时 1s；room-sync 路径为 0.3s） | 硬跳阈值 |
-| seek 冷却 | 2s（自上次 seek 以来有缓冲则 8s） | 防 seek 风暴 |
-| bend 期限 | 8–30s | 超期回退硬跳 |
+| 常量                            | 值                                           | 含义                            |
+| ------------------------------- | -------------------------------------------- | ------------------------------- |
+| BEND_START / BEND_STOP          | 0.3s / 0.15s                                 | 进入微调 / 退出微调（迟滞死区） |
+| BEND_FULL                       | 0.5s                                         | 漂移达到该值时节流阀满          |
+| MAX_BEND                        | ±8%                                          | 温和微调上限                    |
+| CATCHUP_FULL / CATCHUP_MAX_BEND | 1.0s / ±15%                                  | 追赶区                          |
+| HARD_SEEK_DRIFT                 | 3s（不可 bend 时 1s；room-sync 路径为 0.3s） | 硬跳阈值                        |
+| seek 冷却                       | 2s（自上次 seek 以来有缓冲则 8s）            | 防 seek 风暴                    |
+| bend 期限                       | 8–30s                                        | 超期回退硬跳                    |
 
 - **支持 bend 的播放器**：Direct、HLS、DASH（原生 `<video>`，可写 playbackRate）；
   YouTube/Vimeo/PeerTube/Bilibili 只能 seek。
@@ -119,9 +119,9 @@ Rust（balancer/collector/harness）；构建 Vite；lint Biome + 旧 ESLint/Pre
 
 ### 4.5 播放器抽象（两层、彼此独立）
 
-| 层 | 位置 | 职责 |
-| --- | --- | --- |
-| 服务端 `ServiceAdapter` | `server/serviceadapter.ts` + 13 个适配器 | **只做元数据**：URL 识别、抓取标题/时长/缩略图、搜索、缓存 |
+| 层                        | 位置                                                                  | 职责                                                                                                |
+| ------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 服务端 `ServiceAdapter`   | `server/serviceadapter.ts` + 13 个适配器                              | **只做元数据**：URL 识别、抓取标题/时长/缩略图、搜索、缓存                                          |
 | 客户端 `MediaPlayer` 接口 | `client/src/components/composables/media-player.ts` + `players/*.vue` | **实际播放**：play/pause/seek/rate/音量/字幕/画质；能力用运行时探测（`MediaPlayerWithCaptions` 等） |
 
 `OmniPlayer.vue` 按 `source.service` 分发到 7 个播放器组件（全部异步 code-split）。
@@ -147,15 +147,15 @@ body 解析 → 请求日志（仅 `/api/*`）→ API 路由 → SPA 兜底。�
 
 ### 5.2 API 面（`server/api.ts`）
 
-| 路由组 | 内容 | 鉴权 |
-| --- | --- | --- |
-| `/api/status` | 健康、版本、指标、语音用量 | 公开（metrics/voice 需 loopback 或 apikey） |
-| `/api/playback` | 匿名播放质量遥测 | 公开 |
-| `/api/auth` | token 发放、Discord OAuth | 公开 |
-| `/api/data` | `previewAdd`（URL/搜索解析） | 公开 |
-| `/api/user` | 登录/注册/找回/账号 | token |
-| `/api/room` | 列表/创建/查询/改设置/队列/撤销 | token |
-| `/api/announce` | 全局公告 | apikey |
+| 路由组          | 内容                            | 鉴权                                        |
+| --------------- | ------------------------------- | ------------------------------------------- |
+| `/api/status`   | 健康、版本、指标、语音用量      | 公开（metrics/voice 需 loopback 或 apikey） |
+| `/api/playback` | 匿名播放质量遥测                | 公开                                        |
+| `/api/auth`     | token 发放、Discord OAuth       | 公开                                        |
+| `/api/data`     | `previewAdd`（URL/搜索解析）    | 公开                                        |
+| `/api/user`     | 登录/注册/找回/账号             | token                                       |
+| `/api/room`     | 列表/创建/查询/改设置/队列/撤销 | token                                       |
+| `/api/announce` | 全局公告                        | apikey                                      |
 
 ### 5.3 认证、限流、房间引擎、存储
 
@@ -186,14 +186,14 @@ DB 缓存 → Redis 搜索缓存 → 适配器抓取；只补 `missingInfo` 字�
 
 ## 6. Rust 层（设计完备，生产未部署）
 
-| crate | 职责 |
-| --- | --- |
-| `ott-balancer` | 负载均衡器核心：hyper HTTP/WS，单 dispatcher actor，选点策略，房间路由 |
-| `ott-balancer-bin` | 5 行二进制入口（供 harness 拉起真实进程） |
-| `ott-balancer-protocol` | 双端协议类型；`typeshare` 生成 `server/generated.ts`，防双语言漂移 |
-| `ott-collector` | Rocket 服务：轮询各 balancer 状态 + tracing 事件流，**只观测，不参与路由** |
-| `ott-common` | 服务发现（DNS/Fly/Manual/Harness）与 WS 升级工具 |
-| `harness` / `harness-tests` | 集成测试框架：真实 balancer 进程 + 模拟 monolith/client |
+| crate                       | 职责                                                                       |
+| --------------------------- | -------------------------------------------------------------------------- |
+| `ott-balancer`              | 负载均衡器核心：hyper HTTP/WS，单 dispatcher actor，选点策略，房间路由     |
+| `ott-balancer-bin`          | 5 行二进制入口（供 harness 拉起真实进程）                                  |
+| `ott-balancer-protocol`     | 双端协议类型；`typeshare` 生成 `server/generated.ts`，防双语言漂移         |
+| `ott-collector`             | Rocket 服务：轮询各 balancer 状态 + tracing 事件流，**只观测，不参与路由** |
+| `ott-common`                | 服务发现（DNS/Fly/Manual/Harness）与 WS 升级工具                           |
+| `harness` / `harness-tests` | 集成测试框架：真实 balancer 进程 + 模拟 monolith/client                    |
 
 - 选点：同 region 优先 → `MinRooms`（默认，按房间数）/ `HashRing`（生产配置，粘性）/ `Random`；
   房间首访时选点并 `Join`，monolith 自行加载房间；
@@ -228,13 +228,13 @@ noeviction）。TLS 入口由同机 Caddy 或 Cloudflare Tunnel 承担。另有�
 
 ### 8.2 CI 与测试（数量为 2026-09-21 实测）
 
-| 项 | 内容 |
-| --- | --- |
+| 项                  | 内容                                                                                                                                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CI（4 个 workflow） | `main.yml`：Node 22/24/26 矩阵 ×（lint+生成代码漂移检查）、sqlite 与 postgres 双路径测试、typos、Grafana 插件兼容；`rust.yml`：fmt/clippy/doc/test；`codeql-analysis.yml`；`publish-image.yml`（tag 触发发布 GHCR） |
-| 单元测试 | server 45 个 spec、client 63 个 spec、common 7 个 spec（Vitest；版本记录称服务端 711/客户端 544 个用例） |
-| E2E | Cypress 9 个集成 spec（account/auth/建房/权限/播放/事件/设置/登录/WS）——**本地运行，不在 CI** |
-| Rust | harness 集成测试 + balancer benches（joins/latency/selection） |
-| 压测 | `tests/load/` 7 个 k6 脚本 |
+| 单元测试            | server 45 个 spec、client 63 个 spec、common 7 个 spec（Vitest；版本记录称服务端 711/客户端 544 个用例）                                                                                                            |
+| E2E                 | Cypress 9 个集成 spec（account/auth/建房/权限/播放/事件/设置/登录/WS）——**本地运行，不在 CI**                                                                                                                       |
+| Rust                | harness 集成测试 + balancer benches（joins/latency/selection）                                                                                                                                                      |
+| 压测                | `tests/load/` 7 个 k6 脚本                                                                                                                                                                                          |
 
 ### 8.3 观测现状
 
@@ -252,18 +252,18 @@ prom-client 指标族齐全（HTTP/DB/Redis/房间/连接/语音），winston �
 
 ## 9. 关键文件索引
 
-| 关注点 | 入口 |
-| --- | --- |
-| 同步引擎（服务端） | `server/room.ts`、`server/roommanager.ts`、`common/models/messages.ts`、`common/timestamp.ts` |
+| 关注点             | 入口                                                                                                                  |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| 同步引擎（服务端） | `server/room.ts`、`server/roommanager.ts`、`common/models/messages.ts`、`common/timestamp.ts`                         |
 | 同步引擎（客户端） | `client/src/util/playback-sync.ts`、`playback-preparation.ts`、`media-seek.ts`、`media-recovery.ts`、`views/Room.vue` |
-| 延迟补偿 | `client/src/util/connection-latency.ts`、`client/src/plugins/connection.ts` |
-| WS 传输 | `server/websockets.ts`、`server/client.ts`、`server/clientmanager.ts`、`server/ws-schemas.ts` |
-| 认证 | `server/auth/*`、`server/usermanager.ts` |
-| 视频源 | `server/infoextractor.ts`、`server/serviceadapter.ts`、`server/services/*` |
-| 播放器 | `client/src/components/players/*`、`client/src/components/composables/media-player.ts` |
-| 状态与桥接 | `client/src/store.ts`、`client/src/stores/*`、`client/src/components/ServerMessageHandler.vue` |
-| 部署 | `deploy/next-compose.yml`、`deploy/next.Dockerfile`、`DEPLOYMENT.md` |
-| Rust 层 | `crates/ott-balancer`、`crates/ott-balancer-protocol`、`crates/ott-collector`、`crates/harness` |
+| 延迟补偿           | `client/src/util/connection-latency.ts`、`client/src/plugins/connection.ts`                                           |
+| WS 传输            | `server/websockets.ts`、`server/client.ts`、`server/clientmanager.ts`、`server/ws-schemas.ts`                         |
+| 认证               | `server/auth/*`、`server/usermanager.ts`                                                                              |
+| 视频源             | `server/infoextractor.ts`、`server/serviceadapter.ts`、`server/services/*`                                            |
+| 播放器             | `client/src/components/players/*`、`client/src/components/composables/media-player.ts`                                |
+| 状态与桥接         | `client/src/store.ts`、`client/src/stores/*`、`client/src/components/ServerMessageHandler.vue`                        |
+| 部署               | `deploy/next-compose.yml`、`deploy/next.Dockerfile`、`DEPLOYMENT.md`                                                  |
+| Rust 层            | `crates/ott-balancer`、`crates/ott-balancer-protocol`、`crates/ott-collector`、`crates/harness`                       |
 
 ## 10. 与其他文档的关系与局限
 

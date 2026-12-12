@@ -547,33 +547,32 @@ describe("room player interactions", () => {
 		expect(page.connection.sent).toEqual([]);
 	});
 
-	it.each([
-		"direct",
-		"hls",
-		"vimeo",
-	])("restores %s readiness to the room's paused or playing state", async service => {
-		const media = installPlayer();
-		page.store.commit("room/SYNC", {
-			currentSource: { service, id: "https://example.test/source", length: 600 },
-			isPlaying: false,
-		});
-		await nextTick();
-		playerEvent("ready");
-		await vi.advanceTimersByTimeAsync(0);
-		expect(media.pause).toHaveBeenCalledOnce();
-		expect(media.play).not.toHaveBeenCalled();
-		page.store.commit("room/SYNC", { isPlaying: true });
-		playerEvent("ready");
-		// The room re-applies playback while the device has not started, so a player that
-		// reports playback - as a real one does - ends the retrying.
-		playerEvent("playing");
-		await vi.advanceTimersByTimeAsync(0);
-		// One readiness event applies the room state once, even though the clock refresh it
-		// triggers carries a self-heal path of its own.
-		expect(media.play).toHaveBeenCalledOnce();
-		expect(media.pause).toHaveBeenCalledOnce();
-		expect(page.connection.sent).toEqual([]);
-	});
+	it.each(["direct", "hls", "vimeo"])(
+		"restores %s readiness to the room's paused or playing state",
+		async service => {
+			const media = installPlayer();
+			page.store.commit("room/SYNC", {
+				currentSource: { service, id: "https://example.test/source", length: 600 },
+				isPlaying: false,
+			});
+			await nextTick();
+			playerEvent("ready");
+			await vi.advanceTimersByTimeAsync(0);
+			expect(media.pause).toHaveBeenCalledOnce();
+			expect(media.play).not.toHaveBeenCalled();
+			page.store.commit("room/SYNC", { isPlaying: true });
+			playerEvent("ready");
+			// The room re-applies playback while the device has not started, so a player that
+			// reports playback - as a real one does - ends the retrying.
+			playerEvent("playing");
+			await vi.advanceTimersByTimeAsync(0);
+			// One readiness event applies the room state once, even though the clock refresh it
+			// triggers carries a self-heal path of its own.
+			expect(media.play).toHaveBeenCalledOnce();
+			expect(media.pause).toHaveBeenCalledOnce();
+			expect(page.connection.sent).toEqual([]);
+		},
+	);
 
 	it("applies the latest room state when the player becomes ready after an earlier play request", async () => {
 		const media = installPlayer(false);
@@ -725,36 +724,36 @@ describe("room player interactions", () => {
 		expect(page.wrapper.find(".playback-blocked-prompt").exists()).toBe(false);
 	});
 
-	it.each([
-		"fallback",
-		"native",
-	])("hides the cursor after clicking into %s fullscreen and wakes on mouse movement", async mode => {
-		const container = page.wrapper.get(".video-subcontainer");
-		const fullscreen = stubFullscreen(mode, container.element as HTMLElement);
-		try {
-			const controls = page.wrapper.get(".video-controls");
-			await controls.trigger("pointerenter", { pointerType: "mouse" });
-			await vi.advanceTimersByTimeAsync(4000);
-			expect(controls.classes()).not.toContain("hide");
-			const button = page.wrapper.findComponent(LayoutSwitcher).findAll("button").at(-1)!;
-			await button.trigger("pointerdown", { pointerType: "mouse" });
-			(button.element as HTMLButtonElement).focus();
-			await button.trigger("pointerup", { pointerType: "mouse" });
-			await button.trigger("click");
-			expect(page.store.state.fullscreen).toBe(true);
-			await vi.advanceTimersByTimeAsync(3000);
-			expect(controls.classes()).toContain("hide");
-			expect(container.classes()).toContain("player-fullscreen");
-			expect(container.classes()).toContain("cursor-hidden");
-			pointer("pointermove", 300, 150, "mouse");
-			await nextTick();
-			expect(container.classes()).not.toContain("cursor-hidden");
-			expect(controls.classes()).not.toContain("hide");
-		} finally {
-			page.wrapper.unmount();
-			fullscreen.restore();
-		}
-	});
+	it.each(["fallback", "native"])(
+		"hides the cursor after clicking into %s fullscreen and wakes on mouse movement",
+		async mode => {
+			const container = page.wrapper.get(".video-subcontainer");
+			const fullscreen = stubFullscreen(mode, container.element as HTMLElement);
+			try {
+				const controls = page.wrapper.get(".video-controls");
+				await controls.trigger("pointerenter", { pointerType: "mouse" });
+				await vi.advanceTimersByTimeAsync(4000);
+				expect(controls.classes()).not.toContain("hide");
+				const button = page.wrapper.findComponent(LayoutSwitcher).findAll("button").at(-1)!;
+				await button.trigger("pointerdown", { pointerType: "mouse" });
+				(button.element as HTMLButtonElement).focus();
+				await button.trigger("pointerup", { pointerType: "mouse" });
+				await button.trigger("click");
+				expect(page.store.state.fullscreen).toBe(true);
+				await vi.advanceTimersByTimeAsync(3000);
+				expect(controls.classes()).toContain("hide");
+				expect(container.classes()).toContain("player-fullscreen");
+				expect(container.classes()).toContain("cursor-hidden");
+				pointer("pointermove", 300, 150, "mouse");
+				await nextTick();
+				expect(container.classes()).not.toContain("cursor-hidden");
+				expect(controls.classes()).not.toContain("hide");
+			} finally {
+				page.wrapper.unmount();
+				fullscreen.restore();
+			}
+		},
+	);
 
 	it("keeps the fullscreen cursor and controls while paused or using a menu", async () => {
 		key("KeyF");
@@ -821,28 +820,28 @@ describe("room player interactions", () => {
 		]);
 	});
 
-	it.each([
-		"Enter",
-		"NumpadEnter",
-	])("uses %s to focus chat first and sends only on the next press", async code => {
-		const opening = key(code);
-		await nextTick();
-		const input = page.wrapper.get('[data-cy="chat-input"] input');
-		expect(opening.defaultPrevented).toBe(true);
-		expect(document.activeElement).toBe(input.element);
-		expect(page.connection.sent).toEqual([]);
-		await input.setValue("按回车发送");
-		key(code, input.element);
-		await nextTick();
-		expect(page.connection.sent).toEqual([
-			{
-				action: "req",
-				request: { type: RoomRequestType.ChatRequest, text: "按回车发送" },
-			},
-		]);
-		expect(page.wrapper.find('[data-cy="chat-input"]').exists()).toBe(false);
-		expect(document.activeElement).not.toBe(input.element);
-	});
+	it.each(["Enter", "NumpadEnter"])(
+		"uses %s to focus chat first and sends only on the next press",
+		async code => {
+			const opening = key(code);
+			await nextTick();
+			const input = page.wrapper.get('[data-cy="chat-input"] input');
+			expect(opening.defaultPrevented).toBe(true);
+			expect(document.activeElement).toBe(input.element);
+			expect(page.connection.sent).toEqual([]);
+			await input.setValue("按回车发送");
+			key(code, input.element);
+			await nextTick();
+			expect(page.connection.sent).toEqual([
+				{
+					action: "req",
+					request: { type: RoomRequestType.ChatRequest, text: "按回车发送" },
+				},
+			]);
+			expect(page.wrapper.find('[data-cy="chat-input"]').exists()).toBe(false);
+			expect(document.activeElement).not.toBe(input.element);
+		},
+	);
 
 	it("keeps an escaped draft when reopening with Enter and ignores the held key", async () => {
 		key("Enter");
@@ -1191,110 +1190,114 @@ describe("room player interactions", () => {
 		expect(dimmer.style.opacity).toBe("0");
 	});
 
-	it.each([
-		"fallback",
-		"native",
-	])("preserves one chat, its history and draft across %s fullscreen and source changes", async mode => {
-		const target = page.wrapper.get(".video-subcontainer").element as HTMLElement;
-		const fullscreen = stubFullscreen(mode, target);
+	it.each(["fallback", "native"])(
+		"preserves one chat, its history and draft across %s fullscreen and source changes",
+		async mode => {
+			const target = page.wrapper.get(".video-subcontainer").element as HTMLElement;
+			const fullscreen = stubFullscreen(mode, target);
 
-		try {
-			page.store.commit("room/SYNC", {
-				currentSource: {
-					service: "youtube",
-					id: "test-episode",
-					title: "EP04",
-					length: 600,
-				},
-			});
-			await nextTick();
-			key("KeyT");
-			await nextTick();
-			const input = page.wrapper.get('[data-cy="chat-input"] input');
-			await input.setValue("切换布局后继续发送");
-			const receive = async (text: string) => {
-				page.connection.mockReceive({
-					action: "chat",
-					from: {
-						id: "alice",
-						name: "Alice",
-						isLoggedIn: false,
-						status: PlayerStatus.ready,
-						role: Role.UnregisteredUser,
+			try {
+				page.store.commit("room/SYNC", {
+					currentSource: {
+						service: "youtube",
+						id: "test-episode",
+						title: "EP04",
+						length: 600,
 					},
-					text,
 				});
 				await nextTick();
-			};
-			await receive("较早的消息");
-			await vi.advanceTimersByTimeAsync(20001);
-			await receive("刚收到的消息");
-			const chat = page.wrapper.get(".chat").element;
-			const chatInstance = page.wrapper.findComponent(Chat).vm;
-			const addHandler = vi.spyOn(page.connection, "addMessageHandler");
-			const removeHandler = vi.spyOn(page.connection, "removeMessageHandler");
-			const messages = page.wrapper.get(".messages");
-			Object.defineProperty(messages.element, "scrollHeight", {
-				configurable: true,
-				value: 400,
-			});
-			Object.defineProperty(messages.element, "clientHeight", {
-				configurable: true,
-				value: 100,
-			});
-			messages.element.scrollTop = 80;
-			await messages.trigger("scroll");
-			const expected = ["较早的消息", "刚收到的消息"];
-			const expectPreserved = (container: string) => {
-				expect(page.wrapper.get(`${container} .chat`).element).toBe(chat);
-				expect(page.wrapper.findAllComponents(Chat)).toHaveLength(1);
-				expect(page.wrapper.findComponent(Chat).vm).toBe(chatInstance);
-				expect(page.wrapper.get(".chat").classes()).toContain("activated");
-				expect(page.wrapper.vm.chatOpen).toBe(true);
+				key("KeyT");
+				await nextTick();
+				const input = page.wrapper.get('[data-cy="chat-input"] input');
+				await input.setValue("切换布局后继续发送");
+				const receive = async (text: string) => {
+					page.connection.mockReceive({
+						action: "chat",
+						from: {
+							id: "alice",
+							name: "Alice",
+							isLoggedIn: false,
+							status: PlayerStatus.ready,
+							role: Role.UnregisteredUser,
+						},
+						text,
+					});
+					await nextTick();
+				};
+				await receive("较早的消息");
+				await vi.advanceTimersByTimeAsync(20001);
+				await receive("刚收到的消息");
+				const chat = page.wrapper.get(".chat").element;
+				const chatInstance = page.wrapper.findComponent(Chat).vm.$;
+				const addHandler = vi.spyOn(page.connection, "addMessageHandler");
+				const removeHandler = vi.spyOn(page.connection, "removeMessageHandler");
+				const messages = page.wrapper.get(".messages");
+				Object.defineProperty(messages.element, "scrollHeight", {
+					configurable: true,
+					value: 400,
+				});
+				Object.defineProperty(messages.element, "clientHeight", {
+					configurable: true,
+					value: 100,
+				});
+				messages.element.scrollTop = 80;
+				await messages.trigger("scroll");
+				const expected = ["较早的消息", "刚收到的消息"];
+				const expectPreserved = (container: string) => {
+					expect(page.wrapper.get(`${container} .chat`).element).toBe(chat);
+					expect(page.wrapper.findAllComponents(Chat)).toHaveLength(1);
+					expect(page.wrapper.findComponent(Chat).vm.$).toBe(chatInstance);
+					expect(page.wrapper.get(".chat").classes()).toContain("activated");
+					expect(page.wrapper.vm.chatOpen).toBe(true);
+					expect(
+						page.wrapper.findAll(".message .text").map(message => message.text()),
+					).toEqual(expected);
+					expect(
+						(
+							page.wrapper.get('[data-cy="chat-input"] input')
+								.element as HTMLInputElement
+						).value,
+					).toBe("切换布局后继续发送");
+					expect(document.activeElement).not.toBe(input.element);
+					expect(messages.element.scrollTop).toBe(80);
+				};
+				expectPreserved(".out-video-chat");
+				key("KeyF");
+				await nextTick();
+				expect(page.store.state.fullscreen).toBe(true);
+				expectPreserved(".in-video-chat");
+				await receive("全屏内的新消息");
+				expected.push("全屏内的新消息");
+				fullscreen.exit();
+				await nextTick();
+				expect(page.store.state.fullscreen).toBe(false);
+				expectPreserved(".out-video-chat");
+				page.store.commit("room/SYNC", {
+					currentSource: {
+						service: "direct",
+						id: "https://example.test/05.mp4",
+						length: 600,
+					},
+				});
+				await nextTick();
+				expectPreserved(".in-video-chat");
+				page.store.commit("room/SYNC", {
+					currentSource: { service: "youtube", id: "test-episode-6", length: 600 },
+				});
+				await nextTick();
+				await receive("切换来源后的消息");
+				expected.push("切换来源后的消息");
+				expectPreserved(".out-video-chat");
+				expect(addHandler.mock.calls.filter(([action]) => action === "chat")).toHaveLength(
+					0,
+				);
 				expect(
-					page.wrapper.findAll(".message .text").map(message => message.text()),
-				).toEqual(expected);
-				expect(
-					(page.wrapper.get('[data-cy="chat-input"] input').element as HTMLInputElement)
-						.value,
-				).toBe("切换布局后继续发送");
-				expect(document.activeElement).not.toBe(input.element);
-				expect(messages.element.scrollTop).toBe(80);
-			};
-			expectPreserved(".out-video-chat");
-			key("KeyF");
-			await nextTick();
-			expect(page.store.state.fullscreen).toBe(true);
-			expectPreserved(".in-video-chat");
-			await receive("全屏内的新消息");
-			expected.push("全屏内的新消息");
-			fullscreen.exit();
-			await nextTick();
-			expect(page.store.state.fullscreen).toBe(false);
-			expectPreserved(".out-video-chat");
-			page.store.commit("room/SYNC", {
-				currentSource: {
-					service: "direct",
-					id: "https://example.test/05.mp4",
-					length: 600,
-				},
-			});
-			await nextTick();
-			expectPreserved(".in-video-chat");
-			page.store.commit("room/SYNC", {
-				currentSource: { service: "youtube", id: "test-episode-6", length: 600 },
-			});
-			await nextTick();
-			await receive("切换来源后的消息");
-			expected.push("切换来源后的消息");
-			expectPreserved(".out-video-chat");
-			expect(addHandler.mock.calls.filter(([action]) => action === "chat")).toHaveLength(0);
-			expect(removeHandler.mock.calls.filter(([action]) => action === "chat")).toHaveLength(
-				0,
-			);
-		} finally {
-			page.wrapper.unmount();
-			fullscreen.restore();
-		}
-	});
+					removeHandler.mock.calls.filter(([action]) => action === "chat"),
+				).toHaveLength(0);
+			} finally {
+				page.wrapper.unmount();
+				fullscreen.restore();
+			}
+		},
+	);
 });

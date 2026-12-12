@@ -171,33 +171,34 @@ describe("permanent room persistence", () => {
 			failure: "rejected write",
 			failWrite: () => Promise.reject(new Error("test database outage")),
 		},
-	])("keeps a failed checkpoint dirty and saves the latest queue on retry: $failure", async ({
-		failWrite,
-	}) => {
-		const room = new Room({ name: "retry-failed-checkpoint" });
-		rooms.push(room);
-		// Disable background saves before the first await: cancel cannot stop an already
-		// queued sync from consuming this test's dirty fields under database contention.
-		room.throttledSync.cancel();
-		vi.spyOn(room, "throttledSync").mockReturnValue(undefined);
-		expect(await storage.saveRoom(room)).toBe(true);
-		await room.sync();
-		room.currentSource = { service: "direct", id: "first.mp4", length: 120 };
-		await room.queue.enqueue({ service: "direct", id: "second.mp4", length: 120 });
-		vi.spyOn(storage, "updateRoom").mockImplementationOnce(failWrite);
-		await expect(room.sync()).rejects.toThrow();
-		expect(room._dirty.has("currentSource")).toBe(true);
-		expect(room._dirty.has("queue")).toBe(true);
-		await room.queue.enqueue({ service: "direct", id: "third.mp4", length: 120 });
-		await room.sync();
-		const saved = await storage.getRoomByName(room.name);
-		expect(saved?.prevQueue?.map(item => item.id)).toEqual([
-			"first.mp4",
-			"second.mp4",
-			"third.mp4",
-		]);
-		expect(room._dirty.size).toBe(0);
-	});
+	])(
+		"keeps a failed checkpoint dirty and saves the latest queue on retry: $failure",
+		async ({ failWrite }) => {
+			const room = new Room({ name: "retry-failed-checkpoint" });
+			rooms.push(room);
+			// Disable background saves before the first await: cancel cannot stop an already
+			// queued sync from consuming this test's dirty fields under database contention.
+			room.throttledSync.cancel();
+			vi.spyOn(room, "throttledSync").mockReturnValue(undefined);
+			expect(await storage.saveRoom(room)).toBe(true);
+			await room.sync();
+			room.currentSource = { service: "direct", id: "first.mp4", length: 120 };
+			await room.queue.enqueue({ service: "direct", id: "second.mp4", length: 120 });
+			vi.spyOn(storage, "updateRoom").mockImplementationOnce(failWrite);
+			await expect(room.sync()).rejects.toThrow();
+			expect(room._dirty.has("currentSource")).toBe(true);
+			expect(room._dirty.has("queue")).toBe(true);
+			await room.queue.enqueue({ service: "direct", id: "third.mp4", length: 120 });
+			await room.sync();
+			const saved = await storage.getRoomByName(room.name);
+			expect(saved?.prevQueue?.map(item => item.id)).toEqual([
+				"first.mp4",
+				"second.mp4",
+				"third.mp4",
+			]);
+			expect(room._dirty.size).toBe(0);
+		},
+	);
 
 	it("handles a background checkpoint failure without losing the retry state", async () => {
 		const room = await createRoom("background-failed-checkpoint");

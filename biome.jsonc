@@ -16,6 +16,7 @@
 			"!!**/*.env",
 			"!server/generated.ts",
 			"!packages/ott-vis/generated.ts",
+			"!client/src/styles/_theme-vars.generated.scss",
 			"!client/src/util/upscale/anime4k-glsl.ts",
 			"!client/src/util/upscale/anime4k-ultra-glsl.ts"
 		]
@@ -32,7 +33,7 @@
 		"enabled": true,
 		"domains": { "vue": "all" },
 		"rules": {
-			"recommended": false,
+			"preset": "none",
 			"a11y": { "useMediaCaption": "off", "useValidAriaRole": "off" },
 			"complexity": {
 				"noAdjacentSpacesInRegex": "error",
@@ -55,7 +56,10 @@
 				"noSetterReturn": "error",
 				"noSwitchDeclarations": "error",
 				"noUndeclaredVariables": "error",
-				"noUnknownPseudoClass": { "level": "warn", "options": { "ignore": ["export"] } },
+				"noUnknownPseudoClass": {
+					"level": "warn",
+					"options": { "ignore": ["export"] }
+				},
 				"noUnreachable": "error",
 				"noUnreachableSuper": "error",
 				"noUnsafeFinally": "error",
@@ -65,33 +69,29 @@
 				"useIsNan": "error",
 				"useValidForDirection": "error",
 				"useValidTypeof": "error",
-				"useYield": "error"
-			},
-			"nursery": {
-				"noNestedPromises": "warn",
-				"noVueArrowFuncInWatch": "error",
+				"useYield": "error",
 				"noVueRefAsOperand": "error",
 				"noVueVIfWithVFor": "error",
-				"useScopedStyles": "info",
 				"useVueValidVBind": "error",
 				"useVueValidVElse": "error",
 				"useVueValidVElseIf": "error",
 				"useVueValidVIf": "error",
 				"useVueValidVFor": "error",
-				"noVueOptionsApi": "error",
-				"useExhaustiveSwitchCases": "error",
-				"useVueNextTickPromise": "error",
-				"noVueVOnNumberValues": "error",
-				"noIdenticalTestTitle": "error",
-				"useConsistentTestIt": "error"
+				"noVueVOnNumberValues": "error"
 			},
-			"performance": { "useTopLevelRegex": "error" },
+			"nursery": {
+				"useExhaustiveSwitchCases": "error"
+			},
+			"performance": { "useTopLevelRegex": "error", "useVueVapor": "off" },
 			"security": { "noGlobalEval": "error" },
 			"style": {
 				"noCommonJs": "warn",
 				"noNestedTernary": "off",
 				"useBlockStatements": "error",
-				"useConsistentArrowReturn": "off"
+				"useConsistentArrowReturn": "off",
+				"noVueOptionsApi": "error",
+				"useVueNextTickPromise": "error",
+				"useConsistentTestIt": "error"
 			},
 			"suspicious": {
 				"noAssignInExpressions": "error",
@@ -118,13 +118,20 @@
 				"noRedeclare": "error",
 				"noShadowRestrictedNames": "error",
 				"noSparseArray": "error",
-				"noUnknownAtRules": { "level": "warn", "options": { "ignore": ["use"] } },
+				"noUnknownAtRules": {
+					"level": "warn",
+					"options": { "ignore": ["use"] }
+				},
 				"noUnsafeNegation": "error",
 				"noUselessRegexBackrefs": "error",
 				"noVar": "error",
 				"noWith": "error",
 				"useGetterReturn": "error",
-				"useAdjacentOverloadSignatures": "error"
+				"useAdjacentOverloadSignatures": "error",
+				"noNestedPromises": "warn",
+				"noVueArrowFuncInWatch": "error",
+				"useScopedStyles": "info",
+				"noIdenticalTestTitle": "error"
 			}
 		}
 	},
@@ -196,8 +203,11 @@
 			},
 			"linter": {
 				"rules": {
-					"nursery": {
-						"noNestedPromises": "off",
+					"nursery": {},
+					"suspicious": {
+						"noNestedPromises": "off"
+					},
+					"style": {
 						"noVueOptionsApi": "off"
 					}
 				}
@@ -220,8 +230,11 @@
 			},
 			"linter": {
 				"rules": {
-					"nursery": {
-						"noNestedPromises": "off",
+					"nursery": {},
+					"suspicious": {
+						"noNestedPromises": "off"
+					},
+					"style": {
 						"noVueOptionsApi": "off"
 					}
 				}
@@ -231,8 +244,13 @@
 			"includes": ["**/*.vue"],
 			"formatter": { "enabled": false },
 			"javascript": { "formatter": { "enabled": false } },
-			"linter": { "rules": { "correctness": { "noUndeclaredVariables": "off" } } }
+			"linter": {
+				"rules": { "correctness": { "noUndeclaredVariables": "off" } }
+			}
 		}
 	],
-	"assist": { "enabled": false, "actions": { "source": { "organizeImports": "on" } } }
+	"assist": {
+		"enabled": false,
+		"actions": { "source": { "organizeImports": "on" } }
+	}
 }

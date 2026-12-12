@@ -59,17 +59,17 @@ Redis 写失败可以升级为进程崩溃循环、事件循环的头阻塞没�
 
 **对承重假设的判决**（本审查的核心）：
 
-| 承重假设 | 判决 | 依据 |
-| --- | --- | --- |
-| 锚点 + 外推 + 延迟补偿可达成感知同步 | ✅ 成立 | bend 在原生播放器上可做到 <300ms 无感；与 Syncplay 同构 |
-| 两条自愈路径（缓冲门、stall 恢复）与纠偏机制自洽 | ⚠️ 不成立 | P1-3、P1-4：互斥缺陷，依赖没有契约的播放器行为 |
-| 房间状态输入可信 | ❌ 不成立 | P1-7：UndoRequest 的 `additional` 全字段透传 |
-| Redis 写总会成功 | ❌ 不成立 | P0-1：写失败无 catch → 崩溃循环 |
-| Redis 不可达时快速失败 | ❌ 不成立 | P1-8：无命令超时，全站悬挂 |
-| "进程活着 = 服务健康" | ❌ 不成立 | P1-6：无 healthcheck、无 tick 指标、无告警 |
-| 配置默认值 = 安全默认值 | ❌ 不成立 | P2-2：`TRUST_PROXY=0`、`FORCE_INSECURE_COOKIES=true` 与注释/文档互相矛盾 |
-| 单节点故障可接受 | ⚠️ 知情接受 | 无 balancer/副本（`docs/architecture.md:10` 自述"not currently deployed"），恢复依赖客户端退避 |
-| Rust 层（balancer/collector）为本部署服务 | ⚠️ 名义存在、实际未运行 | `deploy/next-compose.yml` 不含；且 `env/balancer.toml` 缺失（P2-9）——对当前部署是**纯复杂度税**，除非规划多机 |
+| 承重假设                                         | 判决                    | 依据                                                                                                          |
+| ------------------------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------- |
+| 锚点 + 外推 + 延迟补偿可达成感知同步             | ✅ 成立                 | bend 在原生播放器上可做到 <300ms 无感；与 Syncplay 同构                                                       |
+| 两条自愈路径（缓冲门、stall 恢复）与纠偏机制自洽 | ⚠️ 不成立               | P1-3、P1-4：互斥缺陷，依赖没有契约的播放器行为                                                                |
+| 房间状态输入可信                                 | ❌ 不成立               | P1-7：UndoRequest 的 `additional` 全字段透传                                                                  |
+| Redis 写总会成功                                 | ❌ 不成立               | P0-1：写失败无 catch → 崩溃循环                                                                               |
+| Redis 不可达时快速失败                           | ❌ 不成立               | P1-8：无命令超时，全站悬挂                                                                                    |
+| "进程活着 = 服务健康"                            | ❌ 不成立               | P1-6：无 healthcheck、无 tick 指标、无告警                                                                    |
+| 配置默认值 = 安全默认值                          | ❌ 不成立               | P2-2：`TRUST_PROXY=0`、`FORCE_INSECURE_COOKIES=true` 与注释/文档互相矛盾                                      |
+| 单节点故障可接受                                 | ⚠️ 知情接受             | 无 balancer/副本（`docs/architecture.md:10` 自述"not currently deployed"），恢复依赖客户端退避                |
+| Rust 层（balancer/collector）为本部署服务        | ⚠️ 名义存在、实际未运行 | `deploy/next-compose.yml` 不含；且 `env/balancer.toml` 缺失（P2-9）——对当前部署是**纯复杂度税**，除非规划多机 |
 
 **值得保留的设计**（对抗式审查同样要保护资产）：`_playbackStart` 让播放进度可跨崩溃重建；
 `serializeState` 对瞬时态（缓冲门/临时倍速）做专门改写；`voice-budget` 读失败时 fail-closed（不发中继）；
@@ -79,28 +79,28 @@ Redis 写失败可以升级为进程崩溃循环、事件循环的头阻塞没�
 
 ## 问题总表（按严重度）
 
-| # | 级别 | 问题 | 类别 | 证据 |
-| --- | --- | --- | --- | --- |
-| P0-1 | 严重 | Redis 写失败（内存写满）→ debounce 尾调用无 catch → 未处理 rejection → 进程崩溃循环 | 可靠性 | 代码证实 |
-| P1-1 | 高 | ffprobe 三条策略跟随重定向、绕开 SSRF 守卫；`/api/data/previewAdd` 匿名可达 | 安全 | 代码证实 |
-| P1-2 | 高 | 登录爆破限流器是死代码（只 `get` 不 `consume`），无限口令猜测 | 安全 | 代码证实 |
-| P1-3 | 高 | 缓冲门等待集清空依赖播放器行为契约（暂停本身不产生 ready）；最坏每次缓冲抖动全房停 ~15s+30s 冷却 | 同步/UX | 代码证实 |
-| P1-4 | 高 | stall 自愈（8s）与漂移硬跳（~8s 冷却）同相竞速且大概率输掉，恢复阶梯被饿死 | 同步 | 代码证实（机制）+推演 |
-| P1-5 | 高 | 1s tick 串行 await（SponsorBlock 最长 5s 在关键路径）+ 无重入守卫 → 全局头阻塞与并发轮次 | 可靠性 | 代码证实 |
-| P1-6 | 高 | 可运维盲区：ott 无 healthcheck、无 tick/事件循环指标、`prometheus.yml` 指向上游、无告警 | 可运维 | 实测+代码 |
-| P1-7 | 高 | UndoRequest 的 `additional` 透传：可注入任意源、可把全房时钟置为 NaN 使纠偏停摆 | 安全/同步 | 代码证实 |
-| P1-8 | 高 | Redis 不可达时无快速失败（无命令超时/离线队列默认开启）→ tick、会话、限流全部悬挂 | 可靠性 | 代码证实（配置缺失）+推演 |
-| P2-1 | 中 | CSP 仅 Report-Only（无 script-src/default-src）+ token 存 localStorage；当前无 XSS sink（已证伪） | 安全 | 实测+代码 |
-| P2-2 | 中 | 配置默认值陷阱：`TRUST_PROXY=0`、`FORCE_INSECURE_COOKIES=true` 与注释/文档矛盾；线上已正确配置但重新部署会回退 | 安全/运维 | 实测+代码 |
-| P2-3 | 中 | Private/Unlisted 房间无访问控制（仅"不在列表"语义），可按名枚举 | 安全 | 代码证实 |
-| P2-4 | 中 | Redis 快照 debounce trailing-only 无 maxWait（丢窗口无上限）；votes 完全不持久化；永久房写放大 | 可靠性 | 代码证实 |
-| P2-5 | 中 | 延迟估计器盲区：reconnect 不复位样本；不对称链路/时钟速率误差吃死区 | 同步 | 代码证实 |
-| P2-6 | 中 | 临时倍速 ack 2.5s 超时：高 RTT 下自我取消，卡在 2× 约 5s | 同步 | 代码证实 |
-| P2-7 | 中 | 多标签页按"页"计人：缓冲门/投票人数虚增 | 同步/产品 | 代码证实 |
-| P2-8 | 中 | 依赖偏旧 + caret 放量（express4/ws7/passport-discord），基础镜像 digest pin（好） | 供应链 | 代码分析 |
-| P2-9 | 中 | 文档/示例硬漂移：`env/balancer.toml` 缺失但被 AGENTS.md 与两个 Dockerfile 引用；`harness_macros` 悬空 | 工程卫生 | 代码证实 |
-| P2-10 | 中 | 版本与文案一致性：zh-CN 缺 `queue-pending`（默认界面中英混排，与版本记录相矛盾）；`UPSTREAM.md` 落后 5 版 | 文档 | 代码证实 |
-| P3-* | 低 | 死代码与残留（room-sync: 死键、B2M::Load 死协议、codecov 孤儿、i18n:report 死脚本、fly/heroku 残留、双工具链等） | 工程卫生 | 代码分析 |
+| #     | 级别 | 问题                                                                                                             | 类别      | 证据                      |
+| ----- | ---- | ---------------------------------------------------------------------------------------------------------------- | --------- | ------------------------- |
+| P0-1  | 严重 | Redis 写失败（内存写满）→ debounce 尾调用无 catch → 未处理 rejection → 进程崩溃循环                              | 可靠性    | 代码证实                  |
+| P1-1  | 高   | ffprobe 三条策略跟随重定向、绕开 SSRF 守卫；`/api/data/previewAdd` 匿名可达                                      | 安全      | 代码证实                  |
+| P1-2  | 高   | 登录爆破限流器是死代码（只 `get` 不 `consume`），无限口令猜测                                                    | 安全      | 代码证实                  |
+| P1-3  | 高   | 缓冲门等待集清空依赖播放器行为契约（暂停本身不产生 ready）；最坏每次缓冲抖动全房停 ~15s+30s 冷却                 | 同步/UX   | 代码证实                  |
+| P1-4  | 高   | stall 自愈（8s）与漂移硬跳（~8s 冷却）同相竞速且大概率输掉，恢复阶梯被饿死                                       | 同步      | 代码证实（机制）+推演     |
+| P1-5  | 高   | 1s tick 串行 await（SponsorBlock 最长 5s 在关键路径）+ 无重入守卫 → 全局头阻塞与并发轮次                         | 可靠性    | 代码证实                  |
+| P1-6  | 高   | 可运维盲区：ott 无 healthcheck、无 tick/事件循环指标、`prometheus.yml` 指向上游、无告警                          | 可运维    | 实测+代码                 |
+| P1-7  | 高   | UndoRequest 的 `additional` 透传：可注入任意源、可把全房时钟置为 NaN 使纠偏停摆                                  | 安全/同步 | 代码证实                  |
+| P1-8  | 高   | Redis 不可达时无快速失败（无命令超时/离线队列默认开启）→ tick、会话、限流全部悬挂                                | 可靠性    | 代码证实（配置缺失）+推演 |
+| P2-1  | 中   | CSP 仅 Report-Only（无 script-src/default-src）+ token 存 localStorage；当前无 XSS sink（已证伪）                | 安全      | 实测+代码                 |
+| P2-2  | 中   | 配置默认值陷阱：`TRUST_PROXY=0`、`FORCE_INSECURE_COOKIES=true` 与注释/文档矛盾；线上已正确配置但重新部署会回退   | 安全/运维 | 实测+代码                 |
+| P2-3  | 中   | Private/Unlisted 房间无访问控制（仅"不在列表"语义），可按名枚举                                                  | 安全      | 代码证实                  |
+| P2-4  | 中   | Redis 快照 debounce trailing-only 无 maxWait（丢窗口无上限）；votes 完全不持久化；永久房写放大                   | 可靠性    | 代码证实                  |
+| P2-5  | 中   | 延迟估计器盲区：reconnect 不复位样本；不对称链路/时钟速率误差吃死区                                              | 同步      | 代码证实                  |
+| P2-6  | 中   | 临时倍速 ack 2.5s 超时：高 RTT 下自我取消，卡在 2× 约 5s                                                         | 同步      | 代码证实                  |
+| P2-7  | 中   | 多标签页按"页"计人：缓冲门/投票人数虚增                                                                          | 同步/产品 | 代码证实                  |
+| P2-8  | 中   | 依赖偏旧 + caret 放量（express4/ws7/passport-discord），基础镜像 digest pin（好）                                | 供应链    | 代码分析                  |
+| P2-9  | 中   | 文档/示例硬漂移：`env/balancer.toml` 缺失但被 AGENTS.md 与两个 Dockerfile 引用；`harness_macros` 悬空            | 工程卫生  | 代码证实                  |
+| P2-10 | 中   | 版本与文案一致性：zh-CN 缺 `queue-pending`（默认界面中英混排，与版本记录相矛盾）；`UPSTREAM.md` 落后 5 版        | 文档      | 代码证实                  |
+| P3-*  | 低   | 死代码与残留（room-sync: 死键、B2M::Load 死协议、codecov 孤儿、i18n:report 死脚本、fly/heroku 残留、双工具链等） | 工程卫生  | 代码分析                  |
 
 ---
 
@@ -456,15 +456,15 @@ express `^4.21`（v4 维护尾声）、ws `^7.5`（当前主版本 8）、`passp
 
 对 `https://openvideo.117911.xyz` 的只读探测（curl，未做攻击验证）：
 
-| 探测 | 结果 | 说明 |
-| --- | --- | --- |
-| `GET /` | 200 | 实例健康 |
-| `GET /api/status` | `{"status":"ok","searchEnabled":true}` | 服务正常 |
-| `GET /api/status/version` | `66ff39201a…` | 与工作区仅差 1 个 docs 提交 |
-| `GET /api/status/metrics` | **403** | P2-2 陷阱未命中（线上 trust proxy 已正确配置） |
-| `GET /api/status/voice` | **403** | 同上 |
-| `GET /api/auth/grant` 响应头 | `Set-Cookie: … HttpOnly; Secure; SameSite=Lax` | P2-2 的 cookies 部分未命中 |
-| 首页响应头 | CSP **Report-Only** 实测、HSTS、X-Frame-Options、Referrer-Policy、Permissions-Policy | P2-1 实况证实 |
+| 探测                         | 结果                                                                                 | 说明                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| `GET /`                      | 200                                                                                  | 实例健康                                       |
+| `GET /api/status`            | `{"status":"ok","searchEnabled":true}`                                               | 服务正常                                       |
+| `GET /api/status/version`    | `66ff39201a…`                                                                        | 与工作区仅差 1 个 docs 提交                    |
+| `GET /api/status/metrics`    | **403**                                                                              | P2-2 陷阱未命中（线上 trust proxy 已正确配置） |
+| `GET /api/status/voice`      | **403**                                                                              | 同上                                           |
+| `GET /api/auth/grant` 响应头 | `Set-Cookie: … HttpOnly; Secure; SameSite=Lax`                                       | P2-2 的 cookies 部分未命中                     |
+| 首页响应头                   | CSP **Report-Only** 实测、HSTS、X-Frame-Options、Referrer-Policy、Permissions-Policy | P2-1 实况证实                                  |
 
 **未做及原因**：SSRF 攻击验证（需攻击者基础设施，且不应在生产触发）；登录爆破验证（会实际
 损害账号安全）；Redis OOM/断连故障注入（生产环境）；双端真机播放同步实验（需两台真实设备与人肉操作）。
@@ -474,13 +474,13 @@ express `^4.21`（v4 维护尾声）、ws `^7.5`（当前主版本 8）、`passp
 
 ## 与同类项目对比（收尾）
 
-| 项目 | 形态 | 同步方法 | 媒体源 | 与 OTT 的差异/启示 |
-| --- | --- | --- | --- | --- |
-| **Syncplay** | 桌面客户端组 | forward-delay 补偿（OTT 的延迟补偿同源） | 本地文件（mpv/VLC 等） | 直接控制播放器 → 不需要 bend/seek 分层；OTT 是它的"浏览器 + 异构源"版本 |
-| **Jellyfin SyncPlay** | 媒体服务器内置 | 服务端下发"延迟后播放"指令 | 仅 Jellyfin 库内媒体 | 同样房间时钟模型；控制的是自家播放器 → 同步确定性更高；OTT 对 iframe 只有 seek，分层纠偏是必然取舍 |
-| **Watch2Gether / Kosmi** | 商业网页 | 注入/内嵌控制多站点 | 多站点 | 闭源、不可自托管；OTT 的差异点在开源自托管 + 权限/队列/投票 |
-| **Teleparty** | 浏览器扩展 | 扩展直接驱动官方播放器 | Netflix/YouTube 等签约站点 | 闭源、绑定站点；OTT 无法也不应碰 DRM 站点 |
-| **Hyperbeam** | 虚拟浏览器（云端房） | 云端渲染，客户端只是画面 | 任意 | 用"控制整个环境"换同步确定性，成本与带宽高；与 OTT 目标人群不同 |
+| 项目                     | 形态                 | 同步方法                                 | 媒体源                     | 与 OTT 的差异/启示                                                                                 |
+| ------------------------ | -------------------- | ---------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------- |
+| **Syncplay**             | 桌面客户端组         | forward-delay 补偿（OTT 的延迟补偿同源） | 本地文件（mpv/VLC 等）     | 直接控制播放器 → 不需要 bend/seek 分层；OTT 是它的"浏览器 + 异构源"版本                            |
+| **Jellyfin SyncPlay**    | 媒体服务器内置       | 服务端下发"延迟后播放"指令               | 仅 Jellyfin 库内媒体       | 同样房间时钟模型；控制的是自家播放器 → 同步确定性更高；OTT 对 iframe 只有 seek，分层纠偏是必然取舍 |
+| **Watch2Gether / Kosmi** | 商业网页             | 注入/内嵌控制多站点                      | 多站点                     | 闭源、不可自托管；OTT 的差异点在开源自托管 + 权限/队列/投票                                        |
+| **Teleparty**            | 浏览器扩展           | 扩展直接驱动官方播放器                   | Netflix/YouTube 等签约站点 | 闭源、绑定站点；OTT 无法也不应碰 DRM 站点                                                          |
+| **Hyperbeam**            | 虚拟浏览器（云端房） | 云端渲染，客户端只是画面                 | 任意                       | 用"控制整个环境"换同步确定性，成本与带宽高；与 OTT 目标人群不同                                    |
 
 **定位结论**：OTT 占据的缝隙是"**开源自托管 + 异构媒体源 + 房间治理（队列/投票/权限）**"，
 在同类里没有直接替代品；与 Syncplay/Jellyfin 同属"权威时钟 + 延迟补偿"家族，方向已被验证。

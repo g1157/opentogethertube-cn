@@ -182,16 +182,16 @@ describe("temporary room playback speed", () => {
 		expect(room.playbackSpeed).toBe(1.5);
 	});
 
-	it.each([
-		NaN,
-		Infinity,
-		-1,
-		0,
-		5,
-	])("rejects invalid persistent playback speed %s", async speed => {
-		await expect(
-			room.processRequest({ type: RoomRequestType.PlaybackSpeedRequest, speed }, context()),
-		).rejects.toThrow();
-		expect(room.playbackSpeed).toBe(1.5);
-	});
+	it.each([NaN, Infinity, -1, 0, 5])(
+		"rejects invalid persistent playback speed %s",
+		async speed => {
+			await expect(
+				room.processRequest(
+					{ type: RoomRequestType.PlaybackSpeedRequest, speed },
+					context(),
+				),
+			).rejects.toThrow();
+			expect(room.playbackSpeed).toBe(1.5);
+		},
+	);
 });

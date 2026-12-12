@@ -737,7 +737,6 @@ const roomapi = useRoomApi(useConnection());
 
 const isOpen = computed({
 	get: () => props.modelValue,
-	// biome-ignore lint/nursery/noVueRefAsOperand: the setter receives a plain boolean, not a ref.
 	set: next => emit("update:modelValue", next),
 });
 
@@ -1487,8 +1486,8 @@ async function add(playNow: boolean): Promise<void> {
 						session.duration > 0
 							? Math.ceil(session.duration)
 							: durationSeconds
-							? Math.ceil(durationSeconds)
-							: undefined,
+								? Math.ceil(durationSeconds)
+								: undefined,
 					thumbnail: embyItemImageUrl(server.value, token.value, item),
 					width,
 					height,
@@ -1776,7 +1775,10 @@ watch(
 	color: inherit;
 	text-align: left;
 	cursor: pointer;
-	transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease;
+	transition:
+		background-color 120ms ease,
+		border-color 120ms ease,
+		transform 120ms ease;
 }
 
 /*

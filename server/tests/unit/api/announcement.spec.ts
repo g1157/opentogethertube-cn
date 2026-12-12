@@ -22,9 +22,9 @@ const JSON_CONTENT_TYPE_REGEX = /json/;
 
 describe("Announcements API", () => {
 	let app;
-	let publishSpy: MockInstance<any, Promise<number>>;
-	let getSessionInfoSpy: MockInstance<[AuthToken], Promise<SessionInfo>>;
-	let validateSpy: MockInstance<[AuthToken], Promise<boolean>>;
+	let publishSpy: MockInstance<typeof redisClient.publish>;
+	let getSessionInfoSpy: MockInstance<(token: AuthToken) => Promise<SessionInfo>>;
+	let validateSpy: MockInstance<(token: AuthToken) => Promise<boolean>>;
 
 	beforeAll(async () => {
 		getSessionInfoSpy = vi.spyOn(tokens, "getSessionInfo").mockResolvedValue({

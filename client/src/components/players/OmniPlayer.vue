@@ -315,8 +315,8 @@ const loadingNoticeState = computed<MediaLoadingState>(() =>
 	props.seekingPlayback
 		? { ...loadingState.value, phase: "seeking" }
 		: props.preparationFailed || props.waitingForPreparedPlayback
-		? { ...loadingState.value, phase: loadingState.value.phase ?? "waiting-frame" }
-		: loadingState.value,
+			? { ...loadingState.value, phase: loadingState.value.phase ?? "waiting-frame" }
+			: loadingState.value,
 );
 const showLoadingNotice = computed(
 	() =>
@@ -596,7 +596,7 @@ async function onBufferSpans(spans: TimeRanges) {
 				new Date(),
 				store.state.room.playbackPosition,
 				store.state.room.playbackSpeed,
-		  )
+			)
 		: store.state.room.playbackPosition;
 	const isInSpans = isInTimeRanges(spans, position);
 	showBufferWarning.value =

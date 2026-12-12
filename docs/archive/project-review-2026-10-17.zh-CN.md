@@ -28,35 +28,35 @@
 
 ## 二、验证矩阵
 
-| 项目 | 命令 / 方法 | 结果 |
-| --- | --- | --- |
-| server 测试 | `NODE_ENV=test yarn workspace ott-server test` | ✅ 50 文件 / **808 通过** |
-| client 测试 | `yarn workspace ott-client test` | ✅ 85+3skip 文件 / **982 通过 + 24 skip** |
-| common 测试 | `yarn workspace ott-common test` | ✅ 9 文件 / **65 通过** |
-| codegen 漂移 | `./scripts/codegen.sh` + `git diff` | ✅ 零差异 |
-| client 构建 | `yarn workspace ott-client build` | ✅ 成功；⚠️ >500kB chunk 警告 + `src/store.ts` INEFFECTIVE_DYNAMIC_IMPORT |
-| CI（GitHub） | `gh run list` | ✅ v1.4.6 与 v1.4.5 批次的 CI / Rust / CodeQL 全部 success；v1.4.6 的 Publish Image 已 success |
-| 线上只读 | `curl` | ✅ HTTP→HTTPS；HSTS/CSP-Report-Only/XFO/Permissions-Policy 齐全；版本 = `67d26c7` |
-| 对抗性探针 | 详见 §三（本地 3100 实例） | 10 项中 8 项命中，2 项未命中（如实记录） |
-| Rust / Cypress / k6 | 未跑 | ⚠️ 本机无 cargo；E2E 不在 CI；k6 从未进 CI（与既往同） |
+| 项目                | 命令 / 方法                                    | 结果                                                                                           |
+| ------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| server 测试         | `NODE_ENV=test yarn workspace ott-server test` | ✅ 50 文件 / **808 通过**                                                                      |
+| client 测试         | `yarn workspace ott-client test`               | ✅ 85+3skip 文件 / **982 通过 + 24 skip**                                                      |
+| common 测试         | `yarn workspace ott-common test`               | ✅ 9 文件 / **65 通过**                                                                        |
+| codegen 漂移        | `./scripts/codegen.sh` + `git diff`            | ✅ 零差异                                                                                      |
+| client 构建         | `yarn workspace ott-client build`              | ✅ 成功；⚠️ >500kB chunk 警告 + `src/store.ts` INEFFECTIVE_DYNAMIC_IMPORT                      |
+| CI（GitHub）        | `gh run list`                                  | ✅ v1.4.6 与 v1.4.5 批次的 CI / Rust / CodeQL 全部 success；v1.4.6 的 Publish Image 已 success |
+| 线上只读            | `curl`                                         | ✅ HTTP→HTTPS；HSTS/CSP-Report-Only/XFO/Permissions-Policy 齐全；版本 = `67d26c7`              |
+| 对抗性探针          | 详见 §三（本地 3100 实例）                     | 10 项中 8 项命中，2 项未命中（如实记录）                                                       |
+| Rust / Cypress / k6 | 未跑                                           | ⚠️ 本机无 cargo；E2E 不在 CI；k6 从未进 CI（与既往同）                                         |
 
 ---
 
 ## 三、对抗性测试记录（本地实例，全部非破坏性）
 
-| # | 探针 | 预期（安全） | 实测结果 | 判定 |
-| --- | --- | --- | --- | --- |
-| A1 | WS `ApplySettingsRequest`：`queueMode:"banana"` + `visibility:"banana"` + 50KB `danmakuSource`（含 `page:"/../../"`、字符串 `offset`）【实测】 | 400/拒绝 | 静默接受；REST 读回 `queueMode:"banana"`、`visibility:"banana"`；永久房进入每秒一次的持久化失败循环（日志 185 行） | ❌ 命中 |
-| A2 | 伪造 `UndoRequest`（Skip 撤销，`additional.video = {service:"direct", id:"http://attacker…"}` + `src_url`/`thumbnail`）【实测】 | 拒绝（应过适配器） | `currentSource` 变为注入对象，passthrough 字段完整保留（单测探针输出原文见附录） | ❌ 命中 |
-| A3 | 密码串行错误 ×12【实测】 | 第 ≤10 次后 429 | **11×401，第 12 次才 429**；Redis 计数 = 11 | ❌ off-by-one |
-| A4 | 密码并发 20 连发【实测】 | 至多 ~10 次执行校验 | **20/20 全部 401（全部执行 argon2）**；计数 = 20 | ❌ 非原子 |
-| A5 | 模拟客户端 401 刷新（裸 `/auth/grant` 不带 Authorization）【实测】 | 保持登录身份 | 返回**新的游客 token**：新 token `GET /user/account`=401，原 token=200 | ❌ 降级成立 |
-| A6 | TOCTOU：未出示密码的连接在 auth 后 0–15ms 网格发送聊天【实测】 | 窗口内请求被拒 | **62 次尝试 0 命中**：窗口实测 <0.5ms（close 码在 1.5ms→2ms 间由 4004 跳 4006）；冷房间单次攻击（含 join 内 DB 加载）也未命中——请求路径 `mustAlreadyBeLoaded:true` 会在装载中静默丢弃 | ⚪ 未命中（代码路径仍存在，见 P2-7） |
-| A7 | `GET /api/room/:name` ×50【实测】 | 有限流 | 50/50 全 200，无 429/限流头 | ❌ 无限流 |
-| A8 | `/api/danmaku/girigiri/search` 唯一关键词 ×20【实测】 | 有限流/负缓存 | 全 200、平均 436ms（逐次直达上游）、无 429 | ❌ 无限流+无负缓存 |
-| A9 | shuffle 后检查脏标记【实测探针】 | 触发广播 | 顺序已变（v1..v5→v3,v4,v2,v5,v1）但 `dirty=false` | ❌ 不生效 |
-| A10 | 权限回滚 / 临时房密码丢失 / 降档泄漏【实测探针】 | — | 三项全部复现（见 P1-4、P1-3b、P2-2） | ❌ 命中 |
-| A11 | i18n 覆盖统计【实测】 | — | en=824 键；zh-CN 缺 0；de 缺 514、es 缺 533、fr 缺 587、pt-br 缺 530、ru 缺 515、pirate 缺 769（仅 55 键）；各语言另有 12 个陈旧多余键 | 数据更新 |
+| #   | 探针                                                                                                                                           | 预期（安全）        | 实测结果                                                                                                                                                                              | 判定                                 |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| A1  | WS `ApplySettingsRequest`：`queueMode:"banana"` + `visibility:"banana"` + 50KB `danmakuSource`（含 `page:"/../../"`、字符串 `offset`）【实测】 | 400/拒绝            | 静默接受；REST 读回 `queueMode:"banana"`、`visibility:"banana"`；永久房进入每秒一次的持久化失败循环（日志 185 行）                                                                    | ❌ 命中                              |
+| A2  | 伪造 `UndoRequest`（Skip 撤销，`additional.video = {service:"direct", id:"http://attacker…"}` + `src_url`/`thumbnail`）【实测】                | 拒绝（应过适配器）  | `currentSource` 变为注入对象，passthrough 字段完整保留（单测探针输出原文见附录）                                                                                                      | ❌ 命中                              |
+| A3  | 密码串行错误 ×12【实测】                                                                                                                       | 第 ≤10 次后 429     | **11×401，第 12 次才 429**；Redis 计数 = 11                                                                                                                                           | ❌ off-by-one                        |
+| A4  | 密码并发 20 连发【实测】                                                                                                                       | 至多 ~10 次执行校验 | **20/20 全部 401（全部执行 argon2）**；计数 = 20                                                                                                                                      | ❌ 非原子                            |
+| A5  | 模拟客户端 401 刷新（裸 `/auth/grant` 不带 Authorization）【实测】                                                                             | 保持登录身份        | 返回**新的游客 token**：新 token `GET /user/account`=401，原 token=200                                                                                                                | ❌ 降级成立                          |
+| A6  | TOCTOU：未出示密码的连接在 auth 后 0–15ms 网格发送聊天【实测】                                                                                 | 窗口内请求被拒      | **62 次尝试 0 命中**：窗口实测 <0.5ms（close 码在 1.5ms→2ms 间由 4004 跳 4006）；冷房间单次攻击（含 join 内 DB 加载）也未命中——请求路径 `mustAlreadyBeLoaded:true` 会在装载中静默丢弃 | ⚪ 未命中（代码路径仍存在，见 P2-7） |
+| A7  | `GET /api/room/:name` ×50【实测】                                                                                                              | 有限流              | 50/50 全 200，无 429/限流头                                                                                                                                                           | ❌ 无限流                            |
+| A8  | `/api/danmaku/girigiri/search` 唯一关键词 ×20【实测】                                                                                          | 有限流/负缓存       | 全 200、平均 436ms（逐次直达上游）、无 429                                                                                                                                            | ❌ 无限流+无负缓存                   |
+| A9  | shuffle 后检查脏标记【实测探针】                                                                                                               | 触发广播            | 顺序已变（v1..v5→v3,v4,v2,v5,v1）但 `dirty=false`                                                                                                                                     | ❌ 不生效                            |
+| A10 | 权限回滚 / 临时房密码丢失 / 降档泄漏【实测探针】                                                                                               | —                   | 三项全部复现（见 P1-4、P1-3b、P2-2）                                                                                                                                                  | ❌ 命中                              |
+| A11 | i18n 覆盖统计【实测】                                                                                                                          | —                   | en=824 键；zh-CN 缺 0；de 缺 514、es 缺 533、fr 缺 587、pt-br 缺 530、ru 缺 515、pirate 缺 769（仅 55 键）；各语言另有 12 个陈旧多余键                                                | 数据更新                             |
 
 ---
 
@@ -65,19 +65,19 @@
 ### P1-1 WS `ApplySettingsRequest` 业务校验缺口 → 房间状态污染 + 持久化循环（已实测，含永久房）
 
 - **证据**
-  - `server/clientmanager.ts:473-493`：WS 路径只检查 `title`（≤254）与 `description`（≤5000）长度；注释自认 "WS requests bypass the REST body schemas"。
-  - `server/ws-schemas.ts:63-66`：`request` 信封 `.passthrough()`；REST 侧同一操作走 `common/models/zod-schemas.ts:124-143` 的 `RoomSettingsSchema.strict()`（枚举/结构化/上限齐全）——**两条路径不等价**【核实】。
-  - `server/room.ts:2275-2283`：`grants` 若传普通对象会走 `getRoles()` 抛 TypeError（报错路径粗暴，非权限旁路）；`danmakuSource` 默认权限对**游客**开放（v1.3.11 设计）。
-  - **实测**（§三 A1）：非法枚举写进房间并被 REST 读回；永久房随后每秒一次 `Error updating room …: Failed to persist permanent room state`（185 行），dirty 集合永不清空——该房间的一切设置持久化被卡死，直到重启。
+    - `server/clientmanager.ts:473-493`：WS 路径只检查 `title`（≤254）与 `description`（≤5000）长度；注释自认 "WS requests bypass the REST body schemas"。
+    - `server/ws-schemas.ts:63-66`：`request` 信封 `.passthrough()`；REST 侧同一操作走 `common/models/zod-schemas.ts:124-143` 的 `RoomSettingsSchema.strict()`（枚举/结构化/上限齐全）——**两条路径不等价**【核实】。
+    - `server/room.ts:2275-2283`：`grants` 若传普通对象会走 `getRoles()` 抛 TypeError（报错路径粗暴，非权限旁路）；`danmakuSource` 默认权限对**游客**开放（v1.3.11 设计）。
+    - **实测**（§三 A1）：非法枚举写进房间并被 REST 读回；永久房随后每秒一次 `Error updating room …: Failed to persist permanent room state`（185 行），dirty 集合永不清空——该房间的一切设置持久化被卡死，直到重启。
 - **影响**：注册用户（或游客对 danmakuSource）可把任意房间推入"设置不可保存 + 日志刷屏"状态；广播给全部观众（≤256KB 任意形状对象入 Redis/DB/客户端 `Object.assign`，`label` 还能原样进 toast）。
 - **修复**：WS 路径复用 `RoomSettingsSchema.strict()`（与 REST 同一 schema）；`applySettings` 对枚举字段做白名单校验；`grants` 只接受 Grants 实例序列化。
 
 ### P1-2 `undo` 的语义校验缺口 → 任意 URL 进入 `currentSource`（已实测探针）
 
 - **证据**
-  - `server/ws-schemas.ts:69-100`：`undoEventSchema` 只保证形状（service 在白名单、id ≤2048、prevPosition 有限非负），**保留 `.passthrough()`**。
-  - `server/room.ts:2011-2029`：Skip 分支把 `request.event.additional.video` **原样**赋给 `currentSource`；全路径无 `InfoExtract`/适配器校验（v1.4.0 修复只到此为止）。
-  - **实测探针**：伪造 undo 后 `currentSource = {"service":"direct","id":"http://attacker.example/evil.mp4","src_url":"…alt.mp4","thumbnail":"…track.gif"}`。
+    - `server/ws-schemas.ts:69-100`：`undoEventSchema` 只保证形状（service 在白名单、id ≤2048、prevPosition 有限非负），**保留 `.passthrough()`**。
+    - `server/room.ts:2011-2029`：Skip 分支把 `request.event.additional.video` **原样**赋给 `currentSource`；全路径无 `InfoExtract`/适配器校验（v1.4.0 修复只到此为止）。
+    - **实测探针**：伪造 undo 后 `currentSource = {"service":"direct","id":"http://attacker.example/evil.mp4","src_url":"…alt.mp4","thumbnail":"…track.gif"}`。
 - **影响**：默认权限（`playback.skip`）的任意访客可让**全体观众的浏览器**去加载任意 URL（内网探测/请求追踪/注入非法媒体使全房播放器报错）；该源不在队列中，无法被正常流程移除；`src_url` 等 passthrough 字段直达播放器。
 - **修复**：`additional.video` 必须通过与 `AddRequest` 相同的适配器校验（或直接 URL 类服务禁止从 undo 进入）；schema 改 `.strict()`。
 
@@ -87,6 +87,7 @@
 2. **临时房快照丢哈希**（【实测探针】）：`storableProps`（`room.ts:240-265`）不含 `passwordHash`；`roommanager.ts:199-206` 只对永久房回查 DB。带 `preserveRedis` 的卸载/多实例路径下，临时房密码静默消失（单机默认卸载会连快照一起删，触发面较窄，如实标注）。
 3. **限流 off-by-one + 非原子**（【实测】§三 A3/A4）：`room-password.ts:103` 判定 `consumedPoints > 10`，而 points 也是 10 → 第 11 次仍执行校验；`api/room.ts:726/735/736` 的"读计数→verify→记失败"非原子 → 20 并发全部通过预检，全部执行 argon2。
 4. **客户端 401 刷新降级 + 双记**（【实测/核实】）：`client/src/common-http.ts:33-46` 用**裸 axios 且不带 Authorization** 调 `/auth/grant`；`server/auth/index.ts:106-136` 无 Bearer 时必铸新游客 token → localStorage 被替换（Vuex `users/self` 不更新），登录用户在密码房输错一次密码即被降级为游客且刷新不恢复；同一 401 被拦截器**重放**（`:52-79`），`api/room.ts:735-737` 每次失败各记 1 点 → 一次 UI 出错 = 2 点，约 5-6 次即触发 5 分钟封禁。
+
 - **修复**：`refreshAuthToken` 带上当前 Authorization（或改为服务端可识别的续期端点）；拦截器对 `/room/:name/password` 这类"401 即业务语义"的端点排除重放；限流改为"先 consume 再 verify"；`getRoomPasswordHash` 出错时抛错（fail-closed）；临时房密码入快照。
 
 ### P1-4 权限收紧被静默回滚（已实测探针）
@@ -116,37 +117,37 @@
 
 ### 5.1 客户端
 
-| # | 位置（v1.4.6） | 问题 | 证据 |
-| --- | --- | --- | --- |
-| C1 | `views/Room.vue:861-873` vs `:897-908` | 切源时 `playbackSync.reset()` 的 watcher 先创建（flush:sync），`noteSourceChanged→flush()` 后创建 → **遥测被先清零后上报**，`rateWrites/deadlineSeeks/maxDriftSeconds` 系统性为 0（v1.4.3/v1.4.5 诊断数据口径被稀释） | 【核实】两处代码；顺序依赖脆弱 |
-| C2 | `stores/settings.ts:359-384` | `UPDATE_TRANSIENT`（降档）后任意一次 `UPDATE`（音量、弹幕开关…）把降档值写进 localStorage → **慢设备用户"我们记错了你的选择"**；实测：volume UPDATE 后 persisted=sharpen/1.5，下次访问从降档档位开始 | 【实测】§三 A10 |
-| C3 | `components/players/DashPlayer.vue:418-430` | 不判 `fatal`；错误 `type:"unknown"` + `message: JSON.stringify(event)`（用户看到 dash.js 事件 JSON）；未接入 `media-recovery` 的 1s/3s/6s 阶梯（HLS/Direct 有） | 【核实】对比 HlsPlayer 的 fatal 判断 |
-| C4 | `plugins/connection.ts:311-313` | 收到 pong 只记延迟样本，**没有"连续 N 次无 pong 就判死"的看门狗** → 半开连接时顶部仍显示已连接、操作静默失效直到 TCP 自灭（移动网络/NAT 常见） | 【核实】 |
-| C5 | `views/Room.vue:1763,1808-1811` | 按住方向键每 150ms 一次房间 seek，`pendingLocalSeek` 计时被反复重置 → 有 `playback.seek` 的观众可让全房间长时间处于"跳转中"；←/J/L 共享同一时间戳会互吞按键 | 【代理】 |
-| C6 | `util/upscale/pacing.ts:86-108` + `UpscaleLayer.vue:556-568` | 判据假设窗口内 `mediaTimes` 单调；长按 2× 临时倍速不写 `currentTime`、不触发 `seeking`，会让 `span` 突增 → 误降档（v1.4.4 只校准了 seek/后台） | 【代理】 |
-| C7 | `util/danmaku/danmu-api.ts:387-427` | 客户端聚合器缓存**无上限且失败永久缓存**（注释自认）；所有 fetch 无超时（`fetch.ts` 无 AbortSignal）→ 聚合器挂起时弹幕 Promise 永不 settle、无提示；20 个不同视频即 20 条驻留 | 【代理】 |
-| C8 | `util/danmaku/danmu-api.ts:212` | 房间弹幕源用 `videoUrl` **精确串等**匹配 → host 大小写/尾斜杠/重定向差异静默失效，回落到各人本机源且无提示 | 【代理】 |
-| C9 | `components/players/DirectPlayer.vue:49` + `vite.config.js` manualChunks | `import JASSUB from "jassub"` 为静态导入且不在排除名单 → **jassub 主线程代码进首屏 vendor**（实测 dist：`vendor-*.js` 1.13MB、`index.html` modulepreload，重新构建后复现）——与"重型库懒加载"的仓库规则冲突 | 【实测】 |
-| C10 | `DirectPlayer.vue:257-279` | JASSUB 初始化失败被 worker 吞掉后仍 `assVisible=true`（UI 谎报已开启）；失败实例残留导致该片源上 ASS 永久失效；恢复/重试路径不重建实例（CORS 回退后 ASS 消失）；cover/mirror 模式下 jassub 画布与画面错位（jassub 按 contain 计算） | 【代理】（未做浏览器实测） |
-| C11 | `components/Notifier.vue:72-88` + `stores/toast.ts:36-40` | 通知队列无上限/无 TTL：只渲染最后 4 条、未渲染的没有计时器，速率超过消耗率时数组无界增长（"另有 N 条"计数会失控） | 【代理】 |
-| C12 | `stores/room.ts` SYNC 直连 `Object.assign` | 服务端广播的任意形状对象直达本地 state（与 P1-1 叠加：巨串 label 进 toast/面板） | 【核实】 |
+| #   | 位置（v1.4.6）                                                           | 问题                                                                                                                                                                                                                                | 证据                                 |
+| --- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| C1  | `views/Room.vue:861-873` vs `:897-908`                                   | 切源时 `playbackSync.reset()` 的 watcher 先创建（flush:sync），`noteSourceChanged→flush()` 后创建 → **遥测被先清零后上报**，`rateWrites/deadlineSeeks/maxDriftSeconds` 系统性为 0（v1.4.3/v1.4.5 诊断数据口径被稀释）               | 【核实】两处代码；顺序依赖脆弱       |
+| C2  | `stores/settings.ts:359-384`                                             | `UPDATE_TRANSIENT`（降档）后任意一次 `UPDATE`（音量、弹幕开关…）把降档值写进 localStorage → **慢设备用户"我们记错了你的选择"**；实测：volume UPDATE 后 persisted=sharpen/1.5，下次访问从降档档位开始                                | 【实测】§三 A10                      |
+| C3  | `components/players/DashPlayer.vue:418-430`                              | 不判 `fatal`；错误 `type:"unknown"` + `message: JSON.stringify(event)`（用户看到 dash.js 事件 JSON）；未接入 `media-recovery` 的 1s/3s/6s 阶梯（HLS/Direct 有）                                                                     | 【核实】对比 HlsPlayer 的 fatal 判断 |
+| C4  | `plugins/connection.ts:311-313`                                          | 收到 pong 只记延迟样本，**没有"连续 N 次无 pong 就判死"的看门狗** → 半开连接时顶部仍显示已连接、操作静默失效直到 TCP 自灭（移动网络/NAT 常见）                                                                                      | 【核实】                             |
+| C5  | `views/Room.vue:1763,1808-1811`                                          | 按住方向键每 150ms 一次房间 seek，`pendingLocalSeek` 计时被反复重置 → 有 `playback.seek` 的观众可让全房间长时间处于"跳转中"；←/J/L 共享同一时间戳会互吞按键                                                                         | 【代理】                             |
+| C6  | `util/upscale/pacing.ts:86-108` + `UpscaleLayer.vue:556-568`             | 判据假设窗口内 `mediaTimes` 单调；长按 2× 临时倍速不写 `currentTime`、不触发 `seeking`，会让 `span` 突增 → 误降档（v1.4.4 只校准了 seek/后台）                                                                                      | 【代理】                             |
+| C7  | `util/danmaku/danmu-api.ts:387-427`                                      | 客户端聚合器缓存**无上限且失败永久缓存**（注释自认）；所有 fetch 无超时（`fetch.ts` 无 AbortSignal）→ 聚合器挂起时弹幕 Promise 永不 settle、无提示；20 个不同视频即 20 条驻留                                                       | 【代理】                             |
+| C8  | `util/danmaku/danmu-api.ts:212`                                          | 房间弹幕源用 `videoUrl` **精确串等**匹配 → host 大小写/尾斜杠/重定向差异静默失效，回落到各人本机源且无提示                                                                                                                          | 【代理】                             |
+| C9  | `components/players/DirectPlayer.vue:49` + `vite.config.js` manualChunks | `import JASSUB from "jassub"` 为静态导入且不在排除名单 → **jassub 主线程代码进首屏 vendor**（实测 dist：`vendor-*.js` 1.13MB、`index.html` modulepreload，重新构建后复现）——与"重型库懒加载"的仓库规则冲突                          | 【实测】                             |
+| C10 | `DirectPlayer.vue:257-279`                                               | JASSUB 初始化失败被 worker 吞掉后仍 `assVisible=true`（UI 谎报已开启）；失败实例残留导致该片源上 ASS 永久失效；恢复/重试路径不重建实例（CORS 回退后 ASS 消失）；cover/mirror 模式下 jassub 画布与画面错位（jassub 按 contain 计算） | 【代理】（未做浏览器实测）           |
+| C11 | `components/Notifier.vue:72-88` + `stores/toast.ts:36-40`                | 通知队列无上限/无 TTL：只渲染最后 4 条、未渲染的没有计时器，速率超过消耗率时数组无界增长（"另有 N 条"计数会失控）                                                                                                                   | 【代理】                             |
+| C12 | `stores/room.ts` SYNC 直连 `Object.assign`                               | 服务端广播的任意形状对象直达本地 state（与 P1-1 叠加：巨串 label 进 toast/面板）                                                                                                                                                    | 【核实】                             |
 
 ### 5.2 服务端
 
-| # | 位置 | 问题 |
-| --- | --- | --- |
-| S1 | `api/room.ts:180-206` + `roommanager.getRoom` | `GET /room/:name` 无限流且**懒加载入内存**（实测 50 连发全 200）；游客 token 免费，可让大量永久房常驻并跑 1s tick（含 SponsorBlock/DB 写）【实测+核实】 |
-| S2 | `api/room.ts:212-282` | PATCH 房间在 `processUnauthorizedRequest` 之后**额外** `storage.updateRoom(room)`（`:265`）全量写库（与 sync 持久化重复、失败 500 但内存已改），且无速率限制 → 写放大【核实】 |
-| S3 | `auth/tokens.ts:7` | `EXPIRATION_TIME_LOGGED_IN = 120*24*60*60*2` → 实际 **240 天**，注释与文档写 120 天；登出只降级不吊销 → 被盗 token 窗口翻倍【核实】 |
-| S4 | `auth/index.ts:100-137` | `/grant` 与 `/discord/callback` 是裸 async handler（Express 4 不捕 async）→ Redis 故障/命令超时（5s）时请求永不响应【核实】 |
-| S5 | `api/playback.ts:119-139` | 遥测去重表只在 `size>1024` 时清"超过 60s"的条目；60s 窗口内不同 IP 无上限（IPv6 单机可大量地址）→ 内存/CPU 放大【代理】 |
-| S6 | `api/user.ts:190-227` | `owned-rooms` 无速率限制、`findAll` 取整行（含 `passwordHash`/`prevQueue`）不投影（响应本身不泄露哈希）【代理】 |
-| S7 | `roommanager.ts:172-177,232-237` | 房间查找每次线性遍历 + `toLowerCase()`；`connections` 全局数组线性查找（已知未修）【代理】 |
-| S8 | `room.ts:1911-1926` + `clientmanager.ts:448-457` | 每个观众心跳 → `UpdateUser` → 全房广播（已知 O(N²)/Δt 未修）【核实路径】 |
-| S9 | `room.ts:2157` | `userRoles[i] = Array.from(set)` 把数组写进 `Map<Role,Set>`（类型违规、本意从未生效的 hidden bug）【代理】 |
-| S10 | `room.ts:2039-2042` | 撤销 Add 时 `currentSource=null` 但不停时钟/不重置 isPlaying → 队空时房间卡在"正在播放但无片源"状态【代理】 |
-| S11 | `balancer.ts` + `clientmanager.ts:665-675` | balancer 通道仍无鉴权，且其转发**绕过 `clientMessageSchema`**（已知 P1-4 的下游放大；生产未启用）【核实】 |
-| S12 | `roommanager.ts:200-202`（见 P1-3b）、`storage/room.ts:175-186`（见 P1-3a） | 密码链的 fail-open/丢失 |
+| #   | 位置                                                                        | 问题                                                                                                                                                                          |
+| --- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1  | `api/room.ts:180-206` + `roommanager.getRoom`                               | `GET /room/:name` 无限流且**懒加载入内存**（实测 50 连发全 200）；游客 token 免费，可让大量永久房常驻并跑 1s tick（含 SponsorBlock/DB 写）【实测+核实】                       |
+| S2  | `api/room.ts:212-282`                                                       | PATCH 房间在 `processUnauthorizedRequest` 之后**额外** `storage.updateRoom(room)`（`:265`）全量写库（与 sync 持久化重复、失败 500 但内存已改），且无速率限制 → 写放大【核实】 |
+| S3  | `auth/tokens.ts:7`                                                          | `EXPIRATION_TIME_LOGGED_IN = 120*24*60*60*2` → 实际 **240 天**，注释与文档写 120 天；登出只降级不吊销 → 被盗 token 窗口翻倍【核实】                                           |
+| S4  | `auth/index.ts:100-137`                                                     | `/grant` 与 `/discord/callback` 是裸 async handler（Express 4 不捕 async）→ Redis 故障/命令超时（5s）时请求永不响应【核实】                                                   |
+| S5  | `api/playback.ts:119-139`                                                   | 遥测去重表只在 `size>1024` 时清"超过 60s"的条目；60s 窗口内不同 IP 无上限（IPv6 单机可大量地址）→ 内存/CPU 放大【代理】                                                       |
+| S6  | `api/user.ts:190-227`                                                       | `owned-rooms` 无速率限制、`findAll` 取整行（含 `passwordHash`/`prevQueue`）不投影（响应本身不泄露哈希）【代理】                                                               |
+| S7  | `roommanager.ts:172-177,232-237`                                            | 房间查找每次线性遍历 + `toLowerCase()`；`connections` 全局数组线性查找（已知未修）【代理】                                                                                    |
+| S8  | `room.ts:1911-1926` + `clientmanager.ts:448-457`                            | 每个观众心跳 → `UpdateUser` → 全房广播（已知 O(N²)/Δt 未修）【核实路径】                                                                                                      |
+| S9  | `room.ts:2157`                                                              | `userRoles[i] = Array.from(set)` 把数组写进 `Map<Role,Set>`（类型违规、本意从未生效的 hidden bug）【代理】                                                                    |
+| S10 | `room.ts:2039-2042`                                                         | 撤销 Add 时 `currentSource=null` 但不停时钟/不重置 isPlaying → 队空时房间卡在"正在播放但无片源"状态【代理】                                                                   |
+| S11 | `balancer.ts` + `clientmanager.ts:665-675`                                  | balancer 通道仍无鉴权，且其转发**绕过 `clientMessageSchema`**（已知 P1-4 的下游放大；生产未启用）【核实】                                                                     |
+| S12 | `roommanager.ts:200-202`（见 P1-3b）、`storage/room.ts:175-186`（见 P1-3a） | 密码链的 fail-open/丢失                                                                                                                                                       |
 
 ### 5.3 同步与缓冲
 
@@ -168,43 +169,44 @@
 
 ## 七、与既往审查的关系
 
-| 既往条目 | 状态（2026-10-17） |
-| --- | --- |
-| 09-21 P0-1/P0-2（Redis 写失败/超时） | 已修（09-30）；v1.2.6 起未回归 |
-| 09-21 P1-7 / 10-05 P1-1（UndoRequest 透传） | **形状已修（v1.4.0），语义未修** → 本次 P1-2（实测仍可注入 URL） |
-| 10-05 P1-2（Private 可见性） | 产品决策落地为"可选房间密码"；`Visibility.Private` 枚举本身仍不与访问控制联动（选"不公开"而不设密码仍可通过链接访问）——维持现状但应明确文档语义 |
-| 10-05 P1-3（游客默认权限） | 已收紧 `configure-room.*`/`manage-queue.remove`；`set-danmaku-source`/`set-notes`/`edit` 仍对游客开放（其中 danmakuSource 恰是没有校验的字段 → 与 P1-1 叠加） |
-| 10-05 P1-4（balancer 鉴权） | 未修；新增确认 balancer 转发绕过 schema（S11） |
-| 10-05 P1-5（tick 串行）/ P1（心跳 O(N²)） | 未修，维持 |
-| 10-05 P1-6（lower(name) 索引） | 已修（v1.4.0） |
-| 10-05 CI 红灯 | 已修，且 v1.4.5/v1.4.6 批次 CI 全绿 |
-| 10-05 S3（edge 双引擎分叉）/ S6（限流缺口） | 未修；本次给限流缺口补充了实测证据与新端点（danmaku 桥） |
-| 10-05 T2（redis-mock 假替真） | 未修 |
-| improvement-directions 的 12 条主张 | 1.2/1.3（档位两轴、GPU 时间驱动）未做；2.2（能力描述符）未做；1.4 第 1 步（HDR 识别即拒绝）未做；2.3（缓冲门点名/上限自适应）未做；其余同前 |
-| 本次新增 | P1-1/P1-2/P1-3/P1-4/P1-5/P1-6，C1-C12、S1-S12，i18n 数字更新、jassub 首屏实测 |
+| 既往条目                                    | 状态（2026-10-17）                                                                                                                                            |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 09-21 P0-1/P0-2（Redis 写失败/超时）        | 已修（09-30）；v1.2.6 起未回归                                                                                                                                |
+| 09-21 P1-7 / 10-05 P1-1（UndoRequest 透传） | **形状已修（v1.4.0），语义未修** → 本次 P1-2（实测仍可注入 URL）                                                                                              |
+| 10-05 P1-2（Private 可见性）                | 产品决策落地为"可选房间密码"；`Visibility.Private` 枚举本身仍不与访问控制联动（选"不公开"而不设密码仍可通过链接访问）——维持现状但应明确文档语义               |
+| 10-05 P1-3（游客默认权限）                  | 已收紧 `configure-room.*`/`manage-queue.remove`；`set-danmaku-source`/`set-notes`/`edit` 仍对游客开放（其中 danmakuSource 恰是没有校验的字段 → 与 P1-1 叠加） |
+| 10-05 P1-4（balancer 鉴权）                 | 未修；新增确认 balancer 转发绕过 schema（S11）                                                                                                                |
+| 10-05 P1-5（tick 串行）/ P1（心跳 O(N²)）   | 未修，维持                                                                                                                                                    |
+| 10-05 P1-6（lower(name) 索引）              | 已修（v1.4.0）                                                                                                                                                |
+| 10-05 CI 红灯                               | 已修，且 v1.4.5/v1.4.6 批次 CI 全绿                                                                                                                           |
+| 10-05 S3（edge 双引擎分叉）/ S6（限流缺口） | 未修；本次给限流缺口补充了实测证据与新端点（danmaku 桥）                                                                                                      |
+| 10-05 T2（redis-mock 假替真）               | 未修                                                                                                                                                          |
+| improvement-directions 的 12 条主张         | 1.2/1.3（档位两轴、GPU 时间驱动）未做；2.2（能力描述符）未做；1.4 第 1 步（HDR 识别即拒绝）未做；2.3（缓冲门点名/上限自适应）未做；其余同前                   |
+| 本次新增                                    | P1-1/P1-2/P1-3/P1-4/P1-5/P1-6，C1-C12、S1-S12，i18n 数字更新、jassub 首屏实测                                                                                 |
 
 ---
 
 ## 八、业内对照（每个"可能有问题的功能"别人怎么做）
 
-| 问题域 | 成熟做法 | 本项目的差距与建议 |
-| --- | --- | --- |
-| WS 消息业务校验 | socket.io + zod/typia 的"事件即 schema"；Shaka/CAF 的 Capabilities 显式接口（improvement-directions §2.2 已引） | REST 与 WS 必须共用同一 schema，而不是"WS 旁路 + 手写长度检查"；把 `RoomSettingsSchema` 变成唯一来源 |
-| 客户端回传状态的可信度 | 权威服务端原则：客户端只见证、不回传可执行状态（Syncplay/Jellyfin/CRDT 房间均如此）；事件回滚应由服务端事件日志按 id 重放 | undo 不应信任客户端回传的事件对象；服务端保存事件日志，客户端只发"撤销第 N 条" |
-| 房间密码（fail 语义/限流） | Jellyfin/Nextcloud 分享密码；rate-limiter-flexible 官方推荐"consume 先行、block 后拒绝"；密钥校验类操作 fail-closed | 读出错必须拒绝而不是放行；限流先 consume；刷新 token 必须带凭据（OAuth 静默续期的标准形态） |
-| 上游桥缓存/限流 | `danmu_api` 默认搜索缓存 1min/弹幕 5min、可 Redis；bilibili 生态普遍长缓存 + 负缓存 | girigiri 桥补负缓存 + 限流 + 大小上限（P1-5） |
-| 让观众浏览器加载的 URL | ott-edge 自己的 `mediaUrl()`（公网 http(s)、禁私网/凭据、长度上限）；YouTube/Vimeo 的嵌入 URL 同样有域白名单 | monolith 的字幕/队列 URL 向 edge 对齐（P1-6） |
-| ASS 渲染与体积 | JASSUB 是事实标准（libass-wasm 已 3 年未更新）；官方提供 worker/wasm 资产供按需加载 | 主线程 JS 动态化（与 hls.js/three/anime4k 同列排除名单）；失败必须向上暴露而不是静默 |
-| 播放器错误恢复 | hls.js 官方"fatal 分类恢复"；dash.js `autoRecover`（improvement-directions §2.5） | DashPlayer 补 fatal 判定 + 接 media-recovery（P2-C3） |
-| 半开连接 | WebSocket 心跳的通行做法是"missing pong × N → 主动断开"（ws 官方 `isAlive` 模式，服务端已用；客户端对称实现） | 客户端补 pong 看门狗（P2-C4） |
-| i18n 策略 | 成熟产品只声明完全支持的 locale，或标注完成度（improvement-directions §3.3） | 维持 8 语言声明与 37%-93% 缺口并存是不诚实的（本次数字：de 38%…pirate 7%） |
-| 通知队列 | 常见模式：cap + TTL + 合并同类 | toast 加容量上限与过期丢弃（P2-C11） |
+| 问题域                     | 成熟做法                                                                                                                  | 本项目的差距与建议                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| WS 消息业务校验            | socket.io + zod/typia 的"事件即 schema"；Shaka/CAF 的 Capabilities 显式接口（improvement-directions §2.2 已引）           | REST 与 WS 必须共用同一 schema，而不是"WS 旁路 + 手写长度检查"；把 `RoomSettingsSchema` 变成唯一来源 |
+| 客户端回传状态的可信度     | 权威服务端原则：客户端只见证、不回传可执行状态（Syncplay/Jellyfin/CRDT 房间均如此）；事件回滚应由服务端事件日志按 id 重放 | undo 不应信任客户端回传的事件对象；服务端保存事件日志，客户端只发"撤销第 N 条"                       |
+| 房间密码（fail 语义/限流） | Jellyfin/Nextcloud 分享密码；rate-limiter-flexible 官方推荐"consume 先行、block 后拒绝"；密钥校验类操作 fail-closed       | 读出错必须拒绝而不是放行；限流先 consume；刷新 token 必须带凭据（OAuth 静默续期的标准形态）          |
+| 上游桥缓存/限流            | `danmu_api` 默认搜索缓存 1min/弹幕 5min、可 Redis；bilibili 生态普遍长缓存 + 负缓存                                       | girigiri 桥补负缓存 + 限流 + 大小上限（P1-5）                                                        |
+| 让观众浏览器加载的 URL     | ott-edge 自己的 `mediaUrl()`（公网 http(s)、禁私网/凭据、长度上限）；YouTube/Vimeo 的嵌入 URL 同样有域白名单              | monolith 的字幕/队列 URL 向 edge 对齐（P1-6）                                                        |
+| ASS 渲染与体积             | JASSUB 是事实标准（libass-wasm 已 3 年未更新）；官方提供 worker/wasm 资产供按需加载                                       | 主线程 JS 动态化（与 hls.js/three/anime4k 同列排除名单）；失败必须向上暴露而不是静默                 |
+| 播放器错误恢复             | hls.js 官方"fatal 分类恢复"；dash.js `autoRecover`（improvement-directions §2.5）                                         | DashPlayer 补 fatal 判定 + 接 media-recovery（P2-C3）                                                |
+| 半开连接                   | WebSocket 心跳的通行做法是"missing pong × N → 主动断开"（ws 官方 `isAlive` 模式，服务端已用；客户端对称实现）             | 客户端补 pong 看门狗（P2-C4）                                                                        |
+| i18n 策略                  | 成熟产品只声明完全支持的 locale，或标注完成度（improvement-directions §3.3）                                              | 维持 8 语言声明与 37%-93% 缺口并存是不诚实的（本次数字：de 38%…pirate 7%）                           |
+| 通知队列                   | 常见模式：cap + TTL + 合并同类                                                                                            | toast 加容量上限与过期丢弃（P2-C11）                                                                 |
 
 ---
 
 ## 九、修复优先级（按 成本 ÷ 收益）
 
 **Tier 0（当天，低风险）**
+
 1. WS 设置通道复用 `RoomSettingsSchema.strict()`（P1-1 的根因；同时顺手删 `clientmanager.ts:473-493` 的手写副本）。
 2. `undoEventVideoSchema` 去 `.passthrough()` + `room.undo` 补适配器校验（P1-2）。
 3. 房间密码限流改"先 consume 再 verify"；`getRoomPasswordHash` 错误 fail-closed；`refreshAuthToken` 带 Authorization + 拦截器排除 `/password` 重放（P1-3）。

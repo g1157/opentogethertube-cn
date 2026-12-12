@@ -791,7 +791,6 @@ const upscaleLabel = computed(() =>
 const upscaleOptions = computed(() =>
 	UPSCALE_MODES.map(mode => ({
 		value: mode,
-		// biome-ignore lint/nursery/noVueRefAsOperand: map iterates plain mode strings, not Vue refs.
 		text: t(`room.upscale.${mode}`),
 	})),
 );
@@ -827,7 +826,6 @@ const upscaleAutoDegrade = computed({
 });
 const upscaleScaleOptions = computed(() =>
 	UPSCALE_SCALES.map(option => ({
-		// biome-ignore lint/nursery/noVueRefAsOperand: map iterates plain scale values, not Vue refs.
 		title: option === "auto" ? t("room.upscale.scale-auto") : `${option}×`,
 		value: option,
 	})),
@@ -858,7 +856,6 @@ const audioEqSupported = computed(() => nativeSurfaceSupported.value);
 const audioEqBlocked = computed(() => audioEqSourceBlocked.value);
 const audioEqOptions = computed(() =>
 	AUDIO_EQ_PRESETS.map(preset => ({
-		// biome-ignore lint/nursery/noVueRefAsOperand: preset values are plain strings, not Vue refs.
 		text: t(`room.audio.${preset}`),
 		value: preset,
 	})),
@@ -867,8 +864,8 @@ const audioLabel = computed(() =>
 	!audioEqBrowserSupported
 		? t("player.settings.disabled")
 		: nativeSurfaceSupported.value
-		? t(`room.audio.${store.state.settings.audioEqPreset}`)
-		: t("player.settings.disabled"),
+			? t(`room.audio.${store.state.settings.audioEqPreset}`)
+			: t("player.settings.disabled"),
 );
 
 function selectAudioEq(preset: AudioEqPreset): void {
@@ -900,7 +897,6 @@ const videoMirror = computed({
 });
 const fillModeOptions = computed(() =>
 	VIDEO_FILL_MODES.map(mode => ({
-		// biome-ignore lint/nursery/noVueRefAsOperand: mode values are plain strings, not Vue refs.
 		text: t(`room.display.${mode}`),
 		value: mode,
 	})),
@@ -1101,7 +1097,7 @@ function closeMenu(): void {
 }
 </script>
 
-<!-- biome-ignore lint/nursery/useScopedStyles: biome migration -->
+<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
 <style lang="scss">
 @use "./media-controls.scss";
 
@@ -1248,8 +1244,9 @@ function closeMenu(): void {
 	/* The gradients below paint the scroll shadows; this solid colour keeps the panel
 	   itself opaque, so the video never shows through between rows. */
 	background-color: media-controls.$menu-background;
-	background-image: linear-gradient(media-controls.$menu-background 30%, transparent) top / 100%
-			20px no-repeat local,
+	background-image:
+		linear-gradient(media-controls.$menu-background 30%, transparent) top / 100% 20px no-repeat
+			local,
 		linear-gradient(transparent, media-controls.$menu-background 70%) bottom / 100% 20px
 			no-repeat local,
 		radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 35%), transparent) top / 100% 10px

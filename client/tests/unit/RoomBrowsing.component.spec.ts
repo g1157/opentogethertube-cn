@@ -226,24 +226,24 @@ describe("Room browsing", () => {
 		expect(wrapper.find('[data-cy="rooms-load-more-error"]').exists()).toBe(false);
 	});
 
-	it.each([
-		"network",
-		"server",
-	] as const)("handles a %s failure when fetching owned rooms and retries", async failure => {
-		failNextRequest(API.get, failure);
-		API.get.mockResolvedValueOnce({ data: { success: true, data: [room()] } });
-		const { wrapper } = mountOwnedRooms();
-		await flushPromises();
+	it.each(["network", "server"] as const)(
+		"handles a %s failure when fetching owned rooms and retries",
+		async failure => {
+			failNextRequest(API.get, failure);
+			API.get.mockResolvedValueOnce({ data: { success: true, data: [room()] } });
+			const { wrapper } = mountOwnedRooms();
+			await flushPromises();
 
-		expect(wrapper.find('[data-cy="rooms-load-error"]').exists()).toBe(true);
-		expect(wrapper.find('[data-cy="rooms-empty"]').exists()).toBe(false);
-		await wrapper.get('[data-cy="rooms-load-error"] button').trigger("click");
-		await flushPromises();
+			expect(wrapper.find('[data-cy="rooms-load-error"]').exists()).toBe(true);
+			expect(wrapper.find('[data-cy="rooms-empty"]').exists()).toBe(false);
+			await wrapper.get('[data-cy="rooms-load-error"] button').trigger("click");
+			await flushPromises();
 
-		expect(API.get).toHaveBeenNthCalledWith(2, "/user/owned-rooms");
-		expect(wrapper.findAll('[data-cy="owned-room-entry"]')).toHaveLength(1);
-		expect(wrapper.find('[data-cy="rooms-load-error"]').exists()).toBe(false);
-	});
+			expect(API.get).toHaveBeenNthCalledWith(2, "/user/owned-rooms");
+			expect(wrapper.findAll('[data-cy="owned-room-entry"]')).toHaveLength(1);
+			expect(wrapper.find('[data-cy="rooms-load-error"]').exists()).toBe(false);
+		},
+	);
 
 	it("keeps owned rooms enterable without presenting database placeholders as live status", async () => {
 		API.get.mockResolvedValueOnce({ data: { success: true, data: [room()] } });
@@ -281,37 +281,37 @@ describe("Room browsing", () => {
 		expect(wrapper.find('[data-cy="owned-room-entry"]').exists()).toBe(true);
 	});
 
-	it.each([
-		"network",
-		"server",
-	] as const)("keeps the confirmation and room after a %s deletion failure, then permits retry", async failure => {
-		API.get.mockResolvedValueOnce({ data: { success: true, data: [room()] } });
-		failNextRequest(API.delete, failure);
-		API.delete.mockResolvedValueOnce({ data: { success: true } });
-		const { wrapper } = mountOwnedRooms();
-		await flushPromises();
+	it.each(["network", "server"] as const)(
+		"keeps the confirmation and room after a %s deletion failure, then permits retry",
+		async failure => {
+			API.get.mockResolvedValueOnce({ data: { success: true, data: [room()] } });
+			failNextRequest(API.delete, failure);
+			API.delete.mockResolvedValueOnce({ data: { success: true } });
+			const { wrapper } = mountOwnedRooms();
+			await flushPromises();
 
-		await wrapper.get('[data-cy="delete-room"]').trigger("click");
-		await flushPromises();
-		expect(API.delete).not.toHaveBeenCalled();
+			await wrapper.get('[data-cy="delete-room"]').trigger("click");
+			await flushPromises();
+			expect(API.delete).not.toHaveBeenCalled();
 
-		await wrapper.get('[data-cy="confirm-delete-room"]').trigger("click");
-		await flushPromises();
+			await wrapper.get('[data-cy="confirm-delete-room"]').trigger("click");
+			await flushPromises();
 
-		expect(wrapper.find('[data-cy="delete-room-error"]').exists()).toBe(true);
-		expect(wrapper.find('[data-cy="confirm-delete-room"]').exists()).toBe(true);
-		expect(wrapper.findAll('[data-cy="owned-room-entry"]')).toHaveLength(1);
+			expect(wrapper.find('[data-cy="delete-room-error"]').exists()).toBe(true);
+			expect(wrapper.find('[data-cy="confirm-delete-room"]').exists()).toBe(true);
+			expect(wrapper.findAll('[data-cy="owned-room-entry"]')).toHaveLength(1);
 
-		await wrapper.get('[data-cy="confirm-delete-room"]').trigger("click");
-		await flushPromises();
+			await wrapper.get('[data-cy="confirm-delete-room"]').trigger("click");
+			await flushPromises();
 
-		expect(API.delete).toHaveBeenCalledTimes(2);
-		expect(API.delete).toHaveBeenLastCalledWith("/room/movie-night", {
-			params: { permanent: true },
-		});
-		expect(wrapper.find('[data-cy="rooms-empty"]').exists()).toBe(true);
-		expect(wrapper.find('[data-cy="delete-room-error"]').exists()).toBe(false);
-	});
+			expect(API.delete).toHaveBeenCalledTimes(2);
+			expect(API.delete).toHaveBeenLastCalledWith("/room/movie-night", {
+				params: { permanent: true },
+			});
+			expect(wrapper.find('[data-cy="rooms-empty"]').exists()).toBe(true);
+			expect(wrapper.find('[data-cy="delete-room-error"]').exists()).toBe(false);
+		},
+	);
 
 	it("sends only one permanent deletion while the first request is pending", async () => {
 		API.get.mockResolvedValueOnce({

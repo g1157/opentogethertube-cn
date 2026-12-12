@@ -649,7 +649,9 @@ watchEffect(() => {
 	border-left: 3px solid var(--primary);
 	border-radius: var(--radius);
 	background: var(--card);
-	transition: background 0.2s, border-color 0.2s;
+	transition:
+		background 0.2s,
+		border-color 0.2s;
 
 	> * {
 		display: flex;

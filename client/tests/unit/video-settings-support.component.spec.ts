@@ -89,28 +89,31 @@ describe("video enhancement source support", () => {
 	it.each([
 		["iframe", undefined],
 		["native source without CORS", false],
-	] as const)("explains why a %s cannot enhance and preserves the preference", async (_kind, supported) => {
-		const { wrapper, store } = await mountSettings(supported);
-		expect(document.querySelector('[data-cy="player-upscale-toggle"]')!.textContent).toContain(
-			"当前片源不支持",
-		);
-		await openEnhancement();
-		expect(
-			document.querySelector('[data-cy="upscale-source-unavailable"]')!.textContent,
-		).toContain("保留");
-		for (const mode of UPSCALE_MODES.filter(mode => mode !== "off")) {
-			const button = document.querySelector<HTMLButtonElement>(
-				`[data-cy="upscale-tier-${mode}"]`,
-			)!;
-			expect(button.disabled).toBe(true);
-			button.click();
-		}
-		expect(wrapper.getComponent(VSlider).props("disabled")).toBe(true);
-		expect(wrapper.getComponent(VSelect).props("disabled")).toBe(true);
-		expect(wrapper.getComponent(VCheckbox).props("disabled")).toBe(true);
-		expect(store.state.settings.upscaleMode).toBe("film");
-		expect(JSON.parse(saved.get("settings")!).upscaleMode).toBe("film");
-	});
+	] as const)(
+		"explains why a %s cannot enhance and preserves the preference",
+		async (_kind, supported) => {
+			const { wrapper, store } = await mountSettings(supported);
+			expect(
+				document.querySelector('[data-cy="player-upscale-toggle"]')!.textContent,
+			).toContain("当前片源不支持");
+			await openEnhancement();
+			expect(
+				document.querySelector('[data-cy="upscale-source-unavailable"]')!.textContent,
+			).toContain("保留");
+			for (const mode of UPSCALE_MODES.filter(mode => mode !== "off")) {
+				const button = document.querySelector<HTMLButtonElement>(
+					`[data-cy="upscale-tier-${mode}"]`,
+				)!;
+				expect(button.disabled).toBe(true);
+				button.click();
+			}
+			expect(wrapper.getComponent(VSlider).props("disabled")).toBe(true);
+			expect(wrapper.getComponent(VSelect).props("disabled")).toBe(true);
+			expect(wrapper.getComponent(VCheckbox).props("disabled")).toBe(true);
+			expect(store.state.settings.upscaleMode).toBe("film");
+			expect(JSON.parse(saved.get("settings")!).upscaleMode).toBe("film");
+		},
+	);
 
 	it("updates the menu when a live CORS fallback keeps the same video element", async () => {
 		const { wrapper, store, allowed, video } = await mountSettings(true);

@@ -550,5 +550,8 @@ defineExpose({
 	retry: native.recovery.retry,
 	isSeeking: native.recovery.isSeeking,
 	isRecovering: native.recovery.isRecovering,
-} satisfies MediaPlayerWithCaptions & MediaPlayerWithPlaybackRate & MediaPlayerWithAudioBoost & MediaPlayerWithQuality);
+} satisfies MediaPlayerWithCaptions &
+	MediaPlayerWithPlaybackRate &
+	MediaPlayerWithAudioBoost &
+	MediaPlayerWithQuality);
 </script>

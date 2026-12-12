@@ -16,8 +16,8 @@ export class RoomNote
 	implements RoomNoteAttributes
 {
 	declare id: number;
-	public declare readonly createdAt: Date;
-	public declare readonly updatedAt: Date;
+	declare public readonly createdAt: Date;
+	declare public readonly updatedAt: Date;
 	declare roomName: string;
 	declare authorName: string;
 	declare authorId: string;

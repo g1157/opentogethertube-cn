@@ -128,28 +128,27 @@ describe("service worker cache isolation", () => {
 });
 
 describe("service worker fallback response boundaries", () => {
-	it.each([
-		"text/html; charset=utf-8",
-		"application/xhtml+xml",
-		undefined,
-	])("does not cache an HTML fallback or an untyped response: %s", async contentType => {
-		const { handlers, cache, fetch } = worker();
-		const response = new Response(
-			new TextEncoder().encode("<!doctype html><title>SPA fallback</title>"),
-			{
-				headers: contentType ? { "Content-Type": contentType } : {},
-			},
-		);
-		fetch.mockResolvedValue(response);
-		const tasks: Promise<unknown>[] = [];
-		let result: Promise<unknown> | undefined;
-		handlers.get("fetch")?.({
-			request: { method: "GET", url: "https://example.test/watch/assets/missing-AbC.js" },
-			respondWith: (task: Promise<unknown>) => (result = task),
-			waitUntil: (task: Promise<unknown>) => tasks.push(task),
-		});
-		expect(await result).toBe(response);
-		await Promise.all(tasks);
-		expect(cache.put).not.toHaveBeenCalled();
-	});
+	it.each(["text/html; charset=utf-8", "application/xhtml+xml", undefined])(
+		"does not cache an HTML fallback or an untyped response: %s",
+		async contentType => {
+			const { handlers, cache, fetch } = worker();
+			const response = new Response(
+				new TextEncoder().encode("<!doctype html><title>SPA fallback</title>").slice(),
+				{
+					headers: contentType ? { "Content-Type": contentType } : {},
+				},
+			);
+			fetch.mockResolvedValue(response);
+			const tasks: Promise<unknown>[] = [];
+			let result: Promise<unknown> | undefined;
+			handlers.get("fetch")?.({
+				request: { method: "GET", url: "https://example.test/watch/assets/missing-AbC.js" },
+				respondWith: (task: Promise<unknown>) => (result = task),
+				waitUntil: (task: Promise<unknown>) => tasks.push(task),
+			});
+			expect(await result).toBe(response);
+			await Promise.all(tasks);
+			expect(cache.put).not.toHaveBeenCalled();
+		},
+	);
 });

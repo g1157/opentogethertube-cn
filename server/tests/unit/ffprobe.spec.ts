@@ -30,15 +30,12 @@ describe("media URL address guard", () => {
 		expect(isPrivateAddress(address)).toBe(true);
 	});
 
-	it.each([
-		"8.8.8.8",
-		"1.1.1.1",
-		"172.32.0.1",
-		"2606:4700:4700::1111",
-		"::ffff:8.8.8.8",
-	])("accepts %s", address => {
-		expect(isPrivateAddress(address)).toBe(false);
-	});
+	it.each(["8.8.8.8", "1.1.1.1", "172.32.0.1", "2606:4700:4700::1111", "::ffff:8.8.8.8"])(
+		"accepts %s",
+		address => {
+			expect(isPrivateAddress(address)).toBe(false);
+		},
+	);
 });
 
 describe("direct media probing", () => {

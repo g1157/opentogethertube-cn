@@ -18,16 +18,16 @@
 
 ## 一、实测数据
 
-| 配置（画布尺寸） | Safari 窗口 | Safari 全屏 | Chrome 窗口 |
-| --- | --- | --- | --- |
-| 裸播（无应用） | — | — | 23.86 fps，0 丢帧 |
-| 应用 · 关闭增强 | 22.6 | — | 23.96，0 丢帧 |
-| 清晰化（3840×2160） | 22.6 | — | 24 |
-| 影视（3840×2160） | 22.3 | — | 24 |
-| 快速 anime4k（3840×2160） | 22.4 | 21.5 | 19–21 |
-| **质量 anime4k（3840×2160）** | **15.3** | **13.3**（丢帧 580/1663） | **16** |
-| 质量 anime4k（1920×1080） | 22.8 | — | — |
-| 质量 anime4k（2880×1620） | — | 16.4 | — |
+| 配置（画布尺寸）              | Safari 窗口 | Safari 全屏               | Chrome 窗口       |
+| ----------------------------- | ----------- | ------------------------- | ----------------- |
+| 裸播（无应用）                | —           | —                         | 23.86 fps，0 丢帧 |
+| 应用 · 关闭增强               | 22.6        | —                         | 23.96，0 丢帧     |
+| 清晰化（3840×2160）           | 22.6        | —                         | 24                |
+| 影视（3840×2160）             | 22.3        | —                         | 24                |
+| 快速 anime4k（3840×2160）     | 22.4        | 21.5                      | 19–21             |
+| **质量 anime4k（3840×2160）** | **15.3**    | **13.3**（丢帧 580/1663） | **16**            |
+| 质量 anime4k（1920×1080）     | 22.8        | —                         | —                 |
+| 质量 anime4k（2880×1620）     | —           | 16.4                      | —                 |
 
 补充：视频元素盒子窗口化 1130×686 CSS（2260×1372 设备像素）、全屏 1710×1074 CSS（3420×2148 设备像素）；
 auto 的 2× 在窗口化时渲染了约 2.9 倍于屏幕能显示的像素。硬解与 GPU 均正常（`powerEfficient: true`、
@@ -50,14 +50,14 @@ ANGLE Metal / Apple M5、`EXT_color_buffer_float` 可用）。
 
 ## 三、本次修正（v1.2.5）
 
-| 位置 | 改动 |
-| --- | --- |
-| `client/src/util/upscale/scale.ts` | auto 跟随显示盒；仅当显示盒 < 1.2× 时抬到 1.25×（`CNN_MIN_UPSCALE`）。新增 `fitScale()` 与 `ladderFloorScale()` |
-| `client/src/components/players/UpscaleLayer.vue` | 阶梯倍率下界 = `min(1, 显示盒倍率)`，到此改为关闭；重建后第一个监测窗口不判（`monitorSkipWindow`）；画布按上下文类型（WebGL2 / WebGPU）保留复用 |
-| `client/src/util/upscale/cas.ts` | `link()` 按上下文缓存已链接程序（`WeakMap`，上下文丢失即清空）；清晰化驱动不再销毁上下文，改为删除本实例的 VAO/缓冲/纹理 |
-| `client/src/util/upscale/{film,anime4k-webgl}.ts` | 同上：停用 `WEBGL_lose_context`，改为释放本实例对象 |
-| `client/src/components/composables/player-stats.ts` | 帧率改为最近 4 个 1 秒采样的平均；暂停时清空（显示 "—"） |
-| 测试 | 新增 `upscale-program-cache.spec.ts`；`upscale-scale.spec.ts` 覆盖新倍率策略与阶梯下界；`upscale-layer.component.spec.ts` 覆盖画布复用、跳过重建窗口、阶梯止步于显示盒 |
+| 位置                                                | 改动                                                                                                                                                                   |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `client/src/util/upscale/scale.ts`                  | auto 跟随显示盒；仅当显示盒 < 1.2× 时抬到 1.25×（`CNN_MIN_UPSCALE`）。新增 `fitScale()` 与 `ladderFloorScale()`                                                        |
+| `client/src/components/players/UpscaleLayer.vue`    | 阶梯倍率下界 = `min(1, 显示盒倍率)`，到此改为关闭；重建后第一个监测窗口不判（`monitorSkipWindow`）；画布按上下文类型（WebGL2 / WebGPU）保留复用                        |
+| `client/src/util/upscale/cas.ts`                    | `link()` 按上下文缓存已链接程序（`WeakMap`，上下文丢失即清空）；清晰化驱动不再销毁上下文，改为删除本实例的 VAO/缓冲/纹理                                               |
+| `client/src/util/upscale/{film,anime4k-webgl}.ts`   | 同上：停用 `WEBGL_lose_context`，改为释放本实例对象                                                                                                                    |
+| `client/src/components/composables/player-stats.ts` | 帧率改为最近 4 个 1 秒采样的平均；暂停时清空（显示 "—"）                                                                                                               |
+| 测试                                                | 新增 `upscale-program-cache.spec.ts`；`upscale-scale.spec.ts` 覆盖新倍率策略与阶梯下界；`upscale-layer.component.spec.ts` 覆盖画布复用、跳过重建窗口、阶梯止步于显示盒 |
 
 窗口化下渲染像素约为原先的 40%（1080p 源、1130×686 的盒子：3840×2160 → 2400×1350），实测同一档位
 15.3 → 22.8 fps；显式选择 1.5×/2×/3× 的路径不变。

@@ -23,18 +23,14 @@ describe("websocket input isolation", () => {
 		clients.push(client);
 		return { client, socket };
 	}
-	it.each([
-		"{",
-		"null",
-		"[]",
-		"1",
-		'"message"',
-		'{"action":null}',
-	])("closes only the bad connection for %s", data => {
-		const { socket } = connect();
-		expect(() => socket.emit("message", Buffer.from(data))).not.toThrow();
-		expect(socket.close).toHaveBeenCalledWith(OttWebsocketError.UNKNOWN);
-	});
+	it.each(["{", "null", "[]", "1", '"message"', '{"action":null}'])(
+		"closes only the bad connection for %s",
+		data => {
+			const { socket } = connect();
+			expect(() => socket.emit("message", Buffer.from(data))).not.toThrow();
+			expect(socket.close).toHaveBeenCalledWith(OttWebsocketError.UNKNOWN);
+		},
+	);
 	it("rejects room messages before authentication", () => {
 		const { client, socket } = connect();
 		const handler = vi.fn();

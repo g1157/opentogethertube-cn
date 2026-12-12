@@ -202,7 +202,7 @@ function openEditName() {
 	if (!inputUsername.value) {
 		inputUsername.value = store.state.user
 			? store.state.user.username
-			: store.state.username ?? "";
+			: (store.state.username ?? "");
 	}
 	showEditName.value = !showEditName.value;
 }

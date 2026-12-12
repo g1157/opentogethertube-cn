@@ -81,6 +81,8 @@ const ax = axios as unknown as AxiosWithHelpers;
 describe("OdyseeAdapter", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		(axios as any).head.mockReset();
+		(axios as any).get.mockReset();
 		ax.__rpcClear();
 	});
 

@@ -2,13 +2,13 @@
 
 应用和静态资源响应不再暴露 `X-Powered-By`，统一提供：
 
-| 响应头 | 值 / 行为 |
-| --- | --- |
-| `X-Content-Type-Options` | `nosniff` |
-| `Referrer-Policy` | `strict-origin-when-cross-origin` |
-| `Permissions-Policy` | 禁用 camera、microphone、geolocation |
-| `X-Frame-Options` | `SAMEORIGIN` |
-| `Strict-Transport-Security` | HTTPS 请求为 `max-age=31536000; includeSubDomains`；明文请求不发 |
+| 响应头                                | 值 / 行为                                                          |
+| ------------------------------------- | ------------------------------------------------------------------ |
+| `X-Content-Type-Options`              | `nosniff`                                                          |
+| `Referrer-Policy`                     | `strict-origin-when-cross-origin`                                  |
+| `Permissions-Policy`                  | 禁用 camera、microphone、geolocation                               |
+| `X-Frame-Options`                     | `SAMEORIGIN`                                                       |
+| `Strict-Transport-Security`           | HTTPS 请求为 `max-age=31536000; includeSubDomains`；明文请求不发   |
 | `Content-Security-Policy-Report-Only` | 观察跨源 base URL、object 和 frame ancestors；不设置 script 白名单 |
 
 HTTPS 判定使用 Express 的 `req.secure`，遵循部署配置的可信代理层数。反代部署仍需正确设置

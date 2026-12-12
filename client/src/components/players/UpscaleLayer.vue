@@ -695,14 +695,12 @@ async function start() {
 				if (mode === "anime4k-quality") {
 					// The heavy tier runs the same A+A (HQ) chain the WebGPU "quality" preset does,
 					// so the two AI tiers differ on WebGL2 the way they do on a WebGPU device.
-					const { startAnime4KUltraRenderer } = await import(
-						"@/util/upscale/anime4k-ultra"
-					);
+					const { startAnime4KUltraRenderer } =
+						await import("@/util/upscale/anime4k-ultra");
 					created = startAnime4KUltraRenderer(video, webglCanvas, onFatal);
 				} else {
-					const { startAnime4KWebGLRenderer } = await import(
-						"@/util/upscale/anime4k-webgl"
-					);
+					const { startAnime4KWebGLRenderer } =
+						await import("@/util/upscale/anime4k-webgl");
 					created = startAnime4KWebGLRenderer(video, webglCanvas, undefined, onFatal);
 				}
 				element = webglCanvas;
@@ -1050,7 +1048,9 @@ onBeforeUnmount(() => {
 	font-size: clamp(14px, 2.2vw, 22px);
 	line-height: 1.4;
 	white-space: pre-line;
-	text-shadow: 0 1px 2px rgb(0 0 0 / 0.9), 0 0 4px rgb(0 0 0 / 0.7);
+	text-shadow:
+		0 1px 2px rgb(0 0 0 / 0.9),
+		0 0 4px rgb(0 0 0 / 0.7);
 }
 
 .upscale-captions:empty {
@@ -1058,7 +1058,7 @@ onBeforeUnmount(() => {
 }
 </style>
 
-<!-- biome-ignore lint/nursery/useScopedStyles: the canvas is built in script, so it never receives this component's scope id and a scoped rule would not match it. -->
+<!-- biome-ignore lint/suspicious/useScopedStyles: the canvas is built in script, so it never receives this component's scope id and a scoped rule would not match it. -->
 <style>
 .upscale-canvas {
 	position: absolute;

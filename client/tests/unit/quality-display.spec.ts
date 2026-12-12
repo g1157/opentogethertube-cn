@@ -16,12 +16,10 @@ describe("quality tier labels", () => {
 		expect(qualityTierFromHeight(height)).toBe(tier);
 	});
 
-	it.each([
-		[0],
-		[-1],
-		[Number.NaN],
-		[Number.POSITIVE_INFINITY],
-	])("returns null for an unknown height: %s", height => {
-		expect(qualityTierFromHeight(height)).toBeNull();
-	});
+	it.each([[0], [-1], [Number.NaN], [Number.POSITIVE_INFINITY]])(
+		"returns null for an unknown height: %s",
+		height => {
+			expect(qualityTierFromHeight(height)).toBeNull();
+		},
+	);
 });

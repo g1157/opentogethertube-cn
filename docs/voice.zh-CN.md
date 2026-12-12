@@ -34,12 +34,12 @@ Cloudflare Realtime TURN：服务端签发短期凭据并缓存；实际媒体�
 
 新增两类消息，定义在 `common/models/messages.ts`，服务端 Zod 校验在 `server/ws-schemas.ts`。
 
-| 消息 | 方向 | 字段 |
-| --- | --- | --- |
-| `voice` | 服务端 → 客户端 | `participants: ClientId[]`、`iceServers: RtcIceServer[]`、`relay: boolean`、`denied?: VoiceDeniedReason` |
-| `signal` | 服务端 → 客户端 | `from: ClientId`、`signal: VoiceSignalPayload` |
-| `voice` | 客户端 → 服务端 | `joined: boolean` |
-| `signal` | 客户端 → 服务端 | `to: ClientId`、`signal: VoiceSignalPayload` |
+| 消息     | 方向            | 字段                                                                                                     |
+| -------- | --------------- | -------------------------------------------------------------------------------------------------------- |
+| `voice`  | 服务端 → 客户端 | `participants: ClientId[]`、`iceServers: RtcIceServer[]`、`relay: boolean`、`denied?: VoiceDeniedReason` |
+| `signal` | 服务端 → 客户端 | `from: ClientId`、`signal: VoiceSignalPayload`                                                           |
+| `voice`  | 客户端 → 服务端 | `joined: boolean`                                                                                        |
+| `signal` | 客户端 → 服务端 | `to: ClientId`、`signal: VoiceSignalPayload`                                                             |
 
 - `VoiceSignalPayload` 为 `offer` / `answer` / `candidate` 的判别联合；candidate 字段镜像
   `RTCIceCandidateInit`，避免共享代码依赖 DOM 类型。
@@ -50,13 +50,13 @@ Cloudflare Realtime TURN：服务端签发短期凭据并缓存；实际媒体�
 
 ## 服务端实现
 
-| 文件 | 职责 |
-| --- | --- |
-| `server/voice.ts` | 能力开关；拆分直连（STUN）与中继（TURN）ICE 列表；Cloudflare 短期凭据签发、缓存与降级；`getVoiceIceServers(includeRelay)` |
-| `server/voice-budget.ts` | 用量记账、预算判定、拒绝原因、对账快照 |
-| `server/clientmanager.ts` | 房间级语音名单；信令定向中继；准入判定；断线/卸载清理；用量累计定时器 |
-| `server/api/status.ts` | `GET /api/status/voice` 对账出口（本机或 apikey） |
-| `server/security-headers.ts` | `Permissions-Policy` 放开 `microphone=(self)` |
+| 文件                         | 职责                                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `server/voice.ts`            | 能力开关；拆分直连（STUN）与中继（TURN）ICE 列表；Cloudflare 短期凭据签发、缓存与降级；`getVoiceIceServers(includeRelay)` |
+| `server/voice-budget.ts`     | 用量记账、预算判定、拒绝原因、对账快照                                                                                    |
+| `server/clientmanager.ts`    | 房间级语音名单；信令定向中继；准入判定；断线/卸载清理；用量累计定时器                                                     |
+| `server/api/status.ts`       | `GET /api/status/voice` 对账出口（本机或 apikey）                                                                         |
+| `server/security-headers.ts` | `Permissions-Policy` 放开 `microphone=(self)`                                                                             |
 
 信令中继只允许在**同一房间且双方都在语音中**的客户端之间转发，所以它不能当作任意消息总线
 使用；SDP 与 candidate 都有长度上限，`ws` 的 `maxPayload` 仍是 256 KB。
@@ -114,21 +114,21 @@ Cloudflare 不提供硬性费用上限，账单告警发生在上量之后。因
 
 全部位于 `voice` 段，环境变量前缀 `VOICE_`。
 
-| 配置项 | 环境变量 | 默认 | 说明 |
-| --- | --- | --- | --- |
-| `enabled` | `ENABLE_VOICE_CHAT` | `false` | 语音总开关 |
-| `ice_servers` | `VOICE_ICE_SERVERS` | 空（内置公共 STUN） | 直连用 ICE 服务器，永不中继、不产生费用 |
-| `turn_ice_servers` | `VOICE_TURN_ICE_SERVERS` | 空 | 静态中继服务器（如自建 coturn）；预算耗尽后不再下发。留空则完全不提供中继 |
-| `cloudflare_turn.key_id` | `VOICE_CLOUDFLARE_TURN_KEY_ID` | 空 | Cloudflare Realtime TURN Key ID；与 API Token 同时设置时优先签发短期凭据 |
-| `cloudflare_turn.api_token` | `VOICE_CLOUDFLARE_TURN_API_TOKEN` | 空 | TURN Key API Token（敏感）；只放服务端，用于生成凭据 |
-| `cloudflare_turn.ttl_seconds` | `VOICE_CLOUDFLARE_TURN_TTL_SECONDS` | `86400` | 凭据有效期，钳制在 300–172800 秒；应大于最长通话 |
-| `turn_channels` | `VOICE_TURN_CHANNELS` | 空 | 渠道组 JSON；每个 endpoint（账号）有独立月度额度，同一渠道内按顺序粘性切换 |
-| `max_participants_per_room` | `VOICE_MAX_PARTICIPANTS_PER_ROOM` | `6` | 单房语音人数上限，`0` 不限 |
-| `max_concurrent_rooms` | `VOICE_MAX_CONCURRENT_ROOMS` | `0` | 同时语音的房间数上限，`0` 不限 |
-| `monthly_relay_mb` | `VOICE_MONTHLY_RELAY_MB` | `0` | **已废弃**的全局月度预算；现在用 `turn_channels` 里的 per-account 额度 |
-| `monthly_relay_mb_max` | `VOICE_MONTHLY_RELAY_MB_MAX` | `0` | **已废弃**的全局硬阈值；现在用 `turn_channels` 里的 per-account 额度 |
-| `audio_bitrate_kbps` | `VOICE_AUDIO_BITRATE_KBPS` | `40` | 仅用于估算的单流码率 |
-| `usage_tick_seconds` | `VOICE_USAGE_TICK_SECONDS` | `15` | 用量累计周期 |
+| 配置项                        | 环境变量                            | 默认                | 说明                                                                       |
+| ----------------------------- | ----------------------------------- | ------------------- | -------------------------------------------------------------------------- |
+| `enabled`                     | `ENABLE_VOICE_CHAT`                 | `false`             | 语音总开关                                                                 |
+| `ice_servers`                 | `VOICE_ICE_SERVERS`                 | 空（内置公共 STUN） | 直连用 ICE 服务器，永不中继、不产生费用                                    |
+| `turn_ice_servers`            | `VOICE_TURN_ICE_SERVERS`            | 空                  | 静态中继服务器（如自建 coturn）；预算耗尽后不再下发。留空则完全不提供中继  |
+| `cloudflare_turn.key_id`      | `VOICE_CLOUDFLARE_TURN_KEY_ID`      | 空                  | Cloudflare Realtime TURN Key ID；与 API Token 同时设置时优先签发短期凭据   |
+| `cloudflare_turn.api_token`   | `VOICE_CLOUDFLARE_TURN_API_TOKEN`   | 空                  | TURN Key API Token（敏感）；只放服务端，用于生成凭据                       |
+| `cloudflare_turn.ttl_seconds` | `VOICE_CLOUDFLARE_TURN_TTL_SECONDS` | `86400`             | 凭据有效期，钳制在 300–172800 秒；应大于最长通话                           |
+| `turn_channels`               | `VOICE_TURN_CHANNELS`               | 空                  | 渠道组 JSON；每个 endpoint（账号）有独立月度额度，同一渠道内按顺序粘性切换 |
+| `max_participants_per_room`   | `VOICE_MAX_PARTICIPANTS_PER_ROOM`   | `6`                 | 单房语音人数上限，`0` 不限                                                 |
+| `max_concurrent_rooms`        | `VOICE_MAX_CONCURRENT_ROOMS`        | `0`                 | 同时语音的房间数上限，`0` 不限                                             |
+| `monthly_relay_mb`            | `VOICE_MONTHLY_RELAY_MB`            | `0`                 | **已废弃**的全局月度预算；现在用 `turn_channels` 里的 per-account 额度     |
+| `monthly_relay_mb_max`        | `VOICE_MONTHLY_RELAY_MB_MAX`        | `0`                 | **已废弃**的全局硬阈值；现在用 `turn_channels` 里的 per-account 额度       |
+| `audio_bitrate_kbps`          | `VOICE_AUDIO_BITRATE_KBPS`          | `40`                | 仅用于估算的单流码率                                                       |
+| `usage_tick_seconds`          | `VOICE_USAGE_TICK_SECONDS`          | `15`                | 用量累计周期                                                               |
 
 注意：配置系统只支持非负整数，所以预算以 MB 表示（`1 MB = 1e6` 字节），与内部字节记账单位对齐。
 
@@ -137,10 +137,16 @@ Cloudflare 不提供硬性费用上限，账单告警发生在上量之后。因
 `VOICE_TURN_CHANNELS` 是一个渠道组，里面可以放同一个提供商的多个账号：
 
 ```json
-[{"id":"cloudflare","kind":"cloudflare","keys":[
-  {"id":"cf-a","keyId":"...","apiToken":"...","monthlyLimitMb":700000},
-  {"id":"cf-b","keyId":"...","apiToken":"...","monthlyLimitMb":700000}
-]}]
+[
+	{
+		"id": "cloudflare",
+		"kind": "cloudflare",
+		"keys": [
+			{ "id": "cf-a", "keyId": "...", "apiToken": "...", "monthlyLimitMb": 700000 },
+			{ "id": "cf-b", "keyId": "...", "apiToken": "...", "monthlyLimitMb": 700000 }
+		]
+	}
+]
 ```
 
 - **每个账号独立 700 GB/月**（`monthlyLimitMb` 在 key 上）；不是渠道共享 700 GB，渠道合计只用于展示。
@@ -158,21 +164,21 @@ Cloudflare TURN 的签发逻辑：服务端启动时预热一次，之后按 TTL
 默认的内置 STUN 是 Google / Cloudflare，境内可达性不稳定；把发现的服务器换成国内节点能明显提高
 「拿到公网映射、直连成功」的比例，且**不产生任何费用**。实测（2026-09-13，两个网络）：
 
-| STUN | 结果 |
-| --- | --- |
-| `stun:stun.miwifi.com:3478` | 可用 |
-| `stun:stun.chat.bilibili.com:3478` | 可用 |
-| `stun:stun.hitv.com:3478` | 可用 |
-| `stun:stun.qq.com:3478` | **已失效**（两处均超时） |
-| `stun:stun.cloudflare.com:3478` | 可用（兜底） |
+| STUN                               | 结果                     |
+| ---------------------------------- | ------------------------ |
+| `stun:stun.miwifi.com:3478`        | 可用                     |
+| `stun:stun.chat.bilibili.com:3478` | 可用                     |
+| `stun:stun.hitv.com:3478`          | 可用                     |
+| `stun:stun.qq.com:3478`            | **已失效**（两处均超时） |
+| `stun:stun.cloudflare.com:3478`    | 可用（兜底）             |
 
 部署时在 compose override 里设置（数组形式会并发探测，单个失效不影响）：
 
 ```yaml
 services:
-  ott:
-    environment:
-      VOICE_ICE_SERVERS: '[{"urls":["stun:stun.miwifi.com:3478","stun:stun.chat.bilibili.com:3478","stun:stun.hitv.com:3478","stun:stun.cloudflare.com:3478"]}]'
+    ott:
+        environment:
+            VOICE_ICE_SERVERS: '[{"urls":["stun:stun.miwifi.com:3478","stun:stun.chat.bilibili.com:3478","stun:stun.hitv.com:3478","stun:stun.cloudflare.com:3478"]}]'
 ```
 
 这些公共 STUN 免费但**没有 SLA**（可能限速、丢包甚至停服，`stun.qq.com` 就是例子），只负责映射发现、
@@ -182,15 +188,15 @@ services:
 
 以 6 人房间、每路音频 40 kbps 估算。
 
-| 资源 | 消耗 |
-| --- | --- |
-| 应用服务器 CPU | 可忽略（只转发信令） |
-| 应用服务器带宽 | 约为 0（媒体不经服务器） |
-| 服务端内存 | 每房间一个 `Set<clientId>`，字节级 |
-| Redis / 数据库 | 新增一个月度计数器键 |
-| 入口端口 | **无改动** |
-| 每客户端上下行 | 各约 200 kbps（5 路 × 40 kbps） |
-| 每客户端 CPU | Opus 编解码 5 路 + 3A；低端安卓 6 人时注意发热 |
+| 资源           | 消耗                                           |
+| -------------- | ---------------------------------------------- |
+| 应用服务器 CPU | 可忽略（只转发信令）                           |
+| 应用服务器带宽 | 约为 0（媒体不经服务器）                       |
+| 服务端内存     | 每房间一个 `Set<clientId>`，字节级             |
+| Redis / 数据库 | 新增一个月度计数器键                           |
+| 入口端口       | **无改动**                                     |
+| 每客户端上下行 | 各约 200 kbps（5 路 × 40 kbps）                |
+| 每客户端 CPU   | Opus 编解码 5 路 + 3A；低端安卓 6 人时注意发热 |
 
 中继流量换算（最坏情况，全部走中继）：
 

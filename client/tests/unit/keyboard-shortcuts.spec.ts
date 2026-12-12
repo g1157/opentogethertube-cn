@@ -44,28 +44,28 @@ describe("KeyboardShortcuts", () => {
 		expect(action).not.toHaveBeenCalled();
 	});
 
-	it.each([
-		"<button><span>button</span></button>",
-		'<a href="#"><span>link</span></a>',
-	])("lets the player's keys through a focused %s but keeps its activation keys", html => {
-		// Clicking a control-bar button leaves it focused; losing every shortcut to that
-		// focus made the arrow keys look broken right after pressing play or fullscreen.
-		document.body.innerHTML = html;
-		const shortcuts = new KeyboardShortcuts();
-		const action = vi.fn();
-		const activation = vi.fn();
-		shortcuts.bind({ code: "KeyK" }, action);
-		shortcuts.bind({ code: "Space" }, activation);
-		document.onkeydown = event => shortcuts.handleKeyDown(event);
-		const target = document.querySelector("span") ?? document.body.firstElementChild!;
-		target.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyK", bubbles: true }));
-		expect(action).toHaveBeenCalledTimes(1);
-		// Space and Enter stay with the focused element so it keeps activating natively.
-		for (const code of ["Space", "Enter"]) {
-			target.dispatchEvent(new KeyboardEvent("keydown", { code, bubbles: true }));
-		}
-		expect(activation).not.toHaveBeenCalled();
-	});
+	it.each(["<button><span>button</span></button>", '<a href="#"><span>link</span></a>'])(
+		"lets the player's keys through a focused %s but keeps its activation keys",
+		html => {
+			// Clicking a control-bar button leaves it focused; losing every shortcut to that
+			// focus made the arrow keys look broken right after pressing play or fullscreen.
+			document.body.innerHTML = html;
+			const shortcuts = new KeyboardShortcuts();
+			const action = vi.fn();
+			const activation = vi.fn();
+			shortcuts.bind({ code: "KeyK" }, action);
+			shortcuts.bind({ code: "Space" }, activation);
+			document.onkeydown = event => shortcuts.handleKeyDown(event);
+			const target = document.querySelector("span") ?? document.body.firstElementChild!;
+			target.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyK", bubbles: true }));
+			expect(action).toHaveBeenCalledTimes(1);
+			// Space and Enter stay with the focused element so it keeps activating natively.
+			for (const code of ["Space", "Enter"]) {
+				target.dispatchEvent(new KeyboardEvent("keydown", { code, bubbles: true }));
+			}
+			expect(activation).not.toHaveBeenCalled();
+		},
+	);
 
 	it("treats an explicitly marked player control as part of the player", () => {
 		// The progress bar carries data-player-shortcuts="on": it takes focus when dragged,
@@ -153,32 +153,32 @@ describe("KeyboardShortcuts", () => {
 		expect(actionGood).toHaveBeenCalledTimes(1);
 	});
 
-	it.each([
-		"input",
-		"textarea",
-	])("should not match any bindings when an element of type %s is focused", (nodeName: string) => {
-		const shortcuts = new KeyboardShortcuts();
-		const binding = { code: "KeyA" };
-		const action = vi.fn();
-		const onkeydownInvoke = vi.fn();
+	it.each(["input", "textarea"])(
+		"should not match any bindings when an element of type %s is focused",
+		(nodeName: string) => {
+			const shortcuts = new KeyboardShortcuts();
+			const binding = { code: "KeyA" };
+			const action = vi.fn();
+			const onkeydownInvoke = vi.fn();
 
-		function doOnKeyDown() {
-			onkeydownInvoke();
-			shortcuts.handleKeyDown(event);
-		}
-		document.onkeydown = doOnKeyDown;
-		const element = document.createElement(nodeName);
-		element.onkeydown = doOnKeyDown;
-		document.body.appendChild(element);
-		shortcuts.bind(binding, action);
-		const event = new KeyboardEvent("keydown", {
-			code: "KeyA",
-		});
-		document.dispatchEvent(event);
-		element.dispatchEvent(event);
-		expect(action).toHaveBeenCalledTimes(1);
-		expect(onkeydownInvoke).toHaveBeenCalledTimes(2);
-	});
+			function doOnKeyDown() {
+				onkeydownInvoke();
+				shortcuts.handleKeyDown(event);
+			}
+			document.onkeydown = doOnKeyDown;
+			const element = document.createElement(nodeName);
+			element.onkeydown = doOnKeyDown;
+			document.body.appendChild(element);
+			shortcuts.bind(binding, action);
+			const event = new KeyboardEvent("keydown", {
+				code: "KeyA",
+			});
+			document.dispatchEvent(event);
+			element.dispatchEvent(event);
+			expect(action).toHaveBeenCalledTimes(1);
+			expect(onkeydownInvoke).toHaveBeenCalledTimes(2);
+		},
+	);
 
 	it("should automatically unbind keys when the calling component is unmounted", () => {
 		const shortcuts = new KeyboardShortcuts();

@@ -1153,12 +1153,7 @@ export function formatEmbyRuntime(ticks: number | undefined): string {
 }
 
 export type EmbyPlayabilityStatus =
-	| "direct"
-	| "direct-limited"
-	| "direct-unverified"
-	| "transcode"
-	| "unsupported"
-	| "unknown";
+	"direct" | "direct-limited" | "direct-unverified" | "transcode" | "unsupported" | "unknown";
 
 export interface EmbyMediaSummary {
 	status: EmbyPlayabilityStatus;

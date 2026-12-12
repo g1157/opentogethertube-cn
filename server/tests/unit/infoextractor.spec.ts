@@ -161,12 +161,11 @@ describe("InfoExtractor", () => {
 	});
 
 	describe("getVideoInfo", () => {
-		let getAdapter: MockInstance<[string], ServiceAdapter>;
+		let getAdapter: MockInstance<(service: string) => ServiceAdapter>;
 		let getCachedVideo: MockInstance<
-			[VideoService, string],
-			Promise<[Video, (keyof VideoMetadata)[]]>
+			(service: VideoService, id: string) => Promise<[Video, (keyof VideoMetadata)[]]>
 		>;
-		let updateCache: MockInstance<[Video[] | Video], Promise<void>>;
+		let updateCache: MockInstance<(videos: Video[] | Video) => Promise<void>>;
 		let adapterFetchVideoInfo: MockInstance;
 		beforeAll(() => {
 			const adapter = new TestAdapter();
@@ -284,12 +283,11 @@ describe("InfoExtractor", () => {
 	});
 
 	describe("getManyVideoInfo", () => {
-		let getAdapter: MockInstance<[string], ServiceAdapter>;
+		let getAdapter: MockInstance<(service: string) => ServiceAdapter>;
 		let getCachedVideo: MockInstance<
-			[VideoService, string],
-			Promise<[Video, (keyof VideoMetadata)[]]>
+			(service: VideoService, id: string) => Promise<[Video, (keyof VideoMetadata)[]]>
 		>;
-		let updateCache: MockInstance<[Video[] | Video], Promise<void>>;
+		let updateCache: MockInstance<(videos: Video[] | Video) => Promise<void>>;
 		let adapterFetchManyVideoInfo: MockInstance;
 		let storageGetManyVideoInfo: MockInstance;
 		beforeAll(() => {
@@ -482,7 +480,7 @@ describe("InfoExtractor: Cache", () => {
 				title: "asdf",
 				mime: "invalid",
 			});
-			expect(
+			await expect(
 				InfoExtractor.getCachedVideo("direct", "https://example.com/asdf"),
 			).rejects.toThrow(UnsupportedMimeTypeException);
 			expect(storage.getVideoInfo).toBeCalledTimes(1);

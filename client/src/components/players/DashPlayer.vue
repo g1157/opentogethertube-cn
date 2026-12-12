@@ -594,5 +594,8 @@ defineExpose({
 	setPreservesPitch: native.setPreservesPitch,
 	setAudioBoost: native.setAudioBoost,
 	setAudioEq: native.setAudioEq,
-} satisfies MediaPlayerWithCaptions & MediaPlayerWithQuality & MediaPlayerWithPlaybackRate & MediaPlayerWithAudioBoost);
+} satisfies MediaPlayerWithCaptions &
+	MediaPlayerWithQuality &
+	MediaPlayerWithPlaybackRate &
+	MediaPlayerWithAudioBoost);
 </script>

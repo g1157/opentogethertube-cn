@@ -263,17 +263,16 @@ describe("login rate-limit admission", () => {
 		expect(passport.authenticate).toHaveBeenCalledTimes(10);
 	});
 
-	it.each([
-		"user",
-		"email",
-		"username",
-	] as const)("enforces admission for the legacy %s field", async field => {
-		for (let index = 0; index < 10; index++) {
-			expect((await attempt("CaseUser", field)).status).toBe(401);
-		}
-		expect((await attempt("caseuser", field)).status).toBe(429);
-		expect(passport.authenticate).toHaveBeenCalledTimes(10);
-	});
+	it.each(["user", "email", "username"] as const)(
+		"enforces admission for the legacy %s field",
+		async field => {
+			for (let index = 0; index < 10; index++) {
+				expect((await attempt("CaseUser", field)).status).toBe(401);
+			}
+			expect((await attempt("caseuser", field)).status).toBe(429);
+			expect(passport.authenticate).toHaveBeenCalledTimes(10);
+		},
+	);
 
 	it("does not change the credential identifier passed to Passport", async () => {
 		expect((await attempt("Mixed@Example.invalid", "email")).status).toBe(401);
@@ -322,18 +321,18 @@ describe("login rate-limit admission", () => {
 		expect(passport.authenticate).toHaveBeenCalledTimes(100);
 	});
 
-	it.each([
-		IP_COUNTER,
-		USER_COUNTER,
-	])("does not authenticate on %s storage failure", async prefix => {
-		vi.spyOn(counter(prefix), "consume").mockRejectedValue(
-			new Error("Limiter storage unavailable"),
-		);
-		expect((await attempt("CaseUser")).status).toBe(500);
-		expect(passport.authenticate).not.toHaveBeenCalled();
-		expect(await points(IP_COUNTER, IP)).toBe(0);
-		expect(await points(USER_COUNTER, "caseuser_" + IP)).toBe(0);
-	});
+	it.each([IP_COUNTER, USER_COUNTER])(
+		"does not authenticate on %s storage failure",
+		async prefix => {
+			vi.spyOn(counter(prefix), "consume").mockRejectedValue(
+				new Error("Limiter storage unavailable"),
+			);
+			expect((await attempt("CaseUser")).status).toBe(500);
+			expect(passport.authenticate).not.toHaveBeenCalled();
+			expect(await points(IP_COUNTER, IP)).toBe(0);
+			expect(await points(USER_COUNTER, "caseuser_" + IP)).toBe(0);
+		},
+	);
 
 	it("does not access budgets when rate limiting is disabled", async () => {
 		conf.set("rate_limit.enabled", false);

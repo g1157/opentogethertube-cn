@@ -49,7 +49,7 @@ const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 usePlayerControlsActivity(isMenuOpen);
 </script>
 
-<!-- biome-ignore lint/nursery/useScopedStyles: biome migration -->
+<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
 <style lang="scss">
 @use "./media-controls.scss";
 
@@ -57,8 +57,9 @@ usePlayerControlsActivity(isMenuOpen);
 	/* The panel is taller than the menu allows, so it scrolls. The layered background
 	   draws a soft shadow at the edges that still have content, so the reader knows
 	   there is more below instead of assuming the panel ends here. */
-	background: linear-gradient(media-controls.$menu-background 30%, transparent) top / 100% 20px
-			no-repeat local,
+	background:
+		linear-gradient(media-controls.$menu-background 30%, transparent) top / 100% 20px no-repeat
+			local,
 		linear-gradient(transparent, media-controls.$menu-background 70%) bottom / 100% 20px
 			no-repeat local,
 		radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 35%), transparent) top / 100% 10px

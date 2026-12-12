@@ -29,11 +29,11 @@ describe("room first viewer preparation integration", () => {
 		position: 125,
 	};
 	let media: {
-		play: ReturnType<typeof vi.fn<[], Promise<void>>>;
-		pause: ReturnType<typeof vi.fn<[], void>>;
-		getPosition: ReturnType<typeof vi.fn<[], number | Promise<number>>>;
-		setPosition: ReturnType<typeof vi.fn<[number], void>>;
-		setVolume: ReturnType<typeof vi.fn<[number], void>>;
+		play: ReturnType<typeof vi.fn<() => Promise<void>>>;
+		pause: ReturnType<typeof vi.fn<() => void>>;
+		getPosition: ReturnType<typeof vi.fn<() => number | Promise<number>>>;
+		setPosition: ReturnType<typeof vi.fn<(position: number) => void>>;
+		setVolume: ReturnType<typeof vi.fn<(volume: number) => void>>;
 		isSeeking: () => boolean;
 		isRecovering: () => boolean;
 		isCaptionsSupported: () => boolean;
@@ -85,25 +85,25 @@ describe("room first viewer preparation integration", () => {
 		page.router.currentRoute.value = page.router.resolve({
 			name: "room",
 			params: { roomId: "first-viewer-room" },
-		});
+		}) as unknown as typeof page.router.currentRoute.value;
 		page.connection.active.value = true;
 		page.connection.connected.value = true;
 		position = 0;
 		rejectAutoplay = false;
 		media = {
-			play: vi.fn<[], Promise<void>>(async () => {
+			play: vi.fn<() => Promise<void>>(async () => {
 				if (rejectAutoplay) {
 					throw new DOMException("Interaction required", "NotAllowedError");
 				}
 			}),
-			pause: vi.fn<[], void>(() => {
+			pause: vi.fn<() => void>(() => {
 				playerEvent("paused");
 			}),
-			getPosition: vi.fn<[], number | Promise<number>>(() => position),
-			setPosition: vi.fn<[number], void>(target => {
+			getPosition: vi.fn<() => number | Promise<number>>(() => position),
+			setPosition: vi.fn<(position: number) => void>(target => {
 				position = target;
 			}),
-			setVolume: vi.fn<[number], void>(),
+			setVolume: vi.fn<(volume: number) => void>(),
 			isSeeking: () => false,
 			isRecovering: () => false,
 			isCaptionsSupported: () => false,

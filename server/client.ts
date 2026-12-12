@@ -238,9 +238,21 @@ export class DirectClient extends Client {
 		return "direct";
 	}
 
-	onData(data: WebSocket.Data) {
+	onData(data: WebSocket.RawData | string, isBinary = false) {
+		if (isBinary) {
+			this.kick(OttWebsocketError.UNKNOWN);
+			return;
+		}
 		try {
-			const parsed: unknown = JSON.parse(data.toString());
+			const text =
+				typeof data === "string"
+					? data
+					: Buffer.isBuffer(data)
+						? data.toString("utf8")
+						: Array.isArray(data)
+							? Buffer.concat(data).toString("utf8")
+							: Buffer.from(data).toString("utf8");
+			const parsed: unknown = JSON.parse(text);
 			const result = clientMessageSchema.safeParse(parsed);
 			if (!result.success) {
 				this.kick(OttWebsocketError.UNKNOWN);

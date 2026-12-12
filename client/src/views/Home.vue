@@ -260,7 +260,8 @@ async function createTempRoom() {
 	position: relative;
 	isolation: isolate;
 	overflow: hidden;
-	background: radial-gradient(
+	background:
+		radial-gradient(
 			60% 50% at 50% 0%,
 			color-mix(in srgb, var(--primary) 10%, transparent),
 			transparent 70%
@@ -371,7 +372,9 @@ async function createTempRoom() {
 	font-weight: 700;
 	letter-spacing: 0.06em;
 	text-transform: none;
-	transition: box-shadow 0.2s ease, border-color 0.2s ease;
+	transition:
+		box-shadow 0.2s ease,
+		border-color 0.2s ease;
 }
 
 .home-button-primary.v-btn {
@@ -497,7 +500,10 @@ async function createTempRoom() {
 	background: linear-gradient(160deg, var(--card), var(--background));
 	padding: 1.75rem;
 	box-shadow: var(--shadow-panel);
-	transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+	transition:
+		border-color 0.2s ease,
+		transform 0.2s ease,
+		box-shadow 0.2s ease;
 }
 
 .feature-icon {

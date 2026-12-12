@@ -84,7 +84,9 @@ const { sections } = usePlayerStats(
 	color: rgb(255 255 255 / 96%);
 	/* A translucent fill cannot reach AA contrast over a white frame on its own, so the
 	   text carries its own outline the way subtitles do. */
-	text-shadow: 0 0 3px rgb(0 0 0 / 85%), 0 1px 2px rgb(0 0 0 / 70%);
+	text-shadow:
+		0 0 3px rgb(0 0 0 / 85%),
+		0 1px 2px rgb(0 0 0 / 70%);
 	font-size: 0.7rem;
 	line-height: 1.35;
 	font-variant-numeric: tabular-nums;

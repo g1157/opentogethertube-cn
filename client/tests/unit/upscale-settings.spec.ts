@@ -113,41 +113,35 @@ describe("video enhancement settings", () => {
 		expect(nextVisit.state.settings.upscaleAutoDegrade).toBe(false);
 	});
 
-	it.each([
-		null,
-		-1,
-		5,
-		"0.5",
-		Number.NaN,
-	])("rejects a damaged saved strength: %s", async strength => {
-		saved.set("settings", JSON.stringify({ upscaleStrength: strength }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.upscaleStrength).toBe(DEFAULT_UPSCALE_STRENGTH);
-	});
+	it.each([null, -1, 5, "0.5", Number.NaN])(
+		"rejects a damaged saved strength: %s",
+		async strength => {
+			saved.set("settings", JSON.stringify({ upscaleStrength: strength }));
+			const store = newStore();
+			await store.dispatch("settings/load");
+			expect(store.state.settings.upscaleStrength).toBe(DEFAULT_UPSCALE_STRENGTH);
+		},
+	);
 
-	it.each([
-		2.2,
-		"3",
-		null,
-		"huge",
-	])("rejects a damaged saved render scale: %s", async upscaleScale => {
-		saved.set("settings", JSON.stringify({ upscaleScale }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.upscaleScale).toBe("auto");
-	});
+	it.each([2.2, "3", null, "huge"])(
+		"rejects a damaged saved render scale: %s",
+		async upscaleScale => {
+			saved.set("settings", JSON.stringify({ upscaleScale }));
+			const store = newStore();
+			await store.dispatch("settings/load");
+			expect(store.state.settings.upscaleScale).toBe("auto");
+		},
+	);
 
-	it.each([
-		"yes",
-		1,
-		null,
-	])("rejects a damaged saved auto-degrade flag: %s", async upscaleAutoDegrade => {
-		saved.set("settings", JSON.stringify({ upscaleAutoDegrade }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.upscaleAutoDegrade).toBe(true);
-	});
+	it.each(["yes", 1, null])(
+		"rejects a damaged saved auto-degrade flag: %s",
+		async upscaleAutoDegrade => {
+			saved.set("settings", JSON.stringify({ upscaleAutoDegrade }));
+			const store = newStore();
+			await store.dispatch("settings/load");
+			expect(store.state.settings.upscaleAutoDegrade).toBe(true);
+		},
+	);
 
 	it("accepts every scale the degrade ladder can store", async () => {
 		// The ladder writes these directly; a value it cannot read back would be reset

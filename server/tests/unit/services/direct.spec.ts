@@ -133,10 +133,7 @@ describe("Direct", () => {
 	describe("fetchVideoInfo", () => {
 		const adapter = new DirectVideoAdapter();
 		adapter.ffprobe = new FfprobeFixtures();
-		let accessProbe: MockInstance<
-			Parameters<typeof mediaAccess.probeMediaAccess>,
-			ReturnType<typeof mediaAccess.probeMediaAccess>
-		>;
+		let accessProbe: MockInstance<typeof mediaAccess.probeMediaAccess>;
 
 		beforeAll(() => {
 			// Metadata fixtures must not depend on an unrelated public site's response time.

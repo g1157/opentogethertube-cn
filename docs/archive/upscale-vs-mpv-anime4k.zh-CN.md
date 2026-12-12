@@ -15,18 +15,18 @@ mpv 侧是同一套着色器跑在 **2× 源分辨率的超级采样目标**上�
 
 ## 证据链
 
-| 环节 | 现状 | 位置 |
-| --- | --- | --- |
-| 最高档预设 | `anime4k-quality` → 库的 `ModeAA`（`Restore → Upscale → Restore → Upscale`，4 pass），`anime4k` → `ModeA`（3 pass） | `client/src/util/upscale/anime4k.ts:95-113` |
-| CNN 变体 | 用的是官方 Mode A/A+A，其组成（读库源码 `ModeA`/`ModeAA`）为 `ClampHighlights → CNNVL → CNNx2VL → CNNM → …`，即第一段 VL 档修复与放大、第二段 M 档；未接 `CNNx2UL/GANx3L/GANx4UUL/GANUUL`、`DenoiseCNNx2VL`，也未用 Mode B/BB/C/CA | `anime4k.ts:106`（库的能力表见 `anime4k-webgpu/README.md`） |
-| 渲染目标 | `computeCanvasSize()`：auto 档 `scale = min(框宽×dpr÷源宽, 框高×dpr÷源高)`，即**刚好铺满显示框**，不做超采样 | `client/src/util/upscale/scale.ts:49-76` |
-| 像素预算 | `MAX_AUTO_PIXELS = 3840×2160`；由 `budgetScale = sqrt(预算/(w·h))` 再夹一次 | `scale.ts:31,62-64` |
-| 放大上限 | `MAX_SCALE = 3`、`MIN_AUTO_SCALE = 1`（窗口小于源时夹到 1×，此时 target ≈ native，Upscale 段空转） | `scale.ts:13,21,61` |
-| dpr 夹取 | `Math.min(devicePixelRatio, 2)`（渲染、统计、队列预览三处重复） | `UpscaleLayer.vue:73`、`player-stats.ts:134`、`VideoQueueItem.vue:305` |
-| 自动降档（默认开） | fps < 18 且窗口 ≥24 帧 / 6s 时按 `quality → anime4k → sharpen → 倍率 rungs → off` 退档；观察到的“最高档”可能已经悄悄降成 `anime4k`（约半数成本） | `settings.ts:116`、`UpscaleLayer.vue:111-184` |
-| 中间精度 | WebGL（清晰化档）中间目标为 RGBA8 | `client/src/util/upscale/cas.ts:326` |
-| 合成 | 画布按 CSS 拉伸到视频框（`object-fit: contain`），画布小于框时由浏览器再缩一次，进一步变软 | `UpscaleLayer.vue:417-457` |
-| 统计可见性 | 详情面板有 `render-target`（画布尺寸 × 倍率）、render-fps、WebGPU 适配器名；**没有** GPU 时间/pass 计数遥测 | `player-stats.ts:201-283`、`status.ts:14-22` |
+| 环节               | 现状                                                                                                                                                                                                                               | 位置                                                                   |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 最高档预设         | `anime4k-quality` → 库的 `ModeAA`（`Restore → Upscale → Restore → Upscale`，4 pass），`anime4k` → `ModeA`（3 pass）                                                                                                                | `client/src/util/upscale/anime4k.ts:95-113`                            |
+| CNN 变体           | 用的是官方 Mode A/A+A，其组成（读库源码 `ModeA`/`ModeAA`）为 `ClampHighlights → CNNVL → CNNx2VL → CNNM → …`，即第一段 VL 档修复与放大、第二段 M 档；未接 `CNNx2UL/GANx3L/GANx4UUL/GANUUL`、`DenoiseCNNx2VL`，也未用 Mode B/BB/C/CA | `anime4k.ts:106`（库的能力表见 `anime4k-webgpu/README.md`）            |
+| 渲染目标           | `computeCanvasSize()`：auto 档 `scale = min(框宽×dpr÷源宽, 框高×dpr÷源高)`，即**刚好铺满显示框**，不做超采样                                                                                                                       | `client/src/util/upscale/scale.ts:49-76`                               |
+| 像素预算           | `MAX_AUTO_PIXELS = 3840×2160`；由 `budgetScale = sqrt(预算/(w·h))` 再夹一次                                                                                                                                                        | `scale.ts:31,62-64`                                                    |
+| 放大上限           | `MAX_SCALE = 3`、`MIN_AUTO_SCALE = 1`（窗口小于源时夹到 1×，此时 target ≈ native，Upscale 段空转）                                                                                                                                 | `scale.ts:13,21,61`                                                    |
+| dpr 夹取           | `Math.min(devicePixelRatio, 2)`（渲染、统计、队列预览三处重复）                                                                                                                                                                    | `UpscaleLayer.vue:73`、`player-stats.ts:134`、`VideoQueueItem.vue:305` |
+| 自动降档（默认开） | fps < 18 且窗口 ≥24 帧 / 6s 时按 `quality → anime4k → sharpen → 倍率 rungs → off` 退档；观察到的“最高档”可能已经悄悄降成 `anime4k`（约半数成本）                                                                                   | `settings.ts:116`、`UpscaleLayer.vue:111-184`                          |
+| 中间精度           | WebGL（清晰化档）中间目标为 RGBA8                                                                                                                                                                                                  | `client/src/util/upscale/cas.ts:326`                                   |
+| 合成               | 画布按 CSS 拉伸到视频框（`object-fit: contain`），画布小于框时由浏览器再缩一次，进一步变软                                                                                                                                         | `UpscaleLayer.vue:417-457`                                             |
+| 统计可见性         | 详情面板有 `render-target`（画布尺寸 × 倍率）、render-fps、WebGPU 适配器名；**没有** GPU 时间/pass 计数遥测                                                                                                                        | `player-stats.ts:201-283`、`status.ts:14-22`                           |
 
 按源分辨率的预算上限（auto 档）：720p → 3.0×，1080p → 2.0×，1440p → 1.5×，4K → 1.0×（完全不放大）。
 再加上 dpr ≤ 2：150% 缩放的 Windows 桌面（dpr 1.5）与 200%（dpr 2）都会被限住。
@@ -46,15 +46,15 @@ mpv 侧是同一套着色器跑在 **2× 源分辨率的超级采样目标**上�
 
 ## 改动清单与落地情况
 
-| 优先级 | 改动 | 位置 | 影响 |
-| --- | --- | --- | --- |
-| P1 ✅ | auto 档在指针设备上由「铺满显示框」改为**至少 2× 源**（触屏仍贴合显示框），让库的 Upscale 阶段真正运行 | `scale.ts`（`CNN_UPSCALE_SCALE`、`canAffordCnnUpscale`） | 1080p 源渲染 3840×2160 由屏幕下采样；GPU 占用与锐度同时提升 |
-| P1 ◻ | 像素预算与 `MAX_SCALE` 变成可配置或按 GPU 能力探测（当前 4K 源仍不放大） | `scale.ts:13,31` | 让 4K 源也能吃到 CNN；需要先有 GPU 能力探测 |
-| P2 ◻ | 质量档接入更重的变体（`CNNx2UL`/`CNNUL`/`GANx3L` 等，库已导出）作为「极致」档 | `anime4k.ts:95-113` | mpv 级别的档位；代价是发热与耗电 |
-| P2 ✅ | dpr 夹取上限 2 → 3（`MAX_DPR`，渲染/详情/预览三处一致） | `UpscaleLayer.vue`、`player-stats.ts`、`VideoQueueItem.vue` | 高 DPI Windows 桌面不再被截断 |
-| P2 ◻ | 自动降档默认改为「先降倍率、后降预设」，或在降档时给出可见提示（目前有 toast） | `UpscaleLayer.vue:161-184`、`settings.ts:116` | 用户不会误判「最高档就这效果」 |
-| P3 ✅ | 清晰化/影视档中间目标改 half-float，减少 8bit 精度损失 | `cas.ts`（`createRenderTarget`） | 2026-09-29：改为同时接受 `EXT_color_buffer_float`（Firefox 只有这个）与 `EXT_color_buffer_half_float`，Firefox 上实测 `halfFloat=true` |
-| P3 ◻ | 加 GPU 时间 / pass 计数遥测，把「比 mpv 弱」变成可量化对比 | `player-stats.ts` | 后续调参有依据 |
+| 优先级 | 改动                                                                                                   | 位置                                                        | 影响                                                                                                                                   |
+| ------ | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| P1 ✅  | auto 档在指针设备上由「铺满显示框」改为**至少 2× 源**（触屏仍贴合显示框），让库的 Upscale 阶段真正运行 | `scale.ts`（`CNN_UPSCALE_SCALE`、`canAffordCnnUpscale`）    | 1080p 源渲染 3840×2160 由屏幕下采样；GPU 占用与锐度同时提升                                                                            |
+| P1 ◻   | 像素预算与 `MAX_SCALE` 变成可配置或按 GPU 能力探测（当前 4K 源仍不放大）                               | `scale.ts:13,31`                                            | 让 4K 源也能吃到 CNN；需要先有 GPU 能力探测                                                                                            |
+| P2 ◻   | 质量档接入更重的变体（`CNNx2UL`/`CNNUL`/`GANx3L` 等，库已导出）作为「极致」档                          | `anime4k.ts:95-113`                                         | mpv 级别的档位；代价是发热与耗电                                                                                                       |
+| P2 ✅  | dpr 夹取上限 2 → 3（`MAX_DPR`，渲染/详情/预览三处一致）                                                | `UpscaleLayer.vue`、`player-stats.ts`、`VideoQueueItem.vue` | 高 DPI Windows 桌面不再被截断                                                                                                          |
+| P2 ◻   | 自动降档默认改为「先降倍率、后降预设」，或在降档时给出可见提示（目前有 toast）                         | `UpscaleLayer.vue:161-184`、`settings.ts:116`               | 用户不会误判「最高档就这效果」                                                                                                         |
+| P3 ✅  | 清晰化/影视档中间目标改 half-float，减少 8bit 精度损失                                                 | `cas.ts`（`createRenderTarget`）                            | 2026-09-29：改为同时接受 `EXT_color_buffer_float`（Firefox 只有这个）与 `EXT_color_buffer_half_float`，Firefox 上实测 `halfFloat=true` |
+| P3 ◻   | 加 GPU 时间 / pass 计数遥测，把「比 mpv 弱」变成可量化对比                                             | `player-stats.ts`                                           | 后续调参有依据                                                                                                                         |
 
 ### 已落地的部分（2026-09）
 

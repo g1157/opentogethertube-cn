@@ -85,25 +85,26 @@ describe("room mutations cannot bypass grants", () => {
 		expect(room.currentSource).toEqual(current);
 	});
 
-	it.each([
-		"playback.skip",
-		"playback.seek",
-		"manage-queue.add",
-		"manage-queue.play-now",
-	])("checks %s before making any partial change when undoing a skip", async missingGrant => {
-		room.grants.setRoleGrants(
-			Role.UnregisteredUser,
-			["playback.skip", "playback.seek", "manage-queue.add", "manage-queue.play-now"].filter(
-				grant => grant !== missingGrant,
-			),
-		);
-		await publishUndoable({ type: RoomRequestType.SkipRequest });
-		await expect(
-			room.processRequest(undo({ type: RoomRequestType.SkipRequest }), context),
-		).rejects.toThrow();
-		expect(room.currentSource).toEqual(current);
-		expect(room.queue.items).toEqual([queued]);
-	});
+	it.each(["playback.skip", "playback.seek", "manage-queue.add", "manage-queue.play-now"])(
+		"checks %s before making any partial change when undoing a skip",
+		async missingGrant => {
+			room.grants.setRoleGrants(
+				Role.UnregisteredUser,
+				[
+					"playback.skip",
+					"playback.seek",
+					"manage-queue.add",
+					"manage-queue.play-now",
+				].filter(grant => grant !== missingGrant),
+			);
+			await publishUndoable({ type: RoomRequestType.SkipRequest });
+			await expect(
+				room.processRequest(undo({ type: RoomRequestType.SkipRequest }), context),
+			).rejects.toThrow();
+			expect(room.currentSource).toEqual(current);
+			expect(room.queue.items).toEqual([queued]);
+		},
+	);
 
 	it("permits authorized undo at the start of a video", async () => {
 		room.grants.setRoleGrants(Role.UnregisteredUser, ["playback", "manage-queue"]);
@@ -118,54 +119,50 @@ describe("room mutations cannot bypass grants", () => {
 		expect(room.playbackPosition).toBe(0);
 	});
 
-	it.each([
-		false,
-		true,
-	])("requires the appropriate grant before restoring/discarding (%s)", async discard => {
-		room.prevQueue = [previous];
-		await expect(
-			room.processRequest({ type: RoomRequestType.RestoreQueueRequest, discard }, context),
-		).rejects.toThrow();
-		expect(room.prevQueue).toEqual([previous]);
-		expect(room.queue.items).toEqual([queued]);
-		const role = discard ? Role.RegisteredUser : Role.UnregisteredUser;
-		room.grants.setRoleGrants(role, [discard ? "manage-queue.remove" : "manage-queue.add"]);
-		await room.processRequest(
-			{ type: RoomRequestType.RestoreQueueRequest, discard },
-			{ ...context, role },
-		);
-		expect(room.prevQueue).toBeNull();
-		expect(room.queue.items).toEqual(discard ? [queued] : [queued, previous]);
-	});
+	it.each([false, true])(
+		"requires the appropriate grant before restoring/discarding (%s)",
+		async discard => {
+			room.prevQueue = [previous];
+			await expect(
+				room.processRequest(
+					{ type: RoomRequestType.RestoreQueueRequest, discard },
+					context,
+				),
+			).rejects.toThrow();
+			expect(room.prevQueue).toEqual([previous]);
+			expect(room.queue.items).toEqual([queued]);
+			const role = discard ? Role.RegisteredUser : Role.UnregisteredUser;
+			room.grants.setRoleGrants(role, [discard ? "manage-queue.remove" : "manage-queue.add"]);
+			await room.processRequest(
+				{ type: RoomRequestType.RestoreQueueRequest, discard },
+				{ ...context, role },
+			);
+			expect(room.prevQueue).toBeNull();
+			expect(room.queue.items).toEqual(discard ? [queued] : [queued, previous]);
+		},
+	);
 
-	it.each([
-		null,
-		undefined,
-		true,
-		"4",
-		999,
-		-1,
-		0,
-		2.5,
-		[4],
-	])("rejects malformed/nonassignable promotion roles without removing existing roles: %j", async role => {
-		const target = new RoomUser("target", "test-target-token");
-		target.user_id = 314;
-		target.user = { id: 314, username: "trusted-viewer" } as User;
-		room.realusers.push(target);
-		room.userRoles.get(Role.TrustedUser)!.add(target.user_id);
-		await expect(
-			room.processRequest(
-				{
-					type: RoomRequestType.PromoteRequest,
-					targetClientId: target.id,
-					role: role as Role,
-				},
-				context,
-			),
-		).rejects.toThrow();
-		expect(room.getRole(target)).toBe(Role.TrustedUser);
-	});
+	it.each([null, undefined, true, "4", 999, -1, 0, 2.5, [4]])(
+		"rejects malformed/nonassignable promotion roles without removing existing roles: %j",
+		async role => {
+			const target = new RoomUser("target", "test-target-token");
+			target.user_id = 314;
+			target.user = { id: 314, username: "trusted-viewer" } as User;
+			room.realusers.push(target);
+			room.userRoles.get(Role.TrustedUser)!.add(target.user_id);
+			await expect(
+				room.processRequest(
+					{
+						type: RoomRequestType.PromoteRequest,
+						targetClientId: target.id,
+						role: role as Role,
+					},
+					context,
+				),
+			).rejects.toThrow();
+			expect(room.getRole(target)).toBe(Role.TrustedUser);
+		},
+	);
 
 	it("allows an administrator to promote and demote a registered viewer", async () => {
 		const target = new RoomUser("target", "test-target-token");

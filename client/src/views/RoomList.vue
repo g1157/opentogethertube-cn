@@ -197,9 +197,7 @@ const displayRooms = computed(() => {
 	);
 	if (sortOrder.value !== "default") {
 		filtered.sort((left, right) => {
-			// biome-ignore lint/nursery/noVueRefAsOperand: comparator arguments are plain room rows
 			const byUsers = sortOrder.value === "users" ? right.users - left.users : 0;
-			// biome-ignore lint/nursery/noVueRefAsOperand: comparator arguments are plain room rows
 			return byUsers || left.name.localeCompare(right.name);
 		});
 	}
@@ -370,7 +368,9 @@ async function createRoom() {
 	background: var(--card);
 	color: var(--foreground);
 	text-decoration: none;
-	transition: border-color 160ms ease, box-shadow 160ms ease;
+	transition:
+		border-color 160ms ease,
+		box-shadow 160ms ease;
 }
 .room-ticket:hover,
 .room-ticket:focus-visible {

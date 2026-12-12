@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import { defineComponent, h, nextTick, ref } from "vue";
 import { useTemporaryPlaybackSpeed } from "@/util/temporary-playback-speed";
 import type { TemporaryPlaybackSpeed } from "ott-common/models/messages";
 import type { VideoId } from "ott-common/models/video";
+
+type TemporarySpeedOptions = Parameters<typeof useTemporaryPlaybackSpeed>[0];
 
 describe("client temporary speed lifetime", () => {
 	let wrapper: { unmount(): void };
@@ -11,15 +13,15 @@ describe("client temporary speed lifetime", () => {
 	const connected = ref(true);
 	const video = ref<VideoId | null>(null);
 	const roomGesture = ref<TemporaryPlaybackSpeed | null>(null);
-	let send: ReturnType<typeof vi.fn>;
-	let rejected: ReturnType<typeof vi.fn>;
+	let send: Mock<TemporarySpeedOptions["send"]>;
+	let rejected: Mock<NonNullable<TemporarySpeedOptions["onRejected"]>>;
 	beforeEach(() => {
 		vi.useFakeTimers();
 		connected.value = true;
 		video.value = { service: "direct", id: "test.mp4" };
 		roomGesture.value = null;
-		send = vi.fn();
-		rejected = vi.fn();
+		send = vi.fn<TemporarySpeedOptions["send"]>();
+		rejected = vi.fn<NonNullable<TemporarySpeedOptions["onRejected"]>>();
 		wrapper = mount(
 			defineComponent({
 				setup() {

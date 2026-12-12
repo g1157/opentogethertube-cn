@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from "uuid";
 import EventEmitter from "node:events";
-import WebSocket from "ws";
+import WebSocket, { WebSocketServer } from "ws";
 
 import { getLogger } from "./logger.js";
 import { conf } from "./ott-config.js";
@@ -15,7 +15,7 @@ export type { MsgB2M, MsgM2B };
 
 const log = getLogger("balancer");
 
-export let wss: WebSocket.Server | null = null;
+export let wss: WebSocketServer | null = null;
 const monolithId = uuidv4();
 
 export function initBalancerConnections() {
@@ -30,7 +30,7 @@ export function initBalancerConnections() {
 
 	gossipDebounced();
 
-	wss = new WebSocket.Server({
+	wss = new WebSocketServer({
 		port: conf.get("balancing.port"),
 	});
 	wss.on("connection", ws => {
@@ -131,8 +131,8 @@ class BalancerManager {
 		this.emit("message", conn, message);
 	}
 
-	private onBalancerError(conn: BalancerConnection, error: WebSocket.ErrorEvent) {
-		log.error(`Error from balancer ${conn.id}: ${error}`);
+	private onBalancerError(conn: BalancerConnection, error: Error) {
+		log.error(`Error from balancer ${conn.id}: ${error.message}`);
 		this.emit("error", conn, error);
 	}
 
@@ -208,7 +208,7 @@ export type BalancerManagerEventHandlers<E> = E extends "connect"
 		: E extends "message"
 			? (conn: BalancerConnection, message: MsgB2M) => void
 			: E extends "error"
-				? (conn: BalancerConnection, error: WebSocket.ErrorEvent) => void
+				? (conn: BalancerConnection, error: Error) => void
 				: never;
 
 export type BalancerConnectionEvents = "connect" | "disconnect" | "message" | "error";
@@ -219,7 +219,7 @@ export type BalancerConnectionEventHandlers<E> = E extends "connect"
 		: E extends "message"
 			? (message: MsgB2M) => void
 			: E extends "error"
-				? (error: WebSocket.ErrorEvent) => void
+				? (error: Error) => void
 				: never;
 
 export abstract class BalancerConnection {
@@ -277,7 +277,7 @@ export class BalancerConnectionReal extends BalancerConnection {
 		return ok(undefined);
 	}
 
-	private onSocketConnect(event: WebSocket.OpenEvent) {
+	private onSocketConnect() {
 		const init: MsgM2B = {
 			type: "init",
 			payload: {
@@ -290,12 +290,17 @@ export class BalancerConnectionReal extends BalancerConnection {
 		this.emit("connect");
 	}
 
-	private onSocketDisconnect(code: number, reason: string) {
-		this.emit("disconnect", code, reason);
+	private onSocketDisconnect(code: number, reason: Buffer) {
+		this.emit("disconnect", code, reason.toString("utf8"));
 	}
 
-	private onSocketMessage(data: WebSocket.Data) {
-		const result = intoResult(() => JSON.parse(data.toString()));
+	private onSocketMessage(data: WebSocket.RawData) {
+		const text = Buffer.isBuffer(data)
+			? data.toString("utf8")
+			: Array.isArray(data)
+				? Buffer.concat(data).toString("utf8")
+				: Buffer.from(data).toString("utf8");
+		const result = intoResult(() => JSON.parse(text));
 		if (result.ok) {
 			if (!validateB2M(result.value)) {
 				log.error(
@@ -305,12 +310,12 @@ export class BalancerConnectionReal extends BalancerConnection {
 			}
 			this.emit("message", result.value);
 		} else {
-			log.error(`Error parsing incoming balancer message: ${result.value} - ${data}`);
+			log.error(`Error parsing incoming balancer message: ${result.value} - ${text}`);
 		}
 	}
 
-	private onSocketError(event: WebSocket.ErrorEvent) {
-		this.emit("error", event);
+	private onSocketError(error: Error) {
+		this.emit("error", error);
 	}
 
 	send(message: MsgM2B): Result<void, Error> {

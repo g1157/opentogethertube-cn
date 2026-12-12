@@ -6,8 +6,6 @@ import type { Stream } from "node:stream";
 import type { Readable } from "node:stream";
 import fs from "node:fs/promises";
 import path from "node:path";
-// FIXME: remove node-abort-controller package when we stop supporting node 14.
-import { AbortController } from "node-abort-controller";
 import http from "node:http";
 import https from "node:https";
 import dns from "node:dns/promises";

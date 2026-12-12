@@ -4,10 +4,10 @@ import { createPlaybackSync } from "@/util/playback-sync";
 describe("playback sync boundary", () => {
 	let sync: ReturnType<typeof createPlaybackSync>;
 	let state: ReturnType<Parameters<typeof createPlaybackSync>[0]["getState"]>;
-	let getPosition: Mock<[], number>;
-	let setPosition: Mock<[number], void>;
-	let setLocalRate: Mock<[number], void>;
-	let onError: Mock<[unknown], void>;
+	let getPosition: Mock<() => number>;
+	let setPosition: Mock<(position: number) => void>;
+	let setLocalRate: Mock<(rate: number) => void>;
+	let onError: Mock<(error: unknown) => void>;
 
 	beforeEach(() => {
 		vi.useFakeTimers();
@@ -23,10 +23,10 @@ describe("playback sync boundary", () => {
 			playing: true,
 			position: 100,
 		};
-		getPosition = vi.fn<[], number>(() => 100);
-		setPosition = vi.fn<[number], void>();
-		setLocalRate = vi.fn<[number], void>();
-		onError = vi.fn<[unknown], void>();
+		getPosition = vi.fn<() => number>(() => 100);
+		setPosition = vi.fn<(position: number) => void>();
+		setLocalRate = vi.fn<(rate: number) => void>();
+		onError = vi.fn<(error: unknown) => void>();
 		sync = createPlaybackSync({
 			getState: () => ({ ...state }),
 			getPosition,
@@ -50,36 +50,34 @@ describe("playback sync boundary", () => {
 		setLocalRate.mockClear();
 	}
 
-	it.each([
-		Number.NaN,
-		Number.POSITIVE_INFINITY,
-		Number.NEGATIVE_INFINITY,
-	])("does not read, seek or bend for a non-finite room position (%s)", async bad => {
-		await prime();
-		state.position = bad;
-		getPosition.mockReturnValue(bad);
+	it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+		"does not read, seek or bend for a non-finite room position (%s)",
+		async bad => {
+			await prime();
+			state.position = bad;
+			getPosition.mockReturnValue(bad);
 
-		await sync.tick();
+			await sync.tick();
 
-		expect(getPosition).not.toHaveBeenCalled();
-		expect(setPosition).not.toHaveBeenCalled();
-		expect(setLocalRate).not.toHaveBeenCalled();
-	});
+			expect(getPosition).not.toHaveBeenCalled();
+			expect(setPosition).not.toHaveBeenCalled();
+			expect(setLocalRate).not.toHaveBeenCalled();
+		},
+	);
 
-	it.each([
-		Number.NaN,
-		Number.POSITIVE_INFINITY,
-		Number.NEGATIVE_INFINITY,
-	])("does not act on a non-finite player position (%s)", async bad => {
-		await prime();
-		state.position = 100;
-		getPosition.mockReturnValue(bad);
+	it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+		"does not act on a non-finite player position (%s)",
+		async bad => {
+			await prime();
+			state.position = 100;
+			getPosition.mockReturnValue(bad);
 
-		await sync.tick();
+			await sync.tick();
 
-		expect(setPosition).not.toHaveBeenCalled();
-		expect(setLocalRate).not.toHaveBeenCalled();
-	});
+			expect(setPosition).not.toHaveBeenCalled();
+			expect(setLocalRate).not.toHaveBeenCalled();
+		},
+	);
 
 	it("only writes finite rates while bending a real drift", async () => {
 		await prime();

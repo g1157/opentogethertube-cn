@@ -53,39 +53,40 @@ describe("security headers and CSP reporting", () => {
 		{ path: "/watch/assets/app.js", enforced: undefined },
 		// Express already restricts its generated 404 document; leave that existing behavior intact.
 		{ path: "/watch/api/not-found", enforced: "default-src 'none'" },
-	])("adds minimal headers to $path and preserves existing error-page policy", async ({
-		path,
-		enforced,
-	}) => {
-		const response = await request(app).get(path);
-		expect(response.headers["x-powered-by"]).toBeUndefined();
-		expect(response.headers["x-content-type-options"]).toBe("nosniff");
-		expect(response.headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
-		expect(response.headers["permissions-policy"]).toBe(
-			"camera=(), microphone=(self), geolocation=()",
-		);
-		expect(response.headers["x-frame-options"]).toBe("SAMEORIGIN");
-		expect(response.headers["content-security-policy"]).toBe(enforced);
-		expect(response.headers["content-security-policy-report-only"]).toContain(
-			"report-uri /watch/api/csp-report",
-		);
-		expect(response.headers["content-security-policy-report-only"]).not.toContain("script-src");
-		expect(response.headers["strict-transport-security"]).toBeUndefined();
-	});
+	])(
+		"adds minimal headers to $path and preserves existing error-page policy",
+		async ({ path, enforced }) => {
+			const response = await request(app).get(path);
+			expect(response.headers["x-powered-by"]).toBeUndefined();
+			expect(response.headers["x-content-type-options"]).toBe("nosniff");
+			expect(response.headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+			expect(response.headers["permissions-policy"]).toBe(
+				"camera=(), microphone=(self), geolocation=()",
+			);
+			expect(response.headers["x-frame-options"]).toBe("SAMEORIGIN");
+			expect(response.headers["content-security-policy"]).toBe(enforced);
+			expect(response.headers["content-security-policy-report-only"]).toContain(
+				"report-uri /watch/api/csp-report",
+			);
+			expect(response.headers["content-security-policy-report-only"]).not.toContain(
+				"script-src",
+			);
+			expect(response.headers["strict-transport-security"]).toBeUndefined();
+		},
+	);
 
 	it.each([
 		{ trust: 0, protocol: "https", hsts: undefined },
 		{ trust: 1, protocol: "http", hsts: undefined },
 		{ trust: 1, protocol: "https", hsts: "max-age=31536000; includeSubDomains" },
-	])("uses Express HTTPS detection with trust=$trust and XFP=$protocol", async ({
-		trust,
-		protocol,
-		hsts,
-	}) => {
-		app.set("trust proxy", trust);
-		const response = await request(app).get("/watch/").set("X-Forwarded-Proto", protocol);
-		expect(response.headers["strict-transport-security"]).toBe(hsts);
-	});
+	])(
+		"uses Express HTTPS detection with trust=$trust and XFP=$protocol",
+		async ({ trust, protocol, hsts }) => {
+			app.set("trust proxy", trust);
+			const response = await request(app).get("/watch/").set("X-Forwarded-Proto", protocol);
+			expect(response.headers["strict-transport-security"]).toBe(hsts);
+		},
+	);
 
 	it("accepts a browser report and logs only a bounded directive and origins", async () => {
 		await sendReport().expect(204);

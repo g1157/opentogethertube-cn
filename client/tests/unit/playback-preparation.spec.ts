@@ -1,20 +1,22 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import {
 	createPlaybackPreparation,
 	type PlaybackPreparationState,
 } from "@/util/playback-preparation";
 
+type PreparationOptions = Parameters<typeof createPlaybackPreparation>[0];
+
 describe("first viewer playback preparation", () => {
-	let input: ReturnType<Parameters<typeof createPlaybackPreparation>[0]["getState"]>;
+	let input: ReturnType<PreparationOptions["getState"]>;
 	let position: number;
 	let status: PlaybackPreparationState;
 	let preparation: ReturnType<typeof createPlaybackPreparation>;
-	let getPosition: ReturnType<typeof vi.fn<[], number | Promise<number>>>;
-	let setPosition: ReturnType<typeof vi.fn<[number], void>>;
-	let pause: ReturnType<typeof vi.fn<[], void | Promise<void>>>;
-	let sendReady: ReturnType<typeof vi.fn>;
-	let sendFailed: ReturnType<typeof vi.fn>;
-	let onError: ReturnType<typeof vi.fn>;
+	let getPosition: Mock<() => number | Promise<number>>;
+	let setPosition: Mock<(position: number) => void>;
+	let pause: Mock<() => void | Promise<void>>;
+	let sendReady: Mock<PreparationOptions["sendReady"]>;
+	let sendFailed: Mock<NonNullable<PreparationOptions["sendFailed"]>>;
+	let onError: Mock<NonNullable<PreparationOptions["onError"]>>;
 	/** Injected clock; the paused-wait fallback is decided on it, not on wall time. */
 	let clock: number;
 
@@ -39,16 +41,16 @@ describe("first viewer playback preparation", () => {
 		};
 		position = 0;
 		status = { phase: "idle", active: false, priming: false, failed: false };
-		getPosition = vi.fn<[], number | Promise<number>>(() => position);
-		setPosition = vi.fn<[number], void>(target => {
+		getPosition = vi.fn<() => number | Promise<number>>(() => position);
+		setPosition = vi.fn<(position: number) => void>(target => {
 			position = target;
 		});
-		pause = vi.fn<[], void | Promise<void>>(() => {
+		pause = vi.fn<() => void | Promise<void>>(() => {
 			input.playing = false;
 		});
-		sendReady = vi.fn();
-		sendFailed = vi.fn();
-		onError = vi.fn();
+		sendReady = vi.fn<PreparationOptions["sendReady"]>();
+		sendFailed = vi.fn<NonNullable<PreparationOptions["sendFailed"]>>();
+		onError = vi.fn<NonNullable<PreparationOptions["onError"]>>();
 		clock = 0;
 		preparation = createPlaybackPreparation({
 			getState: () => input,
@@ -326,21 +328,19 @@ describe("first viewer playback preparation", () => {
 		expect(sendReady).toHaveBeenCalledOnce();
 	});
 
-	it.each([
-		"blocked",
-		"error",
-		"seeking",
-		"recovering",
-	] as const)("never starts the room while %s", async condition => {
-		await preparation.tick();
-		frame();
-		input[condition] = true;
-		await preparation.tick();
-		expect(sendReady).not.toHaveBeenCalled();
-		input[condition] = false;
-		await preparation.tick();
-		expect(sendReady).toHaveBeenCalledTimes(1);
-	});
+	it.each(["blocked", "error", "seeking", "recovering"] as const)(
+		"never starts the room while %s",
+		async condition => {
+			await preparation.tick();
+			frame();
+			input[condition] = true;
+			await preparation.tick();
+			expect(sendReady).not.toHaveBeenCalled();
+			input[condition] = false;
+			await preparation.tick();
+			expect(sendReady).toHaveBeenCalledTimes(1);
+		},
+	);
 
 	it("rewinds an overdue first frame and reports ready once the saved position has data", async () => {
 		await preparation.tick();
@@ -400,24 +400,20 @@ describe("first viewer playback preparation", () => {
 		}
 	}
 
-	it.each([
-		"source",
-		"player",
-		"token",
-		"pause",
-		"disconnect",
-		"leave",
-	])("discards a late position read after %s", async change => {
-		frame();
-		let resolve!: (value: number) => void;
-		getPosition.mockReturnValueOnce(new Promise<number>(done => (resolve = done)));
-		const pending = preparation.tick();
-		invalidateContext(change);
-		resolve(125.05);
-		await pending;
-		expect(sendReady).not.toHaveBeenCalled();
-		expect(pause).not.toHaveBeenCalled();
-	});
+	it.each(["source", "player", "token", "pause", "disconnect", "leave"])(
+		"discards a late position read after %s",
+		async change => {
+			frame();
+			let resolve!: (value: number) => void;
+			getPosition.mockReturnValueOnce(new Promise<number>(done => (resolve = done)));
+			const pending = preparation.tick();
+			invalidateContext(change);
+			resolve(125.05);
+			await pending;
+			expect(sendReady).not.toHaveBeenCalled();
+			expect(pause).not.toHaveBeenCalled();
+		},
+	);
 
 	it("cannot revive a token cancelled by an explicit local playback request", async () => {
 		frame();

@@ -72,17 +72,17 @@ const titleKey = computed(() =>
 	props.preparationFailed
 		? "resume-retry"
 		: props.waitingForViewer && props.state.currentTime !== null
-		? "waiting-viewer"
-		: props.state.phase ?? "preparing",
+			? "waiting-viewer"
+			: (props.state.phase ?? "preparing"),
 );
 const hintKey = computed(() =>
 	props.waitingForViewer
 		? "wait-together"
 		: props.resuming
-		? "resume-saved"
-		: props.roomPlaying
-		? "join-playing"
-		: "join-paused",
+			? "resume-saved"
+			: props.roomPlaying
+				? "join-playing"
+				: "join-paused",
 );
 const bufferedSeconds = computed(() => {
 	const ahead = props.state.bufferAhead;

@@ -1,11 +1,11 @@
-import WebSocket from "ws";
+import { WebSocketServer } from "ws";
 import { getLogger } from "./logger.js";
 import { conf } from "./ott-config.js";
 import type { IncomingMessage, Server } from "node:http";
 import type { Socket } from "node:net";
 
 const log = getLogger("websockets");
-export const wss = new WebSocket.Server({ noServer: true, maxPayload: 256 * 1024 });
+export const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 const MAX_WS_CONNECTIONS_PER_IP = 32;
 const activeConnectionsByIp = new Map<string, number>();
 

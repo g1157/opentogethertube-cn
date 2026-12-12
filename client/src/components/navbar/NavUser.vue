@@ -62,7 +62,6 @@ watch(
 .nav-user {
 	max-width: 160px;
 }
-/* biome-ignore lint/correctness/noUnknownPseudoClass: Vue scoped styles support :deep. */
 .nav-user :deep(.v-btn__content) {
 	display: block;
 	overflow: hidden;

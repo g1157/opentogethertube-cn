@@ -51,38 +51,43 @@ describe("direct media stream metadata", () => {
 		["webm", "video/webm", "waiting-frame"],
 		["mp4", undefined, "waiting-frame"],
 		["webm", "", "waiting-frame"],
-	] as const)("honors probed %s / %s metadata without inferring audio from missing dimensions", async (extension, mime, phase) => {
-		page = mountComponent(OmniPlayer, {
-			props: {
-				source: {
-					service: "direct",
-					id: `https://media.test/example.${extension}`,
-					mime,
-					length: 600,
+	] as const)(
+		"honors probed %s / %s metadata without inferring audio from missing dimensions",
+		async (extension, mime, phase) => {
+			page = mountComponent(OmniPlayer, {
+				props: {
+					source: {
+						service: "direct",
+						id: `https://media.test/example.${extension}`,
+						mime,
+						length: 600,
+					},
 				},
-			},
-		});
-		await flushPromises();
-		const player = page.wrapper.getComponent(DirectPlayer);
-		const element = page.wrapper.get("video");
-		expect(player.props("videoMime") ?? "").toBe(mime ?? "");
-		readyState = 1;
-		await element.trigger("loadedmetadata");
-		const metadataOnly = page.wrapper
-			.emitted("loading-state")
-			?.at(-1)?.[0] as MediaLoadingState;
-		expect(metadataOnly.phase).not.toBeNull();
-		readyState = 3;
-		await element.trigger("canplay");
-		(element.element as HTMLVideoElement).currentTime = 125;
-		await element.trigger("seeking");
-		await element.trigger("seeked");
-		await (element.element as HTMLVideoElement).play();
-		await element.trigger("playing");
-		await flushPromises();
-		const playable = page.wrapper.emitted("loading-state")?.at(-1)?.[0] as MediaLoadingState;
-		expect(playable).toMatchObject({ phase, currentTime: 125 });
-		expect(page.wrapper.emitted("playing")).toHaveLength(1);
-		expect(page.connection.sent).toEqual([]);
-	});
+			});
+			await flushPromises();
+			const player = page.wrapper.getComponent(DirectPlayer);
+			const element = page.wrapper.get("video");
+			expect(player.props("videoMime") ?? "").toBe(mime ?? "");
+			readyState = 1;
+			await element.trigger("loadedmetadata");
+			const metadataOnly = page.wrapper
+				.emitted("loading-state")
+				?.at(-1)?.[0] as MediaLoadingState;
+			expect(metadataOnly.phase).not.toBeNull();
+			readyState = 3;
+			await element.trigger("canplay");
+			(element.element as HTMLVideoElement).currentTime = 125;
+			await element.trigger("seeking");
+			await element.trigger("seeked");
+			await (element.element as HTMLVideoElement).play();
+			await element.trigger("playing");
+			await flushPromises();
+			const playable = page.wrapper
+				.emitted("loading-state")
+				?.at(-1)?.[0] as MediaLoadingState;
+			expect(playable).toMatchObject({ phase, currentTime: 125 });
+			expect(page.wrapper.emitted("playing")).toHaveLength(1);
+			expect(page.connection.sent).toEqual([]);
+		},
+	);
 });

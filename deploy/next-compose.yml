@@ -1,149 +1,149 @@
 name: ${OTT_PROJECT_NAME:-ott-next}
 
 x-logging: &logging
-  driver: json-file
-  options:
-    max-size: "10m"
-    max-file: "3"
+    driver: json-file
+    options:
+        max-size: "10m"
+        max-file: "3"
 
 x-ott-env: &ott-env
-  NODE_ENV: production
-  OTT_INSTANCE_ID: ${OTT_INSTANCE_ID:-ott-next}
-  DOCKER: "1"
-  PORT: "8080"
-  OTT_HOSTNAME: ${OTT_PUBLIC_HOSTNAME:-localhost:8080}
-  FORCE_INSECURE_COOKIES: ${FORCE_INSECURE_COOKIES:-false}
-  AUTH_COOKIE_NAME: ${OTT_AUTH_COOKIE_NAME:-ott_next_token}
-  SESSION_COOKIE_NAME: ${OTT_SESSION_COOKIE_NAME:-ott_next_sid}
-  SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
-  OPENTOGETHERTUBE_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY is required}
-  TRUST_PROXY: ${TRUST_PROXY:-0}
-  DB_MODE: postgres
-  POSTGRES_HOST: postgres
-  POSTGRES_PORT: "5432"
-  POSTGRES_DB: ott
-  POSTGRES_USER: ott
-  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-  DATABASE_URL: postgres://ott:${POSTGRES_PASSWORD}@postgres:5432/ott
-  REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
-  NODE_OPTIONS: --max-old-space-size=384
-  FFPROBE_STRATEGY: ${FFPROBE_STRATEGY:-run}
+    NODE_ENV: production
+    OTT_INSTANCE_ID: ${OTT_INSTANCE_ID:-ott-next}
+    DOCKER: "1"
+    PORT: "8080"
+    OTT_HOSTNAME: ${OTT_PUBLIC_HOSTNAME:-localhost:8080}
+    FORCE_INSECURE_COOKIES: ${FORCE_INSECURE_COOKIES:-false}
+    AUTH_COOKIE_NAME: ${OTT_AUTH_COOKIE_NAME:-ott_next_token}
+    SESSION_COOKIE_NAME: ${OTT_SESSION_COOKIE_NAME:-ott_next_sid}
+    SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
+    OPENTOGETHERTUBE_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY is required}
+    TRUST_PROXY: ${TRUST_PROXY:-0}
+    DB_MODE: postgres
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    POSTGRES_DB: ott
+    POSTGRES_USER: ott
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    DATABASE_URL: postgres://ott:${POSTGRES_PASSWORD}@postgres:5432/ott
+    REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
+    NODE_OPTIONS: --max-old-space-size=384
+    FFPROBE_STRATEGY: ${FFPROBE_STRATEGY:-run}
 
 services:
-  # 每次启动应用前自动执行数据库迁移（幂等）；失败时应用不会启动。
-  migrate:
-    image: ${OTT_IMAGE:-ghcr.io/g1157/opentogethertube-cn:latest}
-    restart: "no"
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    mem_limit: 512m
-    cpus: 1
-    pids_limit: 64
-    command:
-      - node
-      - /app/node_modules/sequelize-cli/lib/sequelize
-      - db:migrate
-      - --config
-      - config/config.mjs
-    environment: *ott-env
-    depends_on:
-      postgres:
-        condition: service_healthy
-    logging: *logging
+    # 每次启动应用前自动执行数据库迁移（幂等）；失败时应用不会启动。
+    migrate:
+        image: ${OTT_IMAGE:-ghcr.io/g1157/opentogethertube-cn:latest}
+        restart: "no"
+        security_opt:
+            - no-new-privileges:true
+        cap_drop:
+            - ALL
+        read_only: true
+        tmpfs:
+            - /tmp:rw,noexec,nosuid,size=64m
+        mem_limit: 512m
+        cpus: 1
+        pids_limit: 64
+        command:
+            - node
+            - /app/node_modules/sequelize-cli/lib/sequelize
+            - db:migrate
+            - --config
+            - config/config.mjs
+        environment: *ott-env
+        depends_on:
+            postgres:
+                condition: service_healthy
+        logging: *logging
 
-  ott:
-    image: ${OTT_IMAGE:-ghcr.io/g1157/opentogethertube-cn:latest}
-    restart: unless-stopped
-    ports:
-      # Loopback only: an HTTPS entry (Caddy/cloudflared) sources from the same host,
-      # and an exposed plaintext port would bypass it entirely.
-      - "127.0.0.1:${OTT_PUBLIC_PORT:-8080}:8080"
-    environment: *ott-env
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    mem_limit: 512m
-    cpus: 1.0
-    pids_limit: 128
-    read_only: true
-    tmpfs:
-      - /tmp:rw,nosuid,noexec,size=64m
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    stop_grace_period: 30s
-    healthcheck:
-      # A hung Redis wait or a wedged event loop still looks like "the process is up" to the
-      # orchestrator; asking the app for /api/status is what tells the two apart.
-      test:
-        - CMD-SHELL
-        - >-
-          node -e "fetch('http://127.0.0.1:8080/api/status').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 60s
-    logging: *logging
+    ott:
+        image: ${OTT_IMAGE:-ghcr.io/g1157/opentogethertube-cn:latest}
+        restart: unless-stopped
+        ports:
+            # Loopback only: an HTTPS entry (Caddy/cloudflared) sources from the same host,
+            # and an exposed plaintext port would bypass it entirely.
+            - "127.0.0.1:${OTT_PUBLIC_PORT:-8080}:8080"
+        environment: *ott-env
+        depends_on:
+            migrate:
+                condition: service_completed_successfully
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        mem_limit: 512m
+        cpus: 1.0
+        pids_limit: 128
+        read_only: true
+        tmpfs:
+            - /tmp:rw,nosuid,noexec,size=64m
+        cap_drop: [ALL]
+        security_opt: ["no-new-privileges:true"]
+        stop_grace_period: 30s
+        healthcheck:
+            # A hung Redis wait or a wedged event loop still looks like "the process is up" to the
+            # orchestrator; asking the app for /api/status is what tells the two apart.
+            test:
+                - CMD-SHELL
+                - >-
+                    node -e "fetch('http://127.0.0.1:8080/api/status').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 60s
+        logging: *logging
 
-  postgres:
-    image: postgres:15-bookworm
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ott
-      POSTGRES_USER: ott
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-    command: [postgres, -c, shared_buffers=64MB, -c, max_connections=50]
-    volumes:
-      - pg-data:/var/lib/postgresql/data
-    healthcheck:
-      test: [CMD-SHELL, "pg_isready -U ott -d ott"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-    mem_limit: 384m
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    logging: *logging
+    postgres:
+        image: postgres:15-bookworm
+        restart: unless-stopped
+        environment:
+            POSTGRES_DB: ott
+            POSTGRES_USER: ott
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+        command: [postgres, -c, shared_buffers=64MB, -c, max_connections=50]
+        volumes:
+            - pg-data:/var/lib/postgresql/data
+        healthcheck:
+            test: [CMD-SHELL, "pg_isready -U ott -d ott"]
+            interval: 5s
+            timeout: 3s
+            retries: 12
+        mem_limit: 384m
+        cap_drop: [ALL]
+        security_opt: ["no-new-privileges:true"]
+        logging: *logging
 
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    command:
-      [
-        redis-server,
-        --appendonly,
-        "yes",
-        --appendfsync,
-        everysec,
-        --maxmemory,
-        128mb,
-        --maxmemory-policy,
-        noeviction,
-        --requirepass,
-        "${REDIS_PASSWORD:?REDIS_PASSWORD is required}",
-      ]
-    volumes:
-      - redis-data:/data
-    healthcheck:
-      test: [CMD-SHELL, "redis-cli -a \"$REDIS_PASSWORD\" ping | grep PONG"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-    environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
-    mem_limit: 192m
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    logging: *logging
+    redis:
+        image: redis:7-alpine
+        restart: unless-stopped
+        command:
+            [
+                redis-server,
+                --appendonly,
+                "yes",
+                --appendfsync,
+                everysec,
+                --maxmemory,
+                128mb,
+                --maxmemory-policy,
+                noeviction,
+                --requirepass,
+                "${REDIS_PASSWORD:?REDIS_PASSWORD is required}",
+            ]
+        volumes:
+            - redis-data:/data
+        healthcheck:
+            test: [CMD-SHELL, 'redis-cli -a "$REDIS_PASSWORD" ping | grep PONG']
+            interval: 5s
+            timeout: 3s
+            retries: 12
+        environment:
+            REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+        mem_limit: 192m
+        cap_drop: [ALL]
+        security_opt: ["no-new-privileges:true"]
+        logging: *logging
 
 volumes:
-  pg-data:
-  redis-data:
+    pg-data:
+    redis-data:

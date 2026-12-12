@@ -224,16 +224,15 @@ describe("room buffering gate", () => {
 		expect(room.bufferingGateHeld).toBe(false);
 	});
 
-	it.each([
-		PlayerStatus.ready,
-		PlayerStatus.error,
-		PlayerStatus.none,
-	])("does not treat %s as buffering", async status => {
-		await start();
-		await report("alice", PlayerStatus.ready);
-		await report("bob", status);
-		expect(room.isPlaying).toBe(true);
-	});
+	it.each([PlayerStatus.ready, PlayerStatus.error, PlayerStatus.none])(
+		"does not treat %s as buffering",
+		async status => {
+			await start();
+			await report("alice", PlayerStatus.ready);
+			await report("bob", status);
+			expect(room.isPlaying).toBe(true);
+		},
+	);
 
 	it("does not make a newcomer with no report block existing playback", async () => {
 		await start(1);
@@ -363,27 +362,27 @@ describe("room buffering gate", () => {
 		expect(room.isPlaying).toBe(true);
 	});
 
-	it.each([
-		PlayerStatus.ready,
-		PlayerStatus.buffering,
-	])("does not interfere with temporary 2x (initial status=%s)", async status => {
-		await start();
-		await report("bob", status);
-		await room.setTemporaryPlaybackSpeed(
-			{
-				type: RoomRequestType.TemporaryPlaybackSpeedRequest,
-				action: "start",
-				gestureId: "gate-test",
-				video,
-			},
-			context("alice"),
-		);
-		advance(2100);
-		await report("bob");
-		expect(room.isPlaying).toBe(true);
-		expect(room.playbackSpeed).toBe(2);
-		expect(room.bufferingGateHeld).toBe(false);
-	});
+	it.each([PlayerStatus.ready, PlayerStatus.buffering])(
+		"does not interfere with temporary 2x (initial status=%s)",
+		async status => {
+			await start();
+			await report("bob", status);
+			await room.setTemporaryPlaybackSpeed(
+				{
+					type: RoomRequestType.TemporaryPlaybackSpeedRequest,
+					action: "start",
+					gestureId: "gate-test",
+					video,
+				},
+				context("alice"),
+			);
+			advance(2100);
+			await report("bob");
+			expect(room.isPlaying).toBe(true);
+			expect(room.playbackSpeed).toBe(2);
+			expect(room.bufferingGateHeld).toBe(false);
+		},
+	);
 
 	it("does not resume over a playback preparation handshake", async () => {
 		await start();

@@ -75,19 +75,18 @@ describe("client-supplied media metadata", () => {
 		expect(video).toMatchObject({ service: "direct", mime: "video/x-unknown" });
 	});
 
-	it.each([
-		"youtube",
-		"vimeo",
-		"bilibili",
-	] as const)("refuses metadata on the %s service", service => {
-		expect(() =>
-			videoFromClientMetadata({
-				...add(),
-				service,
-				id: "canonical-id",
-			}),
-		).toThrow(BadApiArgumentException);
-	});
+	it.each(["youtube", "vimeo", "bilibili"] as const)(
+		"refuses metadata on the %s service",
+		service => {
+			expect(() =>
+				videoFromClientMetadata({
+					...add(),
+					service,
+					id: "canonical-id",
+				}),
+			).toThrow(BadApiArgumentException);
+		},
+	);
 
 	it.each([
 		"file:///C:/private/movie.mp4",

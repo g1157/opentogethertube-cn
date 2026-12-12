@@ -73,25 +73,25 @@ describe("player touch and mouse gestures", () => {
 		expect(options.onSeek).not.toHaveBeenCalled();
 	});
 
-	it.each([
-		true,
-		false,
-	])("double-taps change playback once, including while playing=%s", playing => {
-		options.isPlaying = () => playing;
-		pointer("pointerdown");
-		pointer("pointerup");
-		pointer("lostpointercapture");
-		vi.advanceTimersByTime(150);
-		pointer("pointerdown", 220);
-		pointer("pointerup", 220);
-		vi.advanceTimersByTime(500);
-		expect(options.onDoubleTap).toHaveBeenCalledOnce();
-		expect(options.onDoubleClick).not.toHaveBeenCalled();
-		// The first tap toggled immediately; the second press rolls the toggle back.
-		expect(options.onTap).toHaveBeenCalledTimes(2);
-		expect(options.onHoldStart).not.toHaveBeenCalled();
-		expect(options.onSeek).not.toHaveBeenCalled();
-	});
+	it.each([true, false])(
+		"double-taps change playback once, including while playing=%s",
+		playing => {
+			options.isPlaying = () => playing;
+			pointer("pointerdown");
+			pointer("pointerup");
+			pointer("lostpointercapture");
+			vi.advanceTimersByTime(150);
+			pointer("pointerdown", 220);
+			pointer("pointerup", 220);
+			vi.advanceTimersByTime(500);
+			expect(options.onDoubleTap).toHaveBeenCalledOnce();
+			expect(options.onDoubleClick).not.toHaveBeenCalled();
+			// The first tap toggled immediately; the second press rolls the toggle back.
+			expect(options.onTap).toHaveBeenCalledTimes(2);
+			expect(options.onHoldStart).not.toHaveBeenCalled();
+			expect(options.onSeek).not.toHaveBeenCalled();
+		},
+	);
 
 	it("keeps taps separated by time, distance or input type as single taps", () => {
 		pointer("pointerdown");

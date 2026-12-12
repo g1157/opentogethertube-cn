@@ -141,7 +141,7 @@ if (args.includes("--image")) {
 }
 
 // Keep the known remotely reachable issue fixed even if a future lockfile regresses.
-const minimums = { ws: "7.5.11", sequelize: "6.37.8" };
+const minimums = { ws: "8.23.0", sequelize: "6.37.8" };
 for (const [name, minimum] of Object.entries(minimums)) {
 	const actual = versions[name].split(".").map(Number);
 	const floor = minimum.split(".").map(Number);

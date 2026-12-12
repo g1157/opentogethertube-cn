@@ -77,20 +77,20 @@ describe("preparing playback after a room was empty", () => {
 		await leave("previous");
 	}
 
-	it.each([
-		false,
-		true,
-	])("freezes the last watched position when the final viewer leaves (temporary=%s)", async isTemporary => {
-		room.isTemporary = isTemporary;
-		await watchThenLeave();
-		expect(room.realPlaybackPosition).toBe(125);
-		expect(room.isPlaying).toBe(false);
-		expect(room.resumeOnNextJoin).toBe(true);
-		advanceTime(120);
-		await room.update();
-		expect(room.realPlaybackPosition).toBe(125);
-		expect(room.currentSource).toEqual(video);
-	});
+	it.each([false, true])(
+		"freezes the last watched position when the final viewer leaves (temporary=%s)",
+		async isTemporary => {
+			room.isTemporary = isTemporary;
+			await watchThenLeave();
+			expect(room.realPlaybackPosition).toBe(125);
+			expect(room.isPlaying).toBe(false);
+			expect(room.resumeOnNextJoin).toBe(true);
+			advanceTime(120);
+			await room.update();
+			expect(room.realPlaybackPosition).toBe(125);
+			expect(room.currentSource).toEqual(video);
+		},
+	);
 
 	it("waits for actual local playback at the saved position before starting the room clock", async () => {
 		await watchThenLeave();
@@ -391,19 +391,18 @@ describe("preparing playback after a room was empty", () => {
 		expect(room.realPlaybackPosition).toBe(125);
 	});
 
-	it.each([
-		PlayerStatus.none,
-		PlayerStatus.buffering,
-		PlayerStatus.error,
-	])("does not advance the clock while the preparing viewer reports %s", async status => {
-		await watchThenLeave();
-		await join("first");
-		const preparation = room.playbackPreparation!;
-		await report("first", { id: preparation.id, position: 125 }, status);
-		advanceTime(12);
-		expect(room.isPlaying).toBe(false);
-		expect(room.realPlaybackPosition).toBe(125);
-	});
+	it.each([PlayerStatus.none, PlayerStatus.buffering, PlayerStatus.error])(
+		"does not advance the clock while the preparing viewer reports %s",
+		async status => {
+			await watchThenLeave();
+			await join("first");
+			const preparation = room.playbackPreparation!;
+			await report("first", { id: preparation.id, position: 125 }, status);
+			advanceTime(12);
+			expect(room.isPlaying).toBe(false);
+			expect(room.realPlaybackPosition).toBe(125);
+		},
+	);
 
 	it("waits for a buffer runway, not just the first frame", async () => {
 		await watchThenLeave();
@@ -476,40 +475,40 @@ describe("preparing playback after a room was empty", () => {
 		expect(restored.playbackPreparation?.id).not.toBe(previous.id);
 	});
 
-	it.each([
-		false,
-		true,
-	])("reclaims an empty temporary room without renewing its snapshot (left during preparation=%s)", async leftDuringPreparation => {
-		await watchThenLeave();
-		// eslint-disable-next-line vitest/no-conditional-in-test -- Exercise both ways the final viewer can leave.
-		if (leftDuringPreparation) {
-			await join("preparing");
-			await leave("preparing");
-		}
-		roommanager.rooms.push(room);
-		expect(await redisClient.exists(`room:${room.name}`)).toBe(1);
-		expect(room.playbackPreparation).toBeNull();
-		expect(room.resumeOnNextJoin).toBe(true);
-		const expiry = vi.spyOn(redisClient, "expire");
-		const checkpoint = vi.spyOn(redisClient, "set");
-		const lastActive = room._keepAlivePing.valueOf();
-		const idleLimit = conf.get("room.unload_after");
-		for (let elapsed = 0; elapsed < idleLimit; elapsed += 1) {
-			advanceTime(1);
+	it.each([false, true])(
+		"reclaims an empty temporary room without renewing its snapshot (left during preparation=%s)",
+		async leftDuringPreparation => {
+			await watchThenLeave();
+			// eslint-disable-next-line vitest/no-conditional-in-test -- Exercise both ways the final viewer can leave.
+			if (leftDuringPreparation) {
+				await join("preparing");
+				await leave("preparing");
+			}
+			roommanager.rooms.push(room);
+			expect(await redisClient.exists(`room:${room.name}`)).toBe(1);
+			expect(room.playbackPreparation).toBeNull();
+			expect(room.resumeOnNextJoin).toBe(true);
+			const expiry = vi.spyOn(redisClient, "expire");
+			const checkpoint = vi.spyOn(redisClient, "set");
+			const lastActive = room._keepAlivePing.valueOf();
+			const idleLimit = conf.get("room.unload_after");
+			for (let elapsed = 0; elapsed < idleLimit; elapsed += 1) {
+				advanceTime(1);
+				await updateRooms();
+			}
+			expect(roommanager.rooms).toContain(room);
+			expect(room._dirty.size).toBe(0);
+			expect(room._keepAlivePing.valueOf()).toBe(lastActive);
+			expect(expiry).not.toHaveBeenCalled();
+			expect(checkpoint).not.toHaveBeenCalled();
+			advanceTime(2);
 			await updateRooms();
-		}
-		expect(roommanager.rooms).toContain(room);
-		expect(room._dirty.size).toBe(0);
-		expect(room._keepAlivePing.valueOf()).toBe(lastActive);
-		expect(expiry).not.toHaveBeenCalled();
-		expect(checkpoint).not.toHaveBeenCalled();
-		advanceTime(2);
-		await updateRooms();
-		expect(roommanager.rooms).not.toContain(room);
-		expect(await redisClient.exists(`room:${room.name}`)).toBe(0);
-		expect(await redisClient.exists(`room-sync:${room.name}`)).toBe(0);
-		expect(storage.updateRoom).not.toHaveBeenCalled();
-	});
+			expect(roommanager.rooms).not.toContain(room);
+			expect(await redisClient.exists(`room:${room.name}`)).toBe(0);
+			expect(await redisClient.exists(`room-sync:${room.name}`)).toBe(0);
+			expect(storage.updateRoom).not.toHaveBeenCalled();
+		},
+	);
 
 	it("keeps an occupied preparing room alive, then allows normal eviction after that viewer leaves", async () => {
 		await watchThenLeave();

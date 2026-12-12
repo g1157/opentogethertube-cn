@@ -100,85 +100,85 @@ describe("room access checkpoints", () => {
 		expectPrivateStateNotBroadcast(room);
 	});
 
-	it.each([
-		true,
-		false,
-	])("does not restore a demoted administrator with isTemporary=%s", async isTemporary => {
-		const room = create(isTemporary);
-		const viewer = addViewer(room);
-		room.userRoles.get(Role.Administrator)!.add(viewerId);
-		await seed(room);
-		await room.promoteUser(
-			{
-				type: RoomRequestType.PromoteRequest,
-				targetClientId: viewer.id,
-				role: Role.RegisteredUser,
-			},
-			context,
-		);
-		expect(room.getRole(viewer)).toBe(Role.RegisteredUser);
-		await checkpoint(room);
-		const restored = await restore(room);
-		expect(restored.getRoleFromSession({ isLoggedIn: true, user_id: viewerId })).toBe(
-			Role.RegisteredUser,
-		);
-		expectPrivateStateNotBroadcast(room);
-	});
+	it.each([true, false])(
+		"does not restore a demoted administrator with isTemporary=%s",
+		async isTemporary => {
+			const room = create(isTemporary);
+			const viewer = addViewer(room);
+			room.userRoles.get(Role.Administrator)!.add(viewerId);
+			await seed(room);
+			await room.promoteUser(
+				{
+					type: RoomRequestType.PromoteRequest,
+					targetClientId: viewer.id,
+					role: Role.RegisteredUser,
+				},
+				context,
+			);
+			expect(room.getRole(viewer)).toBe(Role.RegisteredUser);
+			await checkpoint(room);
+			const restored = await restore(room);
+			expect(restored.getRoleFromSession({ isLoggedIn: true, user_id: viewerId })).toBe(
+				Role.RegisteredUser,
+			);
+			expectPrivateStateNotBroadcast(room);
+		},
+	);
 
-	it.each([
-		true,
-		false,
-	])("restores a newly claimed owner with isTemporary=%s", async isTemporary => {
-		const room = create(isTemporary);
-		await seed(room);
-		const owner: Pick<User, "id" | "username" | "hash" | "salt"> = {
-			id: 21,
-			username: "owner",
-			hash: Buffer.from("private-hash"),
-			salt: Buffer.from("private-salt"),
-		};
-		room.owner = owner as User;
-		await checkpoint(room);
-		expect((await snapshot(room)).owner).toEqual({ id: 21 });
-		const restored = await restore(room);
-		expect(restored.getRoleFromSession({ isLoggedIn: true, user_id: 21 })).toBe(Role.Owner);
-		expectPrivateStateNotBroadcast(room);
-	});
+	it.each([true, false])(
+		"restores a newly claimed owner with isTemporary=%s",
+		async isTemporary => {
+			const room = create(isTemporary);
+			await seed(room);
+			const owner: Pick<User, "id" | "username" | "hash" | "salt"> = {
+				id: 21,
+				username: "owner",
+				hash: Buffer.from("private-hash"),
+				salt: Buffer.from("private-salt"),
+			};
+			room.owner = owner as User;
+			await checkpoint(room);
+			expect((await snapshot(room)).owner).toEqual({ id: 21 });
+			const restored = await restore(room);
+			expect(restored.getRoleFromSession({ isLoggedIn: true, user_id: 21 })).toBe(Role.Owner);
+			expectPrivateStateNotBroadcast(room);
+		},
+	);
 
-	it.each([
-		true,
-		false,
-	])("replaces a previous owner even while hasOwner stays true with isTemporary=%s", async isTemporary => {
-		const room = create(isTemporary);
-		room.owner = { id: 20 } as User;
-		await seed(room);
-		room.owner = { id: 21 } as User;
-		expect(room.hasOwner).toBe(true);
-		await checkpoint(room);
-		const restored = await restore(room);
-		expect(restored.getRoleFromSession({ isLoggedIn: true, user_id: 20 })).toBe(
-			Role.RegisteredUser,
-		);
-		expect(restored.getRoleFromSession({ isLoggedIn: true, user_id: 21 })).toBe(Role.Owner);
-		expectPrivateStateNotBroadcast(room);
-	});
+	it.each([true, false])(
+		"replaces a previous owner even while hasOwner stays true with isTemporary=%s",
+		async isTemporary => {
+			const room = create(isTemporary);
+			room.owner = { id: 20 } as User;
+			await seed(room);
+			room.owner = { id: 21 } as User;
+			expect(room.hasOwner).toBe(true);
+			await checkpoint(room);
+			const restored = await restore(room);
+			expect(restored.getRoleFromSession({ isLoggedIn: true, user_id: 20 })).toBe(
+				Role.RegisteredUser,
+			);
+			expect(restored.getRoleFromSession({ isLoggedIn: true, user_id: 21 })).toBe(Role.Owner);
+			expectPrivateStateNotBroadcast(room);
+		},
+	);
 
-	it.each([
-		true,
-		false,
-	])("does not restore a removed owner with isTemporary=%s", async isTemporary => {
-		const room = create(isTemporary);
-		room.owner = { id: 20 } as User;
-		await seed(room);
-		room.owner = null;
-		await checkpoint(room);
-		expect((await snapshot(room)).owner).toBeNull();
-		const restored = await restore(room);
-		expect(restored.getRoleFromSession({ isLoggedIn: true, user_id: 20 })).toBe(
-			Role.RegisteredUser,
-		);
-		expectPrivateStateNotBroadcast(room);
-	});
+	it.each([true, false])(
+		"does not restore a removed owner with isTemporary=%s",
+		async isTemporary => {
+			const room = create(isTemporary);
+			room.owner = { id: 20 } as User;
+			await seed(room);
+			room.owner = null;
+			await checkpoint(room);
+			expect((await snapshot(room)).owner).toBeNull();
+			const restored = await restore(room);
+			expect(restored.getRoleFromSession({ isLoggedIn: true, user_id: 20 })).toBe(
+				Role.RegisteredUser,
+			);
+			expectPrivateStateNotBroadcast(room);
+		},
+	);
 
 	it("retains a role change for retry when permanent storage rejects its checkpoint", async () => {
 		const room = create(false);

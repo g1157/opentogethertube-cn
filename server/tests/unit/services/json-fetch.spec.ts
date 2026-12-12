@@ -62,13 +62,12 @@ describe("metadata fetch real HTTP resource boundaries", () => {
 		expect((await fetchPublicJson(origin + "/ok")).data).toEqual({ text: "utf8-\u4e2d" });
 	});
 
-	it.each([
-		"oversized",
-		"chunked",
-		"compressed",
-	])("bounds decoded bytes for %s responses", async path => {
-		await expect(fetchPublicJson(origin + "/" + path)).rejects.toThrow(TOO_LARGE);
-	});
+	it.each(["oversized", "chunked", "compressed"])(
+		"bounds decoded bytes for %s responses",
+		async path => {
+			await expect(fetchPublicJson(origin + "/" + path)).rejects.toThrow(TOO_LARGE);
+		},
+	);
 
 	it("does not follow an implicit redirect to a different URL", async () => {
 		await expect(fetchPublicJson(origin + "/redirect")).rejects.toThrow(REDIRECT_REJECTED);

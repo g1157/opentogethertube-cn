@@ -185,8 +185,8 @@ function setCaptionsEnabled(enabled: boolean): void {
 			captions.currentTrack.value >= 0
 				? captions.currentTrack.value
 				: extIdx >= 0
-				? extIdx
-				: 0;
+					? extIdx
+					: 0;
 		setCaptionsTrack(target);
 		return;
 	}
@@ -397,7 +397,7 @@ function attachSource() {
 					abrEwmaDefaultEstimate: rememberedBandwidth,
 					startLevel: -1,
 					testBandwidth: false,
-			  }
+				}
 			: {}),
 		...hlsLoaderOptions(referrerPolicy.value),
 	});
@@ -434,8 +434,8 @@ function attachSource() {
 			data.type === Hls.ErrorTypes.NETWORK_ERROR
 				? "network"
 				: data.type === Hls.ErrorTypes.MEDIA_ERROR
-				? "decode"
-				: "unknown";
+					? "decode"
+					: "unknown";
 		native.recovery.handleError({
 			type,
 			retryable: ![400, 401, 403, 404, 410].includes(data.response?.code ?? 0),
@@ -531,5 +531,8 @@ defineExpose({
 	retry: native.recovery.retry,
 	isSeeking: native.recovery.isSeeking,
 	isRecovering: native.recovery.isRecovering,
-} satisfies MediaPlayerWithCaptions & MediaPlayerWithQuality & MediaPlayerWithPlaybackRate & MediaPlayerWithAudioBoost);
+} satisfies MediaPlayerWithCaptions &
+	MediaPlayerWithQuality &
+	MediaPlayerWithPlaybackRate &
+	MediaPlayerWithAudioBoost);
 </script>

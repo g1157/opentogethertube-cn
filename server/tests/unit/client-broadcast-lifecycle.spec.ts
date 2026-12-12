@@ -17,7 +17,7 @@ function createSocket() {
 		bufferedAmount: 0,
 		close: vi.fn(),
 		terminate: vi.fn(),
-		send: vi.fn<[string, (error?: Error) => void], void>(),
+		send: vi.fn<(data: string, cb?: (error?: Error) => void) => void>(),
 		ping: vi.fn(),
 		pong: vi.fn(),
 	});

@@ -91,31 +91,26 @@ describe("client room request authorization boundary", () => {
 		expect(room.owner).toBe(owner);
 	});
 
-	it.each([
-		RoomRequestType.JoinRequest,
-		RoomRequestType.LeaveRequest,
-	])("rejects externally supplied membership request %s", async type => {
-		const process = vi.spyOn(room, "processUnauthorizedRequest");
-		await request({ type, info: { id: "forged-owner", user_id: owner.id } });
-		expect(client.kick).toHaveBeenCalledWith(OttWebsocketError.UNKNOWN);
-		expect(process).not.toHaveBeenCalled();
-		expect(room.realusers).toEqual([guest]);
-	});
+	it.each([RoomRequestType.JoinRequest, RoomRequestType.LeaveRequest])(
+		"rejects externally supplied membership request %s",
+		async type => {
+			const process = vi.spyOn(room, "processUnauthorizedRequest");
+			await request({ type, info: { id: "forged-owner", user_id: owner.id } });
+			expect(client.kick).toHaveBeenCalledWith(OttWebsocketError.UNKNOWN);
+			expect(process).not.toHaveBeenCalled();
+			expect(room.realusers).toEqual([guest]);
+		},
+	);
 
-	it.each([
-		null,
-		[],
-		"play",
-		{},
-		{ type: "2" },
-		{ type: -1 },
-		{ type: 999 },
-	])("rejects malformed or unknown room requests: %j", async value => {
-		const process = vi.spyOn(room, "processUnauthorizedRequest");
-		await request(value);
-		expect(client.kick).toHaveBeenCalledWith(OttWebsocketError.UNKNOWN);
-		expect(process).not.toHaveBeenCalled();
-	});
+	it.each([null, [], "play", {}, { type: "2" }, { type: -1 }, { type: 999 }])(
+		"rejects malformed or unknown room requests: %j",
+		async value => {
+			const process = vi.spyOn(room, "processUnauthorizedRequest");
+			await request(value);
+			expect(client.kick).toHaveBeenCalledWith(OttWebsocketError.UNKNOWN);
+			expect(process).not.toHaveBeenCalled();
+		},
+	);
 
 	it("continues to accept ordinary speed changes and the new temporary speed requests", async () => {
 		const video = { service: "direct" as const, id: "test-video.mp4", length: 120 };

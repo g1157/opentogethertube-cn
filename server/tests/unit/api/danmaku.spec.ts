@@ -7,7 +7,7 @@ import { buildRateLimiter } from "../../../rate-limit.js";
 const app = express();
 app.use("/api/danmaku", danmaku);
 
-const fetchMock = vi.fn<[input: string | URL | Request, init?: RequestInit], Promise<Response>>();
+const fetchMock = vi.fn<(input: string | URL | Request, init?: RequestInit) => Promise<Response>>();
 
 beforeAll(() => {
 	buildRateLimiter();

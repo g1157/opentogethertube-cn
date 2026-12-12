@@ -17,6 +17,7 @@ psql -h <IP address> -U opentogethertube -d postgres -f <backup file>
 The default password for the docker image is `postgres`.
 
 One liner:
+
 ```bash
 psql -h $(docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' opentogethertube_postgres) -U opentogethertube -d postgres -f <backup file>
 ```

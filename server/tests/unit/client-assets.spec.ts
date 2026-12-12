@@ -34,14 +34,14 @@ describe("client asset cache policy", () => {
 		await rm(directory, { recursive: true, force: true });
 	});
 
-	it.each([
-		"assets/player-Ab12_cD3.js",
-		"assets/styles-ABc123_4.css",
-	])("allows immutable caching for hashed asset %s even under a base URL", async file => {
-		const response = await request(app).get(`/watch/${file}`).expect(200);
-		expect(response.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
-		expect(response.headers.pragma).toBeUndefined();
-	});
+	it.each(["assets/player-Ab12_cD3.js", "assets/styles-ABc123_4.css"])(
+		"allows immutable caching for hashed asset %s even under a base URL",
+		async file => {
+			const response = await request(app).get(`/watch/${file}`).expect(200);
+			expect(response.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+			expect(response.headers.pragma).toBeUndefined();
+		},
+	);
 
 	it.each([
 		"index.html",

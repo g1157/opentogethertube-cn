@@ -9,6 +9,7 @@ This document is a work in progress.
 ## Overview
 
 There are 3 major components to the application:
+
 - The Monolith (the server, written in Typescript, Node.js)
 - The Client (the web client, written in Typescript, Vue 3)
 - The Balancer (the load balancer, written in Rust, not currently deployed in production)

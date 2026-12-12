@@ -47,12 +47,12 @@ describe("DashVideoAdapter", () => {
 		expect(video.title).toBe("foo");
 	});
 
-	it.each([
-		"P",
-		"PT0S",
-		"prefixPT60S",
-		"PTNaNS",
-	])("rejects an invalid VOD duration: %s", async duration => {
-		await expect(manifest(`<MPD mediaPresentationDuration="${duration}"/>`)).rejects.toThrow();
-	});
+	it.each(["P", "PT0S", "prefixPT60S", "PTNaNS"])(
+		"rejects an invalid VOD duration: %s",
+		async duration => {
+			await expect(
+				manifest(`<MPD mediaPresentationDuration="${duration}"/>`),
+			).rejects.toThrow();
+		},
+	);
 });

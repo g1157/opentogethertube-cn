@@ -114,24 +114,24 @@ describe("saved settings and default migrations", () => {
 		});
 	});
 
-	it.each([
-		true,
-		false,
-	])("preserves a deliberate sound choice across visits: %s", async enabled => {
-		const firstVisit = newStore();
-		await firstVisit.dispatch("settings/load");
-		firstVisit.commit("settings/UPDATE", {
-			sfxEnabled: enabled,
-			sfxVolume: 0.23,
-			locale: "en",
-		});
-		const nextVisit = newStore();
-		await nextVisit.dispatch("settings/load");
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings.sfxEnabled).toBe(enabled);
-		expect(nextVisit.state.settings.sfxVolume).toBe(0.23);
-		expect(nextVisit.state.settings.locale).toBe("en");
-	});
+	it.each([true, false])(
+		"preserves a deliberate sound choice across visits: %s",
+		async enabled => {
+			const firstVisit = newStore();
+			await firstVisit.dispatch("settings/load");
+			firstVisit.commit("settings/UPDATE", {
+				sfxEnabled: enabled,
+				sfxVolume: 0.23,
+				locale: "en",
+			});
+			const nextVisit = newStore();
+			await nextVisit.dispatch("settings/load");
+			await nextVisit.dispatch("settings/load");
+			expect(nextVisit.state.settings.sfxEnabled).toBe(enabled);
+			expect(nextVisit.state.settings.sfxVolume).toBe(0.23);
+			expect(nextVisit.state.settings.locale).toBe("en");
+		},
+	);
 
 	it.each([null, -1, 2, "0.5"])("rejects damaged saved sound settings: %s", async volume => {
 		saved.set(
@@ -248,30 +248,28 @@ describe("saved settings and default migrations", () => {
 		expect(picked.state.settings.hlsBufferSeconds).toBe(60);
 	});
 
-	it.each([
-		null,
-		-1,
-		100000,
-		"5",
-	])("replaces invalid saved viewing durations with safe defaults: %s", async value => {
-		saved.set(
-			"settings",
-			JSON.stringify({
-				chatOverlaySeconds: value,
-				presenceNoticeSeconds: value,
-				seekNoticeSeconds: value,
-				controlsHideSeconds: value,
-				hlsBufferSeconds: value,
-			}),
-		);
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.chatOverlaySeconds).toBe(3);
-		expect(store.state.settings.presenceNoticeSeconds).toBe(1);
-		expect(store.state.settings.seekNoticeSeconds).toBe(1);
-		expect(store.state.settings.controlsHideSeconds).toBe(3);
-		expect(store.state.settings.hlsBufferSeconds).toBe(300);
-	});
+	it.each([null, -1, 100000, "5"])(
+		"replaces invalid saved viewing durations with safe defaults: %s",
+		async value => {
+			saved.set(
+				"settings",
+				JSON.stringify({
+					chatOverlaySeconds: value,
+					presenceNoticeSeconds: value,
+					seekNoticeSeconds: value,
+					controlsHideSeconds: value,
+					hlsBufferSeconds: value,
+				}),
+			);
+			const store = newStore();
+			await store.dispatch("settings/load");
+			expect(store.state.settings.chatOverlaySeconds).toBe(3);
+			expect(store.state.settings.presenceNoticeSeconds).toBe(1);
+			expect(store.state.settings.seekNoticeSeconds).toBe(1);
+			expect(store.state.settings.controlsHideSeconds).toBe(3);
+			expect(store.state.settings.hlsBufferSeconds).toBe(300);
+		},
+	);
 
 	it("moves the shipped notice durations to the shortest tier once", async () => {
 		saved.set(
@@ -322,17 +320,15 @@ describe("saved settings and default migrations", () => {
 		expect(nextVisit.state.settings.seekSeconds).toBe(10);
 	});
 
-	it.each([
-		null,
-		-1,
-		100000,
-		"5",
-	])("replaces an invalid saved seek step with the default: %s", async value => {
-		saved.set("settings", JSON.stringify({ seekSeconds: value }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.seekSeconds).toBe(7);
-	});
+	it.each([null, -1, 100000, "5"])(
+		"replaces an invalid saved seek step with the default: %s",
+		async value => {
+			saved.set("settings", JSON.stringify({ seekSeconds: value }));
+			const store = newStore();
+			await store.dispatch("settings/load");
+			expect(store.state.settings.seekSeconds).toBe(7);
+		},
+	);
 
 	it("migrates a returning English visitor while preserving their other settings and storage", async () => {
 		const previous = {
@@ -382,19 +378,16 @@ describe("saved settings and default migrations", () => {
 		expect(store.state.settings.locale).toBe("zh-CN");
 	});
 
-	it.each([
-		"invalid-json",
-		"null",
-		"[]",
-		'"en"',
-		"17",
-	])("loads usable defaults when saved settings are damaged: %s", async value => {
-		saved.set("settings", value);
-		const store = newStore();
-		await expect(store.dispatch("settings/load")).resolves.toBeUndefined();
-		expect(store.state.settings.locale).toBe("zh-CN");
-		expect(store.state.settings.volume).toBe(100);
-	});
+	it.each(["invalid-json", "null", "[]", '"en"', "17"])(
+		"loads usable defaults when saved settings are damaged: %s",
+		async value => {
+			saved.set("settings", value);
+			const store = newStore();
+			await expect(store.dispatch("settings/load")).resolves.toBeUndefined();
+			expect(store.state.settings.locale).toBe("zh-CN");
+			expect(store.state.settings.volume).toBe(100);
+		},
+	);
 
 	it("recovers an invalid saved locale even when the migration marker is current", async () => {
 		saved.set(

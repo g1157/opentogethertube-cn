@@ -180,18 +180,19 @@ describe("local media frame readiness", () => {
 		expect(mediaState.currentTime).toBe(0);
 	});
 
-	it.each([
-		0, 1,
-	])("does not accept a queued frame without current media data (readyState %s)", readyState => {
-		mediaState.readyState = readyState;
-		event("loadstart");
-		frame();
-		expect(last().phase).not.toBeNull();
-		mediaState.readyState = 2;
-		event("loadeddata");
-		frame();
-		expect(last().phase).toBeNull();
-	});
+	it.each([0, 1])(
+		"does not accept a queued frame without current media data (readyState %s)",
+		readyState => {
+			mediaState.readyState = readyState;
+			event("loadstart");
+			frame();
+			expect(last().phase).not.toBeNull();
+			mediaState.readyState = 2;
+			event("loadeddata");
+			frame();
+			expect(last().phase).toBeNull();
+		},
+	);
 
 	it("ignores a late native error event when the replacement source has no current media error", () => {
 		mediaState.readyState = 4;
@@ -385,48 +386,47 @@ describe("local media frame readiness", () => {
 	it.each([
 		{ seeking: true, nextEvent: "progress" },
 		{ seeking: false, nextEvent: "seeked" },
-	])("does not use callback delay to accept a frame from before a seek (seeking $seeking)", ({
-		seeking,
-		nextEvent,
-	}) => {
-		Object.assign(mediaState, { paused: false, readyState: 4 });
-		event("canplay");
-		mediaState.currentTime = 310;
-		mediaState.seeking = true;
-		event("seeking");
-		mediaState.seeking = seeking;
-		event(nextEvent);
-		const presentedAt = performance.now();
-		frameCallbacks.get(nextFrameId)!(presentedAt + 310000, {
-			mediaTime: 0,
-			width: 1280,
-			height: 720,
-			presentedFrames: 1,
-			presentationTime: presentedAt,
-			expectedDisplayTime: presentedAt,
-		});
-		mediaState.seeking = false;
-		event("seeked");
-		expect(last().phase).toBe("waiting-frame");
-		frame();
-		expect(last().phase).toBeNull();
-	});
+	])(
+		"does not use callback delay to accept a frame from before a seek (seeking $seeking)",
+		({ seeking, nextEvent }) => {
+			Object.assign(mediaState, { paused: false, readyState: 4 });
+			event("canplay");
+			mediaState.currentTime = 310;
+			mediaState.seeking = true;
+			event("seeking");
+			mediaState.seeking = seeking;
+			event(nextEvent);
+			const presentedAt = performance.now();
+			frameCallbacks.get(nextFrameId)!(presentedAt + 310000, {
+				mediaTime: 0,
+				width: 1280,
+				height: 720,
+				presentedFrames: 1,
+				presentationTime: presentedAt,
+				expectedDisplayTime: presentedAt,
+			});
+			mediaState.seeking = false;
+			event("seeked");
+			expect(last().phase).toBe("waiting-frame");
+			frame();
+			expect(last().phase).toBeNull();
+		},
+	);
 
-	it.each([
-		{ mediaTime: 310 },
-		{ width: 1280, height: 720 },
-		{},
-	])("uses current media dimensions when a real frame callback has partial metadata: %j", metadata => {
-		mediaState.currentTime = 310;
-		mediaState.readyState = 4;
-		event("canplay");
-		Object.assign(mediaState, { videoWidth: 1280, videoHeight: 720 });
-		frameCallbacks.get(nextFrameId)!(
-			0,
-			metadata as unknown as Parameters<VideoFrameRequestCallback>[1],
-		);
-		expect(last().phase).toBeNull();
-	});
+	it.each([{ mediaTime: 310 }, { width: 1280, height: 720 }, {}])(
+		"uses current media dimensions when a real frame callback has partial metadata: %j",
+		metadata => {
+			mediaState.currentTime = 310;
+			mediaState.readyState = 4;
+			event("canplay");
+			Object.assign(mediaState, { videoWidth: 1280, videoHeight: 720 });
+			frameCallbacks.get(nextFrameId)!(
+				0,
+				metadata as unknown as Parameters<VideoFrameRequestCallback>[1],
+			);
+			expect(last().phase).toBeNull();
+		},
+	);
 
 	it("does not accept partial callback metadata without video dimensions and current data", () => {
 		mediaState.readyState = 4;

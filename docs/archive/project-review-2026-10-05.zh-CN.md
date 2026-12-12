@@ -33,18 +33,18 @@
 
 ## 二、验证矩阵（本机实跑 + 线上实测）
 
-| 项目 | 命令 / 方法 | 结果 |
-| --- | --- | --- |
-| 全量构建 | `yarn build`（workspaces foreach） | ✅ 21.5s，全部 workspace 成功；警告：client 有 >500kB chunk、`src/store.ts` 动态导入无效 |
-| server 测试 | `NODE_ENV=test yarn workspace ott-server test` | ✅ 49 文件 / **782 通过** / exit 0 |
-| common 测试 | `yarn workspace ott-common test` | ✅ 8 文件 / **55 通过** / exit 0 |
-| client 测试 | `yarn workspace ott-client test` | ✅ 81 通过 + 3 跳过 / **908 通过 + 24 跳过** / exit 0 |
-| typecheck + ESLint（三个 workspace） | `workspace <name> lint-ci` | ✅ 全部 exit 0（server 23 warning / 0 error） |
-| biome | `biome ci` | ✅ 578 文件无问题 |
-| prettier | `prettier --check "**/*.vue"` | ❌ `client/src/components/players/DanmakuLayer.vue:447-450`（嵌套三元缩进） |
-| CI（GitHub） | `gh run list` | ❌ main lint job 红：`77815f1` 失败（file 同上）；本分支 tip 同树，必然同样红 |
-| 线上只读探测 | `curl` HEAD/GET | ✅ HTTP 301→HTTPS；HSTS/CSP-Report-Only/XFO/nosniff/Referrer-Policy/Permissions-Policy 全部存在；`/api/status/metrics` → **403**（未暴露）；版本 `77815f1` |
-| Rust / Cypress / k6 | 未跑 | ⚠️ 本机无 cargo 缓存（CI rust.yml 为绿）；E2E 不在 CI；load 脚本不在 CI |
+| 项目                                 | 命令 / 方法                                    | 结果                                                                                                                                                       |
+| ------------------------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 全量构建                             | `yarn build`（workspaces foreach）             | ✅ 21.5s，全部 workspace 成功；警告：client 有 >500kB chunk、`src/store.ts` 动态导入无效                                                                   |
+| server 测试                          | `NODE_ENV=test yarn workspace ott-server test` | ✅ 49 文件 / **782 通过** / exit 0                                                                                                                         |
+| common 测试                          | `yarn workspace ott-common test`               | ✅ 8 文件 / **55 通过** / exit 0                                                                                                                           |
+| client 测试                          | `yarn workspace ott-client test`               | ✅ 81 通过 + 3 跳过 / **908 通过 + 24 跳过** / exit 0                                                                                                      |
+| typecheck + ESLint（三个 workspace） | `workspace <name> lint-ci`                     | ✅ 全部 exit 0（server 23 warning / 0 error）                                                                                                              |
+| biome                                | `biome ci`                                     | ✅ 578 文件无问题                                                                                                                                          |
+| prettier                             | `prettier --check "**/*.vue"`                  | ❌ `client/src/components/players/DanmakuLayer.vue:447-450`（嵌套三元缩进）                                                                                |
+| CI（GitHub）                         | `gh run list`                                  | ❌ main lint job 红：`77815f1` 失败（file 同上）；本分支 tip 同树，必然同样红                                                                              |
+| 线上只读探测                         | `curl` HEAD/GET                                | ✅ HTTP 301→HTTPS；HSTS/CSP-Report-Only/XFO/nosniff/Referrer-Policy/Permissions-Policy 全部存在；`/api/status/metrics` → **403**（未暴露）；版本 `77815f1` |
+| Rust / Cypress / k6                  | 未跑                                           | ⚠️ 本机无 cargo 缓存（CI rust.yml 为绿）；E2E 不在 CI；load 脚本不在 CI                                                                                    |
 
 ---
 
@@ -56,10 +56,10 @@
 ### P1-1 `UndoRequest.event` 未校验 → 房间状态注入 + 观众端请求伪造（已确认可利用）【核实】
 
 - **证据**
-  - WS 信封只校验 `type` 为数字：`server/ws-schemas.ts:59-66`（`request: z.object({type: ...}).passthrough()`）。
-  - `UndoRequest` 在客户端可发白名单内：`server/clientmanager.ts:51-72`；HTTP 路径同样未校验：`server/api/room.ts:365-379`。
-  - `undo()` 把 `event.additional.video` 直接赋给 `currentSource`、`prevPosition` 直接当数值用：`server/room.ts:1980-1992`（`SeekRequest` 分支 `:1963-1972` 可注入 `NaN`/对象）。
-  - 客户端无校验地应用并渲染：`client/src/stores/room.ts:90-93`（`Object.assign`）、`client/src/components/players/OmniPlayer.vue:133`、`DirectPlayer.vue:36-40`。
+    - WS 信封只校验 `type` 为数字：`server/ws-schemas.ts:59-66`（`request: z.object({type: ...}).passthrough()`）。
+    - `UndoRequest` 在客户端可发白名单内：`server/clientmanager.ts:51-72`；HTTP 路径同样未校验：`server/api/room.ts:365-379`。
+    - `undo()` 把 `event.additional.video` 直接赋给 `currentSource`、`prevPosition` 直接当数值用：`server/room.ts:1980-1992`（`SeekRequest` 分支 `:1963-1972` 可注入 `NaN`/对象）。
+    - 客户端无校验地应用并渲染：`client/src/stores/room.ts:90-93`（`Object.assign`）、`client/src/components/players/OmniPlayer.vue:133`、`DirectPlayer.vue:36-40`。
 - **影响**：房间内任意观众（默认权限即满足）可把房间 `currentSource` 替换为任意 URL 并广播/持久化（`prevQueue` 写入 Redis 与 DB）→ 所有观众的浏览器对该 URL 发起请求（可探测观众内网：`<video src>`、`<track src>`）；`playbackPosition` 可置坏使同步崩坏。
 - **修复**：给 `UndoRequest` 加 zod（`event.request.type` 白名单 + `additional.video` 走 `VideoIdSchema` + `prevPosition: z.number().finite().min(0)`），并在赋值前过 `InfoExtract.getServiceAdapter(video.service)` 校验。
 - **历史**：2026-09-21 对抗式审查 P1-7 已报，未修。
@@ -102,44 +102,44 @@
 
 ### 4.1 安全与配置（P2）
 
-| # | 位置 | 问题 | 建议 |
-| --- | --- | --- | --- |
-| S1 | `server/ffprobe.ts:357-379`；`server/services/direct.ts` | `RunFfprobe`（生产默认策略）只校验入口 URL，HLS/多段容器内部子资源由 ffprobe 自行请求（盲 SSRF 探内网）；DNS 重绑定 TOCTOU 仍在 | 解析 manifest 子资源逐个过守卫，或改用代理出口；至少对探测结果加出口限速 |
-| S2 | `deploy/next-compose.yml:15`；`server/app.ts:114-129` | `FORCE_INSECURE_COOKIES` 默认 `true`，生产 Cookie 无 `Secure` | 线上入口已是 Cloudflare→Caddy HTTPS；设置 `TRUST_PROXY=2` 并去掉该开关 |
-| S3 | `packages/ott-edge/src/room-state.ts` vs `server/room.ts` | 第二套房间引擎（权限/投票/位置外推/脏字段全部重实现），任何修复需双端落地；`edge.test.mjs` 单文件覆盖 2645 行实现 | 把纯规则下沉 `common/room-rules.ts`；Edge 版明确标注"实验" |
-| S4 | `server/app.ts:277`；`:257-266` | `main()` 无 `.catch()`；仅安装 `unhandledRejection` 日志（启动期 rejection 变"进程在、服务不可用"僵尸态） | 补 `uncaughtException` 处理器 + `main().catch(shutdown)` |
-| S5 | `server/usermanager.ts:352-378` | 登出不清 Cookie、不吊销 token（只降级为访客） | `res.clearCookie()` + `tokens.revoke()` |
+| #   | 位置                                                      | 问题                                                                                                                            | 建议                                                                     |
+| --- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| S1  | `server/ffprobe.ts:357-379`；`server/services/direct.ts`  | `RunFfprobe`（生产默认策略）只校验入口 URL，HLS/多段容器内部子资源由 ffprobe 自行请求（盲 SSRF 探内网）；DNS 重绑定 TOCTOU 仍在 | 解析 manifest 子资源逐个过守卫，或改用代理出口；至少对探测结果加出口限速 |
+| S2  | `deploy/next-compose.yml:15`；`server/app.ts:114-129`     | `FORCE_INSECURE_COOKIES` 默认 `true`，生产 Cookie 无 `Secure`                                                                   | 线上入口已是 Cloudflare→Caddy HTTPS；设置 `TRUST_PROXY=2` 并去掉该开关   |
+| S3  | `packages/ott-edge/src/room-state.ts` vs `server/room.ts` | 第二套房间引擎（权限/投票/位置外推/脏字段全部重实现），任何修复需双端落地；`edge.test.mjs` 单文件覆盖 2645 行实现               | 把纯规则下沉 `common/room-rules.ts`；Edge 版明确标注"实验"               |
+| S4  | `server/app.ts:277`；`:257-266`                           | `main()` 无 `.catch()`；仅安装 `unhandledRejection` 日志（启动期 rejection 变"进程在、服务不可用"僵尸态）                       | 补 `uncaughtException` 处理器 + `main().catch(shutdown)`                 |
+| S5  | `server/usermanager.ts:352-378`                           | 登出不清 Cookie、不吊销 token（只降级为访客）                                                                                   | `res.clearCookie()` + `tokens.revoke()`                                  |
 
 ### 4.2 安全与配置（P3）
 
-| # | 位置 | 问题 | 建议 |
-| --- | --- | --- | --- |
-| S6 | `server/api/room.ts:381-418,365-379`；`api/room.ts:53`；`api/danmaku.ts:214-294` | vote/undo/改名/房间列表/弹幕检索无速率限制 | 统一复用 `consumeRateLimitPoints` |
-| S7 | `server/api/room.ts:125-160` | 匿名可创建**永久**房间（囤名/占库） | 永久房间要求登录，限每账号数量 |
-| S8 | `server/services/reddit.ts:92-99`（`host.endsWith("reddit.com")`）；youtube/googledrive 同类 | `evilreddit.com` 可通过白名单 | 改为 `=== "reddit.com" || endsWith(".reddit.com")` |
-| S9 | `server/usermanager.ts:506-509` | 开发环境 `password === "1"` 直通密码策略 | 删除或改为显式配置开关 |
-| S10 | `server/security-headers.ts:100-101` | 仅 `Content-Security-Policy-Report-Only`，无强制 CSP | 收集期后上线 `script-src 'self'`（`index.html` 无内联脚本，条件具备） |
-| S11 | `docs/security-headers.zh-CN.md:9` vs `security-headers.ts:98` | 文档写"禁用 microphone"，实现为 `microphone=(self)`（语音需要） | 更正文档 |
-| S12 | `server/api/data.ts:19-36` | `previewAdd` 无 token、`input` 无长度上限（worker 侧有） | 复用 zod schema + token 要求 |
+| #   | 位置                                                                                         | 问题                                                            | 建议                                                                  |
+| --- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------- |
+| S6  | `server/api/room.ts:381-418,365-379`；`api/room.ts:53`；`api/danmaku.ts:214-294`             | vote/undo/改名/房间列表/弹幕检索无速率限制                      | 统一复用 `consumeRateLimitPoints`                                     |
+| S7  | `server/api/room.ts:125-160`                                                                 | 匿名可创建**永久**房间（囤名/占库）                             | 永久房间要求登录，限每账号数量                                        |
+| S8  | `server/services/reddit.ts:92-99`（`host.endsWith("reddit.com")`）；youtube/googledrive 同类 | `evilreddit.com` 可通过白名单                                   | 改为 `=== "reddit.com"                                                |     | endsWith(".reddit.com")` |
+| S9  | `server/usermanager.ts:506-509`                                                              | 开发环境 `password === "1"` 直通密码策略                        | 删除或改为显式配置开关                                                |
+| S10 | `server/security-headers.ts:100-101`                                                         | 仅 `Content-Security-Policy-Report-Only`，无强制 CSP            | 收集期后上线 `script-src 'self'`（`index.html` 无内联脚本，条件具备） |
+| S11 | `docs/security-headers.zh-CN.md:9` vs `security-headers.ts:98`                               | 文档写"禁用 microphone"，实现为 `microphone=(self)`（语音需要） | 更正文档                                                              |
+| S12 | `server/api/data.ts:19-36`                                                                   | `previewAdd` 无 token、`input` 无长度上限（worker 侧有）        | 复用 zod schema + token 要求                                          |
 
 ### 4.3 性能与容量（P2）
 
-| # | 位置 | 问题 | 建议 |
-| --- | --- | --- | --- |
-| P1 | `server/room.ts:1878-1893` → `clientmanager.ts:703-741` | 每个观众心跳触发一次全房间广播 → 单房间 O(N²)/Δt（N=100、3s 间隔 ≈ 3.3k msg/s） | 用户状态更新聚合进 1s sync tick 增量批处理 |
-| P2 | `client/src/plugins/vuetify.ts:1-5` | `import * as components/directives` + 全量样式，tree-shaking 失效（产物体积证据：vendor chunk 含未使用组件，构建告警 >500kB） | 交给 `vite-plugin-vuetify` autoImport，按需引入 |
-| P3 | `server/clientmanager.ts:74,803-822,92-107` | `connections` 全局数组线性查找（每条 WS 消息、每个 WebRTC signal） | 改 `Map<ClientId, Client>` + token 索引 |
-| P4 | `server/roommanager.ts:166-171,222-228` | 房间查找每次遍历全部已加载房间且循环内 `toLowerCase()` | 维护 `Map<lowerName, Room>` |
-| P5 | `server/storage/room.ts:15-29`；`api/room.ts:69,92` | `/api/room/list` 无分页且取出每房 `prevQueue` JSONB；响应无缓存 | 分页 + 投影去掉 `prevQueue` |
-| P6 | `server/ffprobe.ts:380-427` | ffprobe 无并发上限、失败/超时无负缓存（重复点击反复 spawn 20s） | 进程内 LRU（含负结果）+ 信号量 |
-| P7 | `server/services/youtube.ts:358,376` | 频道→上传列表 ID 缓存无 TTL（永久驻留） | 加 `EX` |
-| P8 | `server/infoextractor.ts:154-170` | 搜索缓存键由用户输入拼接、无键数上限（TTL 24h） | 键归一化/hash + 全局上限 |
-| P9 | `server/room.ts:1127-1136,1182-1204` | 每次队列变更全量深拷贝写 Postgres `prevQueue`（∝队列长度） | 上限或仅存 Redis |
-| P10 | `server/websockets.ts:7` | 无 `perMessageDeflate`；全站无 HTTP `compression` | 按阈值开压缩 |
-| P11 | `server/usermanager.ts:812-823` | `userByIdCache` 无淘汰、带密码材料常驻 | 读取时删过期 + 容量上限 |
-| P12 | `server/roommanager.ts:159-209` | 多实例无房间租约（两节点可同时载入同名房间互相覆盖） | Redis `SET room-owner NX PX` 租约 |
-| P13 | `server/models/user.ts:64-67`；`migrations/20200620171123...` | `Users.discordId`、`Rooms.ownerId` 无索引 | 补索引 |
-| P14 | `client/src/views/Room.vue:955-956` 等 | 4Hz 定时驱动 5 个 tick + 多个 250ms 定时器，页面隐藏仍跑 | `document.hidden` 暂停 + `timeupdate` 驱动 |
+| #   | 位置                                                          | 问题                                                                                                                          | 建议                                            |
+| --- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| P1  | `server/room.ts:1878-1893` → `clientmanager.ts:703-741`       | 每个观众心跳触发一次全房间广播 → 单房间 O(N²)/Δt（N=100、3s 间隔 ≈ 3.3k msg/s）                                               | 用户状态更新聚合进 1s sync tick 增量批处理      |
+| P2  | `client/src/plugins/vuetify.ts:1-5`                           | `import * as components/directives` + 全量样式，tree-shaking 失效（产物体积证据：vendor chunk 含未使用组件，构建告警 >500kB） | 交给 `vite-plugin-vuetify` autoImport，按需引入 |
+| P3  | `server/clientmanager.ts:74,803-822,92-107`                   | `connections` 全局数组线性查找（每条 WS 消息、每个 WebRTC signal）                                                            | 改 `Map<ClientId, Client>` + token 索引         |
+| P4  | `server/roommanager.ts:166-171,222-228`                       | 房间查找每次遍历全部已加载房间且循环内 `toLowerCase()`                                                                        | 维护 `Map<lowerName, Room>`                     |
+| P5  | `server/storage/room.ts:15-29`；`api/room.ts:69,92`           | `/api/room/list` 无分页且取出每房 `prevQueue` JSONB；响应无缓存                                                               | 分页 + 投影去掉 `prevQueue`                     |
+| P6  | `server/ffprobe.ts:380-427`                                   | ffprobe 无并发上限、失败/超时无负缓存（重复点击反复 spawn 20s）                                                               | 进程内 LRU（含负结果）+ 信号量                  |
+| P7  | `server/services/youtube.ts:358,376`                          | 频道→上传列表 ID 缓存无 TTL（永久驻留）                                                                                       | 加 `EX`                                         |
+| P8  | `server/infoextractor.ts:154-170`                             | 搜索缓存键由用户输入拼接、无键数上限（TTL 24h）                                                                               | 键归一化/hash + 全局上限                        |
+| P9  | `server/room.ts:1127-1136,1182-1204`                          | 每次队列变更全量深拷贝写 Postgres `prevQueue`（∝队列长度）                                                                    | 上限或仅存 Redis                                |
+| P10 | `server/websockets.ts:7`                                      | 无 `perMessageDeflate`；全站无 HTTP `compression`                                                                             | 按阈值开压缩                                    |
+| P11 | `server/usermanager.ts:812-823`                               | `userByIdCache` 无淘汰、带密码材料常驻                                                                                        | 读取时删过期 + 容量上限                         |
+| P12 | `server/roommanager.ts:159-209`                               | 多实例无房间租约（两节点可同时载入同名房间互相覆盖）                                                                          | Redis `SET room-owner NX PX` 租约               |
+| P13 | `server/models/user.ts:64-67`；`migrations/20200620171123...` | `Users.discordId`、`Rooms.ownerId` 无索引                                                                                     | 补索引                                          |
+| P14 | `client/src/views/Room.vue:955-956` 等                        | 4Hz 定时驱动 5 个 tick + 多个 250ms 定时器，页面隐藏仍跑                                                                      | `document.hidden` 暂停 + `timeupdate` 驱动      |
 
 ### 4.4 性能与容量（P3）
 
@@ -147,15 +147,15 @@
 
 ### 4.5 架构与耦合（P2）
 
-| # | 位置 | 问题 | 建议 |
-| --- | --- | --- | --- |
-| A1 | `server/room.ts:277-2493` | God module：状态/投影/权限/分发/抓取/缓冲门/便签/投票/首帧全在一类；`processRequest` 每次请求重建 15 个 `Map` + 23 项 `Record`（`:1350-1415`） | 表提升为模块级常量；按域拆 `room/handlers/*` |
-| A2 | `client/src/views/Room.vue:537-1845`（`setup()` ≈1413 行）+ 620 行 SCSS | 前端 God 组件 | 抽 `useRoomPlayback()/useRoomVoice()/useRoomLayout()` |
-| A3 | `common/models/zod-schemas.ts:35` (max 255) vs `:127` (max 254) vs `server/clientmanager.ts:468` (>254) | title 上限三处不一致：REST 创建可 255，之后 patch/WS 拒绝保存 | 统一共享常量，三处引用同一 schema |
-| A4 | `server/room.ts:89` ⇄ `server/roommanager.ts:1` | 真实 ES 模块循环依赖（Room 反向持有 manager） | 事件/回调端口注入 |
-| A5 | `common/models/types.ts:1,48`；`client/src/components/players/DirectPlayer.vue:55,428` | common 泄漏 express-session 类型；zod schema 运行时进客户端且 `client` 未声明 zod 依赖 | 平台类型上移 server；客户端自写轻量校验或显式声明 |
-| A6 | `server/balancer.ts:329-358,436`；`crates/ott-balancer-protocol/src/monolith.rs:232-273` | 手写校验 `default: return false` 静默丢弃新消息；本地 `GossipRoom` 与生成物同名不同构 | 生成类型 + 穷尽 switch |
-| A7 | `deploy/next.Dockerfile:9-15`；`docs/architecture.zh-CN.md:299` | 生产镜像未 COPY `deploy/base.toml`/`env/`，实际默认值来自上游基础镜像；文档称 env/toml 生效 → 配置来源分裂（`trust_proxy` 等安全相关默认值） | 显式 COPY 或改纯环境变量并修文档【推断：镜像内部未实机验证】 |
+| #   | 位置                                                                                                    | 问题                                                                                                                                           | 建议                                                         |
+| --- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| A1  | `server/room.ts:277-2493`                                                                               | God module：状态/投影/权限/分发/抓取/缓冲门/便签/投票/首帧全在一类；`processRequest` 每次请求重建 15 个 `Map` + 23 项 `Record`（`:1350-1415`） | 表提升为模块级常量；按域拆 `room/handlers/*`                 |
+| A2  | `client/src/views/Room.vue:537-1845`（`setup()` ≈1413 行）+ 620 行 SCSS                                 | 前端 God 组件                                                                                                                                  | 抽 `useRoomPlayback()/useRoomVoice()/useRoomLayout()`        |
+| A3  | `common/models/zod-schemas.ts:35` (max 255) vs `:127` (max 254) vs `server/clientmanager.ts:468` (>254) | title 上限三处不一致：REST 创建可 255，之后 patch/WS 拒绝保存                                                                                  | 统一共享常量，三处引用同一 schema                            |
+| A4  | `server/room.ts:89` ⇄ `server/roommanager.ts:1`                                                         | 真实 ES 模块循环依赖（Room 反向持有 manager）                                                                                                  | 事件/回调端口注入                                            |
+| A5  | `common/models/types.ts:1,48`；`client/src/components/players/DirectPlayer.vue:55,428`                  | common 泄漏 express-session 类型；zod schema 运行时进客户端且 `client` 未声明 zod 依赖                                                         | 平台类型上移 server；客户端自写轻量校验或显式声明            |
+| A6  | `server/balancer.ts:329-358,436`；`crates/ott-balancer-protocol/src/monolith.rs:232-273`                | 手写校验 `default: return false` 静默丢弃新消息；本地 `GossipRoom` 与生成物同名不同构                                                          | 生成类型 + 穷尽 switch                                       |
+| A7  | `deploy/next.Dockerfile:9-15`；`docs/architecture.zh-CN.md:299`                                         | 生产镜像未 COPY `deploy/base.toml`/`env/`，实际默认值来自上游基础镜像；文档称 env/toml 生效 → 配置来源分裂（`trust_proxy` 等安全相关默认值）   | 显式 COPY 或改纯环境变量并修文档【推断：镜像内部未实机验证】 |
 
 ### 4.6 架构与耦合（P3）
 
@@ -163,14 +163,14 @@
 
 ### 4.7 可维护性与测试（P1→建议优先 / P2）
 
-| # | 位置 | 问题 | 建议 |
-| --- | --- | --- | --- |
-| T1 | `server/auth/index.ts`、`server/auth/tokens.ts` | **零直接单测**（测试中仅被 `vi.spyOn` 整体 mock）；登录/授权/token 轮换只靠不在 CI 的 Cypress | 补 supertest spec（TTL、轮换、guest vs 登录） |
-| T2 | `server/tests/unit/jest.setup.redis-mock.js:2-6` | `redis-mock@0.56.3` 顶替真实 Redis（`subscribe` no-op、`duplicate` 返回自身）→ Pub/Sub、TTL 完全没测；CI 起的 Redis 闲置 | 真 Redis 集成 spec |
-| T3 | `.github/workflows/main.yml`；`codecov.yml` | Cypress E2E 9 个 spec 不在 CI；覆盖率门禁是"影子配置"（无上传步骤） | 加 e2e job（或 nightly）+ codecov-action / vitest thresholds |
-| T4 | `server/storage/room.ts:58-61`；`server/usermanager.ts:753-755` | log-only catch 把 DB 故障伪装成"房间不存在"/"无需合并" | 区分 not-found 与查询错误 |
-| T5 | `client/src`（无全局兜底）；`connection.ts:319-321` | 客户端无 `window.onerror`/Vue errorHandler；消息分发异常静默 | 加全局错误上报 |
-| T6 | `server/package.json`（express 4 / ws 7 / ts-node loader / node-abort-controller 死依赖）；`patches/rate-limiter-flexible+2.4.1.patch`（依赖范围 `^2.2.1`） | 高风险版本钉子 + 补丁版本漂移风险 | 排期升级，补丁改为 exports 深路径 |
+| #   | 位置                                                                                                                                                        | 问题                                                                                                                     | 建议                                                         |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| T1  | `server/auth/index.ts`、`server/auth/tokens.ts`                                                                                                             | **零直接单测**（测试中仅被 `vi.spyOn` 整体 mock）；登录/授权/token 轮换只靠不在 CI 的 Cypress                            | 补 supertest spec（TTL、轮换、guest vs 登录）                |
+| T2  | `server/tests/unit/jest.setup.redis-mock.js:2-6`                                                                                                            | `redis-mock@0.56.3` 顶替真实 Redis（`subscribe` no-op、`duplicate` 返回自身）→ Pub/Sub、TTL 完全没测；CI 起的 Redis 闲置 | 真 Redis 集成 spec                                           |
+| T3  | `.github/workflows/main.yml`；`codecov.yml`                                                                                                                 | Cypress E2E 9 个 spec 不在 CI；覆盖率门禁是"影子配置"（无上传步骤）                                                      | 加 e2e job（或 nightly）+ codecov-action / vitest thresholds |
+| T4  | `server/storage/room.ts:58-61`；`server/usermanager.ts:753-755`                                                                                             | log-only catch 把 DB 故障伪装成"房间不存在"/"无需合并"                                                                   | 区分 not-found 与查询错误                                    |
+| T5  | `client/src`（无全局兜底）；`connection.ts:319-321`                                                                                                         | 客户端无 `window.onerror`/Vue errorHandler；消息分发异常静默                                                             | 加全局错误上报                                               |
+| T6  | `server/package.json`（express 4 / ws 7 / ts-node loader / node-abort-controller 死依赖）；`patches/rate-limiter-flexible+2.4.1.patch`（依赖范围 `^2.2.1`） | 高风险版本钉子 + 补丁版本漂移风险                                                                                        | 排期升级，补丁改为 exports 深路径                            |
 
 ### 4.8 可维护性与测试（P3）
 
@@ -178,12 +178,12 @@
 
 ### 4.9 代码质量与规范（P2）
 
-| # | 位置 | 问题 | 建议 |
-| --- | --- | --- | --- |
-| Q1 | `client/src` 共 **134 处 `console.*`**（`DashPlayer.vue` 33、`HlsPlayer.vue` 14、`connection.ts` 含热路径 `console.log`） | 遗留调试输出，`no-console` 被关闭无兜底 | 统一 logger（DEBUG 开关） |
-| Q2 | `common/constants.ts` 缺失：内容上限（254/5000/300）、限流点数（50/×4/5）、同步阈值散落 | 重复常量 | 收敛共享常量 |
-| Q3 | `server/room.ts:2144-2262`（119 行 `applySettings`）、`ffprobe.ts:433`（120 行）等 10+ 个 90-120 行方法 | 长函数 | 随拆分顺手收敛 |
-| Q4 | `clientmanager.ts:462-482` 手写长度校验（与 zod 双份） | 协议校验三处定义 | 统一到共享 schema |
+| #   | 位置                                                                                                                      | 问题                                    | 建议                      |
+| --- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------- |
+| Q1  | `client/src` 共 **134 处 `console.*`**（`DashPlayer.vue` 33、`HlsPlayer.vue` 14、`connection.ts` 含热路径 `console.log`） | 遗留调试输出，`no-console` 被关闭无兜底 | 统一 logger（DEBUG 开关） |
+| Q2  | `common/constants.ts` 缺失：内容上限（254/5000/300）、限流点数（50/×4/5）、同步阈值散落                                   | 重复常量                                | 收敛共享常量              |
+| Q3  | `server/room.ts:2144-2262`（119 行 `applySettings`）、`ffprobe.ts:433`（120 行）等 10+ 个 90-120 行方法                   | 长函数                                  | 随拆分顺手收敛            |
+| Q4  | `clientmanager.ts:462-482` 手写长度校验（与 zod 双份）                                                                    | 协议校验三处定义                        | 统一到共享 schema         |
 
 ### 4.10 代码质量与规范（P3）
 
@@ -245,13 +245,13 @@
 
 ## 七、与同类开源项目的对照
 
-| 项目 | 定位 | 相对本项目的强/弱 |
-| --- | --- | --- |
-| **CyTube** | 老牌开源自托管同步频道（JS/Node） | 运维与权限模型更成熟（管理员/房主体系）；本项目在同源适配器与弹幕渲染更丰富 |
-| **SyncTube / SyncTV** | 轻量同步室（Node） | 架构更简单、上手快；本项目同步引擎（bend/seek 阶梯、首帧对齐、缓冲门）明显更细但复杂度高 |
-| **Syncplay** | 桌面播放器同步（P2P，无网页） | 精确控制更强、无需服务器算力；本项目胜在浏览器零安装与消息/语音/弹幕整合 |
-| **Teleparty / Watch2Gether / Kosmi** | 闭源 SaaS | 本项目可自托管、可接自有源与超分；对方在规模化容错与商业化运维积累不可比 |
-| **Jellyfin + SyncPlay 插件** | 自有媒体库同步 | 有原生播放器与媒体库；本项目支持"任意网页源 + AI 超分"是差异化 |
+| 项目                                 | 定位                              | 相对本项目的强/弱                                                                        |
+| ------------------------------------ | --------------------------------- | ---------------------------------------------------------------------------------------- |
+| **CyTube**                           | 老牌开源自托管同步频道（JS/Node） | 运维与权限模型更成熟（管理员/房主体系）；本项目在同源适配器与弹幕渲染更丰富              |
+| **SyncTube / SyncTV**                | 轻量同步室（Node）                | 架构更简单、上手快；本项目同步引擎（bend/seek 阶梯、首帧对齐、缓冲门）明显更细但复杂度高 |
+| **Syncplay**                         | 桌面播放器同步（P2P，无网页）     | 精确控制更强、无需服务器算力；本项目胜在浏览器零安装与消息/语音/弹幕整合                 |
+| **Teleparty / Watch2Gether / Kosmi** | 闭源 SaaS                         | 本项目可自托管、可接自有源与超分；对方在规模化容错与商业化运维积累不可比                 |
+| **Jellyfin + SyncPlay 插件**         | 自有媒体库同步                    | 有原生播放器与媒体库；本项目支持"任意网页源 + AI 超分"是差异化                           |
 
 **结论**：本项目在"同源（openvideo）= 同步 + 聊天 + 语音 + AI 超分"的组合上没有直接对位的开源竞品；它需要补的课不是功能，而是**安全默认值**（对照 CyTube 的角色体系）与**单机/多机运维成熟度**（对照 Syncplay 的无状态与 CyTube 的长期运营经验）。
 
@@ -269,13 +269,13 @@
 
 ## 附：与既有审查文档的关系
 
-| 既往条目 | 状态（2026-10-05） |
-| --- | --- |
-| 09-21 P0-1 Redis 写失败未捕获 / P0-2 Redis 超时 / P1-1 ffprobe 重定向 / P1-2 登录限流 / P1-4 stall 竞速 / P1-8 Redis 不可达 | 09-30 修复报告：已修/部分修 |
-| 09-21 **P1-7 UndoRequest `additional` 透传** | **仍未修**，本次升级为 P1-1（已确认可利用 + 观众端 SSRF 面） |
-| 09-21 P1-5 1s tick 头阻塞 | 部分修复（单飞+指标）；根因保留，本次 P1-5 |
-| 09-30 §四.2 ffprobe SSRF | 部分修复（axios 路径已修）；`RunFfprobe`/DNS 重绑定留白，本次 4.1-S1 |
-| 09-30 待复核「登录后 socket 未重鉴权」 | 备注为既有设计，未变 |
-| 本次新增 | 私有房间、默认权限姿态、balancer 鉴权、`lower(name)` 索引、CI 红灯、双引擎分叉、255/254 不一致、134 处 console 等 |
+| 既往条目                                                                                                                    | 状态（2026-10-05）                                                                                                |
+| --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 09-21 P0-1 Redis 写失败未捕获 / P0-2 Redis 超时 / P1-1 ffprobe 重定向 / P1-2 登录限流 / P1-4 stall 竞速 / P1-8 Redis 不可达 | 09-30 修复报告：已修/部分修                                                                                       |
+| 09-21 **P1-7 UndoRequest `additional` 透传**                                                                                | **仍未修**，本次升级为 P1-1（已确认可利用 + 观众端 SSRF 面）                                                      |
+| 09-21 P1-5 1s tick 头阻塞                                                                                                   | 部分修复（单飞+指标）；根因保留，本次 P1-5                                                                        |
+| 09-30 §四.2 ffprobe SSRF                                                                                                    | 部分修复（axios 路径已修）；`RunFfprobe`/DNS 重绑定留白，本次 4.1-S1                                              |
+| 09-30 待复核「登录后 socket 未重鉴权」                                                                                      | 备注为既有设计，未变                                                                                              |
+| 本次新增                                                                                                                    | 私有房间、默认权限姿态、balancer 鉴权、`lower(name)` 索引、CI 红灯、双引擎分叉、255/254 不一致、134 处 console 等 |
 
 > 行号均可通过 `git show bedc362:<path>` 复核；线上数据可用 `curl -s https://openvideo.117911.xyz/api/status/version` 复核。

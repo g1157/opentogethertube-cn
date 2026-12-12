@@ -5,9 +5,9 @@ import { createPlaybackSync } from "@/util/playback-sync";
 describe("room playback synchronization", () => {
 	let sync: ReturnType<typeof createPlaybackSync>;
 	let state: ReturnType<Parameters<typeof createPlaybackSync>[0]["getState"]>;
-	let getPosition: Mock<[], number | Promise<number>>;
-	let setPosition: Mock<[number], void | Promise<void>>;
-	let onError: Mock<[unknown], void>;
+	let getPosition: Mock<() => number | Promise<number>>;
+	let setPosition: Mock<(position: number) => void | Promise<void>>;
+	let onError: Mock<(error: unknown) => void>;
 
 	beforeEach(() => {
 		vi.useFakeTimers();
@@ -23,9 +23,9 @@ describe("room playback synchronization", () => {
 			playing: true,
 			position: 100,
 		};
-		getPosition = vi.fn<[], number | Promise<number>>(() => 0);
-		setPosition = vi.fn<[number], void | Promise<void>>();
-		onError = vi.fn<[unknown], void>();
+		getPosition = vi.fn<() => number | Promise<number>>(() => 0);
+		setPosition = vi.fn<(position: number) => void | Promise<void>>();
+		onError = vi.fn<(error: unknown) => void>();
 		sync = createPlaybackSync({
 			getState: () => ({ ...state }),
 			getPosition,
@@ -93,19 +93,17 @@ describe("room playback synchronization", () => {
 		expect(setPosition).toHaveBeenCalledTimes(2);
 	});
 
-	it.each([
-		"seeking",
-		"recovering",
-		"error",
-		"blocked",
-	] as const)("does not automatically seek while %s", async field => {
-		await sync.tick();
-		state[field] = true;
-		vi.advanceTimersByTime(10000);
-		await sync.tick();
-		expect(setPosition).toHaveBeenCalledTimes(1);
-		expect(getPosition).not.toHaveBeenCalled();
-	});
+	it.each(["seeking", "recovering", "error", "blocked"] as const)(
+		"does not automatically seek while %s",
+		async field => {
+			await sync.tick();
+			state[field] = true;
+			vi.advanceTimersByTime(10000);
+			await sync.tick();
+			expect(setPosition).toHaveBeenCalledTimes(1);
+			expect(getPosition).not.toHaveBeenCalled();
+		},
+	);
 
 	it("leaves live media on its own timeline instead of seeking it to the VOD clock", async () => {
 		state.live = true;
@@ -220,25 +218,25 @@ describe("room playback synchronization", () => {
 		expect(setPosition).toHaveBeenCalledTimes(1);
 	});
 
-	it.each([
-		"source",
-		"player",
-	] as const)("does not apply a late read to a replacement %s", async field => {
-		await sync.tick();
-		setPosition.mockClear();
-		vi.advanceTimersByTime(2000);
-		let resolve!: (position: number) => void;
-		getPosition.mockReturnValue(new Promise<number>(done => (resolve = done)));
-		const pending = sync.tick();
-		state[field] = { id: "replacement" };
-		state.position = 20;
-		resolve(0);
-		await pending;
-		expect(setPosition).not.toHaveBeenCalled();
-		await sync.tick();
-		expect(setPosition).toHaveBeenCalledOnce();
-		expect(setPosition).toHaveBeenCalledWith(20);
-	});
+	it.each(["source", "player"] as const)(
+		"does not apply a late read to a replacement %s",
+		async field => {
+			await sync.tick();
+			setPosition.mockClear();
+			vi.advanceTimersByTime(2000);
+			let resolve!: (position: number) => void;
+			getPosition.mockReturnValue(new Promise<number>(done => (resolve = done)));
+			const pending = sync.tick();
+			state[field] = { id: "replacement" };
+			state.position = 20;
+			resolve(0);
+			await pending;
+			expect(setPosition).not.toHaveBeenCalled();
+			await sync.tick();
+			expect(setPosition).toHaveBeenCalledOnce();
+			expect(setPosition).toHaveBeenCalledWith(20);
+		},
+	);
 
 	it("does not overlap position reads and rechecks recovery after an awaited read", async () => {
 		await sync.tick();
@@ -277,10 +275,10 @@ describe("native playback rate correction", () => {
 	let sync: ReturnType<typeof createPlaybackSync>;
 	let state: ReturnType<Parameters<typeof createPlaybackSync>[0]["getState"]>;
 	let base: number | null;
-	let getPosition: Mock<[], number | Promise<number>>;
-	let setPosition: Mock<[number], void | Promise<void>>;
-	let setLocalRate: Mock<[number], void | Promise<void>>;
-	let onError: Mock<[unknown], void>;
+	let getPosition: Mock<() => number | Promise<number>>;
+	let setPosition: Mock<(position: number) => void | Promise<void>>;
+	let setLocalRate: Mock<(rate: number) => void | Promise<void>>;
+	let onError: Mock<(error: unknown) => void>;
 
 	beforeEach(async () => {
 		vi.useFakeTimers();
@@ -298,10 +296,10 @@ describe("native playback rate correction", () => {
 			playing: true,
 			position: 100,
 		};
-		getPosition = vi.fn<[], number | Promise<number>>(() => 99.6);
-		setPosition = vi.fn<[number], void | Promise<void>>();
-		setLocalRate = vi.fn<[number], void | Promise<void>>();
-		onError = vi.fn<[unknown], void>();
+		getPosition = vi.fn<() => number | Promise<number>>(() => 99.6);
+		setPosition = vi.fn<(position: number) => void | Promise<void>>();
+		setLocalRate = vi.fn<(rate: number) => void | Promise<void>>();
+		onError = vi.fn<(error: unknown) => void>();
 		sync = createPlaybackSync({
 			getState: () => ({ ...state }),
 			getPosition,
@@ -669,15 +667,14 @@ describe("native playback rate correction", () => {
 		expect(setLocalRate).toHaveBeenLastCalledWith(1.08);
 	});
 
-	it.each([
-		"reset",
-		"requestSeek",
-		"dispose",
-	] as const)("restores the base rate on %s", async method => {
-		await sync.tick();
-		await sync[method]();
-		expect(setLocalRate).toHaveBeenLastCalledWith(1);
-	});
+	it.each(["reset", "requestSeek", "dispose"] as const)(
+		"restores the base rate on %s",
+		async method => {
+			await sync.tick();
+			await sync[method]();
+			expect(setLocalRate).toHaveBeenLastCalledWith(1);
+		},
+	);
 
 	it.each(["source", "player"] as const)("clears the bend on a new %s", async field => {
 		await sync.tick();
@@ -855,9 +852,9 @@ describe("hard-seek latency lead", () => {
 	let state: ReturnType<Parameters<typeof createPlaybackSync>[0]["getState"]>;
 	let base: number | null;
 	let playerPosition: number;
-	let getPosition: Mock<[], number | Promise<number>>;
-	let setPosition: Mock<[number], void | Promise<void>>;
-	let setLocalRate: Mock<[number], void | Promise<void>>;
+	let getPosition: Mock<() => number | Promise<number>>;
+	let setPosition: Mock<(position: number) => void | Promise<void>>;
+	let setLocalRate: Mock<(rate: number) => void | Promise<void>>;
 
 	function build(overrides: Partial<Parameters<typeof createPlaybackSync>[0]> = {}) {
 		return createPlaybackSync({
@@ -891,9 +888,9 @@ describe("hard-seek latency lead", () => {
 			playing: true,
 			position: 100,
 		};
-		getPosition = vi.fn<[], number | Promise<number>>(() => playerPosition);
-		setPosition = vi.fn<[number], void | Promise<void>>();
-		setLocalRate = vi.fn<[number], void | Promise<void>>();
+		getPosition = vi.fn<() => number | Promise<number>>(() => playerPosition);
+		setPosition = vi.fn<(position: number) => void | Promise<void>>();
+		setLocalRate = vi.fn<(rate: number) => void | Promise<void>>();
 		sync = build();
 	});
 	afterEach(() => {
@@ -1106,10 +1103,10 @@ describe("fine correction below the bend start", () => {
 	let state: ReturnType<Parameters<typeof createPlaybackSync>[0]["getState"]>;
 	let base: number | null;
 	let playerPosition: number;
-	let getPosition: Mock<[], number | Promise<number>>;
-	let setPosition: Mock<[number], void | Promise<void>>;
-	let setLocalRate: Mock<[number], void | Promise<void>>;
-	let setPreservesPitch: Mock<[boolean], boolean>;
+	let getPosition: Mock<() => number | Promise<number>>;
+	let setPosition: Mock<(position: number) => void | Promise<void>>;
+	let setLocalRate: Mock<(rate: number) => void | Promise<void>>;
+	let setPreservesPitch: Mock<(enabled: boolean) => boolean>;
 
 	function build(overrides: Partial<Parameters<typeof createPlaybackSync>[0]> = {}) {
 		return createPlaybackSync({
@@ -1143,10 +1140,10 @@ describe("fine correction below the bend start", () => {
 			playing: true,
 			position: 100,
 		};
-		getPosition = vi.fn<[], number | Promise<number>>(() => playerPosition);
-		setPosition = vi.fn<[number], void | Promise<void>>();
-		setLocalRate = vi.fn<[number], void | Promise<void>>();
-		setPreservesPitch = vi.fn<[boolean], boolean>(() => true);
+		getPosition = vi.fn<() => number | Promise<number>>(() => playerPosition);
+		setPosition = vi.fn<(position: number) => void | Promise<void>>();
+		setLocalRate = vi.fn<(rate: number) => void | Promise<void>>();
+		setPreservesPitch = vi.fn<(enabled: boolean) => boolean>(() => true);
 		sync = build();
 		await sync.tick(); // The source alignment seek; the band starts from the next read.
 	});
@@ -1263,20 +1260,20 @@ describe("fine correction below the bend start", () => {
 		expect(setPreservesPitch).not.toHaveBeenCalled();
 	});
 
-	it.each([
-		"missing",
-		"unsupported",
-	] as const)("keeps today's behaviour when pitch preservation is %s", async kind => {
-		const limited =
-			kind === "missing"
-				? build({ setPreservesPitch: undefined })
-				: build({ setPreservesPitch: () => false });
-		await limited.tick();
-		await observeWith(limited, 0.1, 4);
-		expect(setLocalRate).not.toHaveBeenCalled();
-		expect(setPreservesPitch).not.toHaveBeenCalled();
-		limited.dispose();
-	});
+	it.each(["missing", "unsupported"] as const)(
+		"keeps today's behaviour when pitch preservation is %s",
+		async kind => {
+			const limited =
+				kind === "missing"
+					? build({ setPreservesPitch: undefined })
+					: build({ setPreservesPitch: () => false });
+			await limited.tick();
+			await observeWith(limited, 0.1, 4);
+			expect(setLocalRate).not.toHaveBeenCalled();
+			expect(setPreservesPitch).not.toHaveBeenCalled();
+			limited.dispose();
+		},
+	);
 
 	it.each([
 		["the room is paused", () => (state.playing = false)],
@@ -1340,25 +1337,24 @@ describe("fine correction below the bend start", () => {
 		expect(setPreservesPitch).toHaveBeenLastCalledWith(false);
 	});
 
-	it.each([
-		"requestSeek",
-		"invalidateRate",
-		"reset",
-	] as const)("ends the band and forgets the applied pitch on %s", async method => {
-		await observe(0.1, 3);
-		expect(setPreservesPitch).toHaveBeenLastCalledWith(false);
-		await sync[method]();
-		expect(setLocalRate).toHaveBeenLastCalledWith(1);
-		expect(setPreservesPitch).toHaveBeenLastCalledWith(true);
+	it.each(["requestSeek", "invalidateRate", "reset"] as const)(
+		"ends the band and forgets the applied pitch on %s",
+		async method => {
+			await observe(0.1, 3);
+			expect(setPreservesPitch).toHaveBeenLastCalledWith(false);
+			await sync[method]();
+			expect(setLocalRate).toHaveBeenLastCalledWith(1);
+			expect(setPreservesPitch).toHaveBeenLastCalledWith(true);
 
-		setLocalRate.mockClear();
-		setPreservesPitch.mockClear();
-		// A reloaded element preserves pitch by default, so the next entry switches it again.
-		// A reset defers its seek to the next tick, so one observation there is a hole.
-		await observe(0.1, 4);
-		expect(setPreservesPitch).toHaveBeenLastCalledWith(false);
-		expect(setLocalRate).toHaveBeenLastCalledWith(expect.closeTo(1.02, 6));
-	});
+			setLocalRate.mockClear();
+			setPreservesPitch.mockClear();
+			// A reloaded element preserves pitch by default, so the next entry switches it again.
+			// A reset defers its seek to the next tick, so one observation there is a hole.
+			await observe(0.1, 4);
+			expect(setPreservesPitch).toHaveBeenLastCalledWith(false);
+			expect(setLocalRate).toHaveBeenLastCalledWith(expect.closeTo(1.02, 6));
+		},
+	);
 
 	it("counts the band's time and its rate writes as bend telemetry", async () => {
 		await observe(0.1, 3);

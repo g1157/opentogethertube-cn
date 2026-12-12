@@ -94,7 +94,7 @@ defineExpose({
 });
 </script>
 
-<!-- biome-ignore lint/nursery/useScopedStyles: shared shell styles apply across child canvases -->
+<!-- biome-ignore lint/suspicious/useScopedStyles: shared shell styles apply across child canvases -->
 <style lang="scss">
 .native-video-shell {
 	position: relative;

@@ -60,11 +60,14 @@ describe("Google Drive", () => {
 		});
 		adapter.api.get = apiGet;
 
-		it("Returns a promise", () => {
-			expect(adapter.fetchVideoInfo(videoId)).toBeInstanceOf(Promise);
+		it("Returns a promise", async () => {
+			const promise = adapter.fetchVideoInfo(videoId);
+			expect(promise).toBeInstanceOf(Promise);
+			await promise;
 		});
 
-		it("Queries the Google Drive API", () => {
+		it("Queries the Google Drive API", async () => {
+			await adapter.fetchVideoInfo(videoId);
 			expect(adapter.api.get).toBeCalled();
 		});
 

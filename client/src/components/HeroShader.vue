@@ -43,7 +43,8 @@ withDefaults(defineProps<{ active?: boolean; light?: boolean }>(), {
 }
 
 .plasma-core {
-	background: radial-gradient(
+	background:
+		radial-gradient(
 			ellipse 30% 56% at 72% 32%,
 			color-mix(in srgb, var(--hero-core-a, var(--primary)) 55%, transparent),
 			transparent 72%
@@ -66,7 +67,8 @@ withDefaults(defineProps<{ active?: boolean; light?: boolean }>(), {
 }
 
 .plasma-accent {
-	background: radial-gradient(
+	background:
+		radial-gradient(
 			ellipse 36% 12% at 68% 38%,
 			color-mix(in srgb, var(--signal) 28%, transparent),
 			transparent 75%
@@ -85,7 +87,8 @@ withDefaults(defineProps<{ active?: boolean; light?: boolean }>(), {
 .plasma-vignette {
 	position: absolute;
 	inset: 0;
-	background: radial-gradient(
+	background:
+		radial-gradient(
 			ellipse 80% 100% at 65% 45%,
 			transparent 30%,
 			color-mix(in srgb, var(--ink) 60%, transparent) 100%

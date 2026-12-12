@@ -49,8 +49,8 @@ async function authenticate(client: Client, token: string, session: SessionInfo)
 }
 
 class BalancerConnectionMock extends BalancerConnection {
-	sendMock = vi.fn<[MsgM2B], void>();
-	disconnectMock = vi.fn<[], void>();
+	sendMock = vi.fn<(msg: MsgM2B) => void>();
+	disconnectMock = vi.fn<() => void>();
 
 	constructor() {
 		super();

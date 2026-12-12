@@ -859,7 +859,6 @@ const blockedTypes = computed({
 		return types;
 	},
 	set: (types: unknown) => {
-		// biome-ignore lint/nursery/noVueRefAsOperand: this is the raw chip-group payload, not a ref.
 		const selected = Array.isArray(types) ? types : [];
 		store.commit("settings/UPDATE", {
 			danmakuBlockScroll: selected.includes("scroll"),
@@ -871,7 +870,7 @@ const blockedTypes = computed({
 });
 </script>
 
-<!-- biome-ignore lint/nursery/useScopedStyles: the panel is rendered inside different menus, so its rows cannot carry a single scope id. -->
+<!-- biome-ignore lint/suspicious/useScopedStyles: the panel is rendered inside different menus, so its rows cannot carry a single scope id. -->
 <style lang="scss">
 /* The panel already pads itself; Vuetify's 8px top and bottom on the wrapping list pushed
    the menu past its max height and gave the whole panel a scrollbar. */

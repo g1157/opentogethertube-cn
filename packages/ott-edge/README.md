@@ -9,13 +9,13 @@ Redis、PostgreSQL 或 `ffprobe`。保留在仓库中的原 `server/` 不参与�
 
 ## 架构
 
-| 部分 | Cloudflare 服务 | 保存或处理的内容 |
-| --- | --- | --- |
-| 页面及静态资源 | Workers Static Assets | `client/dist`，包含对应版本源码下载包 |
-| HTTP API | Workers | 访客身份、房间创建和发现、媒体元信息读取 |
-| 每个房间 | SQLite Durable Objects | WebSocket 同步、权限、播放时钟、队列、快照及定时任务 |
-| 跨房间索引 | D1 | 访客令牌摘要、房间索引、媒体元信息缓存和限流计数 |
-| 后台清理 | 单个 SQLite Durable Object | 用 alarm 每 6 小时清理过期记录，不占用账户 Cron 配额 |
+| 部分           | Cloudflare 服务            | 保存或处理的内容                                     |
+| -------------- | -------------------------- | ---------------------------------------------------- |
+| 页面及静态资源 | Workers Static Assets      | `client/dist`，包含对应版本源码下载包                |
+| HTTP API       | Workers                    | 访客身份、房间创建和发现、媒体元信息读取             |
+| 每个房间       | SQLite Durable Objects     | WebSocket 同步、权限、播放时钟、队列、快照及定时任务 |
+| 跨房间索引     | D1                         | 访客令牌摘要、房间索引、媒体元信息缓存和限流计数     |
+| 后台清理       | 单个 SQLite Durable Object | 用 alarm 每 6 小时清理过期记录，不占用账户 Cron 配额 |
 
 ```mermaid
 flowchart LR

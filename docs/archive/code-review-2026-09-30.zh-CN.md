@@ -202,9 +202,13 @@ export function useVolume() {
 
 ```js
 shortcuts.bind({ code: "ArrowRight", repeat: true }, () => {
-    if (arrowHoldPlaying) { return; }
-    if (granted("playback.seek")) { seekDelta(store.state.settings.seekSeconds); }
-    armArrowHold();
+	if (arrowHoldPlaying) {
+		return;
+	}
+	if (granted("playback.seek")) {
+		seekDelta(store.state.settings.seekSeconds);
+	}
+	armArrowHold();
 });
 ```
 

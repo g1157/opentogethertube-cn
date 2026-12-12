@@ -97,46 +97,44 @@ describe("Chat component", () => {
 		}
 	});
 
-	it.each([
-		"Enter",
-		"NumpadEnter",
-	])("ignores held %s events before sending once on a fresh press", async code => {
-		const { wrapper, connection } = mountComponent(Chat);
-		chatActions(wrapper).activateAndFocus();
-		await nextTick();
-		const input = wrapper.get('[data-cy="chat-input"] input');
-		await input.setValue("长按不要发送");
-		await input.trigger("keydown", { key: "Enter", code, repeat: true });
-		expect(connection.sent).toEqual([]);
-		expect(wrapper.find('[data-cy="chat-input"]').exists()).toBe(true);
-		expect((input.element as HTMLInputElement).value).toBe("长按不要发送");
-		await input.trigger("keydown", { key: "Enter", code });
-		expect(connection.sent).toEqual([
-			{
-				action: "req",
-				request: { type: RoomRequestType.ChatRequest, text: "长按不要发送" },
-			},
-		]);
-		expect(wrapper.find('[data-cy="chat-input"]').exists()).toBe(false);
-		expect(document.activeElement).not.toBe(input.element);
-	});
+	it.each(["Enter", "NumpadEnter"])(
+		"ignores held %s events before sending once on a fresh press",
+		async code => {
+			const { wrapper, connection } = mountComponent(Chat);
+			chatActions(wrapper).activateAndFocus();
+			await nextTick();
+			const input = wrapper.get('[data-cy="chat-input"] input');
+			await input.setValue("长按不要发送");
+			await input.trigger("keydown", { key: "Enter", code, repeat: true });
+			expect(connection.sent).toEqual([]);
+			expect(wrapper.find('[data-cy="chat-input"]').exists()).toBe(true);
+			expect((input.element as HTMLInputElement).value).toBe("长按不要发送");
+			await input.trigger("keydown", { key: "Enter", code });
+			expect(connection.sent).toEqual([
+				{
+					action: "req",
+					request: { type: RoomRequestType.ChatRequest, text: "长按不要发送" },
+				},
+			]);
+			expect(wrapper.find('[data-cy="chat-input"]').exists()).toBe(false);
+			expect(document.activeElement).not.toBe(input.element);
+		},
+	);
 
-	it.each([
-		{ ctrlKey: true },
-		{ altKey: true },
-		{ metaKey: true },
-		{ shiftKey: true },
-	])("preserves the draft for a modified Enter %s", async modifiers => {
-		const { wrapper, connection } = mountComponent(Chat);
-		chatActions(wrapper).activateAndFocus();
-		await nextTick();
-		const input = wrapper.get('[data-cy="chat-input"] input');
-		await input.setValue("保留组合键草稿");
-		await input.trigger("keydown", { key: "Enter", ...modifiers });
-		expect(connection.sent).toEqual([]);
-		expect(wrapper.find('[data-cy="chat-input"]').exists()).toBe(true);
-		expect((input.element as HTMLInputElement).value).toBe("保留组合键草稿");
-	});
+	it.each([{ ctrlKey: true }, { altKey: true }, { metaKey: true }, { shiftKey: true }])(
+		"preserves the draft for a modified Enter %s",
+		async modifiers => {
+			const { wrapper, connection } = mountComponent(Chat);
+			chatActions(wrapper).activateAndFocus();
+			await nextTick();
+			const input = wrapper.get('[data-cy="chat-input"] input');
+			await input.setValue("保留组合键草稿");
+			await input.trigger("keydown", { key: "Enter", ...modifiers });
+			expect(connection.sent).toEqual([]);
+			expect(wrapper.find('[data-cy="chat-input"]').exists()).toBe(true);
+			expect((input.element as HTMLInputElement).value).toBe("保留组合键草稿");
+		},
+	);
 
 	it("lets Chinese IME confirm a candidate before Enter sends", async () => {
 		const { wrapper, connection } = mountComponent(Chat);
