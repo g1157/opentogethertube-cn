@@ -83,6 +83,33 @@ curl --fail http://127.0.0.1:8080/api/status
 [版本记录](docs/version-notes.zh-CN.md) 确认迁移与行为变化。不要使用 `down -v`，它会删除
 数据卷。升级后检查健康接口、双客户端同步和手机全屏手势是否正常。
 
+### 服务器拉不动 GHCR 时的镜像中转
+
+国内机房直连 `ghcr.io` 经常长时间没有进度（2026-12 腾讯云实测：`docker compose pull`
+15 分钟零下载，`docker system df` 的 Images 总量完全不变）。判断方法就是看这个总量是否
+增长——不增长就不要继续等，改为在能正常访问 GHCR 的机器上导出 docker-archive 再上传。
+本机没有 Docker 时可用静态的 [crane](https://github.com/google/go-containerregistry)：
+
+```sh
+# 1) 在能连 ghcr.io 的机器上导出（架构必须与目标机一致）
+crane pull --platform linux/amd64 \
+  ghcr.io/g1157/opentogethertube-cn:v1.5.2 ott-v152-amd64.tar
+
+# 2) 上传并载入
+scp ott-v152-amd64.tar server:/home/ubuntu/
+ssh server 'sudo docker load -i /home/ubuntu/ott-v152-amd64.tar'
+
+# 3) 镜像已在本地，编排重建时不要再 pull
+ssh server 'cd ott-next && sudo docker compose up -d --no-build'
+
+# 4) 校验版本
+curl --fail https://<域名>/api/status && curl -s https://<域名>/api/status/version
+```
+
+三个容易踩的点：`--platform` 要匹配目标机架构（`uname -m`，arm 机器用 `linux/arm64`）；
+导出 tar 里的 `RepoTags` 必须仍是 `ghcr.io/g1157/opentogethertube-cn:<标签>`，否则 compose
+认为镜像缺失会重新联网拉取；`up -d` 不要带 `pull` 参数，否则又回到慢速通道。
+
 > **从 cn17 及更早升级到 cn18+ 时注意**：便签的权限回填只更新数据库；Redis 里已存在的
 > 房间快照仍带旧权限位，会让房间内除房主/管理员外的成员无法添加便签。受影响时先通过
 > 管理接口卸载该房间（`curl -X DELETE -H "apikey: $ADMIN_API_KEY" …/api/room/<房间名>`），
@@ -172,7 +199,18 @@ HTTP 调试时才需在 `.env` 中显式设置 `FORCE_INSECURE_COOKIES=true`。
    在 Public Hostname 里把域名指向 `http://localhost:8080`，并复制 Tunnel token。
 2. 在服务器安装 cloudflared 后执行 `sudo cloudflared service install <token>` 注册为系统服务
    （也可像线上示例一样手写 systemd 单元并用 `--token-file` 启动）。
-3. `.env` 的 `OTT_PUBLIC_HOSTNAME` 改为该域名；`TRUST_PROXY` 设为 `1`，让限流按访客 IP 生效
+3. **Public Hostname 不会自动创建 DNS 记录**，要在同一 zone 里补一条指向
+   `<tunnel-id>.cfargotunnel.com` 的代理 CNAME（TTL Auto）。漏了这一步的表现很有欺骗性：
+   tunnel 状态 `healthy`、`cloudflared` 日志正常、回源 `curl -H 'Host: <域名>' http://127.0.0.1:8080/api/status`
+   也返回 200，但公网域名是 NODATA，直接打不开。核对命令：
+
+   ```sh
+   dig +short <域名>                     # 必须返回 Cloudflare 的 104.x/172.67.x
+   curl -s "https://api.cloudflare.com/client/v4/zones/<zone-id>/dns_records?name=<域名>" \
+     -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"   # result 为空就是记录丢了
+   ```
+
+4. `.env` 的 `OTT_PUBLIC_HOSTNAME` 改为该域名；`TRUST_PROXY` 设为 `1`，让限流按访客 IP 生效
    （经 Tunnel 时客户端 IP 由 `X-Forwarded-For` 提供；若前面还有别的代理层，按实际层数调整）。
    `FORCE_INSECURE_COOKIES` 要设为 `false`。`Secure` 属性约束的是浏览器到 Cloudflare 那一段，
    而浏览器看到的始终是 HTTPS，与 cloudflared 用什么协议回源无关；保持 `true` 只会让登录
