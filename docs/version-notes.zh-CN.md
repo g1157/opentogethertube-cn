@@ -1,5 +1,52 @@
 # 版本记录（简体中文分支）
 
+-   **v1.5.1**：移动端播放卡顿根治、客户端/服务端核心架构重构、上游可靠性移植与体验细节修复（无数据库迁移）。
+
+    -   **播放同步与移动端卡顿修复（`client/`）**：
+        -   修复关闭「曲率弯曲」（或临时倍速/不支持速率微调的片源）时，`playback-sync.ts` 仍以 0.4s 阈值与
+            1.75s 冷却反复触发硬 seek，以及硬 seek 时叠加 `seekLeadSeconds` 导致越追越偏、每隔几秒卡顿一次的循环
+            （无曲率弯曲时收紧为 1.0s 触发阈值、8s 冷却并封顶 seek lead 为 0.5s，且不污染学习到的 `seekLeadSeconds`）。
+        -   修复 `microBend → bend` 切换同 tick 写两次 `playbackRate` 的抖动，消除重复音频重采样。
+        -   `media-session.ts` 对 `MediaMetadata` 与 `playbackState` 写入去重，避免 Android Chrome 通知栏高频
+            重绘触发音频焦点抖动。
+        -   `stores/room.ts` 对未变化的 `REANCHOR_FROM_SERVER_CLOCK` 跳过无效写入，并消除 `stateupdate` 中对
+            Vuex 状态的直接修改；内部 seek-hold 暂停不再闪现控制栏、闪烁 MediaSession 或重复触发 `applyIsPlaying()`。
+    -   **前端架构重构（`client/`）**：
+        -   统一原生 HTML5 播放器底座：新增 `NativeVideoShell.vue`、`useNativeVideoPlayer` 与 `useJassubSubtitles`，
+            重构 `DirectPlayer.vue`、`HlsPlayer.vue` 与 `DashPlayer.vue`；根除 `DashPlayer` 双 `createMediaSeek`
+            缺陷并补齐外挂 VTT/ASS 字幕支持（`OmniPlayer.vue` 透传 `subtitleUrl`）。
+        -   拆分 `Room.vue` 巨石（净减 ~1,250 行）并删除三个不可见幽灵组件（`ServerMessageHandler.vue`、
+            `WorkaroundPlaybackStatusUpdater.vue`、`WorkaroundUserStateNotifier.vue`），下沉为
+            `room-server-bridge.ts`、`room-playback-controller.ts`、`room-voice-display.ts` 与 `room-shortcuts.ts`。
+        -   `useRoomServerBridge` 在单一 `sync` 监听内先同步派发 `room/sync` 再确定性触发房间同步回调；
+            `usePlaybackStatusReporter` 过滤初始 `null` 状态，不再发送无效 `{ action: "status", status: null }`，
+            并对未变化的前后台/阻塞切换去重。
+    -   **服务端架构重构与上游修复（`server/`、`packages/ott-edge/`）**：
+        -   从 `server/room.ts` 拆出三大独立状态机协作者：`room-buffer-gate.ts`（缓冲门控）、`room-preparation.ts`
+            （首帧准备与同步起播）与 `room-sponsorblock.ts`（SponsorBlock 异步拉取与跳过），净减 530+ 行。
+        -   移植上游 `#2076` 与 `#2048`：`server/roommanager.ts` 引入规范小写键 `Map<string, Room>` 注册表防重并
+            提供 O(1) 查找；`UnloadReason.Keepalive` 拒绝卸载仍有在线观众的活跃房间并自动续期。
+        -   移植上游 `#2072`：`server/infoextractor.ts` 跳过对未改动缓存命中与空元数据桩的回写，不完整搜索结果不入
+            Redis，不完整批量预览不输出 7 天长缓存（`server/api/data.ts` 在 `cacheDuration <= 0` 时明确下发 `Cache-Control: no-store`）。
+        -   `packages/ott-edge/src/room-object.ts` 在 `pong` 中补充 `serverTime` 并对齐 `playbackPrepared` 校验字段。
+    -   **体验与安全细节修复**：
+        -   **搜索能力真实声明**：`server/api/status.ts` 与 `InfoExtractor.isSearchAvailable()` 校验搜索适配器实际
+            已注册，缺失适配器时抛出可本地化映射的 `FeatureDisabledException`；Edge `/api/status` 显式返回
+            `searchEnabled: false`，非 URL 输入返回 `UnsupportedServiceException`；`AddPreview.vue` 修复缺失的
+            `errors.rate-limited` 翻译键与小写 `retry-after` 响应头，并在搜索禁用时对纯文本回车直接给出清晰提示。
+        -   **密码房与登录表单**：密码房取消弹窗后在断开遮罩提供「输入密码」按钮（`RoomDisconnected.vue`）；
+            `LogInForm.vue` 补齐登录非空校验、改为单处 `<v-alert>` 展示错误、同步注册密码规则为与后端一致的
+            「至少 8 位 + 2 类字符」并常驻提示；`ForgotPassword.vue` 改为键盘可达的 `<v-btn>`。
+        -   **字幕提示与导航**：字幕加载失败自动关闭字幕开关，`stores/toast.ts` 对相同内容的活跃通知去重；
+            `router.ts` 补充 `scrollBehavior` 路由切换回顶；修正 `zh-CN.ts`「会展缓存」错别字。
+        -   **部署与多机安全卫生**：`server/balancer.ts` gossip 遮蔽密码房间 `currentSource`；移除遗留
+            `deploy/jobs/backup_pg.sh` 与 `cleanup.sh` 的 `set -x` 与连接串回显；`.dockerignore` 补齐
+            `.env`/`*.pem`/`*.key`；根 `docker-compose.yml` 标注仅本地开发并绑定 `127.0.0.1`。
+    -   **验证**：`yarn lint-ci` 退出 0（0 error / 26 既有 warning，10 主题 130 对比对通过）；`yarn build`
+        全工作区退出 0；`scripts/check-runtime-dependencies.mjs` 退出 0；`typos@v1.19.0` 0 告警；
+        全套跟踪单测 2,840 项全绿（tooling 18、client 1,350 / 24 跳过、server 1,299、common 103、edge 32、
+        ott-vis 2、datasource 6、panel 30），并通过本地 HTTP/房间生命周期/Keepalive 防护/Balancer 遮蔽冒烟验证。
+
 -   **v1.5.0**：全项目安全与可靠性加固大版本（无数据库迁移；包含默认安全行为收紧与核心运行时依赖大版本升级）。
 
     -   **行为收紧提示（升级前注意）**：

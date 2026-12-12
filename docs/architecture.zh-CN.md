@@ -129,8 +129,10 @@ docs/              中文专题文档（本文件所在处）
 4. **50ms debounce** 的 `throttledSync()` 合并突发变更；`sync()` 由 Mutex 串行，`syncDirty()` 只序列化脏字段，
    广播 `ServerMessageSync`；脏集合在 I/O 前快照并清空，失败时回滚重试。
 5. 持久化侧：Redis 快照 **5s debounce**（`room:<name>`，TTL 7200s）；永久房间另同步写 Postgres。
-6. 各客户端 `ServerMessageHandler` → Vuex `room/sync` mutation → 重算播放锚点（减去单程延迟）。
-7. `views/Room.vue` 收到 sync 后 `applyIsPlaying()` 实际暂停播放器；每 250ms 的 `playbackSync.tick()`
+6. 各客户端由房间级 `useRoomServerBridge`（`client/src/components/composables/room-server-bridge.ts`）
+   在单一 `sync` 监听内先同步派发 Vuex `room/sync` 重算播放锚点（减去单程延迟），再确定性回调
+   `useRoomPlaybackController`（`client/src/components/composables/room-playback-controller.ts`）。
+7. `useRoomPlaybackController` 调用 `applyIsPlaying()` 实际暂停播放器；每 250ms 的 `playbackSync.tick()`
    持续把本地播放器纠偏到房间时钟（§5.4）。
 
 ---
@@ -238,13 +240,16 @@ YouTube / Vimeo / PeerTube 依平台 API seek；Bilibili 无控制 API，只能�
 
 ### 6.3 房间引擎
 
-- `server/room.ts` 持有状态、setter、权限映射与全部请求处理（`processUnauthorizedRequest` → `processRequest`）。
+- `server/room.ts` 持有核心房间状态、setter、权限映射与请求入口（`processUnauthorizedRequest` → `processRequest`），
+  并将三大独立状态机拆分为内聚协作者：`server/room-buffer-gate.ts`（缓冲等待门控）、
+  `server/room-preparation.ts`（首帧准备与同步起播）、`server/room-sponsorblock.ts`（SponsorBlock 异步拉取与跳过）。
 - 权限：`common/permissions.ts` 28 个权限位 + 角色继承（Owner/Administrator/Moderator/TrustedUser/
   RegisteredUser/UnregisteredUser）；投票跳过阈值 = `ceil(人数 × 0.5)`（仅计有 `playback.skip` 的用户）。
 - 生命周期：内存 → Redis 快照（崩溃恢复播放进度）→ Postgres（永久房间设置）；房间懒加载，重启不恢复风暴。
 - 永久房间每次设置变更落库，且只有永久房间允许便签；临时房间不碰 Postgres。
-- `roommanager` 用 EventEmitter 总线（`publish`/`command`/`load`/`unload`）与传输层解耦；
-  `INCR roommanager:load_epoch` 为多机场景提供装载序号（balancer 用），成功后才把实例公开到 rooms。
+- `roommanager` 用 EventEmitter 总线（`publish`/`command`/`load`/`unload`）与传输层解耦，内部以规范小写名
+  `Map<string, Room>` 注册表防重并提供 O(1) 查找；`INCR roommanager:load_epoch` 为多机场景提供装载序号，
+  成功后才对外暴露；`Keepalive` 卸载前拒绝踢出仍有在线观众的房间并续期。
   建房 / 装载 / 卸载按小写名字加 Mutex，避免大小写变体重复装载，锁随使用者归零释放。
 
 ### 6.4 认证、限流
@@ -372,20 +377,26 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 - 断线提示（`RoomConnectionNotice`）：中断持续 **10 秒**且仍未连上才显示横幅；短暂掉线（后台回来、休眠、切网）完全静默，由自动重连消化。
 - 延迟探测：每 15s `ping`，服务端回 `pong`；样本保留 8 个，取 `min/2` 作为单程延迟。
 
-### 7.4 消息处理与回流
+### 7.4 消息桥接与状态回流
 
-`components/ServerMessageHandler.vue` 把服务端消息映射到动作：
-`sync→room/sync`、`user→users/user`、`you→users/you`、`notes→notes/notes`、`event(custom)→events`、
-`error→根 error`、`announcement→根 announcement`；
-`WorkaroundPlaybackStatusUpdater.vue`（防抖 200ms）上报播放状态（`status`），
-`WorkaroundUserStateNotifier.vue` 上报改名（`notify`）。
+已移除早期的不可见幽灵组件（`ServerMessageHandler.vue`、`WorkaroundPlaybackStatusUpdater.vue`、
+`WorkaroundUserStateNotifier.vue`），统一为房间级可组合函数（`client/src/components/composables/room-server-bridge.ts`）：
 
-### 7.5 Room.vue 与 250ms 循环
+- `useRoomServerBridge`：将服务端消息路由到 Vuex（`sync→room/sync`、`user→users/user`、`you→users/you`、
+  `notes→notes/notes`、`event(custom)→events`、`error→根 error`、`announcement→根 announcement`），并在单一
+  `sync` 监听内确定性衔接房间同步回调，同时在 `LOGIN`/`LOGOUT` 时上报 `notify(usernameChanged)`。
+- `usePlaybackStatusReporter`：防抖 200ms 上报非空 `PLAYBACK_STATUS`（过滤初始 `null` 与未变更的重复状态），
+  按前台/后台与自动播放受阻状态映射后发送，重连时自动重报。
 
-`views/Room.vue`（约 3056 行）是房间编排器：连接、RoomApi、播放器 composable、播放同步/首帧准备/
-媒体恢复/画质上报、语音、手势、快捷键、全屏、聊天/队列/便签/设置等全部在此接线。
-每 250ms 的 `setInterval` 更新真实位置、Media Session、下一集预取、首帧准备与 `playbackSync.tick()`。
-播放器事件 → `applyIsPlaying()`/`applySeek()`；服务端 sync → 重算锚点再应用。
+### 7.5 Room.vue 与领域可组合函数
+
+`views/Room.vue` 精简为布局壳与子面板装配层（约 1,940 行），将非视图编排下沉至独立 composables：
+
+- `room-playback-controller.ts`：250ms 房间时钟循环、首帧准备、同步起播、漂移/曲率弯曲纠偏、
+  MediaSession、播放质量与诊断心跳、下一集预取。
+- `room-server-bridge.ts`：WS → Vuex 路由与播放状态回流。
+- `room-voice-display.ts`：语音房间与说话指示展示状态。
+- `room-shortcuts.ts`：播放器快捷键与回车打开聊天焦点管理。
 
 ### 7.6 播放器抽象
 
@@ -393,15 +404,17 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 
 | 组件 | 封装 | 速率微调 | 字幕 | 画质档 |
 | --- | --- | --- | --- | --- |
-| `DirectPlayer` | 原生 `<video>` | ✅ | ✅ | Safari `videoTracks` |
-| `HlsPlayer` | hls.js / 原生 | ✅ | ✅ | ✅（levels） |
-| `DashPlayer` | dash.js | ✅ | ✅ | ✅ |
+| `DirectPlayer` | 原生 `<video>`（共用 `NativeVideoShell` + `useNativeVideoPlayer`） | ✅ | ✅（VTT + JASSUB ASS） | Safari `videoTracks` |
+| `HlsPlayer` | hls.js / 原生（共用 `NativeVideoShell` + `useNativeVideoPlayer`） | ✅ | ✅（内嵌 + 外挂 VTT/ASS） | ✅（levels） |
+| `DashPlayer` | dash.js（共用 `NativeVideoShell` + `useNativeVideoPlayer`） | ✅ | ✅（内嵌 + 外挂 VTT/ASS） | ✅ |
 | `YoutubePlayer` | YouTube iframe API | ❌ | ✅ | 有限 |
 | `VimeoPlayer` | @vimeo/player | ❌ | ✅ | ❌ |
 | `PeertubePlayer` | PeerTube embed API | ❌ | ❌ | ❌ |
 | `BilibiliPlayer` | 官方 iframe | ❌ | ❌ | ❌ |
 
-`OmniPlayer.vue` 按 `source.service` 分发（sourceKey 变化强制重载）；Direct/HLS/DASH 接入 `UpscaleLayer`。
+`OmniPlayer.vue` 按 `source.service` 分发（sourceKey 变化强制重载）；Direct/HLS/DASH 共用
+`NativeVideoShell.vue`、`useNativeVideoPlayer` 与 `useJassubSubtitles`，统一接入 `UpscaleLayer`、
+`DanmakuLayer`、seek-hold、自动恢复与音频增益/EQ。
 
 ### 7.7 画质增强（全部在客户端）
 
