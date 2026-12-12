@@ -35,4 +35,15 @@ describe("disconnected overlay", () => {
 		expect(wrapper.text()).toContain("你被房主或管理员踢出了房间");
 		expect(wrapper.text()).not.toContain("重新连接");
 	});
+
+	it("offers a password re-entry action when disconnected for a password-protected room", async () => {
+		const { wrapper, connection } = mountComponent(RoomDisconnected);
+		connection.kickReason.value = OttWebsocketError.ROOM_PASSWORD_REQUIRED;
+		await wrapper.vm.$nextTick();
+
+		expect(wrapper.text()).toContain("此房间需要密码");
+		const button = wrapper.get('[data-cy="btn-reenter-room-password"]');
+		await button.trigger("click");
+		expect(wrapper.emitted("enter-password")).toHaveLength(1);
+	});
 });

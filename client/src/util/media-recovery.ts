@@ -337,6 +337,24 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 		}
 	}
 
+	/**
+	 * Immediately seek the underlying element through the single shared seek-hold instance,
+	 * clearing any pending load snapshot so a subsequent `canplay` cannot snap back.
+	 */
+	function seekNow(position: number) {
+		if (!Number.isFinite(position) || position < 0) {
+			return;
+		}
+		const media = options.media();
+		if (!media) {
+			return;
+		}
+		seek.seek(position);
+		if (snapshot) {
+			snapshot = undefined;
+		}
+	}
+
 	function setPlaybackRate(rate: number) {
 		if (snapshot) {
 			snapshot.rate = rate;
@@ -364,9 +382,11 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 		pause,
 		getPosition,
 		setPosition,
+		seekNow,
 		setPlaybackRate,
 		dispose,
 		isRecovering: () => ["loading", "scheduled", "recovering"].includes(phase),
+		isRetrying: () => phase === "scheduled" || phase === "recovering",
 		isSeeking: () => seek.pending() || (options.media()?.seeking ?? false),
 		isFailed: () => phase === "failed",
 	};

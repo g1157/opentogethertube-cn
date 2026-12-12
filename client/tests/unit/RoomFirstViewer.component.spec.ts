@@ -74,8 +74,6 @@ describe("room first viewer preparation integration", () => {
 					ShareInvite: true,
 					ClientSettingsDialog: true,
 					RoomDisconnected: true,
-					WorkaroundPlaybackStatusUpdater: true,
-					WorkaroundUserStateNotifier: true,
 					RestoreQueue: true,
 					VoteSkip: true,
 				},
@@ -237,7 +235,11 @@ describe("room first viewer preparation integration", () => {
 		await join({ preparation: null, playing: true });
 		playerEvent("playing");
 		await frame(125.1);
-		expect(page.connection.sent).toEqual([]);
+		expect(
+			page.connection.sent.filter(
+				message => message.action !== "status" || "playbackPrepared" in message,
+			),
+		).toEqual([]);
 		expect(page.store.state.room.isPlaying).toBe(true);
 		expect(media.play).toHaveBeenCalled();
 		expect(media.pause).not.toHaveBeenCalled();

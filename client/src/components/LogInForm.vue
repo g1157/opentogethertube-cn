@@ -41,7 +41,7 @@
 													required
 													autocomplete="username"
 													v-model="emailOrUsername"
-													:error-messages="logInFailureMessage"
+													:rules="loginUserRules"
 													data-cy="login-user"
 												/>
 												<v-text-field
@@ -51,7 +51,7 @@
 													required
 													autocomplete="current-password"
 													v-model="password"
-													:error-messages="logInFailureMessage"
+													:rules="loginPasswordRules"
 													data-cy="login-password"
 												/>
 												<ForgotPassword
@@ -60,7 +60,16 @@
 											</v-col>
 										</v-row>
 										<v-row v-if="logInFailureMessage">
-											{{ logInFailureMessage }}
+											<v-col>
+												<v-alert
+													type="error"
+													variant="tonal"
+													density="compact"
+													role="alert"
+												>
+													{{ logInFailureMessage }}
+												</v-alert>
+											</v-col>
 										</v-row>
 									</v-container>
 								</v-col>
@@ -126,6 +135,8 @@
 											v-model="password"
 											:error-messages="registerFieldErrors.password"
 											:rules="passwordRules"
+											:hint="$t('login-form.rules.password-length')"
+											persistent-hint
 											counter
 										/>
 										<v-text-field
@@ -141,7 +152,16 @@
 									</v-col>
 								</v-row>
 								<v-row v-if="registerFailureMessage">
-									{{ registerFailureMessage }}
+									<v-col>
+										<v-alert
+											type="error"
+											variant="tonal"
+											density="compact"
+											role="alert"
+										>
+											{{ registerFailureMessage }}
+										</v-alert>
+									</v-col>
 								</v-row>
 								<v-row v-if="!store.state.production">
 									<v-btn
@@ -229,10 +249,32 @@ const usernameRules = [
 		t("login-form.rules.username-length", { length: USERNAME_LENGTH_MAX }),
 ];
 
+const loginUserRules = [
+	(v: string) => !!v?.trim() || t("login-form.rules.email-or-username-required"),
+];
+const loginPasswordRules = [(v: string) => !!v || t("login-form.rules.password-required")];
+
+const PASSWORD_LOWER_RE = /[a-z]/;
+const PASSWORD_UPPER_RE = /[A-Z]/;
+const PASSWORD_DIGIT_RE = /\d/;
+const PASSWORD_SYMBOL_RE = /[^a-zA-Z0-9]/;
+
+function meetsPasswordPolicy(v: string): boolean {
+	if (!v || v.length < 8) {
+		return false;
+	}
+	const classes =
+		Number(PASSWORD_LOWER_RE.test(v)) +
+		Number(PASSWORD_UPPER_RE.test(v)) +
+		Number(PASSWORD_DIGIT_RE.test(v)) +
+		Number(PASSWORD_SYMBOL_RE.test(v));
+	return classes >= 2;
+}
+
 const passwordRules = [
 	v => !!v || t("login-form.rules.password-required"),
 	v =>
-		(v && v.length >= 10) ||
+		meetsPasswordPolicy(v) ||
 		(import.meta.env.DEV && v === "1") ||
 		t("login-form.rules.password-length"),
 ];
@@ -246,13 +288,17 @@ function comparePassword(v: string) {
 	return password.value === v;
 }
 
-watch(email, () => {
+watch(emailOrUsername, () => {
 	logInFailureMessage.value = "";
+});
+watch(email, () => {
 	registerFailureMessage.value = "";
 	registerFieldErrors.email = "";
 });
 watch(password, () => {
 	logInFailureMessage.value = "";
+	registerFailureMessage.value = "";
+	registerFieldErrors.password = "";
 });
 watch(username, () => {
 	registerFailureMessage.value = "";

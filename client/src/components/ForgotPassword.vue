@@ -1,5 +1,5 @@
 <template>
-	<a @click.prevent class="link text-primary">
+	<v-btn variant="text" size="small" color="primary" class="px-0">
 		{{ $t("login-form.change-password.forgot") }}
 
 		<v-dialog activator="parent" v-model="showForgotPassword" width="400">
@@ -37,7 +37,7 @@
 				</v-card>
 			</v-container>
 		</v-dialog>
-	</a>
+	</v-btn>
 </template>
 
 <script lang="ts" setup>

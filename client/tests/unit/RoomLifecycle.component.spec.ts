@@ -59,9 +59,7 @@ describe("room connection lifecycle", () => {
 		vi.useRealTimers();
 	});
 
-	async function mountRoom(
-		options: { component?: Component; realPlayer?: boolean; realMessages?: boolean } = {},
-	) {
+	async function mountRoom(options: { component?: Component; realPlayer?: boolean } = {}) {
 		const mounted = mountComponent(options.component ?? Room, {
 			global: {
 				stubs: {
@@ -75,9 +73,6 @@ describe("room connection lifecycle", () => {
 					ShareInvite: true,
 					ClientSettingsDialog: true,
 					RoomDisconnected: true,
-					ServerMessageHandler: !options.realMessages,
-					WorkaroundPlaybackStatusUpdater: true,
-					WorkaroundUserStateNotifier: true,
 					RestoreQueue: true,
 					VoteSkip: true,
 				},
@@ -143,7 +138,6 @@ describe("room connection lifecycle", () => {
 		localStorage.setItem("token", "available-token");
 		const { wrapper, store, connection } = await mountRoom({
 			realPlayer: true,
-			realMessages: true,
 		});
 		store.commit("PLAYBACK_STATUS", PlayerStatus.error);
 		store.commit("PLAYBACK_BUFFER", 0.8);
@@ -199,7 +193,6 @@ describe("room connection lifecycle", () => {
 		const { wrapper, store, connection, connect } = await mountRoom({
 			component: session,
 			realPlayer: true,
-			realMessages: true,
 		});
 		store.commit("users/SET_AUTH_TOKEN", "available-token");
 		await flushPromises();
@@ -268,6 +261,102 @@ describe("room connection lifecycle", () => {
 		expect(playedUrls).toContain(freshVideo.id);
 		expect(video.currentTime).toBeGreaterThanOrEqual(310);
 		expect(video.currentTime).toBeLessThan(312);
-		expect(connection.sent).toEqual([]);
+		expect(connection.sent.filter(message => message.action !== "status")).toEqual([]);
 	}, 30_000);
+
+	it("does not blink MediaSession or issue a redundant play() on an internal seek-hold pause", async () => {
+		vi.useFakeTimers({
+			toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+		});
+		localStorage.setItem("token", "available-token");
+		const playbackStates: MediaSessionPlaybackState[] = [];
+		const originalMediaSession = Object.getOwnPropertyDescriptor(navigator, "mediaSession");
+		Object.defineProperty(navigator, "mediaSession", {
+			configurable: true,
+			value: {
+				metadata: null,
+				set playbackState(value: MediaSessionPlaybackState) {
+					playbackStates.push(value);
+				},
+				setActionHandler: vi.fn(),
+				setPositionState: vi.fn(),
+			},
+		});
+		try {
+			let mediaPaused = true;
+			vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(function (
+				this: HTMLMediaElement,
+			) {
+				mediaPaused = true;
+				this.currentTime = 0;
+			});
+			const playSpy = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => {
+				mediaPaused = false;
+				return Promise.resolve();
+			});
+			vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {
+				mediaPaused = true;
+			});
+			vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockImplementation(
+				() => mediaPaused,
+			);
+			vi.spyOn(HTMLMediaElement.prototype, "duration", "get").mockReturnValue(600);
+			vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(4);
+
+			const { wrapper, store, connection } = await mountRoom({
+				realPlayer: true,
+			});
+			store.commit("users/SET_AUTH_TOKEN", "available-token");
+			await flushPromises();
+			connection.connected.value = true;
+			connection.mockReceive({
+				action: "sync",
+				name: "lifecycle-room",
+				currentSource: {
+					service: "direct",
+					id: "https://media.example/seek-hold.mp4",
+					mime: "video/mp4",
+					length: 600,
+				},
+				isPlaying: true,
+				playbackPosition: 100,
+				playbackSpeed: 1,
+			});
+			await flushPromises();
+			await nextTick();
+			const video = wrapper.get("video");
+			await video.trigger("loadedmetadata");
+			await video.trigger("canplay");
+			await video.trigger("playing");
+			await flushPromises();
+
+			// Now simulate a room seek while playing: media-seek pauses the element and sets
+			// currentTime, triggering a DOM pause event while player.isSeeking() is true.
+			playSpy.mockClear();
+			playbackStates.length = 0;
+			connection.mockReceive({
+				action: "sync",
+				playbackPosition: 220,
+				seekId: 1,
+			});
+			await flushPromises();
+			await video.trigger("pause");
+			await flushPromises();
+
+			// Neither MediaSession nor video.play() should fire during the seek hold.
+			expect(playbackStates).not.toContain("paused");
+			expect(playSpy).not.toHaveBeenCalled();
+
+			// Once the seek completes, ready resumes playback cleanly.
+			await video.trigger("seeked");
+			await flushPromises();
+			expect(playSpy).toHaveBeenCalledOnce();
+		} finally {
+			if (originalMediaSession) {
+				Object.defineProperty(navigator, "mediaSession", originalMediaSession);
+			} else {
+				Reflect.deleteProperty(navigator, "mediaSession");
+			}
+		}
+	});
 });

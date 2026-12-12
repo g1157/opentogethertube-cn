@@ -11,7 +11,7 @@ export function useRoomApi(connection: OttRoomConnection) {
 	return new RoomApi(connection);
 }
 
-class RoomApi {
+export class RoomApi {
 	private connection: OttRoomConnection;
 
 	constructor(connection: OttRoomConnection) {

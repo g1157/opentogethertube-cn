@@ -34,6 +34,8 @@ export function installMediaSession(options: MediaSessionOptions) {
 	}
 	const session = navigator.mediaSession;
 	let lastPositionUpdateAt = 0;
+	let lastMetadataKey: string | null | undefined;
+	let lastPlaybackState: MediaSessionPlaybackState | null = null;
 	let disposed = false;
 
 	function setHandler(action: MediaSessionAction, handler: MediaSessionActionHandler) {
@@ -62,27 +64,48 @@ export function installMediaSession(options: MediaSessionOptions) {
 		}
 		lastPositionUpdateAt = now;
 		const metadata = options.getMetadata();
-		if (metadata && metadata.title) {
-			try {
-				session.metadata =
-					typeof MediaMetadata === "undefined"
-						? null
-						: new MediaMetadata({
-								title: metadata.title,
-								artist: metadata.artist,
-								album: metadata.album,
-								artwork: metadata.artwork ? [{ src: metadata.artwork }] : undefined,
-							});
-			} catch {
-				// Metadata is decoration; a rejection must not break playback.
+		const metadataKey =
+			metadata && metadata.title
+				? JSON.stringify([
+						metadata.title,
+						metadata.artist ?? "",
+						metadata.album ?? "",
+						metadata.artwork ?? "",
+					])
+				: null;
+		// Rebuilding MediaMetadata every second pushes redundant OS notification / artwork
+		// IPCs on mobile browsers (notably Android Chrome). Only write when metadata changes.
+		if (metadataKey !== lastMetadataKey) {
+			if (metadata && metadata.title) {
+				try {
+					session.metadata =
+						typeof MediaMetadata === "undefined"
+							? null
+							: new MediaMetadata({
+									title: metadata.title,
+									artist: metadata.artist,
+									album: metadata.album,
+									artwork: metadata.artwork
+										? [{ src: metadata.artwork }]
+										: undefined,
+								});
+					lastMetadataKey = metadataKey;
+				} catch {
+					// Metadata is decoration; a rejection must not break playback.
+				}
+			} else {
+				session.metadata = null;
+				lastMetadataKey = null;
 			}
-		} else {
-			session.metadata = null;
 		}
-		try {
-			session.playbackState = options.getPlaybackState();
-		} catch {
-			// An unsupported playback state must not stop the position update below.
+		const playbackState = options.getPlaybackState();
+		if (playbackState !== lastPlaybackState) {
+			try {
+				session.playbackState = playbackState;
+				lastPlaybackState = playbackState;
+			} catch {
+				// An unsupported playback state must not stop the position update below.
+			}
 		}
 		const state = options.getPositionState();
 		if (!state || !Number.isFinite(state.duration) || state.duration <= 0) {

@@ -3,6 +3,14 @@
 		<h1>{{ $t("connect-overlay.title") }}</h1>
 		<span class="dc-reason">{{ reasonText() }}</span>
 		<div class="disconnected-actions">
+			<v-btn
+				v-if="needsPassword"
+				color="primary"
+				data-cy="btn-reenter-room-password"
+				@click="emit('enter-password')"
+			>
+				{{ $t("room-password.enter-action") }}
+			</v-btn>
 			<v-btn v-if="canReconnect" color="primary" @click="reconnect">{{
 				$t("connect-overlay.reconnect")
 			}}</v-btn>
@@ -18,12 +26,19 @@ import { useRoute } from "vue-router";
 import { useConnection } from "@/plugins/connection";
 import { OttWebsocketError } from "ott-common/models/types";
 
+const emit = defineEmits<{
+	(e: "enter-password"): void;
+}>();
+
 const { t } = useI18n();
 const connection = useConnection();
 const route = useRoute();
 
 // A generic close is worth another attempt; explicit kicks and missing rooms are not.
 const canReconnect = computed(() => connection.kickReason.value === OttWebsocketError.UNKNOWN);
+const needsPassword = computed(
+	() => connection.kickReason.value === OttWebsocketError.ROOM_PASSWORD_REQUIRED,
+);
 
 function reconnect() {
 	const roomId = route.params.roomId;

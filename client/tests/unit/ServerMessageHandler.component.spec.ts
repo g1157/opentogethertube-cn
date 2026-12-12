@@ -1,10 +1,28 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, onUnmounted, ref } from "vue";
 import type { ServerMessage, ServerMessageSync } from "ott-common/models/messages";
-import ServerMessageHandler from "@/components/ServerMessageHandler.vue";
+import { useRoomServerBridge } from "@/components/composables/room-server-bridge";
+import { useConnection } from "@/plugins/connection";
+import { useStore } from "@/store";
 import { mountComponent } from "./component-test-utils";
 
-describe("server message handler ownership", () => {
+const BridgeHost = defineComponent({
+	props: {
+		onSync: { type: Function, default: undefined },
+	},
+	setup(props) {
+		const connection = useConnection();
+		const store = useStore();
+		useRoomServerBridge({
+			connection,
+			store,
+			onSync: props.onSync as ((msg: ServerMessageSync) => void) | undefined,
+		});
+		return () => null;
+	},
+});
+
+describe("room server bridge ownership", () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
 	});
@@ -18,7 +36,7 @@ describe("server message handler ownership", () => {
 				const name = props.name;
 				lifecycle.push(`setup:${name}`);
 				onUnmounted(() => lifecycle.push(`unmounted:${name}`));
-				return () => h(ServerMessageHandler);
+				return () => h(BridgeHost);
 			},
 		});
 		const harness = defineComponent({
@@ -52,8 +70,37 @@ describe("server message handler ownership", () => {
 		expect(dispatch).toHaveBeenCalledWith("room/sync", message);
 	});
 
+	it("runs onSync strictly after room/sync has updated store state", async () => {
+		const observedSourceIds: Array<string | undefined> = [];
+		const { connection, store } = mountComponent(
+			defineComponent({
+				setup() {
+					const conn = useConnection();
+					const st = useStore();
+					useRoomServerBridge({
+						connection: conn,
+						store: st,
+						onSync: () => {
+							observedSourceIds.push(st.state.room.currentSource?.id);
+						},
+					});
+					return () => null;
+				},
+			}),
+		);
+		connection.mockReceive({
+			action: "sync",
+			currentSource: { service: "direct", id: "https://media.example/ordered.mp4" },
+			playbackPosition: 42,
+			isPlaying: true,
+		});
+		await nextTick();
+		expect(store.state.room.currentSource?.id).toBe("https://media.example/ordered.mp4");
+		expect(observedSourceIds).toEqual(["https://media.example/ordered.mp4"]);
+	});
+
 	it("localizes a server error for the toast and logs the raw text instead of showing it", async () => {
-		const { connection, store } = mountComponent(ServerMessageHandler);
+		const { connection, store } = mountComponent(BridgeHost);
 		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
 		connection.mockReceive({
 			action: "error",
@@ -77,13 +124,12 @@ describe("server message handler ownership", () => {
 	});
 
 	it("removes only its own subscriptions and preserves other sync and chat listeners", () => {
-		const { wrapper, connection, store } = mountComponent(ServerMessageHandler);
+		const { wrapper, connection, store } = mountComponent(BridgeHost);
 		const dispatch = vi.spyOn(store, "dispatch").mockResolvedValue(undefined);
 		const externalSync = vi.fn();
 		const externalChat = vi.fn();
 		connection.addMessageHandler("sync", externalSync);
 		connection.addMessageHandler("chat", externalChat);
-		// Chat is intentionally absent: Chat.vue owns that connection handler itself.
 		const actions = [
 			"sync",
 			"announcement",

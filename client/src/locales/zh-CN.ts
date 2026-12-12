@@ -859,11 +859,13 @@ export default {
 		"email-optional": "可选。提供邮箱后，如果你忘记密码，可以用它恢复账户。",
 		rules: {
 			"email-required": "邮箱为必填项",
+			"email-or-username-required": "请输入邮箱或用户名",
 			"valid-email": "必须是有效的邮箱",
 			"username-required": "用户名为必填项",
 			"username-length": "用户名长度必须在 1 到 {length} 个字符之间",
 			"password-required": "密码为必填项",
-			"password-length": "密码长度至少为 10 个字符",
+			"password-length":
+				"密码至少 8 位，且需包含小写字母、大写字母、数字、特殊字符中的至少 2 种",
 			"retype-password": "请再次输入你的密码",
 			"passwords-match": "两次输入的密码必须一致",
 		},
@@ -975,7 +977,7 @@ export default {
 		"controls-hide-hint": "无操作多久后收起控件；电脑全屏时同时隐藏鼠标指针。",
 		"hls-buffer-duration": "预缓冲时长",
 		"hls-buffer-hint":
-			"适用于 HLS（.m3u8）与 DASH（.mpd）：这是目标值，网络允许时会展缓存更多（直到设备内存的字节上限）；MP4 与原生 HLS 的缓存由浏览器管理。缓存越长占用内存和流量越多。",
+			"适用于 HLS（.m3u8）与 DASH（.mpd）：这是目标值，网络允许时会继续缓存更多（直到设备内存的字节上限）；MP4 与原生 HLS 的缓存由浏览器管理。缓存越长占用内存和流量越多。",
 		"audio-boost": "音频增强",
 		"audio-boost-hint": "将支持的非 iframe 播放器的音频增强至 300%。音效不受影响。",
 		"audio-boost-unsupported": "当前播放器不支持音频增强。音效不受影响。",
@@ -1023,6 +1025,7 @@ export default {
 	errors: {
 		unknown: "操作失败，请稍后再试。",
 		network: "网络请求失败，请检查网络后重试。",
+		"rate-limited": "请求过于频繁，请在 {duration} 秒后重试。",
 		"session-expired": "登录状态已失效，请重新登录后再试。",
 		AlreadyInUse: "该项已被使用。",
 		ValidationError: "提交的信息不符合要求，请检查后重试。",

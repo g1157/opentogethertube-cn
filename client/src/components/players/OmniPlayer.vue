@@ -112,6 +112,7 @@
 				ref="player"
 				:video-url="source.dash_url ?? source.id"
 				:thumbnail="source.thumbnail"
+				:subtitle-url="source.subtitleUrl"
 				class="player"
 				@apiready="onApiReady"
 				@playing="onPlaying"

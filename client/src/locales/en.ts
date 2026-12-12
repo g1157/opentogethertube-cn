@@ -894,11 +894,13 @@ export default {
 			"Optional. Providing an email makes it possible to recover your account if you forget your password.",
 		rules: {
 			"email-required": "Email is required",
+			"email-or-username-required": "Email or username is required",
 			"valid-email": "Must be a valid email",
 			"username-required": "Username is required",
 			"username-length": "Username must be between 1 and {length} characters",
 			"password-required": "Password is required",
-			"password-length": "Password must be at least 10 characters long",
+			"password-length":
+				"Password must be at least 8 characters and include at least 2 of: lowercase, uppercase, numbers, symbols",
 			"retype-password": "Please retype your password",
 			"passwords-match": "Passwords must match",
 		},
@@ -1069,6 +1071,7 @@ export default {
 	errors: {
 		unknown: "Something went wrong. Please try again.",
 		network: "The request failed. Check your connection and try again.",
+		"rate-limited": "Too many requests. Please try again in {duration} seconds.",
 		"session-expired": "Your session expired. Log in again and retry.",
 		AlreadyInUse: "That is already in use.",
 		ValidationError: "Some of the provided information is not valid. Check it and try again.",

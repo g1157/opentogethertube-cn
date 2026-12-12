@@ -49,9 +49,6 @@ describe("room player interactions", () => {
 					ShareInvite: true,
 					ClientSettingsDialog: true,
 					RoomDisconnected: true,
-					ServerMessageHandler: true,
-					WorkaroundPlaybackStatusUpdater: true,
-					WorkaroundUserStateNotifier: true,
 					RestoreQueue: true,
 					VoteSkip: true,
 				},
@@ -97,6 +94,7 @@ describe("room player interactions", () => {
 		});
 		await nextTick();
 		await vi.advanceTimersByTimeAsync(250);
+		page.connection.sent.length = 0;
 	});
 	afterEach(() => {
 		page?.wrapper.unmount();
@@ -647,6 +645,7 @@ describe("room player interactions", () => {
 		// leaving a frozen picture whose play button would pause everyone.
 		expect(page.wrapper.find('[data-cy="join-playback"]').exists()).toBe(true);
 		const playCalls = media.play.mock.calls.length;
+		page.connection.sent.length = 0;
 		await page.wrapper.get('[data-cy="join-playback-btn"]').trigger("click");
 		expect(media.play.mock.calls.length).toBeGreaterThan(playCalls);
 		expect(page.connection.sent).toEqual([]);

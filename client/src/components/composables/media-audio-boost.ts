@@ -37,7 +37,7 @@ export const audioEqSourceBlocked = ref(false);
  * that would be silenced by the browser's CORS rule — see canRouteMediaThroughWebAudio.
  */
 export function useMediaAudioBoost(
-	mediaElement: Ref<HTMLMediaElement | undefined>,
+	mediaElement: Readonly<Ref<HTMLMediaElement | undefined>>,
 	createContext: () => AudioContext = () => new AudioContext(),
 ) {
 	const context = shallowRef<AudioContext>();

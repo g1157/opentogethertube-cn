@@ -40,9 +40,9 @@ describe("room playback synchronization", () => {
 		vi.useRealTimers();
 	});
 
-	it("allows two seconds for an automatic correction to finish before seeking again", async () => {
+	it("waits out the non-bend cooldown before seeking passively again", async () => {
 		await sync.tick();
-		for (let i = 0; i < 7; i++) {
+		for (let i = 0; i < 31; i++) {
 			vi.advanceTimersByTime(250);
 			await sync.tick();
 		}
@@ -50,14 +50,21 @@ describe("room playback synchronization", () => {
 		vi.advanceTimersByTime(250);
 		await sync.tick();
 		expect(setPosition).toHaveBeenCalledTimes(2);
-		// A drift just above the native dead band still waits out the full cooldown.
-		getPosition.mockReturnValue(99.6);
-		vi.advanceTimersByTime(1999);
+		// Sub-second drift stays untouched without rate bending...
+		getPosition.mockReturnValue(99.4);
+		vi.advanceTimersByTime(8000);
 		await sync.tick();
 		expect(setPosition).toHaveBeenCalledTimes(2);
-		vi.advanceTimersByTime(1);
+		// ...and drift beyond the 1s dead band still waits out the full 8s cooldown.
+		getPosition.mockReturnValue(98.5);
 		await sync.tick();
 		expect(setPosition).toHaveBeenCalledTimes(3);
+		vi.advanceTimersByTime(7999);
+		await sync.tick();
+		expect(setPosition).toHaveBeenCalledTimes(3);
+		vi.advanceTimersByTime(1);
+		await sync.tick();
+		expect(setPosition).toHaveBeenCalledTimes(4);
 	});
 
 	it("suspends drift correction entirely while the element is buffering", async () => {
@@ -413,10 +420,14 @@ describe("native playback rate correction", () => {
 		expect(setPosition).toHaveBeenCalledWith(100);
 	});
 
-	it("uses the tight native dead band when the player has no rate setter", async () => {
+	it("uses the one-second playing dead band when the player has no rate setter", async () => {
 		base = null;
+		vi.advanceTimersByTime(PLAYBACK_INITIAL_SYNC_COOLDOWN_MS + 100);
 		getPosition.mockReturnValue(99.6);
-		vi.advanceTimersByTime(2000);
+		await sync.tick();
+		expect(setPosition).not.toHaveBeenCalled();
+
+		getPosition.mockReturnValue(98.5);
 		await sync.tick();
 		expect(setPosition).toHaveBeenCalledWith(100);
 	});
@@ -433,13 +444,12 @@ describe("native playback rate correction", () => {
 		await embedded.tick();
 		setPosition.mockClear();
 
+		vi.advanceTimersByTime(PLAYBACK_INITIAL_SYNC_COOLDOWN_MS + 100);
 		getPosition.mockReturnValue(99.4);
-		vi.advanceTimersByTime(2000);
 		await embedded.tick();
 		expect(setPosition).not.toHaveBeenCalled();
 
 		getPosition.mockReturnValue(98.6);
-		vi.advanceTimersByTime(2000);
 		await embedded.tick();
 		expect(setPosition).toHaveBeenCalledWith(100);
 		embedded.dispose();
@@ -574,16 +584,29 @@ describe("native playback rate correction", () => {
 		});
 		await local.tick();
 		setPosition.mockClear();
-		// A drift that would bend if the switch were on stays untouched...
-		getPosition.mockReturnValue(99.6);
-		vi.advanceTimersByTime(2000);
+		// During the startup grace period even a 1.5s drift does not hard-seek while buffering.
+		getPosition.mockReturnValue(98.5);
+		vi.advanceTimersByTime(PLAYBACK_INITIAL_SYNC_COOLDOWN_MS - 1);
 		await local.tick();
 		expect(setLocalRate).not.toHaveBeenCalled();
-		// ...and beyond one second the coarser seek path still corrects it.
-		getPosition.mockReturnValue(98.5);
-		vi.advanceTimersByTime(2000);
+		expect(setPosition).not.toHaveBeenCalled();
+		// After startup grace, a sub-second drift that would bend if enabled stays untouched...
+		vi.advanceTimersByTime(100);
+		getPosition.mockReturnValue(99.6);
 		await local.tick();
+		expect(setLocalRate).not.toHaveBeenCalled();
+		expect(setPosition).not.toHaveBeenCalled();
+		// ...and beyond one second the coarser seek path corrects it with an 8s cooldown.
+		getPosition.mockReturnValue(98.5);
+		await local.tick();
+		expect(setPosition).toHaveBeenCalledOnce();
 		expect(setPosition).toHaveBeenCalledWith(100);
+		vi.advanceTimersByTime(7999);
+		await local.tick();
+		expect(setPosition).toHaveBeenCalledTimes(1);
+		vi.advanceTimersByTime(1);
+		await local.tick();
+		expect(setPosition).toHaveBeenCalledTimes(2);
 		expect(local.getMetrics().rateWrites).toBe(0);
 		local.dispose();
 	});
@@ -607,7 +630,7 @@ describe("native playback rate correction", () => {
 		base = null;
 		await sync.tick();
 		getPosition.mockReturnValue(98);
-		vi.advanceTimersByTime(2000);
+		vi.advanceTimersByTime(PLAYBACK_INITIAL_SYNC_COOLDOWN_MS + 100);
 		await sync.tick();
 		expect(setLocalRate).not.toHaveBeenCalled();
 		expect(setPosition).toHaveBeenCalledOnce();
@@ -1025,13 +1048,24 @@ describe("hard-seek latency lead", () => {
 		expect(sync.getMetrics().seekLeadSeconds).toBe(0.3);
 	});
 
-	it("scales the lead by the room speed even when this viewer has bending switched off", async () => {
+	it("caps the seek lead to half the dead band when this viewer has bending switched off", async () => {
 		sync.dispose();
 		base = 2;
-		sync = build({ allowRateBend: () => false });
+		sync = build({
+			allowRateBend: () => false,
+			initialSeekLeadSeconds: { load: 1, seek: 0.2 },
+		});
 		await sync.tick();
-		// The preference changes how drift is corrected, not how fast the room runs.
-		expect(setPosition).toHaveBeenLastCalledWith(expect.closeTo(102, 6));
+		// Raw lead 1 * 2 = 2s would overshoot the 1s no-bend dead band on a fast seek; clamp to 0.5s.
+		expect(setPosition).toHaveBeenLastCalledWith(expect.closeTo(100.5, 6));
+		// A clamped lead does not corrupt the learned latency estimate.
+		playerPosition = 99.6;
+		vi.advanceTimersByTime(250);
+		await sync.tick();
+		expect(sync.getMetrics().loadLeadSeconds).toBeCloseTo(1, 6);
+		// A lead within the cap still scales by room speed (0.2 * 2 = 0.4s <= 0.5s).
+		await sync.requestSeek("room-sync");
+		expect(setPosition).toHaveBeenLastCalledWith(expect.closeTo(100.4, 6));
 	});
 
 	it("learns in wall time when the room does not run at 1x", async () => {
@@ -1283,13 +1317,13 @@ describe("fine correction below the bend start", () => {
 		toggleable.dispose();
 	});
 
-	it("hands a growing drift to the bend and gives pitch preservation back first", async () => {
+	it("hands a growing drift to the bend directly after restoring pitch preservation", async () => {
 		await observe(0.1, 3);
 		await observe(0.4, 1);
 		expect(setPreservesPitch).toHaveBeenLastCalledWith(true);
-		expect(rates()).toEqual([expect.closeTo(1.02, 6), 1, expect.closeTo(1.08, 6)]);
+		expect(rates()).toEqual([expect.closeTo(1.02, 6), expect.closeTo(1.08, 6)]);
 		expect(setPreservesPitch.mock.invocationCallOrder[1]).toBeLessThan(
-			setLocalRate.mock.invocationCallOrder[2],
+			setLocalRate.mock.invocationCallOrder[1],
 		);
 	});
 

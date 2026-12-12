@@ -133,7 +133,7 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 				return;
 			}
 			const anchor = anchorFromServerTime(state.playbackAnchorServerTime);
-			if (anchor !== null) {
+			if (anchor !== null && anchor !== state.playbackStartTime) {
 				state.playbackStartTime = anchor;
 			}
 		},
@@ -160,7 +160,7 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 				this.state.room.isPlaying !== message.isPlaying
 			) {
 				if (message.isPlaying) {
-					this.state.room.playbackStartTime = positionAnchor ?? syncAnchorNow();
+					stateupdate.playbackStartTime = positionAnchor ?? syncAnchorNow();
 				}
 			}
 			// A metadata-only `currentSource` (a subtitle, a learned duration) describes the same
@@ -177,7 +177,7 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 			if ((hasPosition || sourceIdentityChanged) && this.state.room.isPlaying) {
 				// The sampling instant is independent of when this message was read, so a sync
 				// delayed behind a retransmit or a busy main thread no longer becomes an anchor.
-				this.state.room.playbackStartTime = positionAnchor ?? syncAnchorNow();
+				stateupdate.playbackStartTime = positionAnchor ?? syncAnchorNow();
 			}
 			if ("currentSource" in message) {
 				this.commit("PLAYBACK_BUFFER_RESET");

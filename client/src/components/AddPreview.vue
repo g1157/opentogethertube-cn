@@ -535,7 +535,11 @@ async function requestAddPreview() {
 			if (err.response.status === 400 || (errorName && errorName !== "Unknown")) {
 				unknownFail = false;
 				videosLoadFailureText.value = serverErrorMessage(err.response.data.error);
-				if (errorName === "FeatureDisabledException" && !isAddPreviewInputUrl.value) {
+				if (
+					errorName === "FeatureDisabledException" &&
+					!isEdgePreview &&
+					!isAddPreviewInputUrl.value
+				) {
 					window.open(
 						`https://www.youtube.com/results?search_query=${encodeURIComponent(
 							inputAddPreview.value,
@@ -545,9 +549,11 @@ async function requestAddPreview() {
 				}
 			} else if (err.response.status === 429) {
 				unknownFail = false;
-				videosLoadFailureText.value = t("common.errors.rate-limited", {
-					duration: err.response.headers["Retry-After"],
-				});
+				const retryAfter =
+					err.response.headers["retry-after"] ?? err.response.headers["Retry-After"];
+				videosLoadFailureText.value = retryAfter
+					? t("errors.rate-limited", { duration: retryAfter })
+					: t("errors.TooManyRequests");
 			}
 		}
 
@@ -571,6 +577,17 @@ const requestAddPreviewDebounced = debounce(requestAddPreview, 1000);
  * Request an add preview regardless of the current input.
  */
 async function requestAddPreviewExplicit() {
+	if ((!searchEnabled.value || isEdgePreview) && !isAddPreviewInputUrl.value) {
+		cancelAddPreview();
+		isLoadingAddPreview.value = false;
+		hasAddPreviewFailed.value = true;
+		videos.value = [];
+		highlightedAddPreviewItem.value = undefined;
+		videosLoadFailureText.value = t(
+			isEdgePreview ? "edge-preview.add-placeholder" : "add-preview.placeholder-no-search",
+		);
+		return;
+	}
 	isLoadingAddPreview.value = true;
 	hasAddPreviewFailed.value = false;
 	videos.value = [];

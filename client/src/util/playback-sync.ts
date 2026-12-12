@@ -109,10 +109,14 @@ const BEND_DEADLINE_MS = 8000;
 /** A catch-up that cannot converge inside this long is worth one visible seek after all. */
 const MAX_BEND_DEADLINE_MS = 30000;
 const RATE_WRITE_THRESHOLD = 0.002;
-/** Non-bend drift a cheap native seek may correct; also the sync path's old dead band. */
-const CHEAP_SEEK_DRIFT = BEND_START;
-/** Embedded players seek by reload/estimation; only a visible drift is worth that. */
-const EXPENSIVE_SEEK_DRIFT = 1;
+/**
+ * Dead band while playing without rate bending (preference off, temporary 2x, or an
+ * embedded player). Hard-seeking a playing stream flushes the decoder and audio pipeline
+ * and can trigger a fresh range fetch, so sub-second drift must not trigger a seek.
+ */
+const NO_BEND_SEEK_DRIFT = 1;
+/** Longer passive cooldown when hard seeks are the only correction, preventing seek loops. */
+const NO_BEND_SEEK_COOLDOWN_MS = 8000;
 /**
  * A paused native element has no audio pipeline running, so placing it on the room's exact
  * frame costs nothing. Without this, every viewer froze wherever its own element was (up to
@@ -154,24 +158,19 @@ const MICRO_DRIFT_FULL = 4;
 const MICRO_WINDOW = 3;
 
 /**
- * The one passive policy shared by the periodic tick and the room-sync path. A rate bend
- * absorbs seconds of drift while playing; when it is unavailable, a paused native element
- * gets one frame, other native media keeps its 300ms dead band, and an embedded player
- * keeps the 1s one it always had in the tick.
+ * The one passive policy shared by the periodic tick and the room-sync path. A paused
+ * native element aligns to the frame; during startup grace a playing element tolerates
+ * large drift while its buffer fills; otherwise rate bending absorbs up to 3s and a
+ * non-bending player keeps a 1s dead band so hard seeks cannot oscillate.
  */
-function passiveSeekLimit(
-	canBend: boolean,
-	initialSync: boolean,
-	seekIsExpensive: boolean,
-	pausedNative: boolean,
-): number {
-	if (canBend) {
-		return initialSync ? PLAYBACK_INITIAL_MAX_DRIFT_SECONDS : HARD_SEEK_DRIFT;
-	}
+function passiveSeekLimit(canBend: boolean, initialSync: boolean, pausedNative: boolean): number {
 	if (pausedNative) {
 		return PAUSED_FRAME_DRIFT;
 	}
-	return seekIsExpensive ? EXPENSIVE_SEEK_DRIFT : CHEAP_SEEK_DRIFT;
+	if (initialSync) {
+		return PLAYBACK_INITIAL_MAX_DRIFT_SECONDS;
+	}
+	return canBend ? HARD_SEEK_DRIFT : NO_BEND_SEEK_DRIFT;
 }
 
 /**
@@ -372,8 +371,10 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 	/**
 	 * The micro band shares the element's rate with the bend, so every interrupt that ends a
 	 * bend has to end it too: restore the base rate and the element's pitch preservation.
+	 * Passing `restoreRate = false` hands straight off to a bend that writes its own rate on
+	 * the same tick, avoiding an extra intermediate rate write.
 	 */
-	function cancelMicroBend() {
+	function cancelMicroBend(restoreRate = true) {
 		const wasActive = microActive;
 		const base = microBase;
 		microActive = false;
@@ -382,10 +383,12 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		if (!wasActive) {
 			return;
 		}
-		// Restore the speed the room has now. The band only starts at a room speed of 1, but
-		// it is often ended by a speed change (a temporary 2x gesture, the speed menu) that
-		// the player has already applied; writing the old base back would silently undo it.
-		void writeRate(roomSpeed() ?? base ?? 1);
+		if (restoreRate) {
+			// Restore the speed the room has now. The band only starts at a room speed of 1, but
+			// it is often ended by a speed change (a temporary 2x gesture, the speed menu) that
+			// the player has already applied; writing the old base back would silently undo it.
+			void writeRate(roomSpeed() ?? base ?? 1);
+		}
 		applyPreservesPitch(true);
 	}
 
@@ -588,11 +591,12 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		);
 	}
 
-	function canSeekNow(state: PlaybackSyncState) {
+	function canSeekNow(state: PlaybackSyncState, canBend: boolean) {
+		const cooldownMs = bufferedSinceLastSeek || !canBend ? NO_BEND_SEEK_COOLDOWN_MS : 2000;
 		return (
 			canObserve(state) &&
-			// A source that was buffering keeps the longer cooldown after recovery.
-			Date.now() - lastSeekAt >= (bufferedSinceLastSeek ? 8000 : 2000)
+			// A source that was buffering or cannot bend keeps the longer cooldown.
+			Date.now() - lastSeekAt >= cooldownMs
 		);
 	}
 
@@ -618,7 +622,13 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		const kind: "load" | "seek" = coldSeekPending ? "load" : "seek";
 		coldSeekPending = false;
 		// The room clock runs at the room speed, so the latency it runs through scales with it.
-		const target = state.position + seekLeadSeconds[kind] * (roomSpeed() ?? 1);
+		const rawLead = seekLeadSeconds[kind] * (roomSpeed() ?? 1);
+		// Without rate bending nothing smoothly absorbs an overshoot past the dead band, so
+		// cap media lead to half the dead band: even a 0ms in-buffer seek stays inside it.
+		const canBend = !state.temporarySpeed && getBendBase() !== null;
+		const maxLead = canBend ? Number.POSITIVE_INFINITY : NO_BEND_SEEK_DRIFT * 0.5;
+		const cappedByNoBend = rawLead > maxLead;
+		const target = state.position + Math.min(rawLead, maxLead);
 		const limit = options.getSeekLimit?.();
 		if (limit != null && Number.isFinite(limit) && target > limit) {
 			// Near the end there is nothing to run ahead into. Seek where the room is (or to
@@ -626,7 +636,7 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 			pendingSeekLead = null;
 			return Math.max(state.position, Math.min(target, limit));
 		}
-		pendingSeekLead = kind;
+		pendingSeekLead = cappedByNoBend ? null : kind;
 		return target;
 	}
 
@@ -674,13 +684,8 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		const canBend = latest.playing && !latest.temporarySpeed && getBendBase() !== null;
 		const pausedNative = isPausedNative(latest);
 		// A room sync must not freeze playback for a drift the rate bend can absorb. Without
-		// a bend, the shared passive policy picks the dead band by state and seek cost.
-		const limit = passiveSeekLimit(
-			canBend,
-			false,
-			options.seekIsExpensive?.() ?? false,
-			pausedNative,
-		);
+		// a bend, the shared passive policy picks the dead band by state.
+		const limit = passiveSeekLimit(canBend, false, pausedNative);
 		if (
 			(!Number.isFinite(position) || drift > limit) &&
 			hasSeekBuffer(latest) &&
@@ -788,22 +793,17 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 			}
 			const base = getBendBase();
 			const canBend = latest.playing && !latest.temporarySpeed && base !== null;
-			// A viewer that just joined or switched sources gets a short grace period. During
-			// it, only a very large drift may seek; otherwise we would discard the buffer that
-			// is still filling and start the seek/rebuffer loop.
-			const initialSync = Date.now() < initialSyncUntil;
+			// A viewer that just joined or switched sources gets a short grace period while
+			// playing. During it, only a very large drift may seek; otherwise we would discard
+			// the buffer that is still filling and start the seek/rebuffer loop.
+			const initialSync = latest.playing && Date.now() < initialSyncUntil;
 			const pausedNative = isPausedNative(latest);
-			// While playing, a rate change absorbs up to HARD_SEEK_DRIFT; a paused room or a
-			// player without a rate setter still seeks as soon as the drift is visible, and a
-			// paused native element is not held back by the cooldown it does not pay for.
-			const seekLimit = passiveSeekLimit(
-				canBend,
-				initialSync,
-				options.seekIsExpensive?.() ?? false,
-				pausedNative,
-			);
+			// While playing, a rate change absorbs up to HARD_SEEK_DRIFT; without bending the
+			// dead band is 1s, and a paused native element aligns to the frame without waiting
+			// out the cooldown it does not pay for.
+			const seekLimit = passiveSeekLimit(canBend, initialSync, pausedNative);
 			const maySeek = () =>
-				pausedNative ? claimPausedSeek(latest.position) : canSeekNow(latest);
+				pausedNative ? claimPausedSeek(latest.position) : canSeekNow(latest, canBend);
 			if (magnitude > seekLimit && hasSeekBuffer(latest) && maySeek()) {
 				await seek(latest, pausedNative ? "paused-frame" : "drift-large");
 				return;
@@ -818,10 +818,10 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 			) {
 				cancelCorrections();
 			}
-			// A drift past the bend start belongs to the bend alone: give back the micro rate and
-			// the element's pitch preservation before the bend writes its own rate.
+			// A drift past the bend start belongs to the bend alone: give back pitch preservation
+			// before the bend writes its own rate on this same tick, skipping an extra 1x write.
 			if (magnitude >= BEND_START) {
-				cancelMicroBend();
+				cancelMicroBend(false);
 			}
 			// Tolerate floating point subtraction at exactly 150 ms. The bend keeps the band
 			// between its stop and its start; below the stop it ends and leaves the remainder
@@ -839,7 +839,7 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 			const ceiling = bendCeiling(magnitude);
 			if (bendStartedAt !== null && Date.now() >= bendDeadlineAt) {
 				cancelBend();
-				if (canSeekNow(latest) && hasSeekBuffer(latest)) {
+				if (canSeekNow(latest, canBend) && hasSeekBuffer(latest)) {
 					await seek(latest, "bend-deadline");
 				}
 				return;

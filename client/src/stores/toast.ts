@@ -2,7 +2,7 @@ import { RoomRequestType } from "ott-common/models/messages";
 import findIndex from "lodash/findIndex";
 import type { Module } from "vuex/types";
 
-import type { Toast } from "../models/toast";
+import { type Toast, ToastStyle } from "../models/toast";
 
 /**
  * The queue keeps a bounded history. Notifier renders only the last few cards, so without a
@@ -22,6 +22,20 @@ export const toastModule: Module<ToastState, unknown> = {
 	},
 	mutations: {
 		ADD_TOAST(state: ToastState, notification: Omit<Toast, "id">) {
+			if (
+				!notification.event &&
+				notification.style === ToastStyle.Error &&
+				notification.content &&
+				state.notifications.some(
+					existing =>
+						!existing.event &&
+						existing.style === ToastStyle.Error &&
+						existing.content === notification.content,
+				)
+			) {
+				// Avoid stacking identical active error toasts (e.g. repeated subtitle failures).
+				return;
+			}
 			if (state.notifications.length > 0) {
 				const last = state.notifications[state.notifications.length - 1];
 				if (notification.event?.request.type === last.event?.request.type) {

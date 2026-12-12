@@ -87,8 +87,6 @@ describe("first viewer native MP4 event chain", () => {
 					ShareInvite: true,
 					ClientSettingsDialog: true,
 					RoomDisconnected: true,
-					WorkaroundPlaybackStatusUpdater: true,
-					WorkaroundUserStateNotifier: true,
 					RestoreQueue: true,
 					VoteSkip: true,
 				},
@@ -119,6 +117,10 @@ describe("first viewer native MP4 event chain", () => {
 			requestVideoFrameCallback: { value: vi.fn(() => 1) },
 			cancelVideoFrameCallback: { value: vi.fn() },
 		});
+		const preparationMessages = () =>
+			page!.connection.sent.filter(
+				message => message.action !== "status" || "playbackPrepared" in message,
+			);
 		readyState = 1;
 		await element.trigger("loadedmetadata");
 		readyState = 2;
@@ -126,17 +128,17 @@ describe("first viewer native MP4 event chain", () => {
 		await flushPromises();
 		expect((element.element as HTMLVideoElement).currentTime).toBe(125);
 		expect(play).toHaveBeenCalled();
-		expect(page.connection.sent).toEqual([]);
+		expect(preparationMessages()).toEqual([]);
 
 		frameWidth = 1280;
 		await element.trigger("loadeddata");
 		await flushPromises();
-		expect(page.connection.sent).toEqual([]);
+		expect(preparationMessages()).toEqual([]);
 		await element.trigger("playing");
 		await flushPromises();
 		expect(paused).toBe(true);
 		expect(page.store.state.room.isPlaying).toBe(false);
-		expect(page.connection.sent).toEqual([
+		expect(preparationMessages()).toEqual([
 			{
 				action: "status",
 				status: "ready",

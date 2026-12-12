@@ -1,22 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { nextTick, ref } from "vue";
+import { defineComponent, nextTick, ref } from "vue";
 import { PlayerStatus } from "ott-common/models/types";
-import PlaybackStatus from "@/components/WorkaroundPlaybackStatusUpdater.vue";
-import { PlayerActionsKey } from "@/util/player-actions";
+import { usePlaybackStatusReporter } from "@/components/composables/room-server-bridge";
+import { useConnection } from "@/plugins/connection";
+import { useStore } from "@/store";
 import { mountComponent } from "./component-test-utils";
 
 describe("playback status telemetry", () => {
 	let page: ReturnType<typeof mountComponent>;
 	let hidden = false;
 	const blocked = ref(false);
+	const StatusHost = defineComponent({
+		setup() {
+			usePlaybackStatusReporter({
+				connection: useConnection(),
+				store: useStore(),
+				playbackBlocked: blocked,
+			});
+			return () => null;
+		},
+	});
+
 	beforeEach(async () => {
 		vi.useFakeTimers();
 		hidden = false;
 		blocked.value = false;
 		vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
-		page = mountComponent(PlaybackStatus, {
-			global: { provide: { [PlayerActionsKey as symbol]: { playbackBlocked: blocked } } },
-		});
+		page = mountComponent(StatusHost);
 		page.connection.connected.value = true;
 		await nextTick();
 		page.connection.sent.length = 0;
@@ -58,9 +68,9 @@ describe("playback status telemetry", () => {
 	});
 
 	it("does not turn an autoplay-blocked client into a buffer-gate waiter", async () => {
+		await report(PlayerStatus.buffering);
 		blocked.value = true;
 		await nextTick();
-		await report(PlayerStatus.buffering);
 		expect(page.connection.sent.at(-1)).toEqual({
 			action: "status",
 			status: PlayerStatus.none,
