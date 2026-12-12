@@ -13,7 +13,11 @@ import InfoExtractor, { initExtractor } from "../../infoextractor.js";
 import storage from "../../storage.js";
 import { getMimeType } from "../../mime.js";
 import YouTubeAdapter from "../../services/youtube.js";
-import { UnsupportedMimeTypeException, OutOfQuotaException } from "../../exceptions.js";
+import {
+	UnsupportedMimeTypeException,
+	OutOfQuotaException,
+	FeatureDisabledException,
+} from "../../exceptions.js";
 import { ServiceAdapter } from "../../serviceadapter.js";
 import { buildClients, redisClient } from "../../redisclient.js";
 import _ from "lodash";
@@ -113,7 +117,6 @@ describe("InfoExtractor", () => {
 
 		it("should cache fresh search results", async () => {
 			const adapter = new TestAdapter();
-			// biome-ignore lint/correctness/noUnusedVariables: biome migration
 			const getAdapterSpy = vi
 				.spyOn(InfoExtractor, "getServiceAdapter")
 				.mockReturnValue(adapter);
@@ -144,8 +147,16 @@ describe("InfoExtractor", () => {
 			getManyVideoInfoSpy.mockRestore();
 			searchSpy.mockRestore();
 			getCacheSpy.mockRestore();
+			getAdapterSpy.mockRestore();
 
 			await redisClient.del("search:fakeservice:asdf");
+		});
+
+		it("should report search unavailable and throw FeatureDisabledException when adapter is missing", async () => {
+			expect(InfoExtractor.isSearchAvailable("nonexistent-service")).toBe(false);
+			await expect(
+				InfoExtractor.searchVideos("nonexistent-service", "some query"),
+			).rejects.toThrow(FeatureDisabledException);
 		});
 	});
 
@@ -363,6 +374,47 @@ describe("InfoExtractor", () => {
 			).toEqual(vids);
 			expect(adapterFetchManyVideoInfo).toBeCalledTimes(1);
 			expect(updateCache).toBeCalledTimes(1);
+		});
+
+		it("should skip writing untouched cache hits or empty stubs back to the cache", async () => {
+			storageGetManyVideoInfo.mockResolvedValue(vids);
+			await InfoExtractor.getManyVideoInfo(vids.map(vid => _.pick(vid, "service", "id")));
+			expect(updateCache).not.toBeCalled();
+
+			storageGetManyVideoInfo.mockResolvedValue([_.pick(vids[0], "service", "id")]);
+			adapterFetchManyVideoInfo.mockResolvedValue([_.pick(vids[0], "service", "id")]);
+			await InfoExtractor.getManyVideoInfo([_.pick(vids[0], "service", "id")]);
+			expect(updateCache).not.toBeCalled();
+		});
+
+		it("should not cache incomplete search results in redis", async () => {
+			const adapter = new TestAdapter();
+			const getAdapterSpy = vi
+				.spyOn(InfoExtractor, "getServiceAdapter")
+				.mockReturnValue(adapter);
+			const getCacheSpy = vi
+				.spyOn(InfoExtractor, "getCachedSearchResults")
+				.mockResolvedValue([]);
+			const searchSpy = vi.spyOn(adapter, "searchVideos").mockResolvedValue([
+				{ service: "direct", id: "item-1" },
+				{ service: "direct", id: "item-2" },
+			]);
+			const getManySpy = vi
+				.spyOn(InfoExtractor, "getManyVideoInfo")
+				.mockResolvedValue([vids[0]]);
+			const cacheSearchSpy = vi
+				.spyOn(InfoExtractor, "cacheSearchResults")
+				.mockResolvedValue();
+
+			const results = await InfoExtractor.searchVideos(adapter.serviceId, "partial-query");
+			expect(results).toEqual([vids[0]]);
+			expect(cacheSearchSpy).not.toHaveBeenCalled();
+
+			cacheSearchSpy.mockRestore();
+			getManySpy.mockRestore();
+			searchSpy.mockRestore();
+			getCacheSpy.mockRestore();
+			getAdapterSpy.mockRestore();
 		});
 	});
 });

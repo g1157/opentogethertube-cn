@@ -1,7 +1,7 @@
 import { getLogger } from "../logger.js";
 import express from "express";
 import { register } from "prom-client";
-import { conf } from "../ott-config.js";
+import InfoExtractor from "../infoextractor.js";
 import { setNoStoreHeaders } from "../client-assets.js";
 import { getVoiceUsageSnapshot } from "../voice-budget.js";
 import { safeCompareApiKey } from "../admin.js";
@@ -14,7 +14,7 @@ const log = getLogger("api/status");
 router.get("/", (req, res) => {
 	res.json({
 		status: "ok",
-		searchEnabled: conf.get("add_preview.search.enabled"),
+		searchEnabled: InfoExtractor.isSearchAvailable(),
 	});
 });
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import roommanager, { redisStateToState } from "../../roommanager.js";
 import { Room as DbRoom, loadModels } from "../../models/index.js";
-import { Room, type RoomStateFromRedis } from "../../room.js";
+import { Room, RoomUser, type RoomStateFromRedis } from "../../room.js";
 import { QueueMode, Role, Visibility } from "ott-common/models/types.js";
 import dayjs from "dayjs";
 import { RoomNotFoundException } from "../../exceptions.js";
@@ -238,5 +238,21 @@ describe("Room manager", () => {
 		expect(result2.ok).toEqual(true);
 		expect(getRoomByNameSpy).not.toHaveBeenCalled();
 		getRoomByNameSpy.mockRestore();
+	});
+
+	it("refuses keepalive unload when viewers are still present in the room", async () => {
+		const roomName = "test-active-keepalive-guard";
+		await roommanager.createRoom({ name: roomName, isTemporary: true });
+		const room = (await roommanager.getRoom(roomName)).unwrap();
+		await room.saveStateToRedisDebounced.flush();
+		room.realusers.push(new RoomUser("active-viewer", "viewer-token"));
+		room._keepAlivePing = dayjs().subtract(1, "day");
+		expect(room.isStale).toBe(true);
+
+		await roommanager.unloadRoom(room, UnloadReason.Keepalive);
+
+		expect(roommanager.rooms).toContain(room);
+		expect(room.isStale).toBe(false);
+		expect(await redisClient.exists(`room:${roomName}`)).toBe(1);
 	});
 });

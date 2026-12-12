@@ -1,4 +1,5 @@
 import { Room, type RoomState, type RoomStateFromRedis } from "./room.js";
+import dayjs from "dayjs";
 import type { Role, RoomOptions, Visibility } from "ott-common/models/types.js";
 import { Mutex, Semaphore } from "@divine/synchronization";
 import _ from "lodash";
@@ -11,7 +12,7 @@ import {
 	setRoomPassword,
 } from "./room-password.js";
 import {
-	type RoomAlreadyLoadedException,
+	RoomAlreadyLoadedException,
 	RoomNameTakenException,
 	RoomNotFoundException,
 } from "./exceptions.js";
@@ -25,8 +26,28 @@ import { UnloadReason } from "./generated.js";
 
 export const log = getLogger("roommanager");
 export const rooms: Room[] = [];
+/** Canonical lowercase-keyed registry preventing duplicate room loads by name. */
+const roomsByKey = new Map<string, Room>();
 const LOAD_EPOCH_KEY = "roommanager:load_epoch";
 const roomOperations = new Map<string, { lock: Mutex; users: number }>();
+
+function roomKey(name: string): string {
+	return name.toLowerCase();
+}
+
+function findLoadedRoom(name: string): Room | undefined {
+	const key = roomKey(name);
+	const indexed = roomsByKey.get(key);
+	if (indexed) {
+		return indexed;
+	}
+	// Fallback for tests that push directly into the exported `rooms` array.
+	return rooms.find(room => roomKey(room.name) === key);
+}
+
+function isRoomLoaded(room: Room): boolean {
+	return roomsByKey.get(roomKey(room.name)) === room || rooms.includes(room);
+}
 
 /** Serialize admission by canonical name without retaining locks for arbitrary room names. */
 async function withRoomOperation<T>(name: string, operation: () => Promise<T>): Promise<T> {
@@ -59,6 +80,11 @@ export type RoomManagerEventHandlers<E> = E extends "publish"
 const bus = new EventEmitter();
 
 async function addRoom(room: Room) {
+	const key = roomKey(room.name);
+	if (findLoadedRoom(room.name)) {
+		room.cancelPendingPersistence();
+		throw new RoomAlreadyLoadedException(room.name);
+	}
 	try {
 		const epoch = await redisClient.incr(LOAD_EPOCH_KEY);
 		room.loadEpoch = epoch;
@@ -67,10 +93,10 @@ async function addRoom(room: Room) {
 			await redisClient.set(LOAD_EPOCH_KEY, 0);
 		}
 	} catch (error) {
-		room.throttledSync.cancel();
-		room.saveStateToRedisDebounced.cancel();
+		room.cancelPendingPersistence();
 		throw error;
 	}
+	roomsByKey.set(key, room);
 	rooms.push(room);
 	bus.emit("load", room.name);
 }
@@ -146,11 +172,11 @@ function scheduleRoomUpdate(room: Room): Promise<void> {
 	const task = (async () => {
 		const endTimer = histUpdateDuration.startTimer();
 		try {
-			if (!rooms.includes(room)) {
+			if (!isRoomLoaded(room)) {
 				return;
 			}
 			await room.update();
-			if (rooms.includes(room)) {
+			if (isRoomLoaded(room)) {
 				void scheduleRoomCheckpoint(room);
 			}
 		} catch (e) {
@@ -173,7 +199,7 @@ function scheduleRoomCheckpoint(room: Room): Promise<void> {
 	const task = (async () => {
 		try {
 			await roomUpdateSlots.protect(async () => {
-				if (!rooms.includes(room)) {
+				if (!isRoomLoaded(room)) {
 					return;
 				}
 				await room.sync();
@@ -183,7 +209,7 @@ function scheduleRoomCheckpoint(room: Room): Promise<void> {
 		} finally {
 			roomCheckpoints.delete(room);
 		}
-		if (rooms.includes(room) && room.isStale) {
+		if (isRoomLoaded(room) && room.isStale && room.realusers.length === 0) {
 			try {
 				// Unload by object identity, never a replacement room with the same name.
 				await unloadRoom(room, UnloadReason.Keepalive);
@@ -224,11 +250,9 @@ async function deleteRoomRedisKeys(name: string): Promise<void> {
 async function createRoomUnlocked(
 	options: Partial<RoomOptions> & { name: string; password?: string },
 ): Promise<void> {
-	for (const room of rooms) {
-		if (options.name.toLowerCase() === room.name.toLowerCase()) {
-			log.warn("can't create room, already loaded");
-			throw new RoomNameTakenException(options.name);
-		}
+	if (findLoadedRoom(options.name)) {
+		log.warn("can't create room, already loaded");
+		throw new RoomNameTakenException(options.name);
 	}
 	if (
 		(await redisClient.exists(roomRedisKey(options.name))) ||
@@ -321,11 +345,10 @@ async function getRoomUnlocked(
 	_.defaults(options, {
 		mustAlreadyBeLoaded: false,
 	});
-	for (const room of rooms) {
-		if (room.name.toLowerCase() === roomName.toLowerCase()) {
-			log.debug("found room in room manager");
-			return ok(room);
-		}
+	const loaded = findLoadedRoom(roomName);
+	if (loaded) {
+		log.debug("found room in room manager");
+		return ok(loaded);
 	}
 
 	if (options.mustAlreadyBeLoaded) {
@@ -405,31 +428,46 @@ async function unloadRoomUnlocked(
 		preserveRedis: reason === UnloadReason.Commanded,
 	});
 
-	let idx = -1;
 	if (typeof room === "string") {
-		for (let i = 0; i < rooms.length; i++) {
-			if (rooms[i].name.toLowerCase() === room.toLowerCase()) {
-				idx = i;
-				break;
-			}
-		}
-		if (idx < 0) {
+		const found = findLoadedRoom(room);
+		if (!found) {
 			throw new RoomNotFoundException(room);
 		}
-		room = rooms[idx];
+		room = found;
 	}
 	const roomName = room.name;
+	if (reason === UnloadReason.Keepalive && room.realusers.length > 0) {
+		log.warn(
+			`Refusing keepalive unload of active room ${roomName} with ${room.realusers.length} users`,
+		);
+		room._keepAlivePing = dayjs();
+		return;
+	}
 	log.info(`Unloading room: ${roomName}`);
 	if (reason !== UnloadReason.Commanded) {
 		await room.onBeforeUnload();
 	}
+	if (reason === UnloadReason.Keepalive && room.realusers.length > 0) {
+		log.warn(
+			`Refusing keepalive unload of active room ${roomName} after flush (${room.realusers.length} users joined)`,
+		);
+		room._keepAlivePing = dayjs();
+		return;
+	}
 	// Re-resolve by identity: the awaits above may have shifted the array, and a
 	// Room object argument never produced a valid index here at all.
-	idx = rooms.indexOf(room);
-	if (idx < 0) {
+	const key = roomKey(roomName);
+	const inIndex = roomsByKey.get(key) === room;
+	const idx = rooms.indexOf(room);
+	if (!inIndex && idx < 0) {
 		throw new RoomNotFoundException(roomName);
 	}
-	rooms.splice(idx, 1);
+	if (inIndex) {
+		roomsByKey.delete(key);
+	}
+	if (idx >= 0) {
+		rooms.splice(idx, 1);
+	}
 	if (!opts.preserveRedis) {
 		await deleteRoomRedisKeys(room.name);
 		if (room.isTemporary) {
@@ -444,9 +482,8 @@ async function unloadRoomUnlocked(
  * Does not "unload" rooms. Intended to only be used in tests.
  */
 export function clearRooms(): void {
-	while (rooms.length > 0) {
-		rooms.shift();
-	}
+	roomsByKey.clear();
+	rooms.length = 0;
 }
 
 /** Unload all rooms off of this node. Intended to only be used in tests. */

@@ -35,7 +35,6 @@ import BilibiliAdapter from "./services/bilibili.js";
 const log = getLogger("infoextract");
 
 const ADD_PREVIEW_SEARCH_MIN_LENGTH = conf.get("add_preview.search.min_query_length");
-const ENABLE_SEARCH = conf.get("add_preview.search.enabled");
 
 /**
  * Exported for the regression tests: which values survive a merge is the contract they pin.
@@ -299,6 +298,7 @@ export default {
 						videos: new Map<string, Video>(
 							cachedVideos.map(video => [video.id, video]),
 						),
+						fetchedIds: new Set<string>(),
 					};
 				}
 
@@ -308,6 +308,7 @@ export default {
 					fetchedByRequest.set(id, video);
 				});
 				const finalResults = new Map<string, Video>();
+				const fetchedIds = new Set<string>();
 				for (const video of cachedVideos) {
 					const requestedId = video.id;
 					// Specialized bulk adapters retain IDs; base adapters also report alias origins.
@@ -316,26 +317,49 @@ export default {
 						fetchedVideos.find(v => v.id === requestedId);
 					if (fetchedVideo) {
 						finalResults.set(requestedId, mergeVideo(video, fetchedVideo));
+						fetchedIds.add(requestedId);
 					} else if (!requestedIds.has(requestedId)) {
 						// Only complete trusted cache hits can survive without an admitted fetch.
 						finalResults.set(requestedId, video);
 					}
 				}
-				return { service, videos: finalResults };
+				return { service, videos: finalResults, fetchedIds };
 			}),
 		);
 
-		const result = videoIds
-			.map(video =>
-				results.find(group => group.service === video.service)?.videos.get(video.id),
-			)
-			.filter((video): video is Video => video !== undefined);
-		this.updateCache(
-			result.filter(video => {
-				const adapter = this.getServiceAdapter(video.service);
-				return adapter.isCacheSafe;
-			}),
-		);
+		const result: Video[] = [];
+		const videosToCache: Video[] = [];
+		for (const requested of videoIds) {
+			const group = results.find(g => g.service === requested.service);
+			const resolved = group?.videos.get(requested.id);
+			if (!resolved) {
+				continue;
+			}
+			result.push(resolved);
+			if (!group?.fetchedIds.has(requested.id)) {
+				continue;
+			}
+			const adapter = this.getServiceAdapter(resolved.service);
+			if (!adapter.isCacheSafe) {
+				continue;
+			}
+			// Never persist completely empty stubs returned by a failed or partial bulk fetch.
+			if (
+				storage
+					.getVideoInfoFields(resolved.service)
+					.some(
+						field =>
+							resolved[field] !== undefined &&
+							resolved[field] !== null &&
+							resolved[field] !== "",
+					)
+			) {
+				videosToCache.push(resolved);
+			}
+		}
+		if (videosToCache.length > 0) {
+			this.updateCache(videosToCache);
+		}
 		return result;
 	},
 
@@ -401,6 +425,9 @@ export default {
 			}
 
 			results = await this.getManyVideoInfo(videoIds);
+			if (results.length < videoIds.length) {
+				cacheDuration = 0;
+			}
 		} else if (this.isURL(query)) {
 			const adapter = forceAdapter
 				? this.getServiceAdapter(forceAdapter)
@@ -448,11 +475,18 @@ export default {
 					}
 				}
 				const completeResults = await this.getManyVideoInfo(resolvedResults);
+				if (completeResults.length < resolvedResults.length) {
+					cacheDuration = 0;
+				}
 				return new AddPreview(completeResults, cacheDuration);
 			} else {
 				const videos = fetchResults.videos;
+				const completeVideos = await this.getManyVideoInfo(videos);
+				if (completeVideos.length < videos.length) {
+					cacheDuration = 0;
+				}
 				const completeResults: BulkVideoResult = {
-					videos: await this.getManyVideoInfo(videos),
+					videos: completeVideos,
 					highlighted: fetchResults.highlighted
 						? await this.getVideoInfo(
 								fetchResults.highlighted.service,
@@ -476,10 +510,21 @@ export default {
 	},
 
 	/**
+	 * Whether keyword search is genuinely usable on this server: both enabled in config
+	 * and backed by a registered search adapter (e.g. YouTube with an API key).
+	 */
+	isSearchAvailable(service = "youtube"): boolean {
+		return (
+			Boolean(conf.get("add_preview.search.enabled")) &&
+			adapters.some(adapter => adapter.serviceId === service)
+		);
+	},
+
+	/**
 	 * Performs a search on a given video service.
 	 */
 	async searchVideos(service: string, query: string): Promise<Video[]> {
-		if (!ENABLE_SEARCH) {
+		if (!conf.get("add_preview.search.enabled")) {
 			throw new FeatureDisabledException("Searching has been disabled by an administrator.");
 		}
 
@@ -491,10 +536,17 @@ export default {
 			return completeResults;
 		}
 
-		const adapter = this.getServiceAdapter(service);
+		let adapter: ServiceAdapter;
+		try {
+			adapter = this.getServiceAdapter(service);
+		} catch {
+			throw new FeatureDisabledException("Searching is not available on this server.");
+		}
 		const searchResults = await adapter.searchVideos(query);
 		const completeResults = await this.getManyVideoInfo(searchResults);
-		this.cacheSearchResults(service, query, searchResults);
+		if (completeResults.length === searchResults.length) {
+			this.cacheSearchResults(service, query, searchResults);
+		}
 		counterMediaSearches.labels({ cached: "uncached" }).inc();
 		return completeResults;
 	},

@@ -6,6 +6,7 @@ import type { RoomListItem } from "ott-common/models/rest-api.js";
 import { Room } from "../../../room.js";
 import router from "../../../api/room.js";
 import roommanager from "../../../roommanager.js";
+import { buildGossipMessage } from "../../../balancer.js";
 import storage from "../../../storage.js";
 import * as rateLimit from "../../../rate-limit.js";
 import { conf } from "../../../ott-config.js";
@@ -190,6 +191,18 @@ describe("public room list and create input boundaries", () => {
 			.expect(201);
 		expect(create).toHaveBeenCalledWith(
 			expect.objectContaining({ description: "x".repeat(5000) }),
+		);
+	});
+
+	it("redacts currentSource for password-protected rooms in balancer gossip", () => {
+		const gossip = buildGossipMessage();
+		expect(gossip.type).toBe("gossip");
+		const entries = gossip.type === "gossip" ? gossip.payload.rooms : [];
+		const protectedEntry = entries.find(entry => entry.room.name === "protected-loaded");
+		const openEntry = entries.find(entry => entry.room.name === "open-loaded");
+		expect(protectedEntry?.room.currentSource).toBeNull();
+		expect(openEntry?.room.currentSource).toEqual(
+			expect.objectContaining({ id: "https://media.example/private.mp4" }),
 		);
 	});
 });

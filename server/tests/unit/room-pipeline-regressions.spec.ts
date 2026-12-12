@@ -57,7 +57,7 @@ describe("room and media pipeline regressions", () => {
 			startAt: Date.now(),
 			fallback: null,
 		};
-		await room["startPreparedPlayback"]();
+		await room["preparationManager"].startPrepared();
 
 		expect(room.isPlaying).toBe(true);
 		expect(room["restoredFromStorage"]).toBe(false);

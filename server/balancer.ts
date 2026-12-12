@@ -416,7 +416,8 @@ export function buildGossipMessage(): MsgM2B {
 					isTemporary: room.isTemporary,
 					visibility: room.visibility,
 					queueMode: room.queueMode,
-					currentSource: room.currentSource,
+					// Never leak a password-protected room's signed/private source URL into the public balancer list.
+					currentSource: room.hasPassword ? null : room.currentSource,
 					users: room.users.length,
 				},
 				load_epoch: room.loadEpoch,

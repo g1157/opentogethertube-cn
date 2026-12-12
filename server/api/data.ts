@@ -107,10 +107,14 @@ const addPreview: RequestHandler<
 			}
 		}
 
-		res.setHeader(
-			"Cache-Control",
-			`public, max-age=${result.cacheDuration}, immutable, stale-while-revalidate=86400`,
-		);
+		if (result.cacheDuration > 0) {
+			res.setHeader(
+				"Cache-Control",
+				`public, max-age=${result.cacheDuration}, immutable, stale-while-revalidate=86400`,
+			);
+		} else {
+			res.setHeader("Cache-Control", "no-store");
+		}
 
 		res.json({
 			success: true,

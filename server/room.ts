@@ -1,8 +1,10 @@
-import { randomUUID } from "node:crypto";
 import permissions, { type GrantMask, Grants } from "ott-common/permissions.js";
 import { redisClient } from "./redisclient.js";
 import { getLogger } from "./logger.js";
 import type winston from "winston";
+import { RoomBufferGate } from "./room-buffer-gate.js";
+import { RoomPreparationManager } from "./room-preparation.js";
+import { RoomSponsorBlockTracker } from "./room-sponsorblock.js";
 import type {
 	AddNoteRequest,
 	AddRequest,
@@ -33,7 +35,6 @@ import type {
 	TemporaryPlaybackSpeed,
 	TemporaryPlaybackSpeedRequest,
 	PlaybackPreparation,
-	PlaybackPrepared,
 	DeleteNoteRequest,
 	RoomNote,
 	ServerMessageNotes,
@@ -89,12 +90,7 @@ import {
 import storage from "./storage.js";
 import tokens, { type SessionInfo } from "./auth/tokens.js";
 import { OttException } from "ott-common/exceptions.js";
-import { fetchSegments } from "./sponsorblock.js";
-import {
-	ResponseError as SponsorblockResponseError,
-	type Segment,
-	type Category,
-} from "sponsorblock-api";
+import type { Segment, Category } from "sponsorblock-api";
 import { VideoQueue } from "./videoqueue.js";
 import { Counter } from "prom-client";
 import roommanager from "./roommanager.js";
@@ -111,31 +107,17 @@ import {
 	ALL_SKIP_CATEGORIES,
 	TEMPORARY_PLAYBACK_SPEED,
 	TEMPORARY_PLAYBACK_SPEED_LEASE_MS,
-	BUFFER_GATE_MAX_WAIT_MS,
-	BUFFER_GATE_START_GRACE_MS,
-	BUFFER_GATE_COOLDOWN_MS,
 	MAX_NOTES_PER_ROOM,
 	MAX_NOTE_LENGTH,
 	MAX_CHAT_MESSAGE_LENGTH,
 	MAX_QUEUE_ITEMS,
 	MAX_SEEK_SECONDS,
 	MAX_VIDEO_ID_LENGTH,
-	PLAYBACK_READY_WAIT_MS,
-	PLAYBACK_HARD_FALLBACK_MS,
-	PLAYBACK_START_LEAD_MS,
 	POSITION_CHECKPOINT_MS,
-	playbackReadyBufferSeconds,
 } from "ott-common/constants.js";
 import { Mutex } from "@divine/synchronization";
 
 const TEMPORARY_PLAYBACK_GESTURE_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
-/**
- * A hidden tab's 5 s heartbeat is itself throttled (often to once a minute), so a short
- * freshness window would bring its buffering report back into the gate. When a genuinely
- * fresh hidden report arrives it still excludes the viewer until they return.
- */
-const BUFFER_GATE_DIAGNOSTICS_MAX_AGE_MS = 90_000;
-const NATIVE_ODYSEE_MIME_REGEX = /video\/mp4|application\/(?:vnd\.apple\.mpegurl|x-mpegURL)/;
 /** How many recent room events stay available for undo. */
 const RECENT_EVENTS_LIMIT = 20;
 /**
@@ -348,12 +330,6 @@ export class Room implements RoomState {
 	/** The danmaku track this room shares; null when nobody set one. */
 	_danmakuSource: RoomDanmakuSource | null = null;
 	/**
-	 * Viewers whose wait limit ran out. They must report ready before the room holds for
-	 * them again; otherwise a viewer who is permanently stuck would put the room into a
-	 * 15s paused / 30s playing loop for as long as they stay.
-	 */
-	private bufferGateExhausted: Set<ClientId> = new Set();
-	/**
 	 * A viewer that refreshes the page or loses the network for a moment should not look
 	 * like they left and came back: the room would show "X left" and "X joined" to
 	 * everyone else. The leave event waits a moment, and a join with the same session
@@ -374,13 +350,7 @@ export class Room implements RoomState {
 	}
 	/** Which round of default-permission additions the stored grants already know about. */
 	permissionsRevision: number | undefined = undefined;
-	private bufferGate: {
-		startedAt: number;
-		waitingOn: ClientId[];
-		pausedByGate: boolean;
-	} | null = null;
 	private lastPlayAt = -Infinity;
-	private bufferGateCooldownUntil = -Infinity;
 	/**
 	 * A room rebuilt from storage has no playback intent: only the Redis snapshot remembers
 	 * whether it was playing, so a restored queue is a list, not an instruction to play.
@@ -397,13 +367,6 @@ export class Room implements RoomState {
 	_playbackSpeed = 1;
 	private temporarySpeed: (TemporaryPlaybackSpeed & { previousSpeed: number }) | null = null;
 	private temporarySpeedTimer: ReturnType<typeof setTimeout> | null = null;
-	private playbackStartTimer: ReturnType<typeof setTimeout> | null = null;
-	/**
-	 * The start timer is relative (monotonic) and therefore survives a wall-clock jump.
-	 * Its callback sets this before the Date-based guard runs, so a backward jump cannot
-	 * make the room wait for wall time to catch up.
-	 */
-	private playbackStartTimerDue = false;
 	/**
 	 * When the Redis snapshot last captured the playback position. A room that just plays
 	 * never dirties a storable field, so without this checkpoint the only snapshot was the
@@ -426,20 +389,88 @@ export class Room implements RoomState {
 	/** Events this room published recently; undo may only replay one of these. */
 	private recentEvents: ServerMessageEvent[] = [];
 	private readonly syncLock = new Mutex();
+	private readonly bufferGateManager: RoomBufferGate;
+	private readonly preparationManager: RoomPreparationManager;
+	private readonly sponsorBlock: RoomSponsorBlockTracker;
 	log: winston.Logger;
 	_playbackStart: Dayjs | null = null;
 	_keepAlivePing: Dayjs;
-	/**
-	 * Used to defer grabbing sponsorblock segments to keep video dequeueing from blocking.
-	 */
-	wantSponsorBlock = false;
-	private sponsorBlockFetch: Promise<void> | null = null;
-	private sponsorBlockRequestId = 0;
-	dontSkipSegmentsUntil: number | null = null;
 	loadEpoch: number = -1;
 
 	constructor(options: Partial<RoomOptions> & { resumeOnNextJoin?: boolean }) {
 		this.log = getLogger(`room/${options.name}`);
+		this.bufferGateManager = new RoomBufferGate({
+			getUsers: () => this.realusers,
+			canControlPlayback: user =>
+				this.grants.granted(this.getRole(user as RoomUser), "playback.play-pause"),
+			hasCurrentSource: () => this.currentSource !== null,
+			isPlaying: () => this.isPlaying,
+			getBufferGateMode: () => this.bufferGateMode,
+			hasTemporarySpeed: () => this.temporarySpeed !== null,
+			hasPlaybackPreparation: () => this.playbackPreparation !== null,
+			getLastPlayAt: () => this.lastPlayAt,
+			log: this.log,
+			pauseForGate: () => this.pause(true),
+			resumeFromGate: () => this.play(),
+		});
+		this.preparationManager = new RoomPreparationManager({
+			getUsers: () => this.realusers,
+			getUser: clientId => this.getUser(clientId),
+			canControlPlayback: user =>
+				this.grants.granted(this.getRole(user as RoomUser), "playback.play-pause"),
+			getCurrentSource: () => this.currentSource,
+			getPlaybackPosition: () => this.playbackPosition,
+			isPlaying: () => this.isPlaying,
+			isBufferingGateHeld: () => this.bufferingGateHeld,
+			getPreparation: () => this.playbackPreparation,
+			setPreparation: value => {
+				this.playbackPreparation = value;
+			},
+			getResumeOnNextJoin: () => this.resumeOnNextJoin,
+			setResumeOnNextJoin: value => {
+				this.resumeOnNextJoin = value;
+			},
+			markDirty: prop => this.markDirty(prop),
+			onClearBufferGate: () => this.bufferGateManager.onEmptyRoomHold(),
+			onPauseClock: () => this.pausePlaybackClock(),
+			onEndTemporarySpeed: () => this.endTemporaryPlaybackSpeed(),
+			onStartPrepared: (position, startAt) => {
+				this.playbackPosition = position;
+				this.isPlaying = true;
+				// A prepared start is still a fresh play for the buffer gate: without this, a
+				// readiness round longer than the start grace lets the first buffering report pause
+				// the video again immediately.
+				this.lastPlayAt = Date.now();
+				this._playbackStart = startAt;
+			},
+			onClearRestoredFromStorage: () => {
+				this.restoredFromStorage = false;
+			},
+			onHoldClock: () => {
+				this._playbackStart = null;
+				this.isPlaying = false;
+			},
+			onResetPlaybackStart: () => {
+				this._playbackStart = null;
+			},
+		});
+		this.sponsorBlock = new RoomSponsorBlockTracker({
+			getCurrentSource: () => this.currentSource,
+			isPlaying: () => this.isPlaying,
+			getRealPlaybackPosition: () => this.realPlaybackPosition,
+			getAutoSkipCategories: () => this.autoSkipSegmentCategories,
+			getVideoSegments: () => this.videoSegments,
+			setVideoSegments: segments => {
+				this.videoSegments = segments;
+			},
+			seekRaw: position => this.seekRaw(position),
+			publishSkipped: category =>
+				this.publish({
+					action: "eventcustom",
+					text: `Skipped ${category}`,
+				}),
+			log: this.log,
+		});
 		this.queue = new VideoQueue();
 		this.userRoles = new Map([
 			[Role.TrustedUser, new Set()],
@@ -613,12 +644,10 @@ export class Room implements RoomState {
 
 	public set currentSource(value: QueueItem | null) {
 		// Status from the previous video must never resume a replacement source.
-		this.bufferGate = null;
-		// A new video deserves a fresh read of everyone's readiness.
-		this.bufferGateExhausted.clear();
+		this.bufferGateManager.onSourceChanged();
 		this.lastPlayAt = Date.now();
 		this.endTemporaryPlaybackSpeed();
-		this.cancelPlaybackPreparation();
+		this.preparationManager.cancel();
 		this._currentSource = value;
 		this.markDirty("currentSource");
 	}
@@ -719,141 +748,31 @@ export class Room implements RoomState {
 	}
 
 	public get bufferingGateHeld(): boolean {
-		return this.bufferGate?.pausedByGate === true;
+		return this.bufferGateManager.isHeld;
+	}
+
+	public get wantSponsorBlock(): boolean {
+		return this.sponsorBlock.wantFetch;
+	}
+
+	public set wantSponsorBlock(value: boolean) {
+		this.sponsorBlock.wantFetch = value;
+	}
+
+	public get dontSkipSegmentsUntil(): number | null {
+		return this.sponsorBlock.dontSkipUntil;
+	}
+
+	public set dontSkipSegmentsUntil(value: number | null) {
+		this.sponsorBlock.dontSkipUntil = value;
 	}
 
 	private async releaseBufferGate(timedOut = false): Promise<void> {
-		const gate = this.bufferGate;
-		this.bufferGate = null;
-		if (!gate) {
-			return;
-		}
-		if (timedOut) {
-			this.bufferGateCooldownUntil = Date.now() + BUFFER_GATE_COOLDOWN_MS;
-			// Only a solo room needs this: the same single viewer would otherwise put the
-			// room into a permanent 15s paused / 30s playing loop. In a shared room the
-			// opt-in setting keeps its meaning (wait again after the cooldown).
-			if (this.realusers.length === 1) {
-				for (const id of gate.waitingOn) {
-					this.bufferGateExhausted.add(id);
-				}
-			}
-		}
-		this.log.info(`buffer gate released${timedOut ? " after the wait limit" : ""}`);
-		if (
-			gate.pausedByGate &&
-			!this.isPlaying &&
-			this.realusers.length > 0 &&
-			this.currentSource &&
-			!this.playbackPreparation
-		) {
-			await this.play();
-		}
-	}
-
-	/**
-	 * A one-line, bounded view of why the waiting viewers are buffering. This is the
-	 * difference between "we are waiting for X" and knowing whether X is on a 1 Mbps link,
-	 * has a 2 s RTT, is in a hidden tab, or is dropping decoded frames.
-	 */
-	private bufferGateDiagnostics(waiting: RoomUser[]): string {
-		const now = Date.now();
-		return JSON.stringify(
-			waiting.map(user => {
-				const d = user.diagnostics;
-				return {
-					user: user.username,
-					sampleAgeMs: d ? now - (d.receivedAt ?? d.sampledAt) : null,
-					hidden: d?.hidden,
-					paused: d?.paused,
-					bufferAhead: d?.bufferAhead,
-					bufferGrowth: d?.bufferGrowth,
-					readyState: d?.readyState,
-					networkState: d?.networkState,
-					wsRttMs: d?.wsRttMs,
-					netType: d?.connectionEffectiveType,
-					downlinkMbps: d?.connectionDownlinkMbps,
-					netRttMs: d?.connectionRttMs,
-					hlsBandwidthKbps: d?.hlsBandwidthKbps,
-					totalFrames: d?.totalFrames,
-					droppedFrames: d?.droppedFrames,
-					autoplayBlocked: d?.autoplayBlocked,
-					errorCode: d?.errorCode,
-				};
-			}),
-		);
+		await this.bufferGateManager.release(timedOut);
 	}
 
 	private async evaluateBufferGate(): Promise<void> {
-		if (this.bufferGate && Date.now() - this.bufferGate.startedAt >= BUFFER_GATE_MAX_WAIT_MS) {
-			await this.releaseBufferGate(true);
-			return;
-		}
-		// A solo room gates regardless of the setting: holding the clock for its only viewer
-		// costs nobody, and letting it run ahead would skip the stalled span on recovery.
-		// The opt-in setting decides who gets held up in a shared room.
-		const soloViewer = this.realusers.length === 1;
-		if (
-			(this.bufferGateMode !== BufferGateMode.Pause && !soloViewer) ||
-			this.temporarySpeed ||
-			this.playbackPreparation ||
-			!this.currentSource
-		) {
-			await this.releaseBufferGate();
-			return;
-		}
-		const eligible = this.realusers.filter(user =>
-			this.grants.granted(this.getRole(user), "playback.play-pause"),
-		);
-		// Only explicit buffering can hold the room: none/error are not a readiness vote.
-		// A single viewer counts too, but someone whose wait already ran out must report
-		// ready first — otherwise the hold would repeat forever.
-		const waiting = eligible.filter(user => {
-			if (
-				user.playerStatus !== PlayerStatus.buffering ||
-				this.bufferGateExhausted.has(user.id)
-			) {
-				return false;
-			}
-			// A background tab can buffer for a long time while its viewer is doing something
-			// else. With an up-to-date hidden=true report it must not pause the foreground
-			// audience; when it returns and reports hidden=false it can hold the room again.
-			const diagnostics = user.diagnostics;
-			if (
-				diagnostics?.hidden === true &&
-				Date.now() - (diagnostics.receivedAt ?? 0) <= BUFFER_GATE_DIAGNOSTICS_MAX_AGE_MS
-			) {
-				return false;
-			}
-			return true;
-		});
-		if (waiting.length === 0) {
-			await this.releaseBufferGate();
-			return;
-		}
-		// Evaluate an existing hold even though it deliberately paused the room clock.
-		if (this.bufferGate) {
-			this.bufferGate.waitingOn = waiting.map(user => user.id);
-			return;
-		}
-		if (
-			!this.isPlaying ||
-			Date.now() - this.lastPlayAt < BUFFER_GATE_START_GRACE_MS ||
-			Date.now() < this.bufferGateCooldownUntil
-		) {
-			return;
-		}
-		this.bufferGate = {
-			startedAt: Date.now(),
-			waitingOn: waiting.map(user => user.id),
-			pausedByGate: true,
-		};
-		this.log.info(
-			`buffer gate engaged: holding playback for ${waiting
-				.map(user => user.username)
-				.join(", ")}; diagnostics=${this.bufferGateDiagnostics(waiting)}`,
-		);
-		await this.pause(true);
+		await this.bufferGateManager.evaluate();
 	}
 
 	get users(): RoomUserInfo[] {
@@ -1165,37 +1084,7 @@ export class Room implements RoomState {
 			this.lastPositionCheckpoint = Date.now();
 			this.saveStateToRedisDebounced();
 		}
-		if (this.playbackPreparation) {
-			this.refreshPlaybackPreparation();
-			const preparation = this.playbackPreparation;
-			if (
-				preparation &&
-				(preparation.startAt === undefined || preparation.startAt === null)
-			) {
-				const now = Date.now();
-				if (this.allEligibleReady(preparation)) {
-					this.schedulePlaybackStart(null);
-				} else if (now >= (preparation.deadlineAt ?? Infinity)) {
-					const readyCount = preparation.ready?.length ?? 0;
-					if (readyCount > 0) {
-						this.schedulePlaybackStart("partial");
-					} else if (now >= (preparation.hardDeadlineAt ?? Infinity)) {
-						this.schedulePlaybackStart("forced");
-					} else if (preparation.fallback !== "none") {
-						preparation.fallback = "none";
-						this.markDirty("playbackPreparation");
-					}
-				}
-			}
-			const startAt = this.playbackPreparation?.startAt;
-			const startDue =
-				startAt !== undefined &&
-				startAt !== null &&
-				(this.playbackStartTimerDue || Date.now() >= startAt);
-			if (startDue) {
-				await this.startPreparedPlayback();
-			}
-		}
+		await this.preparationManager.tick();
 		if (this.temporarySpeed) {
 			const owner = this.getUser(this.temporarySpeed.clientId);
 			if (!owner || !this.grants.granted(this.getRole(owner), "playback.speed")) {
@@ -1255,36 +1144,7 @@ export class Room implements RoomState {
 			this.queueOrderDirty = false;
 		}
 
-		if (conf.get("video.sponsorblock.enabled") && this.autoSkipSegmentCategories.length > 0) {
-			if (this.wantSponsorBlock && !this.sponsorBlockFetch) {
-				this.wantSponsorBlock = false;
-				// External metadata must not stall this room's clock or the other rooms' ticks.
-				this.sponsorBlockFetch = this.refreshSponsorBlockSegments();
-			}
-
-			if (
-				this.dontSkipSegmentsUntil &&
-				this.realPlaybackPosition >= this.dontSkipSegmentsUntil
-			) {
-				this.dontSkipSegmentsUntil = null;
-			}
-
-			if (
-				this.isPlaying &&
-				this.videoSegments.length > 0 &&
-				this.dontSkipSegmentsUntil === null
-			) {
-				const segment = this.getSegmentForTime(this.realPlaybackPosition);
-				if (segment && this.autoSkipSegmentCategories.includes(segment.category)) {
-					this.log.silly(`Segment ${segment.category} is now playing, skipping`);
-					this.seekRaw(segment.endTime);
-					await this.publish({
-						action: "eventcustom",
-						text: `Skipped ${segment.category}`,
-					});
-				}
-			}
-		}
+		await this.sponsorBlock.tick();
 	}
 
 	throttledSync = _.debounce(
@@ -1500,8 +1360,8 @@ export class Room implements RoomState {
 	}
 
 	public async onBeforeUnload(): Promise<void> {
-		this.sponsorBlockRequestId++;
-		this.clearPlaybackStartTimer();
+		this.sponsorBlock.cancelPending();
+		this.preparationManager.clearTimer();
 		this.endTemporaryPlaybackSpeed();
 		// A room that goes away must not publish a leave event afterwards.
 		for (const timer of this.pendingLeaveEvents.values()) {
@@ -1546,39 +1406,7 @@ export class Room implements RoomState {
 	 * Grabs video segments from Sponsorblock for the current video.
 	 */
 	async fetchSponsorBlockSegments(): Promise<void> {
-		const requestId = ++this.sponsorBlockRequestId;
-		const source = this.currentSource;
-		if (!source || source.service !== "youtube") {
-			if (this.videoSegments.length > 0) {
-				this.videoSegments = [];
-			}
-			return;
-		}
-		this.log.info(`fetching sponsorblock segments for ${source.service}:${source.id}`);
-		const segments = await fetchSegments(source.id);
-		if (this.currentSource === source && this.sponsorBlockRequestId === requestId) {
-			this.videoSegments = segments;
-		}
-	}
-
-	private async refreshSponsorBlockSegments(): Promise<void> {
-		try {
-			await this.fetchSponsorBlockSegments();
-		} catch (e) {
-			if (e instanceof SponsorblockResponseError) {
-				if (e.status === 404) {
-					this.log.debug("No sponsorblock segments available for this video.");
-				} else {
-					this.log.error(
-						`Failed to grab sponsorblock segments: ${e.name} ${e.status} ${e.message}`,
-					);
-				}
-			} else {
-				this.log.error(`Failed to grab sponsorblock segments: ${String(e)}`);
-			}
-		} finally {
-			this.sponsorBlockFetch = null;
-		}
+		await this.sponsorBlock.fetchSegments();
 	}
 
 	/** Updates playbackPosition according to the computed value, and resets _playbackStart */
@@ -1591,11 +1419,7 @@ export class Room implements RoomState {
 	}
 
 	getSegmentForTime(time: number): Segment | undefined {
-		for (const segment of this.videoSegments) {
-			if (time >= segment.startTime && time <= segment.endTime) {
-				return segment;
-			}
-		}
+		return this.sponsorBlock.getSegmentForTime(time);
 	}
 
 	public async deriveRequestContext(
@@ -1747,13 +1571,8 @@ export class Room implements RoomState {
 	}
 
 	public async play(): Promise<void> {
-		if (this.bufferGate) {
-			// A viewer explicitly chose to continue; do not immediately recapture playback.
-			this.bufferGate = null;
-			this.bufferGateCooldownUntil = Date.now() + BUFFER_GATE_COOLDOWN_MS;
-			this.log.info("buffer gate released: playback was continued manually");
-		}
-		this.cancelPlaybackPreparation();
+		this.bufferGateManager.onManualPlay();
+		this.preparationManager.cancel();
 		this.restoredFromStorage = false;
 		if (this.isPlaying) {
 			this.log.silly("already playing");
@@ -1768,10 +1587,10 @@ export class Room implements RoomState {
 	public async pause(byBufferGate = false): Promise<void> {
 		if (!byBufferGate) {
 			// A manual pause revokes the gate's right to restart playback.
-			this.bufferGate = null;
+			this.bufferGateManager.onManualPause();
 		}
 		// An explicit pause cancels even a preparation that has not started the clock yet.
-		this.cancelPlaybackPreparation();
+		this.preparationManager.cancel();
 		this.pausePlaybackClock();
 	}
 
@@ -1787,204 +1606,12 @@ export class Room implements RoomState {
 		this.isPlaying = false;
 	}
 
-	private cancelPlaybackPreparation(): void {
-		this.clearPlaybackStartTimer();
-		if (this.playbackPreparation) {
-			this.playbackPreparation = null;
-			this.markDirty("playbackPreparation");
-		}
-		if (this.resumeOnNextJoin) {
-			this.resumeOnNextJoin = false;
-			// This also checkpoints the private Redis-only resume intent.
-			this.markDirty("isPlaying");
-		}
-	}
-
-	private clearPlaybackStartTimer(): void {
-		if (this.playbackStartTimer) {
-			clearTimeout(this.playbackStartTimer);
-			this.playbackStartTimer = null;
-		}
-		this.playbackStartTimerDue = false;
-	}
-
-	/** The viewers who can report readiness for a held source, snapshotted at round start. */
-	private eligiblePreparers(): RoomUser[] {
-		return this.realusers.filter(user =>
-			this.grants.granted(this.getRole(user), "playback.play-pause"),
-		);
-	}
-
-	private playbackEligibleIds(preparation: PlaybackPreparation): ClientId[] {
-		const eligible = preparation.eligible ?? [preparation.clientId];
-		return eligible.filter(id => {
-			const user = this.getUser(id);
-			return !!user && this.grants.granted(this.getRole(user), "playback.play-pause");
-		});
-	}
-
-	private allEligibleReady(preparation: PlaybackPreparation): boolean {
-		const eligible = this.playbackEligibleIds(preparation);
-		if (eligible.length === 0) {
-			return false;
-		}
-		const ready = new Set((preparation.ready ?? []).map(report => report.clientId));
-		return eligible.every(id => ready.has(id));
-	}
-
-	private readyBufferIsEnough(
-		preparation: PlaybackPreparation,
-		prepared: PlaybackPrepared,
-	): boolean {
-		if (prepared.bufferAhead === undefined || prepared.bufferAhead === null) {
-			// Older clients only report the first frame. Accept them rather than deadlocking
-			// a mixed-version room; new clients always include the buffer runway.
-			return true;
-		}
-		return prepared.bufferAhead >= playbackReadyBufferSeconds(preparation.video.service);
-	}
-
-	private schedulePlaybackStart(fallback: PlaybackPreparation["fallback"]): void {
-		const preparation = this.playbackPreparation;
-		if (!preparation || (preparation.startAt !== undefined && preparation.startAt !== null)) {
-			return;
-		}
-		const now = Date.now();
-		const eligible = this.playbackEligibleIds(preparation);
-		preparation.fallback = fallback;
-		this.clearPlaybackStartTimer();
-		if (eligible.length <= 1) {
-			// A single viewer has nobody to wait for; there is no reason to add the lead.
-			preparation.startAt = now;
-			this.playbackStartTimerDue = true;
-			this.markDirty("playbackPreparation");
-			void this.startPreparedPlayback();
-			return;
-		}
-		preparation.startAt = now + PLAYBACK_START_LEAD_MS;
-		this.markDirty("playbackPreparation");
-		this.playbackStartTimer = setTimeout(() => {
-			this.playbackStartTimerDue = true;
-			void this.startPreparedPlayback();
-		}, PLAYBACK_START_LEAD_MS);
-		this.playbackStartTimer.unref?.();
-	}
-
-	private async startPreparedPlayback(): Promise<void> {
-		const preparation = this.playbackPreparation;
-		if (!preparation || preparation.startAt === undefined || preparation.startAt === null) {
-			return;
-		}
-		if (!this.playbackStartTimerDue && Date.now() + 50 < preparation.startAt) {
-			return;
-		}
-		const startAt = preparation.startAt;
-		counterPlaybackStart.inc({
-			result: preparation.fallback ?? "all-ready",
-			service: preparation.video.service,
-		});
-		this.clearPlaybackStartTimer();
-		this.playbackPreparation = null;
-		this.resumeOnNextJoin = false;
-		// The visitor asked for this item explicitly (playNow, or a prepared dequeue), so
-		// the storage-restored "hand it over paused" marker must not survive into the next
-		// dequeue and freeze the clock there. Only play() used to clear it, which the
-		// prepared-start path never reaches.
-		this.restoredFromStorage = false;
-		this.playbackPosition = preparation.position;
-		this.isPlaying = true;
-		// A prepared start is still a fresh play for the buffer gate: without this, a
-		// readiness round longer than the start grace lets the first buffering report pause
-		// the video again immediately.
-		this.lastPlayAt = Date.now();
-		this._playbackStart = dayjs(startAt);
-		this.markDirty("playbackPreparation");
-		this.markDirty("isPlaying");
-		this.markDirty("playbackPosition");
-	}
-
-	private dropPlaybackParticipant(clientId: ClientId): void {
-		const preparation = this.playbackPreparation;
-		if (!preparation) {
-			return;
-		}
-		const eligible = preparation.eligible ?? [preparation.clientId];
-		if (!eligible.includes(clientId)) {
-			return;
-		}
-		preparation.eligible = eligible.filter(id => id !== clientId);
-		preparation.ready = (preparation.ready ?? []).filter(
-			report => report.clientId !== clientId,
-		);
-		if (preparation.eligible.length === 0) {
-			// Keep the round visible so the room can show an explicit start button and
-			// eventually force playback; cancelling here would leave a paused room with no
-			// explanation and no exit.
-			preparation.fallback = "none";
-			this.markDirty("playbackPreparation");
-			return;
-		}
-		preparation.clientId = preparation.eligible[0];
-		this.markDirty("playbackPreparation");
-		if (this.allEligibleReady(preparation)) {
-			this.schedulePlaybackStart(null);
-		}
-	}
-
-	private refreshPlaybackPreparation(): void {
-		const preparation = this.playbackPreparation;
-		if (!preparation) {
-			return;
-		}
-		const eligible = this.playbackEligibleIds(preparation);
-		const previous = preparation.eligible ?? [preparation.clientId];
-		const changed =
-			eligible.length !== previous.length ||
-			eligible.some((id, index) => id !== previous[index]);
-		if (!changed) {
-			return;
-		}
-		preparation.eligible = eligible;
-		preparation.ready = (preparation.ready ?? []).filter(report =>
-			eligible.includes(report.clientId),
-		);
-		if (eligible.length === 0) {
-			// No eligible viewer and nobody in the room can even start playback: there is
-			// nothing the button could do. If a permitted viewer is still present but was
-			// removed after a failure, keep the round so the button can start the room.
-			if (this.eligiblePreparers().length === 0) {
-				this.cancelPlaybackPreparation();
-				return;
-			}
-			preparation.fallback = "none";
-			this.markDirty("playbackPreparation");
-			return;
-		}
-		preparation.clientId = eligible[0];
-		this.markDirty("playbackPreparation");
-	}
-
-	/**
-	 * Whether a new source can wait for the first frame: only sources with a real player can be
-	 * positioned and confirmed, and someone present has to be able to prime it.
-	 */
 	private canHoldPlaybackForPreparation(): boolean {
-		return this.canPreparePlayback() && this.eligiblePreparers().length > 0;
+		return this.preparationManager.canHoldPlayback();
 	}
 
-	/**
-	 * A new source must not run its clock while everyone is still loading it — the room would
-	 * resume seconds into the video and every viewer would seek past the opening. Hold the
-	 * clock at the source's start position and let the priming handshake start it.
-	 */
 	private holdPlaybackForPreparation(): void {
-		this.endTemporaryPlaybackSpeed();
-		this._playbackStart = null;
-		this.isPlaying = false;
-		this.resumeOnNextJoin = true;
-		// Checkpoints both the paused clock and the Redis-only resume intent.
-		this.markDirty("isPlaying");
-		this.prepareEmptyRoomPlayback();
+		this.preparationManager.holdForNewSource();
 	}
 
 	/** Marks a room rebuilt from storage: no playback intent survives outside Redis. */
@@ -2002,118 +1629,9 @@ export class Room implements RoomState {
 		}
 	}
 
-	private canPreparePlayback(): boolean {
-		const source = this.currentSource;
-		if (!source || source.isLive) {
-			return false;
-		}
-		return (
-			["direct", "googledrive", "hls", "reddit", "tubi", "pluto", "dash"].includes(
-				source.service,
-			) ||
-			(source.service === "odysee" && !!source.mime?.match(NATIVE_ODYSEE_MIME_REGEX))
-		);
-	}
-
 	/** Also protect older Redis snapshots, or a play request sent while the room was empty. */
 	public holdEmptyPlaybackForJoin(skipForReconnect = false): void {
-		if (
-			this.realusers.length > 0 ||
-			skipForReconnect ||
-			(!this.isPlaying && !this.bufferingGateHeld) ||
-			!this.canPreparePlayback()
-		) {
-			return;
-		}
-		this.bufferGate = null;
-		this.pausePlaybackClock();
-		this.resumeOnNextJoin = true;
-		this.markDirty("isPlaying");
-	}
-
-	/** Hold the saved position until the eligible viewers have rendered playback. */
-	private prepareEmptyRoomPlayback(): void {
-		if (
-			!this.resumeOnNextJoin ||
-			this.isPlaying ||
-			this.playbackPreparation ||
-			!this.canPreparePlayback() ||
-			!this.currentSource ||
-			!Number.isFinite(this.playbackPosition) ||
-			this.playbackPosition < 0
-		) {
-			return;
-		}
-		const eligible = this.eligiblePreparers().map(user => user.id);
-		if (eligible.length === 0) {
-			return;
-		}
-		// A fresh round starts clean; an old start timer must not carry its due flag into it.
-		this.clearPlaybackStartTimer();
-		const now = Date.now();
-		this.playbackPreparation = {
-			id: randomUUID(),
-			clientId: eligible[0],
-			video: { service: this.currentSource.service, id: this.currentSource.id },
-			position: this.playbackPosition,
-			eligible,
-			ready: [],
-			deadlineAt: now + PLAYBACK_READY_WAIT_MS,
-			hardDeadlineAt: now + PLAYBACK_HARD_FALLBACK_MS,
-			startAt: null,
-			fallback: null,
-		};
-		this._playbackStart = null;
-		this.markDirty("playbackPreparation");
-	}
-
-	private async finishPlaybackPreparation(
-		clientId: ClientId,
-		status: PlayerStatus | undefined,
-		prepared: PlaybackPrepared | undefined,
-	): Promise<void> {
-		const preparation = this.playbackPreparation;
-		if (
-			!preparation ||
-			!prepared ||
-			typeof prepared.id !== "string" ||
-			prepared.id !== preparation.id ||
-			!this.playbackEligibleIds(preparation).includes(clientId) ||
-			this.currentSource?.service !== preparation.video.service ||
-			this.currentSource?.id !== preparation.video.id ||
-			this.playbackPosition !== preparation.position ||
-			this.isPlaying
-		) {
-			return;
-		}
-		if (prepared.failed || prepared.visible === false) {
-			this.dropPlaybackParticipant(clientId);
-			return;
-		}
-		this.notePreparedDuration(preparation, prepared);
-		if (
-			status !== PlayerStatus.ready ||
-			prepared.firstFrame === false ||
-			!Number.isFinite(prepared.position) ||
-			prepared.position < 0 ||
-			Math.abs(prepared.position - preparation.position) > 1 ||
-			!this.readyBufferIsEnough(preparation, prepared)
-		) {
-			return;
-		}
-		preparation.ready = (preparation.ready ?? []).filter(
-			report => report.clientId !== clientId,
-		);
-		preparation.ready.push({
-			clientId,
-			firstFrame: true,
-			bufferAhead: prepared.bufferAhead ?? null,
-			at: Date.now(),
-		});
-		this.markDirty("playbackPreparation");
-		if (this.allEligibleReady(preparation)) {
-			this.schedulePlaybackStart(null);
-		}
+		this.preparationManager.holdEmptyPlaybackForJoin(skipForReconnect);
 	}
 
 	/**
@@ -2174,7 +1692,7 @@ export class Room implements RoomState {
 	 * Seek to the specified position in the video. This does the bare minimum to maintain state and record metrics.
 	 */
 	private seekRaw(value: number): void {
-		this.cancelPlaybackPreparation();
+		this.preparationManager.cancel();
 		counterSecondsWatched
 			.labels({ service: this.currentSource?.service })
 			.inc(this.calcDurationFromPlaybackStart());
@@ -2207,12 +1725,7 @@ export class Room implements RoomState {
 		this.seekRaw(request.value);
 		await this.publishRoomEvent(request, context, { prevPosition: prev });
 
-		const segment = this.getSegmentForTime(this.playbackPosition);
-		if (segment !== undefined) {
-			this.dontSkipSegmentsUntil = segment.endTime;
-		} else {
-			this.dontSkipSegmentsUntil = null;
-		}
+		this.sponsorBlock.onSeek(this.playbackPosition);
 	}
 
 	/**
@@ -2464,7 +1977,7 @@ export class Room implements RoomState {
 			this.resumeOnNextJoin &&
 			this.realusers.length === 1 &&
 			this.grants.granted(context.role, "playback.play-pause") &&
-			this.canPreparePlayback()
+			this.preparationManager.canPreparePlayback()
 		) {
 			// The room saved its resume intent for this returning viewer; resuming immediately
 			// beats forcing them through the priming handshake again (which can stall entirely
@@ -2474,7 +1987,7 @@ export class Room implements RoomState {
 			await this.play();
 			this.markDirty("playbackPosition");
 		} else {
-			this.prepareEmptyRoomPlayback();
+			this.preparationManager.prepareEmptyRoom();
 		}
 		this.log.info(`${user.username} joined the room`);
 		// A refresh or a short network drop reconnects with the same session token. That
@@ -2589,58 +2102,16 @@ export class Room implements RoomState {
 				this.resumeOnNextJoin;
 			await this.releaseBufferGate();
 			this.pausePlaybackClock();
-			this.cancelPlaybackPreparation();
-			this.resumeOnNextJoin = shouldResume && this.canPreparePlayback();
+			this.preparationManager.cancel();
+			this.resumeOnNextJoin = shouldResume && this.preparationManager.canPreparePlayback();
 			this.markDirty("isPlaying");
 			this._keepAlivePing = dayjs();
 			await this.sync();
 			await this.saveStateToRedisDebounced.flush();
-		} else if (this.playbackPreparation) {
-			const eligible = this.playbackPreparation.eligible ?? [
-				this.playbackPreparation.clientId,
-			];
-			if (eligible.includes(context.clientId)) {
-				// Rebuild the round so a stale acknowledgement cannot be attributed to the
-				// replacement viewer. The remaining viewers get a fresh deadline.
-				this.cancelPlaybackPreparation();
-				this.resumeOnNextJoin = true;
-				this.markDirty("isPlaying");
-				this.prepareEmptyRoomPlayback();
-			}
+		} else {
+			this.preparationManager.handleParticipantLeft(context.clientId);
 		}
 		await this.evaluateBufferGate();
-	}
-
-	/**
-	 * A Direct/HLS/DASH source whose probe failed has no length, so the room cannot see the
-	 * end and the next queue item never starts. The native player knows the duration by the
-	 * time it reports a first frame; accept it only for the source this round is preparing,
-	 * and only while the source still has no usable length. The object is mutated in place:
-	 * assigning `currentSource` would cancel the round that is reporting it.
-	 */
-	private notePreparedDuration(
-		preparation: PlaybackPreparation,
-		prepared: PlaybackPrepared,
-	): void {
-		const duration = prepared.durationSeconds;
-		if (duration === undefined || !Number.isFinite(duration) || duration <= 0) {
-			return;
-		}
-		const source = this.currentSource;
-		if (
-			!source ||
-			source.isLive ||
-			source.service !== preparation.video.service ||
-			source.id !== preparation.video.id
-		) {
-			return;
-		}
-		const current = source.length;
-		if (typeof current === "number" && Number.isFinite(current) && current > 0) {
-			return;
-		}
-		source.length = duration;
-		this.markDirty("currentSource");
 	}
 
 	public async updateUser(request: UpdateUser, context: RoomRequestContext): Promise<void> {
@@ -2657,13 +2128,13 @@ export class Room implements RoomState {
 			await member.updateInfo(request.info);
 			// A viewer who recovered re-arms the gate for them.
 			if (request.info.status && request.info.status !== PlayerStatus.buffering) {
-				this.bufferGateExhausted.delete(request.info.id);
+				this.bufferGateManager.clearExhausted(request.info.id);
 			}
 			const after = this.getUserInfo(member.id);
 			if (!_.isEqual(before, after)) {
 				await this.syncUser(after);
 			}
-			await this.finishPlaybackPreparation(
+			await this.preparationManager.finish(
 				request.info.id,
 				request.info.status,
 				request.playbackPrepared,
@@ -3355,10 +2826,4 @@ const counterRoomRequests = new Counter({
 	name: "ott_room_requests_received",
 	help: "The number of room requests that have been received",
 	labelNames: ["type"],
-});
-
-const counterPlaybackStart = new Counter({
-	name: "ott_playback_start_total",
-	help: "Playback start rounds by how they were released.",
-	labelNames: ["result", "service"],
 });
