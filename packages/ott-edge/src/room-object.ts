@@ -31,7 +31,16 @@ const messageSchema = z.discriminatedUnion("action", [
 		action: z.literal("status"),
 		status: z.nativeEnum(PlayerStatus),
 		playbackPrepared: z
-			.object({ id: z.string().max(64), position: z.number().finite().min(0) })
+			.object({
+				id: z.string().max(64),
+				position: z.number().finite().min(0),
+				firstFrame: z.boolean().optional(),
+				bufferAhead: z.number().finite().min(0).nullable().optional(),
+				failed: z.boolean().optional(),
+				reason: z.string().max(200).optional(),
+				visible: z.boolean().optional(),
+				durationSeconds: z.number().finite().positive().optional(),
+			})
 			.optional(),
 	}),
 	// The preview backend has no buffer gate to diagnose; accept and ignore the snapshot
@@ -491,9 +500,13 @@ export class RoomObject extends DurableObject<Env> {
 					this.close(socket, 1000, "Left room");
 				}
 				if (message.action === "ping") {
-					// Echo the client's own timestamp, as the monolith does: it estimates the
-					// round trip from it without either side sharing a clock.
-					this.send(socket, { action: "pong", t0: message.t0 });
+					// Echo the client's own timestamp plus the server clock, matching the monolith
+					// so edge clients can calibrate both RTT and server-clock offset.
+					this.send(socket, {
+						action: "pong",
+						t0: message.t0,
+						serverTime: Date.now(),
+					});
 				}
 				if (message.action === "status") {
 					attachment.status = message.status;

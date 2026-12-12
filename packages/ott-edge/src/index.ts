@@ -201,7 +201,12 @@ async function api(request: Request, env: Env): Promise<Response> {
 	const path = url.pathname.replace(TRAILING_SLASH, "");
 	if (path === "/api/status" && request.method === "GET") {
 		await env.DB.prepare("SELECT 1").first();
-		return json({ status: "ok", backend: "cloudflare", instance: env.OTT_INSTANCE_ID });
+		return json({
+			status: "ok",
+			backend: "cloudflare",
+			instance: env.OTT_INSTANCE_ID,
+			searchEnabled: false,
+		});
 	}
 	if (path === "/api/status/version" && request.method === "GET") {
 		return json({ revision: env.OTT_CLIENT_REVISION });

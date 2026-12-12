@@ -1,10 +1,8 @@
 #!/bin/bash
 
-set -xeo pipefail
+set -eo pipefail
 
 cd "$(dirname "$0")"
-
-echo "$DATABASE_URL"
 
 if [[ ! -f ./rclone ]]; then
 	echo "rclone not found, downloading..."
@@ -37,7 +35,6 @@ DB_USERNAME=${FLY_APP_NAME//-/_}
 echo "DB_USERNAME: $DB_USERNAME"
 # HACK: in order to connect to the right database, we need to replace the database name in the path of the DATABASE_URL, but NOT the username
 CONNECTION_URL=$(echo "$DATABASE_URL" | sed --regexp-extended "s/$DB_USERNAME(\?|$)/$DB_NAME?/g")
-echo "CONNECTION_URL: $CONNECTION_URL"
 
 PGOPTIONS='-c work_mem=4MB -c temp_buffers=8MB' \
 	pg_dump --no-password -d "$CONNECTION_URL" --exclude-table-data='"CachedVideos"' | gzip --best > "$OUTPUT_FILE"

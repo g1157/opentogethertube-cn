@@ -34,7 +34,7 @@ export function mediaUrl(value: string): URL {
 	try {
 		url = new URL(value);
 	} catch {
-		throw new ApiError(400, "请输入完整的视频链接。");
+		throw new ApiError(400, "请输入完整的视频链接。", "UnsupportedServiceException");
 	}
 	const host = url.hostname.toLowerCase();
 	if (

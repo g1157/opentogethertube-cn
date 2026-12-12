@@ -1,7 +1,8 @@
-version: "3.7"
+# LOCAL DEVELOPMENT ONLY — DO NOT USE IN PRODUCTION.
+# For production deployment, see DEPLOYMENT.md and deploy/next-compose.yml.
 services:
   opentogethertube:
-    image: dyc3/opentogethertube:latest
+    image: ghcr.io/g1157/opentogethertube-cn:latest
     container_name: opentogethertube
     environment:
       - PORT=8080
@@ -12,15 +13,12 @@ services:
       - POSTGRES_USER=opentogethertube
       - POSTGRES_DB=opentogethertube
       - POSTGRES_HOST=postgres_db
-      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
       - DOCKER=1
     volumes:
       - ./env:/app/env
     ports:
-      - 8080:8080
-    links:
-      - redis_db
-      - postgres_db
+      - 127.0.0.1:8080:8080
     depends_on:
       - redis_db
       - postgres_db
@@ -42,7 +40,7 @@ services:
     environment:
       - POSTGRES_DB=opentogethertube
       - POSTGRES_USER=opentogethertube
-      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
     healthcheck:
       test: "pg_isready -U opentogethertube"
     expose:
