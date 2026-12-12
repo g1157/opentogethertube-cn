@@ -88,7 +88,22 @@ curl --fail http://127.0.0.1:8080/api/status
 国内机房直连 `ghcr.io` 经常长时间没有进度（2026-12 腾讯云实测：`docker compose pull`
 15 分钟零下载，`docker system df` 的 Images 总量完全不变）。判断方法就是看这个总量是否
 增长——不增长就不要继续等，改为在能正常访问 GHCR 的机器上导出 docker-archive 再上传。
-本机没有 Docker 时可用静态的 [crane](https://github.com/google/go-containerregistry)：
+
+仓库自带脚本把整套流程（导出 → 校验架构 → 上传 → `docker load` → 固定 `.env` 标签 →
+`up -d --no-build` → 健康检查 → 清理）做完了，直接：
+
+```sh
+bash deploy/relay-image.sh \
+  --image ghcr.io/g1157/opentogethertube-cn:v1.5.2 \
+  --host tencent
+```
+
+本地没有 Docker 时会自动改用静态的 [crane](https://github.com/google/go-containerregistry)；
+目标机 sudo 需要密码时加 `--sudo-pass-file <文件>`，不需要就要求免密 `sudo -n`。
+`--dry-run` 先看步骤、`--keep-tar` 保留中转包、`--platform` 手工指定架构（默认按目标机
+`uname -m` 推断，架构不匹配会直接报错而不是 load 完才发现）。
+
+手动做法（便于排查脚本卡在哪一步）：
 
 ```sh
 # 1) 在能连 ghcr.io 的机器上导出（架构必须与目标机一致）
@@ -311,6 +326,36 @@ Cloudflare 之外的第二条通道。
 HTML、源码包和 `/api/status/version` 使用 `Cache-Control: no-store`，前端每 2 分钟及网络恢复、
 重新可见时检查服务器 revision 并自动重载；反向代理 / CDN 必须保留这些缓存规则，不能将 HTML
 或版本接口改为长期缓存。本次不包含外部解析器部署；媒体链接本身必须仍然有效。
+
+## 可选：线上监控（Gatus）
+
+`deploy/gatus/` 是一份可直接用的 Gatus 模板，线上放在 `/opt/gatus`：
+
+```sh
+mkdir -p /opt/gatus && cd /opt/gatus
+cp <仓库>/deploy/gatus/compose.yml .
+cp <仓库>/deploy/gatus/config.example.yaml config.yaml   # 填好 telegram token / chat id
+docker compose up -d
+curl -s 127.0.0.1:18080/api/v1/endpoints/statuses | head -c 400
+```
+
+四条探针各有分工，少一条就会在故障时看不出「到底哪一层坏了」：
+
+| 探针 | 覆盖 | 单独失败说明 |
+| --- | --- | --- |
+| `ott-cn-dns` | 公网域名的 A 记录 | 域名记录丢了 |
+| `ott-cn-app-direct` | 容器网络内直连应用 | 应用 / 数据库 / Redis 挂了 |
+| `ott-cn-public` | Cloudflare → tunnel → Caddy → 应用 | 隧道、Caddy 或 Cloudflare 那一段坏了 |
+| `ott-oracle-public` | 第二台机器的公网入口 | 备用节点不可用 |
+
+两个容易做错的地方：
+
+- 域名探针只写 `[DNS_RCODE] == NOERROR` 查不出「记录被删」：NODATA 时 RCODE 仍是 `NOERROR`，
+  必须同时要求 `len([BODY]) > 0`。可以临时加一条指向不存在域名的探针，确认它确实会判失败。
+- 应用直连探针要接进 `ott-next_default` 网络、按服务名 `http://ott:8080` 访问；宿主只绑
+  `127.0.0.1:8090`，bridge 网关和 `host.docker.internal` 都够不到那个端口。
+
+告警默认「连续 3 次失败才发、连续 2 次恢复才报解除」，一分钟一次探测，即故障约 3 分钟后通知。
 
 ## 资源配置与容量
 

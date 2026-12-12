@@ -1,0 +1,81 @@
+alerting:
+  telegram:
+    # 填真实的 bot token 与 chat id，否则告警只在日志里报错、不会真的发出去。
+    # 改完执行 docker compose restart gatus 生效。
+    token: "__TG_TOKEN__"
+    id: "__TG_CHAT_ID__"
+    default-alert:
+      enabled: true
+      failure-threshold: 3
+      success-threshold: 2
+      send-on-resolved: true
+      description: "gatus alert"
+
+endpoints:
+  - name: oracle-ssh
+    group: oracle
+    url: "tcp://168.107.91.218:22"
+    interval: 60s
+    conditions:
+      - "[CONNECTED] == true"
+    alerts:
+      - type: telegram
+
+  # ---- OpenTogetherTube 线上监控 ----
+  # 域名解析：Cloudflare 上的代理 CNAME 曾整条消失。NODATA 时 DNS_RCODE 仍是 NOERROR，
+  # 所以必须额外要求 [BODY] 非空，否则「域名打不开」这种事故查不出来。
+  - name: ott-cn-dns
+    group: ott
+    url: "1.1.1.1"
+    dns:
+      query-name: "openvideo.117911.xyz"
+      query-type: "A"
+    interval: 60s
+    conditions:
+      - "[DNS_RCODE] == NOERROR"
+      - "len([BODY]) > 0"
+    alerts:
+      - type: telegram
+
+  # 应用直连（接入 ott-next 的 compose 网络，绕过 Cloudflare / 隧道 / Caddy）：
+  # 用于区分「应用挂了」还是「入口挂了」
+  - name: ott-cn-app-direct
+    group: ott
+    url: "http://ott:8080/api/status"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].status == ok"
+      - "[RESPONSE_TIME] < 3000"
+    alerts:
+      - type: telegram
+
+  # 公网入口（Cloudflare → tunnel → caddy → app）
+  - name: ott-cn-public
+    group: ott
+    url: "https://openvideo.117911.xyz/api/status"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].status == ok"
+      - "[RESPONSE_TIME] < 5000"
+    alerts:
+      - type: telegram
+
+  - name: ott-oracle-public
+    group: ott
+    url: "https://ott.117911.xyz/api/status"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].status == ok"
+      - "[RESPONSE_TIME] < 5000"
+    alerts:
+      - type: telegram
+
+storage:
+  type: sqlite
+  path: /data/gatus.db
+
+web:
+  port: 8080

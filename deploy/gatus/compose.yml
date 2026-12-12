@@ -1,0 +1,31 @@
+name: gatus
+
+# 线上监控（示例：腾讯云单机）。用 compose 管理而不是 docker run，
+# 是因为 gatus 必须额外接入 ott-next 的 compose 网络，才能按服务名直接探测应用。
+#
+# 部署：cp config.example.yaml config.yaml && 填好告警凭据 && docker compose up -d
+services:
+    gatus:
+        image: twinproduction/gatus:latest
+        container_name: gatus
+        restart: always
+        ports:
+            # 只绑回环：UI 走 SSH 隧道或 Cloudflare Access 访问，不要暴露到公网
+            - "127.0.0.1:18080:8080"
+        volumes:
+            - ./config.yaml:/config/config.yaml:ro
+            - gatus-data:/data
+        networks:
+            - default
+            # 仅用于 ott-cn-app-direct：绕开 Cloudflare / 隧道 / Caddy 直连应用
+            - ott-net
+
+networks:
+    ott-net:
+        external: true
+        name: ott-next_default
+
+volumes:
+    gatus-data:
+        external: true
+        name: gatus-data
