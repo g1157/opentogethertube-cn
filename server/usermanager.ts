@@ -675,7 +675,8 @@ function buildUsernameFromDiscordProfile(profile): string {
  * Used for persistent session storage.
  */
 async function serializeUser(user, done) {
-	log.silly(`serializeUser: ${JSON.stringify(user)}`);
+	// Log only the id: the whole object carries the e-mail address and password hash.
+	log.silly(`serializeUser: ${user.user_id ?? user.id}`);
 	if (user.user_id) {
 		done(null, user.user_id);
 	} else {

@@ -6,7 +6,7 @@ import type { RoomListItem } from "ott-common/models/rest-api.js";
 import { Room } from "../../../room.js";
 import router from "../../../api/room.js";
 import roommanager from "../../../roommanager.js";
-import { buildGossipMessage } from "../../../balancer.js";
+import { buildGossipMessage, toGossipRoom } from "../../../balancer.js";
 import storage from "../../../storage.js";
 import * as rateLimit from "../../../rate-limit.js";
 import { conf } from "../../../ott-config.js";
@@ -204,5 +204,12 @@ describe("public room list and create input boundaries", () => {
 		expect(openEntry?.room.currentSource).toEqual(
 			expect.objectContaining({ id: "https://media.example/private.mp4" }),
 		);
+	});
+
+	it("applies the same redaction to the loaded broadcast as to gossip", () => {
+		// Both the `loaded` broadcast and the periodic gossip go through toGossipRoom; the two
+		// used to carry their own copy of the rule, and only gossip had the password check.
+		expect(toGossipRoom(loaded("protected-loaded-broadcast", true)).currentSource).toBeNull();
+		expect(toGossipRoom(loaded("open-loaded-broadcast", false)).currentSource).toEqual(source);
 	});
 });

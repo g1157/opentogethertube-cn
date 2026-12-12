@@ -9,7 +9,7 @@ import {
 	vi,
 	type MockInstance,
 } from "vitest";
-import InfoExtractor, { initExtractor } from "../../infoextractor.js";
+import InfoExtractor, { initExtractor, initializeAdapters } from "../../infoextractor.js";
 import storage from "../../storage.js";
 import { getMimeType } from "../../mime.js";
 import YouTubeAdapter from "../../services/youtube.js";
@@ -518,5 +518,43 @@ describe("InfoExtractor: Cache", () => {
 			updateVideoInfoSpy.mockClear();
 			updateManyVideoInfoSpy.mockClear();
 		});
+	});
+});
+
+describe("initializeAdapters", () => {
+	class RecordingAdapter extends ServiceAdapter {
+		initialized = false;
+
+		async initialize(): Promise<void> {
+			this.initialized = true;
+		}
+	}
+
+	class ThrowingAdapter extends ServiceAdapter {
+		async initialize(): Promise<void> {
+			throw new Error("boom");
+		}
+	}
+
+	class HangingAdapter extends ServiceAdapter {
+		initialize(): Promise<void> {
+			return new Promise<void>(() => {
+				/* never resolves, like a request that hangs forever */
+			});
+		}
+	}
+
+	it("keeps going when one adapter throws", async () => {
+		const healthy = new RecordingAdapter();
+		await expect(
+			initializeAdapters([new ThrowingAdapter(), healthy], 50),
+		).resolves.toBeUndefined();
+		expect(healthy.initialized).toBe(true);
+	});
+
+	it("times a hanging adapter out instead of blocking startup", async () => {
+		const started = Date.now();
+		await expect(initializeAdapters([new HangingAdapter()], 25)).resolves.toBeUndefined();
+		expect(Date.now() - started).toBeLessThan(2000);
 	});
 });

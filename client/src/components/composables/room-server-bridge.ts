@@ -48,7 +48,11 @@ export function useRoomServerBridge(options: UseRoomServerBridgeOptions) {
 		if (!onSync || (isSyncActive && !isSyncActive())) {
 			return;
 		}
-		void onSync(syncMessage);
+		// A throwing/rejecting sync handler must not become an unhandled rejection: the room keeps
+		// running on the store state, and the failure stays visible in the console.
+		void Promise.resolve(onSync(syncMessage)).catch(error => {
+			console.error("room sync handler failed", error);
+		});
 	};
 	connection.addMessageHandler("sync", syncHandler);
 

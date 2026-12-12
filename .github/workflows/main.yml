@@ -63,6 +63,25 @@ jobs:
             - name: Ensure generated code is up to date
               run: ./scripts/codegen.sh && git diff --exit-code
 
+    audit:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - name: Use Node.js 24.x
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 24.x
+                  check-latest: true
+            - run: command -v corepack || npm install --global corepack@latest
+            - run: corepack enable
+            - run: yarn install --immutable
+              env:
+                  YARN_ENABLE_GLOBAL_CACHE: "false"
+            # The dependency tree was cleaned of high/critical advisories by hand; without this
+            # gate the next `yarn add` could quietly bring one back.
+            - name: Reject high and critical advisories
+              run: yarn npm audit --all --severity high
+
     typos:
         runs-on: ubuntu-latest
         steps:

@@ -7,6 +7,7 @@ import { conf } from "./ott-config.js";
 import { type Result, err, ok, intoResult } from "ott-common/result.js";
 import { replacer } from "ott-common/serialize.js";
 import roommanager from "./roommanager.js";
+import type { Room } from "./room.js";
 import type { RoomListItem } from "ott-common/models/rest-api.js";
 import _ from "lodash";
 import type { MsgB2M, MsgM2B, UnloadReason } from "./generated.js";
@@ -368,6 +369,26 @@ function broadcastToBalancers(message: MsgM2B) {
 	}
 }
 
+/**
+ * The single place that decides what a balancer is allowed to see about a room.
+ *
+ * Password-protected rooms must never expose their signed/private source URL to the public
+ * balancer list. Both the `loaded` broadcast and the periodic gossip have to agree on that:
+ * having two copies of this rule is exactly how the `loaded` path ended up leaking it.
+ */
+export function toGossipRoom(room: Room): GossipRoom {
+	return {
+		name: room.name,
+		title: room.title,
+		description: room.description,
+		isTemporary: room.isTemporary,
+		visibility: room.visibility,
+		queueMode: room.queueMode,
+		currentSource: room.hasPassword ? null : room.currentSource,
+		users: room.users.length,
+	};
+}
+
 async function onRoomLoad(roomName: string) {
 	const result = await roommanager.getRoom(roomName, { mustAlreadyBeLoaded: true });
 	if (!result.ok) {
@@ -377,16 +398,7 @@ async function onRoomLoad(roomName: string) {
 		return;
 	}
 	const room = result.value;
-	const obj: GossipRoom = {
-		name: room.name,
-		title: room.title,
-		description: room.description,
-		isTemporary: room.isTemporary,
-		visibility: room.visibility,
-		queueMode: room.queueMode,
-		currentSource: room.currentSource,
-		users: room.users.length,
-	};
+	const obj: GossipRoom = toGossipRoom(room);
 
 	broadcastToBalancers({
 		type: "loaded",
@@ -414,17 +426,7 @@ export function buildGossipMessage(): MsgM2B {
 		type: "gossip",
 		payload: {
 			rooms: roommanager.rooms.map(room => ({
-				room: {
-					name: room.name,
-					title: room.title,
-					description: room.description,
-					isTemporary: room.isTemporary,
-					visibility: room.visibility,
-					queueMode: room.queueMode,
-					// Never leak a password-protected room's signed/private source URL into the public balancer list.
-					currentSource: room.hasPassword ? null : room.currentSource,
-					users: room.users.length,
-				},
+				room: toGossipRoom(room),
 				load_epoch: room.loadEpoch,
 			})),
 		},

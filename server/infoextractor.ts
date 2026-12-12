@@ -50,6 +50,55 @@ export function mergeVideo(a: Video, b: Video): Video {
 
 const adapters: ServiceAdapter[] = [];
 
+/**
+ * How long one adapter may spend in `initialize()` before startup gives up on it.
+ * Several adapters (invidious, peertube, odysee) fetch instance lists over the network, so a
+ * hung request used to keep the entire server from ever becoming ready.
+ */
+const ADAPTER_INIT_TIMEOUT_MS = 15_000;
+
+async function withInitTimeout(promise: Promise<void>, timeoutMs: number): Promise<void> {
+	let timer: NodeJS.Timeout | undefined;
+	const timeout = new Promise<never>((_resolve, reject) => {
+		timer = setTimeout(
+			() => reject(new Error(`initialize() timed out after ${timeoutMs}ms`)),
+			timeoutMs,
+		);
+		timer.unref?.();
+	});
+	try {
+		await Promise.race([promise, timeout]);
+	} finally {
+		if (timer) {
+			clearTimeout(timer);
+		}
+	}
+}
+
+/**
+ * Exported for the regression tests: startup is fail-soft.
+ *
+ * One adapter that throws or hangs is logged and left registered instead of rejecting
+ * `initExtractor()` — otherwise a single flaky third-party service crash-loops the whole site
+ * instead of degrading that one service.
+ */
+export async function initializeAdapters(
+	toInitialize: ServiceAdapter[],
+	timeoutMs: number = ADAPTER_INIT_TIMEOUT_MS,
+): Promise<void> {
+	const results = await Promise.allSettled(
+		toInitialize.map(adapter => withInitTimeout(adapter.initialize(), timeoutMs)),
+	);
+	results.forEach((result, index) => {
+		if (result.status === "rejected") {
+			const adapter = toInitialize[index];
+			log.warn(
+				`Adapter ${adapter.constructor.name} failed to initialize, continuing without it being ready: ${result.reason}`,
+			);
+		}
+	});
+}
+
 export async function initExtractor() {
 	const enabled = conf.get("info_extractor.services");
 	log.info(`Enabled video services: ${enabled.join(", ")}`);
@@ -104,7 +153,7 @@ export async function initExtractor() {
 	if (enabled.includes("bilibili")) {
 		adapters.push(new BilibiliAdapter());
 	}
-	await Promise.all(adapters.map(adapter => adapter.initialize()));
+	await initializeAdapters(adapters);
 }
 
 export default {
