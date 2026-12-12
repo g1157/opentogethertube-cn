@@ -20,14 +20,14 @@
 新表 `RoomNotes`，**按房间名关联**而不是房间 id：内存中的 `Room` 没有数据库 id，
 `Room.name` 是唯一且受 `ROOM_NAME_REGEX` 约束的标识。
 
-| 列 | 类型 | 说明 |
-| --- | --- | --- |
-| `id` | INTEGER PK autoincrement | |
-| `roomName` | STRING，非空，索引 | 关联 `Room.name` |
-| `authorName` | STRING，非空 | 展示用的显示名 |
-| `authorId` | STRING，非空 | 写入时的 ClientId，仅用于审计/调试 |
-| `text` | TEXT，非空 | 正文 |
-| `createdAt` / `updatedAt` | DATE | Sequelize 时间戳 |
+| 列                        | 类型                     | 说明                               |
+| ------------------------- | ------------------------ | ---------------------------------- |
+| `id`                      | INTEGER PK autoincrement |                                    |
+| `roomName`                | STRING，非空，索引       | 关联 `Room.name`                   |
+| `authorName`              | STRING，非空             | 展示用的显示名                     |
+| `authorId`                | STRING，非空             | 写入时的 ClientId，仅用于审计/调试 |
+| `text`                    | TEXT，非空               | 正文                               |
+| `createdAt` / `updatedAt` | DATE                     | Sequelize 时间戳                   |
 
 不建外键：删除永久房时在 `storage/room.ts` 的 `deleteRoom` 里显式调用 `deleteAllNotes`
 清理（临时房在库里根本没有房间行）。
@@ -60,16 +60,16 @@
 
 ## 服务端
 
-| 文件 | 改动 |
-| --- | --- |
-| `server/models/roomnote.ts` | 新模型（`tableName: "RoomNotes"`，`roomName` 索引） |
-| `server/models/index.ts` | `buildModels()` 注册 |
+| 文件                         | 改动                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------ |
+| `server/models/roomnote.ts`  | 新模型（`tableName: "RoomNotes"`，`roomName` 索引）                      |
+| `server/models/index.ts`     | `buildModels()` 注册                                                     |
 | `server/storage/roomnote.ts` | `listNotes` / `countNotes` / `addNote` / `deleteNote` / `deleteAllNotes` |
-| `server/storage.ts` | barrel 导出 |
-| `server/storage/room.ts` | `deleteRoom` 时清理便签 |
-| `server/room.ts` | 权限映射、handler 映射、`addNote` / `deleteNote` / `publishNotes` |
-| `server/clientmanager.ts` | 请求白名单加两条；加入房间后补发一次便签 |
-| `server/migrations/` | 建表 + 权限回填 |
+| `server/storage.ts`          | barrel 导出                                                              |
+| `server/storage/room.ts`     | `deleteRoom` 时清理便签                                                  |
+| `server/room.ts`             | 权限映射、handler 映射、`addNote` / `deleteNote` / `publishNotes`        |
+| `server/clientmanager.ts`    | 请求白名单加两条；加入房间后补发一次便签                                 |
+| `server/migrations/`         | 建表 + 权限回填                                                          |
 
 行为细节：正文 `trim()` 后为空直接忽略；临时房请求被拒绝（客户端也不渲染入口）；
 删除不存在的便签抛 `NoteNotFoundException`；追加与删除后广播**完整列表**（上限 200 条，
@@ -77,13 +77,13 @@
 
 ## 客户端
 
-| 文件 | 改动 |
-| --- | --- |
-| `client/src/stores/notes.ts` | Vuex 模块：`notes` / `maxNotes` / `maxLength`，`CLEAR` 用于换房 |
-| `client/src/components/RoomNotes.vue` | 输入框 + 追加按钮、列表（作者、时间、删除）、空状态、上限提示 |
-| `client/src/views/Room.vue` | 第四个标签页（仅永久房且已同步时渲染）+ 条数徽标；新房间同步时清空旧便签 |
-| `client/src/util/roomapi.ts` | `addNote` / `deleteNote` 走既有 `{action:"req"}` 通道 |
-| `client/src/components/ServerMessageHandler.vue` | 注册 `notes` → `notes/notes` |
+| 文件                                                      | 改动                                                                     |
+| --------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `client/src/stores/notes.ts`                              | Vuex 模块：`notes` / `maxNotes` / `maxLength`，`CLEAR` 用于换房          |
+| `client/src/components/RoomNotes.vue`                     | 输入框 + 追加按钮、列表（作者、时间、删除）、空状态、上限提示            |
+| `client/src/views/Room.vue`                               | 第四个标签页（仅永久房且已同步时渲染）+ 条数徽标；新房间同步时清空旧便签 |
+| `client/src/util/roomapi.ts`                              | `addNote` / `deleteNote` 走既有 `{action:"req"}` 通道                    |
+| `client/src/components/composables/room-server-bridge.ts` | 注册 `notes` → `notes/notes`                                             |
 
 正文用 `{{ }}` 插值渲染，**绝不 `v-html`**：这是项目第一个自由文本入口，XSS 面必须在
 渲染层就关掉。便签放在 store 而不是组件局部状态，因为标签页徽标在面板未打开时也要显示条数。

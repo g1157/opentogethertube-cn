@@ -1,7 +1,44 @@
 # 版本记录（简体中文分支）
 
--   **v1.5.1**：移动端播放卡顿根治、客户端/服务端核心架构重构、上游可靠性移植与体验细节修复（无数据库迁移）。
+-   **v1.5.2**：全工作区依赖大版本升级（消除全部 High/Critical 已知安全漏洞）、框架现代化、前端按需分块与文档同步（无数据库迁移）。
+    -   **安全与核心运行时依赖升级（`yarn npm audit --all --severity high` 清零）**：
+        -   移除含 6 个 High 级漏洞的废弃 `toml@3.0.0`，替换为现代标准解析器 `smol-toml@^1.9.1`（`server/ott-config.ts`、
+            `server/config/config.mjs`）；移除已无必要的 `node-abort-controller`（直接使用 Node 22+ 原生 `AbortController`）。
+        -   全工作区测试框架由 `vitest@^1.2.2` 跃升至 `vitest@^5.1.2` + `@vitest/coverage-v8@^5.1.2`（消除 2 个
+            Critical 漏洞并与 Vite 8 原生对齐），顺带暴露并修复了服务端 4 处历史未 `await` 的 `.rejects.toThrow()`
+            静默断言、1 处测试顺序耦合（`googledrive.spec.ts`）与 1 处 `mockResolvedValueOnce` 队列泄漏（`odysee.spec.ts`）。
+        -   服务端核心运行时全面升级：`ws` `7 → 8.23.2`（适配 `WebSocketServer` 命名导出与 `RawData`/`Buffer` 回调签名，
+            `scripts/check-runtime-dependencies.mjs` 最低版本基线同步升至 `8.23.0`）、`passport` `0.6 → 0.7.0`、
+            `prom-client` `14 → 15.1.3`、`pg` `^8.23.1`、`argon2` `^0.45.3`、`winston` `^3.19.0`（补齐 `logger.ts`
+            严格类型）、`axios` `1.22.0`、`supertest` `^7.3.2`。
+        -   前端框架与播放器组件升级：`vue` `^3.5.47`、`vuetify` `^3.13.8`、`vue-router` `^4.6.5`、`vue-i18n` `^11.4.29`、
+            `@vueuse/core` `^15.1.0`、`@tanstack/vue-query` `^5.108.7`、`hls.js` `1.7.5`、`dashjs` `5.3.0`、
+            `jassub` `^2.5.38`、`vite` `^8.4.2`、`@vitejs/plugin-vue` `^6.1.1`、`vite-plugin-vuetify` `2.1.3`、
+            `sass` `^1.109.0`、`@vue/test-utils` `^2.6.0`、`jsdom` `^26.1.0`。
+        -   统一全仓工具链：`typescript@5.9.3`、`@biomejs/biome@^2.6.11`（完成配置迁移、移除 19 条失效抑制注释并排除
+            生成的 `_theme-vars.generated.scss`，达到 0 error / 0 warning）、`prettier@^3.10.2`。
+    -   **前端性能优化、框架现代化与细节修复（`client/`）**：
+        -   `AddPreview.vue` 对 2,165 行的 `EmbyBrowser.vue` 启用 `defineAsyncComponent` + `v-if="showEmby"` 按需加载，
+            从首屏房间包中剥离 43.4 kB JS + 9.8 kB CSS 独立异步块。
+        -   `i18n.ts` 切换至 Vue I18n v11 Composition API 模式（`legacy: false, globalInjection: true`），消除遗留模式
+            废弃告警。
+        -   `vite.config.js` 启用 Dart Sass `modern-compiler` API；修复 `Room.vue` 非 scoped 样式中无效的 `:deep(...)`
+            选择器，恢复标签页切换滑动动画并消除 15 条 LightningCSS 压缩告警。
+        -   `index.html` 中文化 `<html lang="zh-CN">` 与页面/Open Graph 元信息；`cinema.scss` 扫描线改为使用主题变量
+            `--v-theme-background`，改善浅色主题视觉表现；`RoomSettingsForm.vue` 为无修改权限的观众增加只读提示条；
+            清理 `BilibiliPlayer.vue` 无效模板引用。
+    -   **服务端启动与日志脱敏加固（`server/`）**：
+        -   `server/app.ts` 在 `server.listen(...)` 之前 `await initExtractor()`，确保媒体信息提取器就绪后再对外提供服务。
+        -   `server/api/data.ts` 新增 `redactPreviewInputForLog()`，写入日志前剥离预览 URL 中的查询参数、锚点与凭据，
+            避免 Emby `api_key` 或预签名链接泄漏至服务端日志。
+    -   **文档同步**：同步更新 `docs/architecture.zh-CN.md`、`docs/ai-handbook.zh-CN.md`、`docs/room-notes.zh-CN.md`
+        与 `UPSTREAM.md`，清除已删除幽灵组件与旧版本快照引用。
+    -   **验证**：`yarn npm audit --all --severity high` 0 漏洞；`yarn lint-ci` 退出 0（Biome 0 error / 0 warning、
+        Prettier 通过、TypeScript 5.9 0 error、10 主题 130 对比对通过）；`yarn build` 全工作区通过；
+        `scripts/check-runtime-dependencies.mjs` 退出 0；全套跟踪单测 2,842 项全绿（tooling 18、client 1,351 / 24 跳过、
+        server 1,300、common 103、edge 32、ott-vis 2、datasource 6、panel 30）。
 
+-   **v1.5.1**：移动端播放卡顿根治、客户端/服务端核心架构重构、上游可靠性移植与体验细节修复（无数据库迁移）。
     -   **播放同步与移动端卡顿修复（`client/`）**：
         -   修复关闭「曲率弯曲」（或临时倍速/不支持速率微调的片源）时，`playback-sync.ts` 仍以 0.4s 阈值与
             1.75s 冷却反复触发硬 seek，以及硬 seek 时叠加 `seekLeadSeconds` 导致越追越偏、每隔几秒卡顿一次的循环
@@ -48,7 +85,6 @@
         ott-vis 2、datasource 6、panel 30），并通过本地 HTTP/房间生命周期/Keepalive 防护/Balancer 遮蔽冒烟验证。
 
 -   **v1.5.0**：全项目安全与可靠性加固大版本（无数据库迁移；包含默认安全行为收紧与核心运行时依赖大版本升级）。
-
     -   **行为收紧提示（升级前注意）**：
         -   生产 Compose（`deploy/next-compose.yml`）的 `FORCE_INSECURE_COOKIES` 默认值由 `true` 改为
             `false`，HTTPS 反代/Tunnel 部署默认开启会话与登录 Cookie 的 `Secure` 属性；纯本地/局域网
@@ -121,7 +157,6 @@
         panel 30）；Rust 改动在主干推送后由 GitHub Actions `rust.yml`（Linux + Windows MSVC）验证。
 
 -   **v1.4.37**：`.strm` 指针类片源不再被直接判死，改为「直连尝试」。
-
     -   **原因**：共享 Emby 的 strm 库（网盘 / Alist 生成）里，`PlaybackInfo` 只给
         `DirectStreamUrl`，`Container` 报成 `strm`。`playableFromUrl` 先查 URL 扩展名（`stream.strm`）、
         再查容器（`strm`），两者都不在 MIME 表里，于是 `service` 为 `undefined`、候选列表为空，界面
@@ -139,13 +174,11 @@
         `tsc --noEmit`、`biome check` 与 `vite build` 均通过。
 
 -   **v1.4.36**：修复外挂转码网关提交 HLS 片源时触发 `metadata.mime: is not a supported media type` 的问题，并优化外挂转码网关起播速度。
-
     -   **原因**：服务端 `server/mime.ts` 仅放行 `application/x-mpegURL`，而 `EmbyBrowser.vue` 为外挂转码网关生成的 HLS 元数据填写了 `application/vnd.apple.mpegurl`，导致入队与立即播放被参数校验拦截。
     -   **修复**：`EmbyBrowser.vue` 统一填写 `application/x-mpegURL`，同时 `server/mime.ts` 兼容放行标准 RFC 8216 MIME `application/vnd.apple.mpegurl`。
     -   **转码网关起播优化**：`deploy/transcoder/server.mjs` 在调用方已传入时长与视频编码（如 Emby `PlaybackInfo`）时跳过冗余的 `ffprobe`，缩短首次建流等待时间。
 
 -   **v1.4.35**：支持用户自填外部 HLS 转码/转封装网关，并为 HLS 播放器补齐外挂 ASS/VTT 软字幕支持。
-
     -   **用户自填外部转码网关**：在 Emby 浏览器中新增可选的「自建转码网关」设置（网关地址、可选访问
         密钥与模式 `自动 / 极速转封装 / 全兼容 H.264 转码`，仅保存在浏览器 `localStorage`，主程序
         不内置任何固定地址）。配置后，MKV / HEVC / DTS 等非直连片源默认可一键通过用户自己的网关
@@ -158,7 +191,6 @@
         Oracle ARM64 节点实测 MKV 转封装与 x264 随机 Seek 均通过。
 
 -   **v1.4.34**：为 ASS 字幕内置中文字体兜底，修复手机/无中文字体环境下字幕显示为方框（豆腐块）的问题。
-
     -   **原因**：`jassub` 默认自带的 `default.woff2`（Liberation Sans）不含任何中日韩字形；当 ASS
         字幕指定 `方正准圆_GBK`、`微软雅黑` 等设备未安装的字体（尤其是手机浏览器无本地字体 API）时，
         `libass` 回退到 Liberation Sans 会把所有中文/日文渲染成小方框。
@@ -170,7 +202,6 @@
         `yarn lint-ci`、`yarn workspace ott-client build` 与客户端播放器单测全部通过。
 
 -   **v1.4.33**：修复 ASS 字幕首次初始化崩溃与 Emby 移动端字幕选择框拉伸问题。
-
     -   **ASS 字幕（JASSUB）修复**：`DirectPlayer.vue` 首次创建 `JASSUB` 实例时必须传入 `subUrl`；
         此前漏传导致 worker 启动时拉取 `/assets/undefined` 并喂给 libass，触发 `exit(4)` 进而报
         “字幕轨道加载失败”。现在首轨走构造参数 `subUrl`，后续切轨复用 worker 调 `setTrackByUrl`，
@@ -183,7 +214,6 @@
         与客户端 `MediaPlayers` / `EmbyBrowser` / `emby` 测试全部通过。
 
 -   **v1.4.32**：Emby 浏览器体验升级、MKV 浏览器直连兜底与外挂/内封文本字幕提取。
-
     -   **MKV 浏览器直连兜底**：服务端（`server/mime.ts`）与 Edge 预览版（`packages/ott-edge/src/media.ts`）
         放行 `video/x-matroska`；Emby 播放源选择保持 `MP4/WebM 直连 > Emby HLS/DASH 转码流 > MKV 直连兜底`
         的优先级——第三方 Emby 关闭转码且只提供 MKV 时，不再硬性禁用添加，而是以“限 Chrome/Edge 直连”
@@ -911,7 +941,6 @@
     与屏蔽仍是本机偏好，不参与同步。
     **聊天与提示**：聊天气泡改为紧凑排版（桌面 0.85em、行距 1.3、上下边距 2px，手机保持 0.8em），
     同样的面板高度能看到更多条；「本机缓冲不足」顶部提示不再用固定的琥珀色底，改为跟随主题（表面玻璃
-
     -   主题强调下划线），进度圈与关闭按钮用主题主色。
         **实测**：客户端 908 项、服务端 782 项测试全部通过（弹幕相关新增：服务端房间权限/持久化 3 项、
         客户端优先级与来源转换 3 项）；数据库 2 条迁移（新增 `Rooms.danmakuSource` 列、历史房间权限位

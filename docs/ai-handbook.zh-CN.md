@@ -34,28 +34,28 @@
 
 环境：Node 22–26（`engines: >=22 <27`，CI 跑 22/24/26，推荐 24）；Yarn 固定 4.1.0（走 `corepack`）。
 
-| 目的 | 命令 |
-| --- | --- |
-| 安装依赖 | `corepack enable && yarn install --immutable` |
-| 本地开发（后端 3000 + 前端 8080，Vite 代理 `/api`、含 WS） | `yarn dev`（Windows：`yarn dev-windows`） |
-| 构建全部 | `yarn build`；单包 `yarn workspace ott-{server,client,common} build` |
-| Lint（CI 等价，改完代码必跑） | `yarn lint-ci`（= `biome ci` + `prettier --check "**/*.vue"` + 各 workspace `lint-ci`） |
-| Lint（自动修复） | `yarn lint` |
-| 全部测试 | `NODE_ENV=test yarn test`（各 workspace 依次跑；服务端需要测试环境） |
-| 服务端测试 | `NODE_ENV=test yarn workspace ott-server test`（**必须带 NODE_ENV=test**，否则 session_secret 为空） |
-| 单个服务端用例 | `NODE_ENV=test yarn workspace ott-server exec vitest run tests/unit/room.spec.ts` |
-| 客户端测试 | `yarn workspace ott-client test`（脚本自带 `NODE_ENV=test`）；单例 `yarn workspace ott-client exec vitest run tests/unit/foo.spec.ts` |
-| 组件测试 | `yarn cy:run:component`（= 客户端 `test:component`） |
-| common 测试 | `yarn workspace ott-common test` |
-| Cypress E2E（**不在 CI**，含上游英文选择器） | `yarn cy:open` / `yarn cy:run`（需先起本地服务） |
-| 数据库迁移 | `yarn db:migrate`（= `yarn workspace ott-server run sequelize db:migrate`） |
-| 测试库迁移 | `NODE_ENV=test yarn workspace ott-server run sequelize db:migrate` |
-| 回退一个迁移 | `yarn db:migrate:undo` |
-| typeshare 生成（改过 `crates/ott-balancer-protocol` 后必跑） | `./scripts/codegen.sh`（会重写 `server/generated.ts` 与 `packages/ott-vis/generated.ts`；CI 用 `git diff --exit-code` 校验漂移） |
-| Rust 检查（CI 等价） | `cargo fmt --all -- --check`；`cargo clippy --workspace --no-deps --all-features --all-targets -- -D warnings`；`cargo test` |
-| 启动 balancer（开发） | `cp env/balancer.example.toml env/balancer.toml && cargo run -p ott-balancer-bin -- --config env/balancer.toml` |
-| Cloudflare 预览版测试/部署 | `yarn workspace ott-edge test`；`yarn workspace ott-edge deploy:preview`（流程见 `DEPLOYMENT-CLOUDFLARE.md`） |
-| 负载测试 | `k6 run tests/load/<script>.js`（部分脚本需手动准备房间） |
+| 目的                                                         | 命令                                                                                                                                  |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 安装依赖                                                     | `corepack enable && yarn install --immutable`                                                                                         |
+| 本地开发（后端 3000 + 前端 8080，Vite 代理 `/api`、含 WS）   | `yarn dev`（Windows：`yarn dev-windows`）                                                                                             |
+| 构建全部                                                     | `yarn build`；单包 `yarn workspace ott-{server,client,common} build`                                                                  |
+| Lint（CI 等价，改完代码必跑）                                | `yarn lint-ci`（= `biome ci` + `prettier --check "**/*.vue"` + 各 workspace `lint-ci`）                                               |
+| Lint（自动修复）                                             | `yarn lint`                                                                                                                           |
+| 全部测试                                                     | `NODE_ENV=test yarn test`（各 workspace 依次跑；服务端需要测试环境）                                                                  |
+| 服务端测试                                                   | `NODE_ENV=test yarn workspace ott-server test`（**必须带 NODE_ENV=test**，否则 session_secret 为空）                                  |
+| 单个服务端用例                                               | `NODE_ENV=test yarn workspace ott-server exec vitest run tests/unit/room.spec.ts`                                                     |
+| 客户端测试                                                   | `yarn workspace ott-client test`（脚本自带 `NODE_ENV=test`）；单例 `yarn workspace ott-client exec vitest run tests/unit/foo.spec.ts` |
+| 组件测试                                                     | `yarn cy:run:component`（= 客户端 `test:component`）                                                                                  |
+| common 测试                                                  | `yarn workspace ott-common test`                                                                                                      |
+| Cypress E2E（**不在 CI**，含上游英文选择器）                 | `yarn cy:open` / `yarn cy:run`（需先起本地服务）                                                                                      |
+| 数据库迁移                                                   | `yarn db:migrate`（= `yarn workspace ott-server run sequelize db:migrate`）                                                           |
+| 测试库迁移                                                   | `NODE_ENV=test yarn workspace ott-server run sequelize db:migrate`                                                                    |
+| 回退一个迁移                                                 | `yarn db:migrate:undo`                                                                                                                |
+| typeshare 生成（改过 `crates/ott-balancer-protocol` 后必跑） | `./scripts/codegen.sh`（会重写 `server/generated.ts` 与 `packages/ott-vis/generated.ts`；CI 用 `git diff --exit-code` 校验漂移）      |
+| Rust 检查（CI 等价）                                         | `cargo fmt --all -- --check`；`cargo clippy --workspace --no-deps --all-features --all-targets -- -D warnings`；`cargo test`          |
+| 启动 balancer（开发）                                        | `cp env/balancer.example.toml env/balancer.toml && cargo run -p ott-balancer-bin -- --config env/balancer.toml`                       |
+| Cloudflare 预览版测试/部署                                   | `yarn workspace ott-edge test`；`yarn workspace ott-edge deploy:preview`（流程见 `DEPLOYMENT-CLOUDFLARE.md`）                         |
+| 负载测试                                                     | `k6 run tests/load/<script>.js`（部分脚本需手动准备房间）                                                                             |
 
 ---
 
@@ -66,25 +66,26 @@ client/src/
   main.ts App.vue store.ts router.ts i18n.ts common-http.ts
   plugins/        connection（WS 连接服务）、vuetify、sfx
   stores/         room users settings events notes toast misc（Vuex 模块）
-  views/          Room.vue（约 3056 行，房间编排中枢）、Home/RoomList/Account/…
+  views/          Room.vue（约 1,940 行，房间布局壳）、Home/RoomList/Account/…
   util/           playback-sync / playback-preparation / media-recovery / media-seek /
                   connection-latency / roomapi / player-* / client-update / voice / upscale/*
-  components/     ServerMessageHandler.vue、Workaround*.vue、players/*、controls/*、
-                  composables/media-player.ts、Chat/VideoQueue/RoomNotes/PlayerStatsPanel…
-  locales/        en.ts zh-CN.ts de/es/fr/pirate/pt-br/ru（后 6 个按需加载、普遍缺键）
-client/tests/unit/  100 个 *.spec.ts（含组件用例）+ 3 个旧 .spec.js（当前 skip）
+  components/     players/*（含 NativeVideoShell）、controls/*、
+                  composables/{room-server-bridge,room-playback-controller,room-voice-display,room-shortcuts,native-video-player,jassub-subtitles,media-player}.ts、
+                  Chat/VideoQueue/RoomNotes/PlayerStatsPanel/EmbyBrowser（异步分块）…
+  locales/        en.ts zh-CN.ts de/es/fr/pirate/pt-br/ru（按需加载，非中英普遍缺键）
+client/tests/unit/  121 个 *.spec.ts（含组件用例）+ 3 个旧 .spec.js（当前 skip）
 
 server/
   app.ts          入口（无 index.ts）：启动顺序/优雅停机见架构文档 §4.1
   api.ts api/     REST 路由（status/playback/auth/data/user/room/announce/dev）
   auth/           路由 + tokens.ts（Redis 会话 token）
   clientmanager.ts client.ts websockets.ts ws-schemas.ts   WS 层与房间路由
-  room.ts roommanager.ts    房间状态机 + 1s tick + 事件总线
+  room.ts room-buffer-gate.ts room-preparation.ts room-sponsorblock.ts roommanager.ts   房间状态机、协作者与规范注册表
   usermanager.ts rate-limit.ts admin.ts   用户/限流/API key
   infoextractor.ts serviceadapter.ts services/* ffprobe.ts sponsorblock.ts   媒体管线
   storage.ts storage/*  models/*  migrations/（27 个）   持久化（PG/SQLite）
   redisclient.ts ott-config.ts metrics.ts logger.ts exceptions.ts voice*.ts balancer.ts
-  tests/unit/     65 个 *.spec.ts + 1 个 *.spec-d.ts（fixtures/、redis mock）
+  tests/unit/     85 个 *.spec.ts + 1 个 *.spec-d.ts（fixtures/、redis mock）
   config/config.mjs + .sequelizerc    Sequelize CLI 配置
 
 common/           共享 TS：models/messages.ts（协议）、permissions.ts（28 权限位）、
@@ -110,14 +111,14 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 - **请求路径**：REST → `api/*.ts` → `room.processUnauthorizedRequest()`；WS → `clientmanager`
   校验（Zod + 白名单）→ 同一个房间入口。
 - **关键常量**（改动前先知道）：
-  - 房间广播 debounce **50ms**（`room.ts` `throttledSync`）；`sync()` 有 Mutex。
-  - Redis 快照 debounce **5s**（`saveStateToRedisDebounced`，TTL `room.expire_after`=7200s）。
-  - tick **1s**（`roommanager.runUpdate`）：每房单飞、最多 8 项并发、每房最多一项排队；周期调度不等全部房间。
-    房间 `unload_after`=300s；8 项永久挂起仍会耗尽槽位。指标 duration 是单房执行时间，skipped 是繁忙房间跳过数。
-  - WS：`maxPayload` 256KB；auth 超时 10s；心跳扫描 10s；令牌桶 40 突发/10 每秒（聊天 5/0.5）。
-  - 延迟探测 pong 服务端限 1 次/秒/连接。
-  - 全局限流 1000 点/小时/IP（封 120s）；各端点扣点见架构文档 §6.4。
-  - token：512 字节随机 base64（约 684 字符），游客 14 天 / 登录 240 天，登录类操作轮换。
+    - 房间广播 debounce **50ms**（`room.ts` `throttledSync`）；`sync()` 有 Mutex。
+    - Redis 快照 debounce **5s**（`saveStateToRedisDebounced`，TTL `room.expire_after`=7200s）。
+    - tick **1s**（`roommanager.runUpdate`）：每房单飞、最多 8 项并发、每房最多一项排队；周期调度不等全部房间。
+      房间 `unload_after`=300s；8 项永久挂起仍会耗尽槽位。指标 duration 是单房执行时间，skipped 是繁忙房间跳过数。
+    - WS：`maxPayload` 256KB；auth 超时 10s；心跳扫描 10s；令牌桶 40 突发/10 每秒（聊天 5/0.5）。
+    - 延迟探测 pong 服务端限 1 次/秒/连接。
+    - 全局限流 1000 点/小时/IP（封 120s）；各端点扣点见架构文档 §6.4。
+    - token：512 字节随机 base64（约 684 字符），游客 14 天 / 登录 240 天，登录类操作轮换。
 - **四种状态投影**（`RoomState` / `Syncable` / `Storable` / `Persistable`）各有 `*Props` 列表：
   **加字段必须同步加到对应列表**，否则不广播/不落盘（架构文档 §5.2）。
 - **房间请求**：`RoomRequestType` → 权限名映射在 `room.ts` 顶部；客户端可发起的类型白名单在
@@ -210,21 +211,21 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 
 ## 5. 常见任务 → 改哪里
 
-| 任务 | 步骤 |
-| --- | --- |
-| 新增媒体源适配器 | `server/services/<x>.ts` 继承 `ServiceAdapter` → `server/infoextractor.ts` 注册 → `common/constants.ts` `ALL_VIDEO_SERVICES` → 配置允许列表 `info_extractor.services` → 如需嵌入播放器加 `client/src/components/players/*` 并在 `OmniPlayer.vue` 分发 → 测试 `server/tests/unit/services/` |
-| 新增 WS 消息 | `common/models/messages.ts` → 客户端消息：`server/ws-schemas.ts` + `clientmanager` 路由；服务端消息：`ServerMessageHandler.vue` 映射 + 对应 store mutation |
-| 新增房间设置 | `common/models/types.ts` + `zod-schemas.ts` → `server/room.ts`（字段/setter/投影/`applySettings`）→ `RoomSettingsForm.vue` → en+zh-CN 文案 |
-| 新增权限 | `common/permissions.ts`（位 + 默认授予）；新增位要历史房间生效则加回填迁移（`ROOM_PERMISSIONS_REVISION`）；收紧既有位改 `minRole` 即可追溯生效 |
-| 改同步算法 | `client/src/util/playback-sync.ts` + 单测 + `docs/playback-sync.zh-CN.md` 同步更新 |
-| 改画质增强 | `client/src/util/upscale/*` + `stores/settings.ts`（`UPSCALE_MODES`）+ `VideoSettings.vue` + `UpscaleLayer.vue`（选择与降档）+ `docs/video-enhancement.zh-CN.md` |
-| 改音效/画面本机偏好 | `client/src/util/audio-eq.ts`（均衡曲线、CORS 路由判断与 WebKit 熔断 `elementAudioRoutingSupported`）+ `stores/settings.ts` + `composables/media-audio-boost.ts`（Web Audio 图）+ `players/{Direct,Hls,Dash}Player.vue`（CSS 类与接线）+ `VideoSettings.vue` + `ClientSettingsDialog.vue`（音量增强）+ en/zh-CN 文案 |
-| 改播放器设置菜单/控制条按钮 | `VideoSettings.vue`（主菜单与二级页）+ `DanmakuSettingsMenu.vue`/`DanmakuSettingsPanel.vue`（弹幕面板，两处共用）+ `QualitySwitcher.vue`/`QualityMenuPanel.vue` + `ClosedCaptionsSwitcher.vue`/`SubtitleMenuPanel.vue` + `VideoControls.vue`（按钮排布）+ `tests/unit/PlayerMenus.component.spec.ts` |
-| 改播放器全屏 | `client/src/util/player-fullscreen.ts`（原生全屏、网页内回退、手机横屏锁定）+ `stores/settings.ts`（`fullscreen` 状态）+ `tests/unit/player-fullscreen.spec.ts` |
-| 数据库变更 | `server/migrations/YYYYMMDDHHMMSS-描述.js` + 模型；`yarn db:migrate`；在版本记录注明"有迁移"（大多数版本是"无数据库迁移"） |
-| 加 UI 文案 | `client/src/locales/en.ts` 与 `zh-CN.ts` 同时加 |
-| 加 API 端点 | `server/api/<组>.ts` + 挂载；如需限流调用 `consumeRateLimitPoints(res, req.ip, 点数)`；考虑更新 `docs/api.yaml` |
-| 发版 | 更新 `docs/version-notes.zh-CN.md` → 提交 → 打 `vX.Y.Z` 注释标签推送 → CI 出镜像 → 服务器改 `OTT_IMAGE` 拉取；18080 验收后晋 8080 |
+| 任务                        | 步骤                                                                                                                                                                                                                                                                                                                 |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 新增媒体源适配器            | `server/services/<x>.ts` 继承 `ServiceAdapter` → `server/infoextractor.ts` 注册 → `common/constants.ts` `ALL_VIDEO_SERVICES` → 配置允许列表 `info_extractor.services` → 如需嵌入播放器加 `client/src/components/players/*` 并在 `OmniPlayer.vue` 分发 → 测试 `server/tests/unit/services/`                           |
+| 新增 WS 消息                | `common/models/messages.ts` → 客户端消息：`server/ws-schemas.ts` + `clientmanager` 路由；服务端消息：`client/src/components/composables/room-server-bridge.ts`（`useRoomServerBridge`）映射 + 对应 store mutation                                                                                                    |
+| 新增房间设置                | `common/models/types.ts` + `zod-schemas.ts` → `server/room.ts`（字段/setter/投影/`applySettings`）→ `RoomSettingsForm.vue` → en+zh-CN 文案                                                                                                                                                                           |
+| 新增权限                    | `common/permissions.ts`（位 + 默认授予）；新增位要历史房间生效则加回填迁移（`ROOM_PERMISSIONS_REVISION`）；收紧既有位改 `minRole` 即可追溯生效                                                                                                                                                                       |
+| 改同步算法                  | `client/src/util/playback-sync.ts` + 单测 + `docs/playback-sync.zh-CN.md` 同步更新                                                                                                                                                                                                                                   |
+| 改画质增强                  | `client/src/util/upscale/*` + `stores/settings.ts`（`UPSCALE_MODES`）+ `VideoSettings.vue` + `UpscaleLayer.vue`（选择与降档）+ `docs/video-enhancement.zh-CN.md`                                                                                                                                                     |
+| 改音效/画面本机偏好         | `client/src/util/audio-eq.ts`（均衡曲线、CORS 路由判断与 WebKit 熔断 `elementAudioRoutingSupported`）+ `stores/settings.ts` + `composables/media-audio-boost.ts`（Web Audio 图）+ `players/{Direct,Hls,Dash}Player.vue`（CSS 类与接线）+ `VideoSettings.vue` + `ClientSettingsDialog.vue`（音量增强）+ en/zh-CN 文案 |
+| 改播放器设置菜单/控制条按钮 | `VideoSettings.vue`（主菜单与二级页）+ `DanmakuSettingsMenu.vue`/`DanmakuSettingsPanel.vue`（弹幕面板，两处共用）+ `QualitySwitcher.vue`/`QualityMenuPanel.vue` + `ClosedCaptionsSwitcher.vue`/`SubtitleMenuPanel.vue` + `VideoControls.vue`（按钮排布）+ `tests/unit/PlayerMenus.component.spec.ts`                 |
+| 改播放器全屏                | `client/src/util/player-fullscreen.ts`（原生全屏、网页内回退、手机横屏锁定）+ `stores/settings.ts`（`fullscreen` 状态）+ `tests/unit/player-fullscreen.spec.ts`                                                                                                                                                      |
+| 数据库变更                  | `server/migrations/YYYYMMDDHHMMSS-描述.js` + 模型；`yarn db:migrate`；在版本记录注明"有迁移"（大多数版本是"无数据库迁移"）                                                                                                                                                                                           |
+| 加 UI 文案                  | `client/src/locales/en.ts` 与 `zh-CN.ts` 同时加                                                                                                                                                                                                                                                                      |
+| 加 API 端点                 | `server/api/<组>.ts` + 挂载；如需限流调用 `consumeRateLimitPoints(res, req.ip, 点数)`；考虑更新 `docs/api.yaml`                                                                                                                                                                                                      |
+| 发版                        | 更新 `docs/version-notes.zh-CN.md` → 提交 → 打 `vX.Y.Z` 注释标签推送 → CI 出镜像 → 服务器改 `OTT_IMAGE` 拉取；18080 验收后晋 8080                                                                                                                                                                                    |
 
 ---
 
@@ -235,11 +236,11 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 - **风格**：TypeScript strict；`import type`；服务端导入带 `.js`；不新增依赖（能自实现就自实现，
   仓库明显偏好小而自包含的方案）；错误用 `OttException` 子类 + Zod 校验边界。
 - **测试**：文件名 `*.spec.ts`（仓库里没有 `*.test.ts`；`*.spec-d.ts` 是类型测试）。
-  - 服务端测试要 `NODE_ENV=test`（否则 `session_secret` 空、express-session 抛错）。
-  - 客户端 `@vue/test-utils` 的 `emitted()` 在 production 构建下静默失效——测试必须 `NODE_ENV=test`。
-  - fake timers 只伪造必要项：`vi.useFakeTimers({ toFake: ["setTimeout","clearTimeout"] })`；
-    全量 fake 会连 `setImmediate` 一起伪造，`flushPromises()` 静默挂起；路由 `isReady()` 需要
-    `await vi.advanceTimersByTimeAsync(0)`。
+    - 服务端测试要 `NODE_ENV=test`（否则 `session_secret` 空、express-session 抛错）。
+    - 客户端 `@vue/test-utils` 的 `emitted()` 在 production 构建下静默失效——测试必须 `NODE_ENV=test`。
+    - fake timers 只伪造必要项：`vi.useFakeTimers({ toFake: ["setTimeout","clearTimeout"] })`；
+      全量 fake 会连 `setImmediate` 一起伪造，`flushPromises()` 静默挂起；路由 `isReady()` 需要
+      `await vi.advanceTimersByTimeAsync(0)`。
 - **提交**：conventional commit、英文祈使句标题 + 说明性正文；结尾加
   `Co-authored-by: CommandCodeBot <noreply@commandcode.ai>`；只提交本任务相关文件/区块，别扫入无关在途改动。
 - **文档**：长文放 `docs/`，中文，`<主题>-<YYYY-MM-DD>.zh-CN.md`（审查类）或稳定名（机制类）；

@@ -1,14 +1,12 @@
 # 架构总览
 
-> 2026-11-19 补充：以 `f240d98` / `v1.4.20` 为基础，以下包含尚未提交、尚未发布的工作区修复；
-> 本轮证据与剩余范围见 [审查记录](archive/project-review-2026-11-19.zh-CN.md)。
+> 2026-12-13 更新：同步至 `v1.5.2` 实现（含 `v1.5.1` 播放同步与客户端/服务端架构重构及 `v1.5.2` 全量依赖升级、异步分块与框架现代化）。
 
 本文描述 OpenTogetherTube 中文版（本仓库）**当前实现**的架构：进程与组件、运行时数据流、
 同步引擎、服务端与客户端内部结构、数据与配置、测试与发布流程。面向想深入代码的贡献者与运维者；
 "改哪里、有哪些坑"的速查版见配套的 [AI 工作手册](./ai-handbook.zh-CN.md)。
 
-**版本快照**：`v1.4.20` 的实现；审查基线为 `e3c6e832`（`v1.4.19`），发布身份以 Git 标签与镜像 revision 为准。
-[本轮审查与完善清单](archive/project-review-2026-11-17.zh-CN.md)记录验证范围与剩余风险，具体行为以代码为准。
+**版本快照**：`v1.5.2` 的实现，发布身份以 Git 标签与镜像 revision 为准。
 
 ---
 
@@ -55,15 +53,15 @@ flowchart LR
 
 **组件一览：**
 
-| 组件 | 位置 | 技术栈 | 职责 |
-| --- | --- | --- | --- |
-| 客户端 | `client/` | Vue 3.5 + **Vuex 4**（非 Pinia）+ Vuetify 3 + vue-i18n + vue-query | SPA、播放器、同步纠偏、画质增强、聊天/便签/语音 UI |
-| 服务端（Monolith） | `server/` | TypeScript + Express + Sequelize + `ws`（原生 WebSocket）+ winston + prom-client | REST API、WebSocket 房间、权威时钟、信息提取、持久化 |
-| 共享层 | `common/` | TypeScript | 消息协议与 Zod 校验、权限、异常、时间计算、结果类型 |
-| Rust 层 | `crates/*` | Rust（hyper/tungstenite/Rocket） | 负载均衡器、协议、collector、集成测试框架（生产未部署） |
-| 边缘预览 | `packages/ott-edge` | Cloudflare Worker + Durable Object + D1 | 无服务器子集实现 |
-| 监控面板 | `packages/ott-vis*` | React + D3 + Grafana SDK | 自研 Grafana 面板/数据源插件 |
-| 部署 | `deploy/`, `docker/` | Docker Compose | 镜像构建、迁移、资源限制、备份、TLS |
+| 组件               | 位置                 | 技术栈                                                                                   | 职责                                                    |
+| ------------------ | -------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| 客户端             | `client/`            | Vue 3.5 + **Vuex 4**（非 Pinia）+ Vuetify 3.13 + vue-i18n 11 + vue-query + Vite 8        | SPA、播放器、同步纠偏、画质增强、聊天/便签/语音 UI      |
+| 服务端（Monolith） | `server/`            | TypeScript 5.9 + Express 4 + Sequelize + `ws` 8 + `smol-toml` + winston + prom-client 15 | REST API、WebSocket 房间、权威时钟、信息提取、持久化    |
+| 共享层             | `common/`            | TypeScript                                                                               | 消息协议与 Zod 校验、权限、异常、时间计算、结果类型     |
+| Rust 层            | `crates/*`           | Rust（hyper/tungstenite/Rocket）                                                         | 负载均衡器、协议、collector、集成测试框架（生产未部署） |
+| 边缘预览           | `packages/ott-edge`  | Cloudflare Worker + Durable Object + D1                                                  | 无服务器子集实现                                        |
+| 监控面板           | `packages/ott-vis*`  | React + D3 + Grafana SDK                                                                 | 自研 Grafana 面板/数据源插件                            |
+| 部署               | `deploy/`, `docker/` | Docker Compose                                                                           | 镜像构建、迁移、资源限制、备份、TLS                     |
 
 ---
 
@@ -149,12 +147,12 @@ docs/              中文专题文档（本文件所在处）
 
 同一份房间状态按用途投影，这是安全边界的一部分：
 
-| 投影 | 去向 | 包含 | 明确排除 |
-| --- | --- | --- | --- |
-| `RoomState` | 服务端内存 | 全部 | — |
-| `RoomStateSyncable` | **广播给客户端** | 标题/队列/播放状态等 | owner、votes、userRoles、users、resumeOnNextJoin |
-| `RoomStateStorable` | **Redis 快照** | 可恢复播放所需 | hasOwner、votes、users、临时倍速、playbackPreparation；owner 只留 id（绝不落密码材料） |
-| `RoomStatePersistable` | **Postgres（永久房间）** | 仅设置类字段 | 播放进度、队列（队列快照存 `prevQueue` 字段） |
+| 投影                   | 去向                     | 包含                 | 明确排除                                                                               |
+| ---------------------- | ------------------------ | -------------------- | -------------------------------------------------------------------------------------- |
+| `RoomState`            | 服务端内存               | 全部                 | —                                                                                      |
+| `RoomStateSyncable`    | **广播给客户端**         | 标题/队列/播放状态等 | owner、votes、userRoles、users、resumeOnNextJoin                                       |
+| `RoomStateStorable`    | **Redis 快照**           | 可恢复播放所需       | hasOwner、votes、users、临时倍速、playbackPreparation；owner 只留 id（绝不落密码材料） |
+| `RoomStatePersistable` | **Postgres（永久房间）** | 仅设置类字段         | 播放进度、队列（队列快照存 `prevQueue` 字段）                                          |
 
 新增需要同步/持久化的字段时，必须显式加进对应投影的 `*Props` 列表，否则不会被广播或保存。
 
@@ -178,19 +176,19 @@ docs/              中文专题文档（本文件所在处）
 
 每 250ms 一拍；核心是"能改速率就用速率收敛，不能改才跳"：
 
-| 常量 | 值 | 含义 |
-| --- | --- | --- |
-| `BEND_START` / `BEND_STOP` | 0.3s / 0.15s | 进入/退出微调的迟滞死区 |
-| `CATCHUP_FULL` | 1s | 温和 ±8% 区上界，之后到 3s 线性增至 ±15% |
-| `MAX_BEND` | ±8% | 温和微调上限（可 bend 的播放器） |
-| `CATCHUP_MAX_BEND` | ±15% | 1–3s 漂移时的追赶区上限 |
-| 周期 tick 硬跳阈值 | 可 bend 播放中 3s，初始 8s 冷却期 10s；不可 bend / 关闭开关 1s | 周期被动纠偏 |
-| 收到 sync 的纠偏阈值 | 可 bend 播放中 3s；暂停 / 不可 bend / 关闭开关 300ms | `seekIfDriftIsLarge`，与 tick 不同 |
-| `BEND_DEADLINE_MS` / `MAX_BEND_DEADLINE_MS` | 8s / 30s | 收敛期限，超期回退硬跳 |
-| seek 冷却 | 2s；上次 seek 后有缓冲则 8s | 防 seek 风暴 |
-| `RATE_WRITE_THRESHOLD` | 0.002 | 速率写入死区 |
-| `LATENCY_PROBE_INTERVAL_MS` | 15s | ping 间隔 |
-| 单程延迟 | 最近 8 个样本的 `min(RTT)/2`（>5s 丢弃、>180s 老化） | 锚点前移量 |
+| 常量                                        | 值                                                             | 含义                                     |
+| ------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------- |
+| `BEND_START` / `BEND_STOP`                  | 0.3s / 0.15s                                                   | 进入/退出微调的迟滞死区                  |
+| `CATCHUP_FULL`                              | 1s                                                             | 温和 ±8% 区上界，之后到 3s 线性增至 ±15% |
+| `MAX_BEND`                                  | ±8%                                                            | 温和微调上限（可 bend 的播放器）         |
+| `CATCHUP_MAX_BEND`                          | ±15%                                                           | 1–3s 漂移时的追赶区上限                  |
+| 周期 tick 硬跳阈值                          | 可 bend 播放中 3s，初始 8s 冷却期 10s；不可 bend / 关闭开关 1s | 周期被动纠偏                             |
+| 收到 sync 的纠偏阈值                        | 可 bend 播放中 3s；暂停 / 不可 bend / 关闭开关 300ms           | `seekIfDriftIsLarge`，与 tick 不同       |
+| `BEND_DEADLINE_MS` / `MAX_BEND_DEADLINE_MS` | 8s / 30s                                                       | 收敛期限，超期回退硬跳                   |
+| seek 冷却                                   | 2s；上次 seek 后有缓冲则 8s                                    | 防 seek 风暴                             |
+| `RATE_WRITE_THRESHOLD`                      | 0.002                                                          | 速率写入死区                             |
+| `LATENCY_PROBE_INTERVAL_MS`                 | 15s                                                            | ping 间隔                                |
+| 单程延迟                                    | 最近 8 个样本的 `min(RTT)/2`（>5s 丢弃、>180s 老化）           | 锚点前移量                               |
 
 **能力分层**：Direct / HLS / DASH 是原生 `<video>`，可写 `playbackRate` → 支持速率微调；
 YouTube / Vimeo / PeerTube 依平台 API seek；Bilibili 无控制 API，只能重载和估算位置。
@@ -217,16 +215,16 @@ YouTube / Vimeo / PeerTube 依平台 API seek；Bilibili 无控制 API，只能�
 
 ### 6.1 API 面（`server/api.ts` + `server/api/*`）
 
-| 路由组 | 内容 | 鉴权 |
-| --- | --- | --- |
-| `/api/status` | 健康、版本（`/version`，no-store）、指标（`/metrics`）、语音用量（`/voice`） | 公开；metrics/voice 需 loopback 或 apikey |
-| `/api/playback` | 匿名播放质量遥测 `POST /quality` | 公开（进程内限速 5s/次） |
-| `/api/auth` | `GET /grant`（游客 token）、Discord OAuth | 公开 |
-| `/api/data` | `GET /previewAdd`（URL/搜索解析） | 公开 |
-| `/api/user` | whoami、改名、登录/登出/注册、密码找回、账号管理、owned-rooms | token |
-| `/api/room` | 列表、生成、创建、查询/改设置/删除、undo、vote、queue | token（列表的 apikey 可选） |
-| `/api/announce` | 全局公告 | apikey |
-| `/api/dev` | 测试辅助端点 | 仅 `env=development` 挂载 |
+| 路由组          | 内容                                                                         | 鉴权                                      |
+| --------------- | ---------------------------------------------------------------------------- | ----------------------------------------- |
+| `/api/status`   | 健康、版本（`/version`，no-store）、指标（`/metrics`）、语音用量（`/voice`） | 公开；metrics/voice 需 loopback 或 apikey |
+| `/api/playback` | 匿名播放质量遥测 `POST /quality`                                             | 公开（进程内限速 5s/次）                  |
+| `/api/auth`     | `GET /grant`（游客 token）、Discord OAuth                                    | 公开                                      |
+| `/api/data`     | `GET /previewAdd`（URL/搜索解析）                                            | 公开                                      |
+| `/api/user`     | whoami、改名、登录/登出/注册、密码找回、账号管理、owned-rooms                | token                                     |
+| `/api/room`     | 列表、生成、创建、查询/改设置/删除、undo、vote、queue                        | token（列表的 apikey 可选）               |
+| `/api/announce` | 全局公告                                                                     | apikey                                    |
+| `/api/dev`      | 测试辅助端点                                                                 | 仅 `env=development` 挂载                 |
 
 ### 6.2 WebSocket 层
 
@@ -302,27 +300,27 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 
 **Redis**（`server/redisclient.ts`；5s 连接/命令超时、关闭离线队列）：
 
-| Key | 用途 | TTL |
-| --- | --- | --- |
-| `room:<name>` | 房间快照（`RoomStateStorable`） | `room.expire_after`（默认 7200s） |
-| `room-sync:<name>` | 多机同步通道遗留键，现在只会在卸载时删除 | — |
-| `roommanager:load_epoch` | 全局装载序号（balancer 用） | 无 |
-| `search:<service>:<query>` | 搜索结果缓存 | 24h |
-| `segments:<videoId>` | SponsorBlock 分段 | 7 天 |
-| `ytchannel:<k>:<v>` | YouTube 频道→播放列表缓存 | 无 |
-| `auth:<token>` | 会话 token | 游客 14 天 / 登录 240 天 |
-| `accountrecovery:<key>` | 密码找回验证码 | 600s |
-| `voice:relay-bytes:<YYYY-MM>` | 语音中继月度用量 | 62 天 |
-| `announcement`（pub/sub 频道） | 全局公告扇出 | — |
+| Key                            | 用途                                     | TTL                               |
+| ------------------------------ | ---------------------------------------- | --------------------------------- |
+| `room:<name>`                  | 房间快照（`RoomStateStorable`）          | `room.expire_after`（默认 7200s） |
+| `room-sync:<name>`             | 多机同步通道遗留键，现在只会在卸载时删除 | —                                 |
+| `roommanager:load_epoch`       | 全局装载序号（balancer 用）              | 无                                |
+| `search:<service>:<query>`     | 搜索结果缓存                             | 24h                               |
+| `segments:<videoId>`           | SponsorBlock 分段                        | 7 天                              |
+| `ytchannel:<k>:<v>`            | YouTube 频道→播放列表缓存                | 无                                |
+| `auth:<token>`                 | 会话 token                               | 游客 14 天 / 登录 240 天          |
+| `accountrecovery:<key>`        | 密码找回验证码                           | 600s                              |
+| `voice:relay-bytes:<YYYY-MM>`  | 语音中继月度用量                         | 62 天                             |
+| `announcement`（pub/sub 频道） | 全局公告扇出                             | —                                 |
 
 **Postgres**（Sequelize；迁移在 `server/migrations/`，当前 27 个）：
 
-| 模型 | 表 | 关键内容 |
-| --- | --- | --- |
-| `Room` | `Rooms` | 永久房间：name/title/description/visibility/queueMode/ownerId/permissions JSONB/role-* 列/prevQueue 等 |
-| `User` | `Users` | username/email（唯一）、argon2 salt/hash、discordId |
-| `CachedVideo` | `CachedVideos` | (service, serviceId) 唯一；title/description/thumbnail/length/mime |
-| `RoomNote` | `RoomNotes` | 追加式便签：roomName/authorName/authorId/text |
+| 模型          | 表             | 关键内容                                                                                               |
+| ------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
+| `Room`        | `Rooms`        | 永久房间：name/title/description/visibility/queueMode/ownerId/permissions JSONB/role-* 列/prevQueue 等 |
+| `User`        | `Users`        | username/email（唯一）、argon2 salt/hash、discordId                                                    |
+| `CachedVideo` | `CachedVideos` | (service, serviceId) 唯一；title/description/thumbnail/length/mime                                     |
+| `RoomNote`    | `RoomNotes`    | 追加式便签：roomName/authorName/authorId/text                                                          |
 
 存储层在 `server/storage.ts` + `server/storage/*`；房间名匹配用 `lower(name)`；`Grants` ↔ JSONB 转换。
 本地开发/测试用 SQLite（`server/db/*.sqlite`），CI 同时跑 SQLite 与 Postgres 两条路径。
@@ -353,16 +351,16 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 
 ### 7.2 状态（Vuex 模块）
 
-| 模块 | 职责 |
-| --- | --- |
-| 根状态 | `playerStatus`、缓冲、登录态、全屏、公告/错误 toast |
-| `room` | 房间状态镜像；`SYNC` mutation 应用增量 sync，重算 `playbackStartTime`（减去单程延迟） |
-| `users` | 房间成员 Map、`you.id`、token（localStorage）；`getNewToken` 单飞 |
+| 模块       | 职责                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------- |
+| 根状态     | `playerStatus`、缓冲、登录态、全屏、公告/错误 toast                                                              |
+| `room`     | 房间状态镜像；`SYNC` mutation 应用增量 sync，重算 `playbackStartTime`（减去单程延迟）                            |
+| `users`    | 房间成员 Map、`you.id`、token（localStorage）；`getNewToken` 单飞                                                |
 | `settings` | 客户端设置持久化到 `localStorage["settings"]`；`UPDATE` 持久 + 应用，`UPDATE_TRANSIENT` 仅本次会话（自动降档用） |
-| `events` | 把房间事件映射为本地化 toast |
-| `notes` | 房间便签数组与上限 |
-| `toast` | 通知队列（合并连续播放/seek 事件） |
-| `misc` | 建房 loading 等杂项 |
+| `events`   | 把房间事件映射为本地化 toast                                                                                     |
+| `notes`    | 房间便签数组与上限                                                                                               |
+| `toast`    | 通知队列（合并连续播放/seek 事件）                                                                               |
+| `misc`     | 建房 loading 等杂项                                                                                              |
 
 设置读入时做版本迁移（如 locale 版本变化重置为 zh-CN）。vue-query 目前只用于账号页。
 
@@ -402,15 +400,15 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 
 接口 `client/src/components/composables/media-player.ts`（能力用可选方法做运行时探测）：
 
-| 组件 | 封装 | 速率微调 | 字幕 | 画质档 |
-| --- | --- | --- | --- | --- |
-| `DirectPlayer` | 原生 `<video>`（共用 `NativeVideoShell` + `useNativeVideoPlayer`） | ✅ | ✅（VTT + JASSUB ASS） | Safari `videoTracks` |
-| `HlsPlayer` | hls.js / 原生（共用 `NativeVideoShell` + `useNativeVideoPlayer`） | ✅ | ✅（内嵌 + 外挂 VTT/ASS） | ✅（levels） |
-| `DashPlayer` | dash.js（共用 `NativeVideoShell` + `useNativeVideoPlayer`） | ✅ | ✅（内嵌 + 外挂 VTT/ASS） | ✅ |
-| `YoutubePlayer` | YouTube iframe API | ❌ | ✅ | 有限 |
-| `VimeoPlayer` | @vimeo/player | ❌ | ✅ | ❌ |
-| `PeertubePlayer` | PeerTube embed API | ❌ | ❌ | ❌ |
-| `BilibiliPlayer` | 官方 iframe | ❌ | ❌ | ❌ |
+| 组件             | 封装                                                               | 速率微调 | 字幕                      | 画质档               |
+| ---------------- | ------------------------------------------------------------------ | -------- | ------------------------- | -------------------- |
+| `DirectPlayer`   | 原生 `<video>`（共用 `NativeVideoShell` + `useNativeVideoPlayer`） | ✅       | ✅（VTT + JASSUB ASS）    | Safari `videoTracks` |
+| `HlsPlayer`      | hls.js / 原生（共用 `NativeVideoShell` + `useNativeVideoPlayer`）  | ✅       | ✅（内嵌 + 外挂 VTT/ASS） | ✅（levels）         |
+| `DashPlayer`     | dash.js（共用 `NativeVideoShell` + `useNativeVideoPlayer`）        | ✅       | ✅（内嵌 + 外挂 VTT/ASS） | ✅                   |
+| `YoutubePlayer`  | YouTube iframe API                                                 | ❌       | ✅                        | 有限                 |
+| `VimeoPlayer`    | @vimeo/player                                                      | ❌       | ✅                        | ❌                   |
+| `PeertubePlayer` | PeerTube embed API                                                 | ❌       | ❌                        | ❌                   |
+| `BilibiliPlayer` | 官方 iframe                                                        | ❌       | ❌                        | ❌                   |
 
 `OmniPlayer.vue` 按 `source.service` 分发（sourceKey 变化强制重载）；Direct/HLS/DASH 共用
 `NativeVideoShell.vue`、`useNativeVideoPlayer` 与 `useJassubSubtitles`，统一接入 `UpscaleLayer`、
@@ -422,13 +420,13 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 片源能力由 `MediaPlayer.isVideoEnhancementSupported` 提供，iframe / Direct 无 CORS 回退不支持纹理读取，
 控件明确禁用并保留全局偏好。GPU 可用性另外实测，失败由增强层报告和降级。
 
-| 档位 | 实现 | 说明 |
-| --- | --- | --- |
-| 清晰化 | WebGL2（`cas.ts`） | FSR1 EASU → 自有邻域限幅锐化，不是 AMD CAS / RCAS |
-| 影视 | WebGL2（`film.ts`） | 去噪 / 去带 / 抖动 → EASU → 0.6 系数锐化 |
-| AI 快速 | WebGPU Mode A 或 WebGL2 S | 探针成功后才导入 WebGPU 库 |
-| AI 质量 | WebGPU A+A 或 WebGL2 A+A (HQ) | 目标尺寸闸门决定实际执行链 |
-| AI 极致 | 显式 WebGL2 A+A (HQ) | 55 段 shader 定义；本轮 1.5× 目标实际 47 pass（含呈现） |
+| 档位    | 实现                          | 说明                                                    |
+| ------- | ----------------------------- | ------------------------------------------------------- |
+| 清晰化  | WebGL2（`cas.ts`）            | FSR1 EASU → 自有邻域限幅锐化，不是 AMD CAS / RCAS       |
+| 影视    | WebGL2（`film.ts`）           | 去噪 / 去带 / 抖动 → EASU → 0.6 系数锐化                |
+| AI 快速 | WebGPU Mode A 或 WebGL2 S     | 探针成功后才导入 WebGPU 库                              |
+| AI 质量 | WebGPU A+A 或 WebGL2 A+A (HQ) | 目标尺寸闸门决定实际执行链                              |
+| AI 极致 | 显式 WebGL2 A+A (HQ)          | 55 段 shader 定义；本轮 1.5× 目标实际 47 pass（含呈现） |
 
 - `scale.ts` 为唯一尺寸来源：自动按 contain / cover、显示框与 DPR（≤3）计算，正常源至少 1×；
   CNN 在精细指针设备且有 WebGPU 后端时有 1.25× 下界（WebGL2 回退链不加：那会让 1080p 源开 x2 段、
@@ -445,10 +443,11 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 
 ### 7.8 i18n 与构建
 
-- i18n：默认 `zh-CN`、回退 `en`（两者立即加载），其余语言（de/es/fr/pirate/pt-br/ru）按需动态 import；
-  切换语言同时更新 `Accept-Language`。非中英语言目前普遍缺数百个键（已知项）。
-- 构建（`client/vite.config.js`）：Vite；`hls.js`/`dashjs`/`three`/`anime4k-webgpu` 保持异步分块（动态 import），
-  其余依赖进 `vendor`；生产剥离 `console.log/info`；dev server 8080 代理 `/api` 到 3000（含 WS）。
+- i18n：`vue-i18n` v11 Composition API 模式（`legacy: false, globalInjection: true`）；英语随首包作为兜底，
+  `zh-CN` 及其他语言（de/es/fr/pirate/pt-br/ru）按需动态 import（启动挂载前等待目标语言包就绪）；
+  切换语言同时更新 `Accept-Language` 与 `<html lang>`。非中英语言目前普遍缺数百个键（已知项）。
+- 构建（`client/vite.config.js`）：Vite 8 + Dart Sass `modern-compiler`；`hls.js`/`dashjs`/`three`/`anime4k-webgpu`
+  与 `EmbyBrowser.vue` 均按需异步分块，其余依赖进 `vendor`；生产剥离 `console.log/info`；dev server 8080 代理 `/api` 到 3000（含 WS）。
 - Service Worker 按 registration scope 隔离缓存，只缓存 assets，清理自己的旧缓存，限制 128 条；
   写入交给 waitUntil，quota 错误不改变成功网络响应。条目上限不是字节上限。
 - 消息音效在第一次启用后的播放时才加载，单飞、请求 5s、错误被捕获；入房不预先下载或创建 AudioContext。
@@ -474,13 +473,13 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 
 ## 9. Rust 层（多实例组件，生产未启用）
 
-| crate | 职责 |
-| --- | --- |
-| `ott-balancer` | 核心负载均衡器：hyper HTTP + WS 升级、单 dispatcher actor、选点策略、房间路由、HTTP 代理 |
-| `ott-balancer-bin` | 二进制入口（harness 用它拉起真实进程） |
-| `ott-balancer-protocol` | 双端协议类型；`typeshare` 生成 `server/generated.ts`（CI 校验漂移） |
-| `ott-common` | 服务发现（Dns/Fly/Manual/Harness）与 WS 升级工具 |
-| `ott-collector` | Rocket 服务：轮询各 balancer `/api/state` + 订阅事件流，只观测不参与路由 |
+| crate                       | 职责                                                                                     |
+| --------------------------- | ---------------------------------------------------------------------------------------- |
+| `ott-balancer`              | 核心负载均衡器：hyper HTTP + WS 升级、单 dispatcher actor、选点策略、房间路由、HTTP 代理 |
+| `ott-balancer-bin`          | 二进制入口（harness 用它拉起真实进程）                                                   |
+| `ott-balancer-protocol`     | 双端协议类型；`typeshare` 生成 `server/generated.ts`（CI 校验漂移）                      |
+| `ott-common`                | 服务发现（Dns/Fly/Manual/Harness）与 WS 升级工具                                         |
+| `ott-collector`             | Rocket 服务：轮询各 balancer `/api/state` + 订阅事件流，只观测不参与路由                 |
 | `harness` / `harness-tests` | 集成测试框架：真实 balancer 进程 + 模拟 monolith/client，覆盖路由/重复加载/重启/区域优先 |
 
 - 选点策略：同 region 优先 → `MinRooms`（默认，按房间数）/ `HashRing`（生产配置，粘性）/ `Random`。
@@ -514,14 +513,16 @@ D1 存身份/房间索引/媒体缓存/限流，`MaintenanceObject` 每 6h 清�
 
 **测试布局**（截至本文快照）：
 
-| 位置 | 规模 | 运行 |
-| --- | --- | --- |
-| `server/tests/unit/**` | 65 个 runtime spec + 1 个 type spec | `yarn workspace ott-server test`（需 `NODE_ENV=test` 与已迁移的测试库） |
-| `client/tests/unit/**` | 100 个 `*.spec.ts` + 3 个旧 `.spec.js`（skip） | `yarn workspace ott-client test`（脚本已带 `NODE_ENV=test`） |
-| `common/tests/unit/**` | 8 个 runtime spec + 1 个 type spec | `yarn workspace ott-common test` |
-| `tests/e2e/integration/*.spec.ts` | 9 个 Cypress 用例 | `yarn cy:run`（本地运行，**不在 CI**；含上游英文选择器） |
-| `crates/**` | Rust 单元 + harness 集成测试 | `cargo test` |
-| `tests/load/*.js` | 7 个 k6 脚本 | `k6 run <script>`（需手动准备房间） |
+| 位置                              | 规模                                            | 运行                                                                    |
+| --------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------- |
+| `server/tests/unit/**`            | 85 个 runtime spec + 1 个 type spec（Vitest 5） | `yarn workspace ott-server test`（需 `NODE_ENV=test` 与已迁移的测试库） |
+| `client/tests/unit/**`            | 121 个 `*.spec.ts` + 3 个旧 `.spec.js`（skip）  | `yarn workspace ott-client test`（脚本已带 `NODE_ENV=test`）            |
+| `common/tests/unit/**`            | 11 个 runtime spec + 1 个 type spec             | `yarn workspace ott-common test`                                        |
+| `packages/ott-edge/tests/**`      | 32 个 Node 原生单测                             | `yarn workspace ott-edge test`                                          |
+| `scripts/tests/**`                | 18 个发布策略与转码安全单测                     | `yarn test:tooling`                                                     |
+| `tests/e2e/integration/*.spec.ts` | 9 个 Cypress 用例                               | `yarn cy:run`（本地运行，**不在 CI**；含上游英文选择器）                |
+| `crates/**`                       | Rust 单元 + harness 集成测试                    | `cargo test`                                                            |
+| `tests/load/*.js`                 | 7 个 k6 脚本                                    | `k6 run <script>`（需手动准备房间）                                     |
 
 单文件用例：`yarn workspace ott-server exec vitest run tests/unit/room.spec.ts`（client/common 同理）。
 
@@ -555,12 +556,12 @@ D1 存身份/房间索引/媒体缓存/限流，`MaintenanceObject` 每 6h 清�
 `deploy/init.sh` 生成 `compose.yml`、`backup.sh` 与 `.env`（随机密钥；拒绝覆盖已有 `.env`）。
 `deploy/next-compose.yml` 四容器：
 
-| 服务 | 镜像 | 限额 | 说明 |
-| --- | --- | --- | --- |
-| `migrate` | 应用镜像 | — | 幂等迁移，成功后应用才启动 |
-| `ott` | `${OTT_IMAGE}` | 512m / 1 CPU，read_only，cap_drop ALL，仅绑 127.0.0.1 | Node 堆 384MB；健康检查 `/api/status` |
-| `postgres` | `postgres:15-bookworm` | 384m | `shared_buffers=64MB`、`max_connections=50` |
-| `redis` | `redis:7-alpine` | 192m | AOF everysec、`noeviction`、必须密码 |
+| 服务       | 镜像                   | 限额                                                  | 说明                                        |
+| ---------- | ---------------------- | ----------------------------------------------------- | ------------------------------------------- |
+| `migrate`  | 应用镜像               | —                                                     | 幂等迁移，成功后应用才启动                  |
+| `ott`      | `${OTT_IMAGE}`         | 512m / 1 CPU，read_only，cap_drop ALL，仅绑 127.0.0.1 | Node 堆 384MB；健康检查 `/api/status`       |
+| `postgres` | `postgres:15-bookworm` | 384m                                                  | `shared_buffers=64MB`、`max_connections=50` |
+| `redis`    | `redis:7-alpine`       | 192m                                                  | AOF everysec、`noeviction`、必须密码        |
 
 容量起点 2 vCPU / 2 GiB（总内存上限约 1.06 GiB）；备份 `backup.sh`（pg_dump，保留 14 份，systemd 定时器模板）；
 TLS 可选 Cloudflare Tunnel（`TRUST_PROXY=1`）或裸 IP 的 Caddy + ACME shortlived 证书。详见 [DEPLOYMENT.md](../DEPLOYMENT.md)。
@@ -569,35 +570,35 @@ TLS 可选 Cloudflare Tunnel（`TRUST_PROXY=1`）或裸 IP 的 Caddy + ACME shor
 
 ## 13. 扩展指南
 
-| 想做什么 | 改动位置 |
-| --- | --- |
+| 想做什么         | 改动位置                                                                                                                                                                                                                                                                                            |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 新增媒体源适配器 | `server/services/<name>.ts` 继承 `ServiceAdapter`；`server/infoextractor.ts` 注册；`common/constants.ts` 的 `ALL_VIDEO_SERVICES`；`info_extractor.services` 允许列表；播放器侧如需嵌入则加 `client/src/components/players/*` 并在 `OmniPlayer.vue` 分发；服务端测试放 `server/tests/unit/services/` |
-| 新增 WS 消息 | `common/models/messages.ts` 联合类型 → 客户端消息加 `server/ws-schemas.ts` 与 `clientmanager` 路由；服务端消息加 `ServerMessageHandler.vue` 映射与 store mutation |
-| 新增房间设置 | `common/models/types.ts` + `zod-schemas.ts` → `server/room.ts`（字段、setter、投影列表、`applySettings`）→ `RoomSettingsForm.vue` → 双语文案 |
-| 新增权限 | `common/permissions.ts`（`PERMISSIONS` 位 + 默认授予）；如需回填历史房间，加迁移 |
-| 调整同步算法 | `client/src/util/playback-sync.ts` + 单测；同步更新 [playback-sync.zh-CN.md](./playback-sync.zh-CN.md) |
-| 新增画质增强档 | `client/src/util/upscale/*` + `stores/settings.ts`（`UPSCALE_MODES`）+ `VideoSettings.vue` + `UpscaleLayer.vue` 选择与降档阶梯 + [video-enhancement.zh-CN.md](./video-enhancement.zh-CN.md) |
-| 数据库变更 | `server/migrations/YYYYMMDDHHMMSS-描述.js` + 模型；`yarn db:migrate`；在版本记录中注明 |
-| 新增界面语言 | `client/src/locales/<lang>.ts` + `i18n.ts`/语言选择器；参考 [how-to-add-new-language.md](./how-to-add-new-language.md) |
-| 修改部署 | `deploy/`（见其 README）；改完在 18080 验收再晋升 |
+| 新增 WS 消息     | `common/models/messages.ts` 联合类型 → 客户端消息加 `server/ws-schemas.ts` 与 `clientmanager` 路由；服务端消息加 `client/src/components/composables/room-server-bridge.ts`（`useRoomServerBridge`）映射与 store mutation                                                                            |
+| 新增房间设置     | `common/models/types.ts` + `zod-schemas.ts` → `server/room.ts`（字段、setter、投影列表、`applySettings`）→ `RoomSettingsForm.vue` → 双语文案                                                                                                                                                        |
+| 新增权限         | `common/permissions.ts`（`PERMISSIONS` 位 + 默认授予）；如需回填历史房间，加迁移                                                                                                                                                                                                                    |
+| 调整同步算法     | `client/src/util/playback-sync.ts` + 单测；同步更新 [playback-sync.zh-CN.md](./playback-sync.zh-CN.md)                                                                                                                                                                                              |
+| 新增画质增强档   | `client/src/util/upscale/*` + `stores/settings.ts`（`UPSCALE_MODES`）+ `VideoSettings.vue` + `UpscaleLayer.vue` 选择与降档阶梯 + [video-enhancement.zh-CN.md](./video-enhancement.zh-CN.md)                                                                                                         |
+| 数据库变更       | `server/migrations/YYYYMMDDHHMMSS-描述.js` + 模型；`yarn db:migrate`；在版本记录中注明                                                                                                                                                                                                              |
+| 新增界面语言     | `client/src/locales/<lang>.ts` + `i18n.ts`/语言选择器；参考 [how-to-add-new-language.md](./how-to-add-new-language.md)                                                                                                                                                                              |
+| 修改部署         | `deploy/`（见其 README）；改完在 18080 验收再晋升                                                                                                                                                                                                                                                   |
 
 ---
 
 ## 14. 关键文件索引
 
-| 关注点 | 入口 |
-| --- | --- |
-| 同步引擎（服务端） | `server/room.ts`、`server/roommanager.ts`、`common/models/messages.ts`、`common/timestamp.ts` |
+| 关注点             | 入口                                                                                                                  |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| 同步引擎（服务端） | `server/room.ts`、`server/roommanager.ts`、`common/models/messages.ts`、`common/timestamp.ts`                         |
 | 同步引擎（客户端） | `client/src/util/playback-sync.ts`、`playback-preparation.ts`、`media-recovery.ts`、`media-seek.ts`、`views/Room.vue` |
-| 延迟补偿 | `client/src/util/connection-latency.ts`、`client/src/plugins/connection.ts` |
-| WS 传输 | `server/websockets.ts`、`server/client.ts`、`server/clientmanager.ts`、`server/ws-schemas.ts` |
-| 认证 | `server/auth/*`、`server/usermanager.ts`、`server/admin.ts` |
-| 视频源 | `server/infoextractor.ts`、`server/serviceadapter.ts`、`server/services/*`、`server/ffprobe.ts` |
-| 播放器与增强 | `client/src/components/players/*`、`client/src/util/upscale/*` |
-| 状态与桥接 | `client/src/store.ts`、`client/src/stores/*`、`client/src/components/ServerMessageHandler.vue` |
-| 部署 | `deploy/next-compose.yml`、`deploy/next.Dockerfile`、`deploy/init.sh`、`DEPLOYMENT.md` |
-| Rust 层 | `crates/ott-balancer`、`crates/ott-balancer-protocol`、`crates/ott-collector`、`crates/harness` |
-| Cloudflare 预览版 | `packages/ott-edge/src/*`、`DEPLOYMENT-CLOUDFLARE.md` |
+| 延迟补偿           | `client/src/util/connection-latency.ts`、`client/src/plugins/connection.ts`                                           |
+| WS 传输            | `server/websockets.ts`、`server/client.ts`、`server/clientmanager.ts`、`server/ws-schemas.ts`                         |
+| 认证               | `server/auth/*`、`server/usermanager.ts`、`server/admin.ts`                                                           |
+| 视频源             | `server/infoextractor.ts`、`server/serviceadapter.ts`、`server/services/*`、`server/ffprobe.ts`                       |
+| 播放器与增强       | `client/src/components/players/*`、`client/src/util/upscale/*`                                                        |
+| 状态与桥接         | `client/src/store.ts`、`client/src/stores/*`、`client/src/components/composables/room-server-bridge.ts`               |
+| 部署               | `deploy/next-compose.yml`、`deploy/next.Dockerfile`、`deploy/init.sh`、`DEPLOYMENT.md`                                |
+| Rust 层            | `crates/ott-balancer`、`crates/ott-balancer-protocol`、`crates/ott-collector`、`crates/harness`                       |
+| Cloudflare 预览版  | `packages/ott-edge/src/*`、`DEPLOYMENT-CLOUDFLARE.md`                                                                 |
 
 ## 15. 文档地图
 
