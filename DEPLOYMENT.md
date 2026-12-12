@@ -219,11 +219,11 @@ HTTP 调试时才需在 `.env` 中显式设置 `FORCE_INSECURE_COOKIES=true`。
    tunnel 状态 `healthy`、`cloudflared` 日志正常、回源 `curl -H 'Host: <域名>' http://127.0.0.1:8080/api/status`
    也返回 200，但公网域名是 NODATA，直接打不开。核对命令：
 
-   ```sh
-   dig +short <域名>                     # 必须返回 Cloudflare 的 104.x/172.67.x
-   curl -s "https://api.cloudflare.com/client/v4/zones/<zone-id>/dns_records?name=<域名>" \
-     -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"   # result 为空就是记录丢了
-   ```
+    ```sh
+    dig +short <域名>                     # 必须返回 Cloudflare 的 104.x/172.67.x
+    curl -s "https://api.cloudflare.com/client/v4/zones/<zone-id>/dns_records?name=<域名>" \
+      -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"   # result 为空就是记录丢了
+    ```
 
 4. `.env` 的 `OTT_PUBLIC_HOSTNAME` 改为该域名；`TRUST_PROXY` 设为 `1`，让限流按访客 IP 生效
    （经 Tunnel 时客户端 IP 由 `X-Forwarded-For` 提供；若前面还有别的代理层，按实际层数调整）。
@@ -341,12 +341,12 @@ curl -s 127.0.0.1:18080/api/v1/endpoints/statuses | head -c 400
 
 四条探针各有分工，少一条就会在故障时看不出「到底哪一层坏了」：
 
-| 探针 | 覆盖 | 单独失败说明 |
-| --- | --- | --- |
-| `ott-cn-dns` | 公网域名的 A 记录 | 域名记录丢了 |
-| `ott-cn-app-direct` | 容器网络内直连应用 | 应用 / 数据库 / Redis 挂了 |
-| `ott-cn-public` | Cloudflare → tunnel → Caddy → 应用 | 隧道、Caddy 或 Cloudflare 那一段坏了 |
-| `ott-oracle-public` | 第二台机器的公网入口 | 备用节点不可用 |
+| 探针                | 覆盖                               | 单独失败说明                         |
+| ------------------- | ---------------------------------- | ------------------------------------ |
+| `ott-cn-dns`        | 公网域名的 A 记录                  | 域名记录丢了                         |
+| `ott-cn-app-direct` | 容器网络内直连应用                 | 应用 / 数据库 / Redis 挂了           |
+| `ott-cn-public`     | Cloudflare → tunnel → Caddy → 应用 | 隧道、Caddy 或 Cloudflare 那一段坏了 |
+| `ott-oracle-public` | 第二台机器的公网入口               | 备用节点不可用                       |
 
 两个容易做错的地方：
 
