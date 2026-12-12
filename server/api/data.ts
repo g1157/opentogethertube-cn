@@ -52,6 +52,28 @@ const CLIENT_ERROR_NAMES = new Set([
 	"BadApiArgumentException",
 	"PermissionDeniedException",
 ]);
+export function redactPreviewInputForLog(input: string): string {
+	return input
+		.split("\n")
+		.map(line => {
+			const trimmed = line.trim();
+			if (!InfoExtract.isURL(trimmed)) {
+				return trimmed;
+			}
+			try {
+				const parsed = new URL(trimmed);
+				parsed.username = "";
+				parsed.password = "";
+				parsed.search = parsed.search ? "?[redacted]" : "";
+				parsed.hash = "";
+				return parsed.toString();
+			} catch {
+				return "[redacted-url]";
+			}
+		})
+		.join(" | ");
+}
+
 const addPreview: RequestHandler<
 	any,
 	OttResponseBody<OttApiResponseAddPreview>,
@@ -76,7 +98,7 @@ const addPreview: RequestHandler<
 		return;
 	}
 	try {
-		log.info(`Getting queue add preview for ${input}`);
+		log.info(`Getting queue add preview for ${redactPreviewInputForLog(input)}`);
 		const result = await InfoExtract.resolveVideoQuery(
 			input,
 			conf.get("add_preview.search.provider"),

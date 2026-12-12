@@ -1,5 +1,5 @@
 <template>
-	<div ref="rootElem" class="player">
+	<div class="player">
 		<iframe
 			:key="iframeKey"
 			:src="iframeSrc"
@@ -33,7 +33,6 @@ const emit = defineEmits<{
 	paused: [];
 }>();
 
-const rootElem = ref<HTMLElement>();
 const iframeKey = ref(0);
 const basePosition = ref(0);
 const loadStartedAt = ref(Date.now());

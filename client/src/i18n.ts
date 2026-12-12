@@ -13,7 +13,8 @@ import { detectLocale } from "@/util/detect-locale";
  * no locale but English is ever in the entry chunk.
  */
 export const i18n = createI18n({
-	allowComposition: true,
+	legacy: false,
+	globalInjection: true,
 	locale: import.meta.env.VUE_APP_I18N_LOCALE || detectLocale(),
 	fallbackLocale: import.meta.env.VUE_APP_I18N_FALLBACK_LOCALE || "en",
 });
@@ -40,11 +41,7 @@ const pendingLoads = new Map<string, Promise<{ default: typeof messages }>>();
 const FALLBACK_LANGUAGE = "en";
 
 function setI18nLanguage(lang: string) {
-	if (i18n.mode === "legacy") {
-		i18n.global.locale = lang;
-	} else {
-		i18n.global.locale.value = lang;
-	}
+	i18n.global.locale.value = lang;
 	axios.defaults.headers.common["Accept-Language"] = lang;
 	document.querySelector("html")?.setAttribute("lang", lang);
 	return lang;

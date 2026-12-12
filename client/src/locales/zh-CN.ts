@@ -752,6 +752,7 @@ export default {
 		},
 	},
 	"room-settings": {
+		"read-only-hint": "当前角色仅可查看房间设置，修改需要房主或管理员权限。",
 		title: "@:create-room-form.title",
 		description: "@:create-room-form.description",
 		visibility: "@:create-room-form.visibility",

@@ -146,6 +146,13 @@ describe("RoomSettingsForm component", () => {
 		expect(wrapper.get('[data-cy="select-buffer-gate"]').classes()).toContain(
 			"v-input--disabled",
 		);
+		expect(wrapper.find('[data-cy="room-settings-readonly-hint"]').exists()).toBe(true);
+	});
+
+	it("hides the read-only hint when the viewer can edit room settings", async () => {
+		const { wrapper } = mountRoomSettings(true);
+		await flush();
+		expect(wrapper.find('[data-cy="room-settings-readonly-hint"]').exists()).toBe(false);
 	});
 
 	it("submits a changed buffer-gate setting through the existing save path", async () => {

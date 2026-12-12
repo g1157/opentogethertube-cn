@@ -17,8 +17,8 @@
 						store.state.room.title !== ""
 							? store.state.room.title
 							: store.state.room.isTemporary
-							? $t("room.title-temp")
-							: store.state.room.name
+								? $t("room.title-temp")
+								: store.state.room.name
 					}}
 				</h1>
 				<ClientSettingsDialog />
@@ -569,7 +569,7 @@ import { nowPlayingDetails } from "@/util/now-playing";
 import { subscribeServerClock } from "@/util/connection-latency";
 import { attachServerClock } from "@/stores/room";
 
-// biome-ignore lint/nursery/noVueOptionsApi: TODO: convert to setup
+// biome-ignore lint/style/noVueOptionsApi: TODO: convert to setup
 export default defineComponent({
 	name: "room",
 	components: {
@@ -637,7 +637,7 @@ export default defineComponent({
 				? t(
 						nowPlaying.value.season ? "player.season-episode" : "player.episode",
 						nowPlaying.value,
-				  )
+					)
 				: "",
 		);
 		const player = useMediaPlayer();
@@ -1243,7 +1243,7 @@ export default defineComponent({
 });
 </script>
 
-<!-- biome-ignore lint/nursery/useScopedStyles: biome migration -->
+<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
 <style lang="scss">
 @use "../variables.scss";
 
@@ -1601,38 +1601,40 @@ $in-video-chat-width-small: 250px;
 	overflow: visible;
 
 	// Upstream-style tab panel swap: opacity + 48px horizontal shift, 250ms ease-out.
-	:deep(.tab-slide-enter-active),
-	:deep(.tab-slide-back-enter-active),
-	:deep(.tab-slide-leave-active),
-	:deep(.tab-slide-back-leave-active) {
-		transition: opacity 250ms ease-out, transform 250ms ease-out;
+	.tab-slide-enter-active,
+	.tab-slide-back-enter-active,
+	.tab-slide-leave-active,
+	.tab-slide-back-leave-active {
+		transition:
+			opacity 250ms ease-out,
+			transform 250ms ease-out;
 	}
 
-	:deep(.tab-slide-enter-from) {
+	.tab-slide-enter-from {
 		opacity: 0;
 		transform: translateX(48px);
 	}
 
-	:deep(.tab-slide-leave-to) {
+	.tab-slide-leave-to {
 		opacity: 0;
 		transform: translateX(-48px);
 	}
 
-	:deep(.tab-slide-back-enter-from) {
+	.tab-slide-back-enter-from {
 		opacity: 0;
 		transform: translateX(-48px);
 	}
 
-	:deep(.tab-slide-back-leave-to) {
+	.tab-slide-back-leave-to {
 		opacity: 0;
 		transform: translateX(48px);
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		:deep(.tab-slide-enter-active),
-		:deep(.tab-slide-back-enter-active),
-		:deep(.tab-slide-leave-active),
-		:deep(.tab-slide-back-leave-active) {
+		.tab-slide-enter-active,
+		.tab-slide-back-enter-active,
+		.tab-slide-leave-active,
+		.tab-slide-back-leave-active {
 			transition: none;
 		}
 	}

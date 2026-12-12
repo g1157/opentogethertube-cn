@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import request from "supertest";
 import { main } from "../../../app.js";
+import { redactPreviewInputForLog } from "../../../api/data.js";
 import InfoExtract, { AddPreview } from "../../../infoextractor.js";
 import tokens from "../../../auth/tokens.js";
 import { mediaFileStatus } from "../../../services/media-access.js";
@@ -200,5 +201,17 @@ describe("Data API", () => {
 			});
 
 		resolveQuerySpy.mockRestore();
+	});
+
+	it("redacts query strings, fragments, and credentials from preview URLs before logging", () => {
+		expect(
+			redactPreviewInputForLog(
+				"https://user:secret@cdn.example.com/media/ep01.mp4?api_key=emby-token&sig=xyz#t=10",
+			),
+		).toBe("https://cdn.example.com/media/ep01.mp4?[redacted]");
+		expect(redactPreviewInputForLog("https://cdn.example.com/media/ep02.mp4")).toBe(
+			"https://cdn.example.com/media/ep02.mp4",
+		);
+		expect(redactPreviewInputForLog("plain search query")).toBe("plain search query");
 	});
 });

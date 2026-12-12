@@ -122,7 +122,7 @@ html:lang(zh-CN) .ott-app :where(h1, h2, h3) {
 	background: repeating-linear-gradient(
 		to bottom,
 		transparent 0 2px,
-		rgb(0 0 0 / 0.4) 3px,
+		rgb(var(--v-theme-background) / 0.35) 3px,
 		transparent 4px
 	);
 	-webkit-background-clip: text;

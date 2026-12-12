@@ -1,5 +1,15 @@
 <template>
 	<div class="room-settings" style="margin: 12px">
+		<v-alert
+			v-if="!canEditAnySetting"
+			type="info"
+			variant="tonal"
+			density="compact"
+			class="mb-3"
+			data-cy="room-settings-readonly-hint"
+		>
+			{{ $t("room-settings.read-only-hint") }}
+		</v-alert>
 		<v-form @submit="submitRoomSettings">
 			<v-text-field
 				:label="$t('room-settings.title')"
@@ -57,7 +67,7 @@
 									value: QueueMode.Dj,
 									description: $t('room-settings.dj-hint'),
 								},
-						  ]
+							]
 						: []),
 				]"
 				v-model="settings.queueMode.value"
@@ -319,6 +329,15 @@ const store = useStore();
 const { t } = useI18n();
 const connection = useConnection();
 const granted = useGrants();
+const canEditAnySetting = computed(
+	() =>
+		granted("configure-room.set-title") ||
+		granted("configure-room.set-description") ||
+		granted("configure-room.set-visibility") ||
+		granted("configure-room.set-queue-mode") ||
+		granted("configure-room.set-permissions.for-all-unregistered-users") ||
+		granted("configure-room.other"),
+);
 const route = useRoute();
 
 const isLoadingRoomSettings = ref(false);
@@ -536,7 +555,7 @@ defineExpose({
 });
 </script>
 
-<!-- biome-ignore lint/nursery/useScopedStyles: biome migration -->
+<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
 <style lang="scss">
 .room-settings {
 	/* The action bar sticks to the bottom of the screen and floats over the form, so the

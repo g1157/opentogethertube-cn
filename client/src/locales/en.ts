@@ -783,6 +783,8 @@ export default {
 		},
 	},
 	"room-settings": {
+		"read-only-hint":
+			"Your current role can only view room settings. Editing requires room owner or moderator permissions.",
 		title: "@:create-room-form.title",
 		description: "@:create-room-form.description",
 		visibility: "@:create-room-form.visibility",

@@ -248,7 +248,7 @@ export async function main() {
 		next(error);
 	});
 
-	initExtractor();
+	await initExtractor();
 
 	//start our server
 	if (conf.get("env") !== "test") {

@@ -13,8 +13,8 @@
 							isEdgePreview
 								? 'edge-preview.add-placeholder'
 								: searchEnabled
-								? 'add-preview.placeholder'
-								: 'add-preview.placeholder-no-search',
+									? 'add-preview.placeholder'
+									: 'add-preview.placeholder-no-search',
 						)
 					"
 					v-model="inputAddPreview"
@@ -228,14 +228,22 @@
 				{{ $t("add-preview.same-series-add-selected", { count: seriesSelected.size }) }}
 			</v-btn>
 		</div>
-		<EmbyBrowser v-model="showEmby" />
+		<EmbyBrowser v-if="showEmby" v-model="showEmby" />
 	</div>
 </template>
 
 <script lang="ts" setup>
 import { mdiMagnify, mdiPlus, mdiServerNetwork } from "@mdi/js";
-import EmbyBrowser from "@/components/EmbyBrowser.vue";
-import { ref, computed, watch, onBeforeUnmount, onMounted, type Ref } from "vue";
+import {
+	defineAsyncComponent,
+	ref,
+	computed,
+	watch,
+	onBeforeUnmount,
+	onMounted,
+	type Ref,
+} from "vue";
+const EmbyBrowser = defineAsyncComponent(() => import("@/components/EmbyBrowser.vue"));
 import { useRoute } from "vue-router";
 import { useStore } from "@/store";
 import { useI18n } from "vue-i18n";
@@ -418,7 +426,7 @@ const testVideos: Record<string, Array<[string, string]>> = import.meta.env.DEV
 					"https://odysee.com/@Majoo:8/so-sprengst-du-das-neue-kraftwerk-in:f",
 				],
 			],
-	  }
+		}
 	: {};
 
 // HACK: The @change event only triggers when the text field is defocused.

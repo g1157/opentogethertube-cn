@@ -38,18 +38,18 @@ describe("volume control names", () => {
 	});
 
 	it("relabels the handle when the language changes", async () => {
-		const locale = i18n.global.locale as unknown as string;
+		const locale = i18n.global.locale.value;
 		try {
 			const { wrapper } = mountComponent(VolumeControl);
 			await flush();
 
-			(i18n.global as unknown as { locale: string }).locale = "en";
+			i18n.global.locale.value = "en";
 			await nextTick();
 			await flush();
 
 			expect(wrapper.get(".vue-slider-dot").attributes("aria-label")).toBe("Volume");
 		} finally {
-			(i18n.global as unknown as { locale: string }).locale = locale;
+			i18n.global.locale.value = locale;
 		}
 	});
 });
