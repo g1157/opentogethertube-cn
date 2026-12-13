@@ -139,7 +139,6 @@ jobs:
         runs-on: windows-latest
         timeout-minutes: 20
         env:
-            NODE_ENV: test
             DB_MODE: sqlite
             VITEST_MAX_THREADS: "2"
             VITEST_MIN_THREADS: "1"
@@ -158,10 +157,14 @@ jobs:
             - run: node .yarn/releases/yarn-4.1.0.cjs install --immutable
             - name: Migrate a fresh SQLite test database
               run: node .yarn/releases/yarn-4.1.0.cjs db:migrate
+              env:
+                  NODE_ENV: test
             - name: Build every workspace on Windows
               run: node .yarn/releases/yarn-4.1.0.cjs build
             - name: Run unit and local runtime tests
               run: node .yarn/releases/yarn-4.1.0.cjs test
+              env:
+                  NODE_ENV: test
 
     test-postgres:
         runs-on: ubuntu-latest
