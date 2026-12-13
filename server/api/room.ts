@@ -157,6 +157,8 @@ router.get("/list", async (req, res, next) => {
 			currentSource: room.currentSource,
 			users: room.users.length,
 			hasPassword: room.hasPassword,
+			// Only a loaded room knows this; saved-room rows below never set it.
+			isPlaying: room.isPlaying,
 		};
 		rooms.push(obj);
 	}

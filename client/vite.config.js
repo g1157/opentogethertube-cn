@@ -102,12 +102,18 @@ export default defineConfig({
 			// `import "vuetify/styles"` contributes just the shared reset/base sheet; with
 			// $utilities and $color-pack off it is small. scripts/check-bundle-css.mjs keeps
 			// the per-component behaviour honest.
-			styles: {
-				configFile: path.resolve(
-					searchForWorkspaceRoot(process.cwd()),
-					"client/src/vuetify-settings.scss",
-				),
-			},
+			// Under Vitest, keep the plugin from rewriting style imports into virtual modules:
+			// its `/@id/virtual:plugin-vuetify:...` ids fail to resolve in the module runner on
+			// some Windows setups, which kills every component spec before rendering. Tests
+			// render into jsdom and never need the stylesheet.
+			styles: process.env.VITEST
+				? false
+				: {
+						configFile: path.resolve(
+							searchForWorkspaceRoot(process.cwd()),
+							"client/src/vuetify-settings.scss",
+						),
+					},
 		}),
 	],
 	css: {

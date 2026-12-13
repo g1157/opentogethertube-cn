@@ -1,4 +1,8 @@
-version: "3.7"
+# 本地开发用的 Docker Compose：一条命令起应用 + Redis + PostgreSQL。
+#
+# 这里的默认口令只够本机使用，不要照搬到公网机器：真正的部署走 deploy/next-compose.yml，
+# 口令由 .env 提供（见 DEPLOYMENT.md）。要改这里的口令，在本目录放一个 .env：
+#     POSTGRES_PASSWORD=<你选的密码>
 services:
     opentogethertube:
         image: opentogethertube
@@ -18,7 +22,7 @@ services:
             - POSTGRES_USER=opentogethertube
             - POSTGRES_DB=opentogethertube
             - POSTGRES_HOST=postgres_db
-            - POSTGRES_PASSWORD=postgres
+            - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-opentogethertube}
             - DOCKER=1
         ports:
             - 8080:8080
@@ -35,7 +39,7 @@ services:
 
     redis_db:
         container_name: opentogethertube_redis
-        image: redis
+        image: redis:7-alpine
         healthcheck:
             test: "redis-cli ping"
         expose:
@@ -50,7 +54,7 @@ services:
         environment:
             - POSTGRES_DB=opentogethertube
             - POSTGRES_USER=opentogethertube
-            - POSTGRES_PASSWORD=postgres
+            - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-opentogethertube}
         healthcheck:
             test: "pg_isready -U opentogethertube"
         expose:

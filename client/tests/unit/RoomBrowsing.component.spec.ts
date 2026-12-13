@@ -151,6 +151,20 @@ describe("Room browsing", () => {
 		expect(cards[1].find('[data-cy="room-password-badge"]').exists()).toBe(false);
 	});
 
+	it("marks rooms that are playing right now", async () => {
+		API.get.mockResolvedValueOnce({
+			data: [room({ name: "playing-night", isPlaying: true }), room({ name: "idle-night" })],
+		});
+		const { wrapper } = mountComponent(RoomList, {
+			global: { stubs: { VImg: true } },
+		});
+		await flushPromises();
+
+		const cards = wrapper.findAll('[data-cy="room-card"]');
+		expect(cards[0].find('[data-cy="room-playing-badge"]').exists()).toBe(true);
+		expect(cards[1].find('[data-cy="room-playing-badge"]').exists()).toBe(false);
+	});
+
 	it("shows the public-room empty state only after a successful empty response", async () => {
 		API.get.mockResolvedValueOnce({ data: [] });
 		const { wrapper } = mountComponent(RoomList);

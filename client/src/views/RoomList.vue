@@ -102,6 +102,18 @@
 									<v-icon :icon="mdiLockOutline" :size="14" aria-hidden="true" />
 									{{ $t("room-list.password-protected") }}
 								</span>
+								<span
+									v-if="room.isPlaying"
+									class="room-playing"
+									data-cy="room-playing-badge"
+								>
+									<v-icon
+										:icon="mdiPlayCircleOutline"
+										:size="14"
+										aria-hidden="true"
+									/>
+									{{ $t("room-list.playing") }}
+								</span>
 								<span class="room-viewers" data-cy="room-viewers">
 									<v-icon
 										:icon="mdiAccountMultiple"
@@ -420,6 +432,13 @@ async function createRoom() {
 	align-items: center;
 	gap: 0.25rem;
 	color: var(--signal);
+	white-space: nowrap;
+}
+.room-playing {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	color: var(--success);
 	white-space: nowrap;
 }
 .room-viewers {

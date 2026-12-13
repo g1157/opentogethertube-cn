@@ -121,4 +121,9 @@ export interface RoomListItem {
 	users: number;
 	/** Whether visitors must enter a room password; never carries the hash itself. */
 	hasPassword?: boolean;
+	/**
+	 * Whether the room is playing right now. Only a loaded room can answer this; saved rooms that
+	 * are not loaded omit it, and readers must treat a missing value as "not playing".
+	 */
+	isPlaying?: boolean;
 }

@@ -918,5 +918,30 @@ describe("Room API", () => {
 					?.hasPassword,
 			).toBe(false);
 		});
+
+		it("reports whether a loaded room is playing", async () => {
+			const room = (await roommanager.getRoom("testpassword")).unwrap();
+			room.visibility = Visibility.Public;
+
+			room.isPlaying = true;
+			const playing = await request(app)
+				.get("/api/room/list")
+				.auth(token, { type: "bearer" })
+				.expect(200);
+			expect(
+				playing.body.find((entry: { name: string }) => entry.name === "testpassword")
+					?.isPlaying,
+			).toBe(true);
+
+			room.isPlaying = false;
+			const paused = await request(app)
+				.get("/api/room/list")
+				.auth(token, { type: "bearer" })
+				.expect(200);
+			expect(
+				paused.body.find((entry: { name: string }) => entry.name === "testpassword")
+					?.isPlaying,
+			).toBe(false);
+		});
 	});
 });

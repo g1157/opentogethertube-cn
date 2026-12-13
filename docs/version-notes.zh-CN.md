@@ -1,5 +1,22 @@
 # 版本记录（简体中文分支）
 
+-   **v1.5.3**：审计修复、仓库卫生与发布工具（无数据库迁移）。
+    -   **安全修复**：`server/balancer.ts` 抽出 `toGossipRoom()`，让 `loaded` 广播与周期性 gossip 共用同一套脱敏规则；
+        此前只有 gossip 做了 `hasPassword` 遮蔽，`loaded` 路径会把密码房的签名直链发给 balancer（已补回归测试）。
+    -   **启动健壮性**：`initExtractor()` 的适配器初始化改为 `Promise.allSettled` + 每适配器 15 秒超时，
+        单个第三方适配器抛错或网络挂起不再让整站无法启动（已补回归测试）。
+    -   **日志与错误处理**：`serializeUser` 只记录用户 id（此前整对象含邮箱与密码哈希写进 silly 日志）；
+        客户端 `onSync` 的异常不再变成 unhandled rejection。
+    -   **体验**：`/api/room/list` 新增 `isPlaying`（仅已加载房间提供），房间列表卡片显示「正在播放」。
+    -   **CI**：新增 `audit` job，`yarn npm audit --all --severity high` 成为门禁，防止高危/严重告警回流。
+    -   **仓库卫生**：`deploy/collector.Dockerfile`、`deploy/balancer.Dockerfile` 基础镜像从已 EOL 的
+        `buster`/`bullseye` 升到 `bookworm`；`docker/docker-compose.yml` 的口令改为
+        `${POSTGRES_PASSWORD:-opentogethertube}` 并明确标注为本地开发用（同时移除废弃的 `version:` 字段、`redis` 固定 `7-alpine`）。
+    -   **本地测试修复**：`client/vite.config.js` 的 test 配置把 `vuetify/styles` 直接解析到设置文件，绕开
+        `vite-plugin-vuetify` 的虚拟模块（部分 Windows 环境下 Vitest 会以
+        `/@id/virtual:plugin-vuetify:styles/...` 重新请求并加载失败），本地 124 个客户端测试文件恢复全绿。
+    -   **发布工具与文档**：新增 `deploy/relay-image.sh`（GHCR 拉不动时的镜像中转发布）与 `deploy/gatus/`
+        监控模板（域名解析 / 应用直连 / 公网入口 / 备用节点四条探针），用法见 `DEPLOYMENT.md`。
 -   **v1.5.2**：全工作区依赖大版本升级（消除全部 High/Critical 已知安全漏洞）、框架现代化、前端按需分块与文档同步（无数据库迁移）。
     -   **安全与核心运行时依赖升级（`yarn npm audit --all --severity high` 清零）**：
         -   移除含 6 个 High 级漏洞的废弃 `toml@3.0.0`，替换为现代标准解析器 `smol-toml@^1.9.1`（`server/ott-config.ts`、

@@ -224,6 +224,7 @@ export default {
 		viewers: "{count} in room",
 		"permanent-room": "Permanent room",
 		"password-protected": "Password required",
+		playing: "Playing",
 		enter: "Enter room",
 		"no-rooms": "No rooms right now...",
 		create: "@:nav.create.title",

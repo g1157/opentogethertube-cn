@@ -220,6 +220,7 @@ export default {
 		viewers: "{count} 人在线",
 		"permanent-room": "永久房间",
 		"password-protected": "需要密码",
+		playing: "正在播放",
 		enter: "进入房间",
 		"no-rooms": "暂时没有房间…",
 		create: "@:nav.create.title",
