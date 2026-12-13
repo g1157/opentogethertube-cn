@@ -288,7 +288,6 @@
 							:slider-position="sliderPosition"
 							:true-position="truePosition"
 							:controls-visible="controlsVisible"
-							:key="currentSource?.id"
 							:mode="controlsMode"
 							@show-shortcuts="shortcutHelp = true"
 							@show-stats="openStats"

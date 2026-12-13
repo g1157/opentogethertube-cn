@@ -162,7 +162,9 @@ $media-control-background: var(--v-theme-media-control-background, (0, 0, 0));
 .video-controls {
 	position: relative;
 	min-height: media-controls.$video-controls-height;
-	transition: all 0.2s;
+	transition:
+		opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+		visibility 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 	z-index: 100;
 	padding: 12px;
 	width: 100%;
@@ -178,14 +180,18 @@ $media-control-background: var(--v-theme-media-control-background, (0, 0, 0));
 
 		background: linear-gradient(
 			to top,
-			rgba($media-control-background, 0.65),
+			rgba($media-control-background, 0.72),
 			rgba($media-control-background, 0)
 		);
-		transition: all 0.2s;
+		transition:
+			opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+			visibility 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 
 		&.hide {
 			opacity: 0;
-			transition: all 0.5s;
+			transition:
+				opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+				visibility 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 			bottom: 0;
 		}
 	}
@@ -196,7 +202,9 @@ $media-control-background: var(--v-theme-media-control-background, (0, 0, 0));
 
 		&.hide {
 			opacity: 0;
-			transition: all 0.5s;
+			transition:
+				opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+				visibility 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 		}
 	}
 

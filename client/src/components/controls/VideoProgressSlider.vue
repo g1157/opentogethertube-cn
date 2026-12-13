@@ -1,54 +1,96 @@
 <template>
-	<!-- The slider's own arrow-key handling is off and the room's shortcuts take over:
-	     focusing the bar (which a click or drag does) used to hand the arrows to 0.1s
-	     micro-steps that the sync dead band discarded, so the bar appeared not to move.
-	     The data-player-shortcuts marker keeps it out of the shortcuts' focus guard. -->
-	<vue-slider
-		id="videoSlider"
-		ref="slider"
-		:interval="0.1"
-		:lazy="true"
-		:model-value="hasSource ? currentPosition : 0"
-		:max="sliderMax"
-		:tooltip-formatter="sliderTooltipFormatter"
-		:disabled="sliderDisabled"
-		:clickable="!sliderDisabled"
-		:process="getSliderProcesses"
-		@change="sliderChange"
-		:drag-on-click="!sliderDisabled"
-		tooltip="none"
-		:duration="0"
-		:use-keyboard="false"
-		data-player-shortcuts="on"
-	/>
+	<!-- Self-contained pointer-events scrubber replacing vue-slider-component:
+	     zero per-tick DOM rebinding, cached track geometry via ResizeObserver, GPU scaleX
+	     progress fills, and viewport-clamped relative seek preview tooltip. -->
 	<div
-		id="seek-preview"
-		:class="{ hide: !seekPreviewVisible }"
-		:style="{
-			left: seekPreviewX + 'px',
-			top: seekPreviewY + 'px',
+		id="videoSlider"
+		ref="trackEl"
+		class="player-scrubber"
+		:class="{
+			'is-disabled': sliderDisabled,
+			'is-hovered': isHovered,
+			'is-dragging': isDragging,
 		}"
+		role="slider"
+		tabindex="0"
+		:aria-label="t('player.progress')"
+		:aria-valuemin="0"
+		:aria-valuemax="sliderMax"
+		:aria-valuenow="displayPosition"
+		:aria-valuetext="secondsToTimestamp(displayPosition)"
+		:aria-disabled="sliderDisabled ? 'true' : 'false'"
+		data-player-shortcuts="on"
+		@pointerenter="onPointerEnter"
+		@pointermove="onPointerMove"
+		@pointerleave="onPointerLeave"
+		@pointerdown="onPointerDown"
+		@pointerup="onPointerUp"
+		@pointercancel="onPointerCancel"
 	>
-		<span>{{ seekPreviewTimestamp }}</span>
+		<div class="scrubber-rail">
+			<div
+				v-for="(span, idx) in bufferSegments"
+				:key="`buf-${idx}`"
+				class="scrubber-segment scrubber-buffer"
+				:style="{ left: `${span.start}%`, width: `${span.width}%` }"
+			/>
+			<div
+				v-if="hoverPercent !== null && !sliderDisabled"
+				class="scrubber-fill scrubber-hover"
+				:style="{ transform: `scaleX(${hoverPercent})` }"
+			/>
+			<div
+				class="scrubber-fill scrubber-played"
+				:style="{ transform: `scaleX(${playedFraction})` }"
+			/>
+			<div
+				v-for="(seg, idx) in sponsorSegments"
+				:key="`sb-${idx}`"
+				class="scrubber-segment scrubber-sponsor"
+				:style="{
+					left: `${seg.start}%`,
+					width: `${seg.width}%`,
+					backgroundColor: seg.color,
+				}"
+			/>
+		</div>
+		<div
+			v-if="!sliderDisabled"
+			class="scrubber-thumb"
+			:style="{ left: `${playedFraction * 100}%` }"
+		/>
+		<div
+			id="seek-preview"
+			ref="previewEl"
+			class="seek-preview"
+			:class="{ hide: !seekPreviewVisible }"
+			:style="{ left: `${seekPreviewLeftPx}px` }"
+		>
+			<span>{{ seekPreviewTimestamp }}</span>
+		</div>
 	</div>
 </template>
 
 <script lang="ts" setup>
-import { ref, type Ref, onMounted, onUpdated, computed, inject } from "vue";
-import VueSlider from "vue-slider-component";
+import { ref, computed, inject, onMounted, onBeforeUnmount } from "vue";
+import { useI18n } from "vue-i18n";
 import { useStore } from "@/store";
 import { secondsToTimestamp } from "@/util/timestamp";
 import { resolveVideoLength } from "@/util/video-length";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 import { PlayerActionsKey } from "@/util/player-actions";
-import { useI18n } from "vue-i18n";
-import "vue-slider-component/theme/default.css";
-import "./slider-tweaks.scss";
 import { useGrants } from "../composables/grants";
-import { useSliderHandleAttrs } from "./slider-a11y";
 
-withDefaults(
+const SPONSOR_SEGMENT_COLORS: Record<string, string> = {
+	sponsor: "#00d400",
+	selfpromo: "#ffff00",
+	interaction: "#cc00ff",
+	intro: "#00ffff",
+	outro: "#0202ed",
+};
+
+const props = withDefaults(
 	defineProps<{
 		currentPosition?: number;
 	}>(),
@@ -61,44 +103,28 @@ const store = useStore();
 const roomapi = useRoomApi(useConnection());
 const granted = useGrants();
 const actions = inject(PlayerActionsKey, undefined);
-
-/**
- * vue-slider renders its own `role="slider"` handle and forwards no label to it, so a
- * screen reader announces an unnamed slider. The shared helper sets the name when the
- * handle exists and on a language switch — not on every progress tick, which used to
- * query the DOM four times a second while a room played.
- */
-const slider = ref<{ $el?: HTMLElement } | null>(null);
 const { t } = useI18n();
 
-useSliderHandleAttrs(slider, () => ({ "aria-label": t("player.progress") }));
+const trackEl = ref<HTMLElement | null>(null);
+const previewEl = ref<HTMLElement | null>(null);
 
 const hasSource = computed(() => Boolean(store.state.room.currentSource?.id));
 
-/** The length the slider runs on: the server's value, or the locally measured duration when
- * the source's metadata probe failed (see resolveVideoLength). */
 const effectiveLength = computed(() =>
 	resolveVideoLength(store.state.room.currentSource?.length, store.state.playerDuration),
 );
 
-/**
- * vue-slider-component requires (props.max - props.min) to be divisible by props.interval.
- * Some videos have an irregular length (e.g. 100.117), which will break the slider unless rounded (e.g. after rounding, 100.1).
- * This function rounds the video length to 1 decimal place.
- * The video length is then used by the slider to define the maximum value (props.max).
- */
 const normalisedVideoLength = computed((): number => {
 	if (effectiveLength.value !== null) {
 		return Math.round(effectiveLength.value * 10) / 10;
-	} else {
-		return 0;
 	}
+	return 0;
 });
 
-/** vue-slider-component divides by (max - min) on pointer events; keep max > 0 even when empty. */
 const sliderMax = computed(() =>
 	normalisedVideoLength.value > 0 ? normalisedVideoLength.value : 1,
 );
+
 const sliderDisabled = computed(
 	() =>
 		!hasSource.value ||
@@ -107,159 +133,357 @@ const sliderDisabled = computed(
 		!granted("playback.seek"),
 );
 
-const sliderTooltipFormatter = ref(secondsToTimestamp);
+const isHovered = ref(false);
+const isDragging = ref(false);
+const dragPosition = ref<number | null>(null);
+const hoverPercent = ref<number | null>(null);
+const seekPreviewLeftPx = ref(0);
 
-function sliderChange(value: number) {
-	if (sliderDisabled.value) {
+// Cached track geometry refreshed on pointerenter & ResizeObserver — zero reflows during pointermove.
+let cachedRect: { left: number; width: number } | null = null;
+let cachedPreviewHalfWidth = 28;
+let activePointerId: number | null = null;
+let resizeObserver: ResizeObserver | null = null;
+
+function refreshRect() {
+	const el = trackEl.value;
+	if (!el) {
+		cachedRect = null;
 		return;
 	}
-	if (actions) {
-		actions.seek(value);
-	} else {
-		roomapi.seek(value);
+	const rect = el.getBoundingClientRect();
+	if (rect.width > 0) {
+		cachedRect = { left: rect.left, width: rect.width };
+	}
+	const pillWidth = previewEl.value?.offsetWidth ?? 0;
+	if (pillWidth > 0) {
+		cachedPreviewHalfWidth = pillWidth / 2;
 	}
 }
 
-/**
- * Computes the `process` property of the playback position slider.
- * Used to show colored intervals in the slider.
- * Intervals will be layared in the order of they are listed. The last interval will appear on the top.
- * Values are from 0 to 100, regardless of min and max values of the slider.
- */
-function getSliderProcesses(dotsPos: number[]) {
-	if (!hasSource.value || effectiveLength.value === null || normalisedVideoLength.value <= 0) {
-		return [];
-	}
-	const processes: [number, number, { backgroundColor: string }][] = [];
-
-	const bufferedColor = "rgba(var(--v-theme-primary), 60%)";
-	// show buffered spans
-	const bufferSpans = store.state.playerBufferSpans;
-	const length = effectiveLength.value;
-	if (bufferSpans && length !== null) {
-		for (let i = 0; i < bufferSpans.length; i++) {
-			const start = (bufferSpans.start(i) / length) * 100;
-			const end = (bufferSpans.end(i) / length) * 100;
-			processes.push([start, end, { backgroundColor: bufferedColor }]);
-		}
-	} else if (store.state.playerBufferPercent) {
-		processes.push([
-			0,
-			store.state.playerBufferPercent * 100,
-			{ backgroundColor: bufferedColor },
-		]);
-	}
-
-	// show seek preview, if present
-	processes.push([
-		0,
-		(seekPreviewPercent.value ?? 0) * 100,
-		{ backgroundColor: "rgba(var(--v-theme-secondary), 70%)" },
-	]);
-
-	// show video progress
-	processes.push([0, dotsPos[0], { backgroundColor: "rgb(var(--v-theme-primary))" }]);
-
-	// show sponsorblock segments
-	const colorMap = new Map([
-		["sponsor", "#00d400"],
-		["selfpromo", "#ffff00"],
-		["interaction", "#cc00ff"],
-		["intro", "#00ffff"],
-		["outro", "#0202ed"],
-	]);
-	if (store.state.room.videoSegments) {
-		for (const segment of store.state.room.videoSegments) {
-			const start = (segment.startTime / segment.videoDuration) * 100;
-			const end = (segment.endTime / segment.videoDuration) * 100;
-			processes.push([
-				start,
-				end,
-				{ backgroundColor: colorMap.get(segment.category) ?? "#ff0000" },
-			]);
-		}
-	}
-
-	return processes;
+function clamp01(v: number): number {
+	return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-// computed as a percentage of the slider width
-const seekPreviewPercent: Ref<number | null> = ref(null);
-const seekPreviewTimestamp = ref("");
-const seekPreviewX = ref(0); // x position of the timestamp
-const seekPreviewY = ref(0); // y position of the timestamp
-const railHovered = ref(false);
-const seekPreviewVisible = computed(() => {
-	return railHovered.value;
+function fractionFromClientX(clientX: number): number | null {
+	if (!cachedRect || cachedRect.width <= 0) {
+		refreshRect();
+	}
+	if (!cachedRect || cachedRect.width <= 0) {
+		return null;
+	}
+	return clamp01((clientX - cachedRect.left) / cachedRect.width);
+}
+
+function positionFromFraction(fraction: number): number {
+	const raw = fraction * sliderMax.value;
+	return Math.round(raw * 10) / 10;
+}
+
+const displayPosition = computed(() => {
+	if (!hasSource.value || effectiveLength.value === null || sliderMax.value <= 0) {
+		return 0;
+	}
+	const raw =
+		isDragging.value && dragPosition.value !== null
+			? dragPosition.value
+			: props.currentPosition;
+	return Math.min(Math.max(raw, 0), sliderMax.value);
 });
 
-function updateSeekPreview(e) {
-	if (sliderDisabled.value) {
-		resetSeekPreview();
+const playedFraction = computed(() => {
+	if (!hasSource.value || effectiveLength.value === null || normalisedVideoLength.value <= 0) {
+		return 0;
+	}
+	return clamp01(displayPosition.value / sliderMax.value);
+});
+
+const bufferSegments = computed(() => {
+	if (!hasSource.value || effectiveLength.value === null || normalisedVideoLength.value <= 0) {
+		return [] as Array<{ start: number; width: number }>;
+	}
+	const length = effectiveLength.value;
+	const spans = store.state.playerBufferSpans;
+	const out: Array<{ start: number; width: number }> = [];
+	if (spans) {
+		for (let i = 0; i < spans.length; i++) {
+			const start = clamp01(spans.start(i) / length) * 100;
+			const end = clamp01(spans.end(i) / length) * 100;
+			if (end > start) {
+				out.push({ start, width: end - start });
+			}
+		}
+	} else if (store.state.playerBufferPercent) {
+		const width = clamp01(store.state.playerBufferPercent) * 100;
+		if (width > 0) {
+			out.push({ start: 0, width });
+		}
+	}
+	return out;
+});
+
+const sponsorSegments = computed(() => {
+	const segments = store.state.room.videoSegments;
+	if (!hasSource.value || !segments?.length) {
+		return [] as Array<{ start: number; width: number; color: string }>;
+	}
+	const out: Array<{ start: number; width: number; color: string }> = [];
+	for (const segment of segments) {
+		if (!segment.videoDuration || segment.videoDuration <= 0) {
+			continue;
+		}
+		const start = clamp01(segment.startTime / segment.videoDuration) * 100;
+		const end = clamp01(segment.endTime / segment.videoDuration) * 100;
+		if (end > start) {
+			out.push({
+				start,
+				width: end - start,
+				color: SPONSOR_SEGMENT_COLORS[segment.category] ?? "#ff0000",
+			});
+		}
+	}
+	return out;
+});
+
+const seekPreviewVisible = computed(
+	() =>
+		!sliderDisabled.value &&
+		(isHovered.value || isDragging.value) &&
+		hoverPercent.value !== null,
+);
+
+const seekPreviewTimestamp = computed(() => {
+	if (hoverPercent.value === null || effectiveLength.value === null) {
+		return "";
+	}
+	return secondsToTimestamp(hoverPercent.value * effectiveLength.value);
+});
+
+function updatePreviewFromEvent(e: PointerEvent) {
+	const fraction = fractionFromClientX(e.clientX);
+	if (fraction === null || !cachedRect) {
 		return;
 	}
-	const slider = document.getElementById("videoSlider");
-	if (!slider) {
-		return;
+	hoverPercent.value = fraction;
+	const rawX = fraction * cachedRect.width;
+	const pad = Math.min(cachedPreviewHalfWidth + 4, cachedRect.width / 2);
+	seekPreviewLeftPx.value = Math.min(Math.max(rawX, pad), Math.max(pad, cachedRect.width - pad));
+	if (isDragging.value) {
+		dragPosition.value = positionFromFraction(fraction);
 	}
-	railHovered.value = true;
-	const sliderRect = slider.getBoundingClientRect();
-	const sliderPos = e.clientX - sliderRect.left;
-	const sliderY = sliderRect.top;
-	seekPreviewPercent.value = sliderPos / sliderRect.width;
-	seekPreviewTimestamp.value = secondsToTimestamp(
-		seekPreviewPercent.value * (effectiveLength.value ?? 0),
-	);
-	const seekPreview = document.getElementById("seek-preview");
-	if (!seekPreview) {
-		return;
-	}
-	const baseX = sliderPos;
-	const seekPreviewRect = seekPreview.getBoundingClientRect();
-	seekPreviewX.value = sliderRect.left + baseX - seekPreviewRect.width / 2;
-	seekPreviewY.value = sliderY - 14 - seekPreviewRect.height / 2;
 }
 
-function resetSeekPreview() {
-	seekPreviewPercent.value = null;
-	railHovered.value = false;
+function commitSeek(value: number) {
+	if (sliderDisabled.value) {
+		return;
+	}
+	const clamped = Math.min(Math.max(value, 0), sliderMax.value);
+	if (actions) {
+		actions.seek(clamped);
+	} else {
+		roomapi.seek(clamped);
+	}
+}
+
+function onPointerEnter(e: PointerEvent) {
+	if (sliderDisabled.value) {
+		return;
+	}
+	refreshRect();
+	isHovered.value = true;
+	updatePreviewFromEvent(e);
+}
+
+function onPointerMove(e: PointerEvent) {
+	if (sliderDisabled.value) {
+		isHovered.value = false;
+		hoverPercent.value = null;
+		return;
+	}
+	if (!isHovered.value && !isDragging.value) {
+		refreshRect();
+		isHovered.value = true;
+	}
+	updatePreviewFromEvent(e);
+}
+
+function onPointerLeave() {
+	isHovered.value = false;
+	if (!isDragging.value) {
+		hoverPercent.value = null;
+	}
+}
+
+function onPointerDown(e: PointerEvent) {
+	if (sliderDisabled.value || e.button !== 0) {
+		return;
+	}
+	refreshRect();
+	isDragging.value = true;
+	activePointerId = e.pointerId;
+	trackEl.value?.setPointerCapture?.(e.pointerId);
+	updatePreviewFromEvent(e);
+}
+
+function onPointerUp(e: PointerEvent) {
+	if (!isDragging.value || (activePointerId !== null && e.pointerId !== activePointerId)) {
+		return;
+	}
+	updatePreviewFromEvent(e);
+	const target = dragPosition.value;
+	isDragging.value = false;
+	dragPosition.value = null;
+	activePointerId = null;
+	trackEl.value?.releasePointerCapture?.(e.pointerId);
+	if (!isHovered.value) {
+		hoverPercent.value = null;
+	}
+	if (target !== null) {
+		commitSeek(target);
+	}
+}
+
+function onPointerCancel(e: PointerEvent) {
+	if (!isDragging.value) {
+		return;
+	}
+	isDragging.value = false;
+	dragPosition.value = null;
+	activePointerId = null;
+	trackEl.value?.releasePointerCapture?.(e.pointerId);
+	if (!isHovered.value) {
+		hoverPercent.value = null;
+	}
 }
 
 onMounted(() => {
-	const slider = document.getElementById("videoSlider");
-	if (!slider) {
-		return;
+	refreshRect();
+	if (typeof ResizeObserver === "function" && trackEl.value) {
+		resizeObserver = new ResizeObserver(() => {
+			cachedRect = null;
+		});
+		resizeObserver.observe(trackEl.value);
 	}
-	slider.addEventListener("mousemove", updateSeekPreview);
-	slider.addEventListener("mouseleave", resetSeekPreview);
 });
 
-onUpdated(() => {
-	const slider = document.getElementById("videoSlider");
-	if (!slider) {
-		return;
-	}
-	slider.removeEventListener("mousemove", updateSeekPreview);
-	slider.removeEventListener("mouseleave", resetSeekPreview);
-	slider.addEventListener("mousemove", updateSeekPreview);
-	slider.addEventListener("mouseleave", resetSeekPreview);
+onBeforeUnmount(() => {
+	resizeObserver?.disconnect();
+	resizeObserver = null;
+});
+
+defineExpose({
+	commitSeek,
+	sliderDisabled,
+	sliderMax,
 });
 </script>
 
 <style lang="scss" scoped>
-#seek-preview {
-	position: fixed;
-	background-color: rgba(0, 0, 0, 0.6);
-	color: white;
+.player-scrubber {
+	position: relative;
 	display: flex;
 	align-items: center;
-	justify-content: center;
-	padding: 2px 6px;
-	text-align: center;
+	width: 100%;
+	height: 20px;
+	cursor: pointer;
+	user-select: none;
+	touch-action: none;
+	outline: none;
+
+	&.is-disabled {
+		cursor: default;
+		opacity: 0.5;
+	}
+
+	&:focus-visible .scrubber-rail {
+		box-shadow: 0 0 0 2px rgb(var(--v-theme-primary) / 0.55);
+	}
+}
+
+.scrubber-rail {
+	position: relative;
+	width: 100%;
+	height: 4px;
+	border-radius: 999px;
+	background: rgb(255 255 255 / 0.22);
+	overflow: hidden;
+	transition: height 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+
+	.player-scrubber.is-hovered:not(.is-disabled) &,
+	.player-scrubber.is-dragging:not(.is-disabled) & {
+		height: 6px;
+	}
+}
+
+.scrubber-segment,
+.scrubber-fill {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
 	pointer-events: none;
 }
 
-.hide {
-	opacity: 0;
+.scrubber-fill {
+	width: 100%;
+	transform-origin: left center;
+	will-change: transform;
+}
+
+.scrubber-buffer {
+	background: rgb(255 255 255 / 0.36);
+}
+
+.scrubber-hover {
+	background: rgb(var(--v-theme-primary) / 0.34);
+}
+
+.scrubber-played {
+	background: rgb(var(--v-theme-primary));
+}
+
+.scrubber-sponsor {
+	opacity: 0.9;
+}
+
+.scrubber-thumb {
+	position: absolute;
+	top: 50%;
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	background: rgb(var(--v-theme-primary));
+	box-shadow: 0 0 0 3px rgb(var(--v-theme-primary) / 0.25);
+	transform: translate(-50%, -50%) scale(0);
+	pointer-events: none;
+	transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+
+	.player-scrubber.is-hovered &,
+	.player-scrubber.is-dragging & {
+		transform: translate(-50%, -50%) scale(1);
+	}
+}
+
+.seek-preview {
+	position: absolute;
+	bottom: calc(100% + 8px);
+	transform: translateX(-50%);
+	padding: 4px 9px;
+	border: 1px solid rgb(255 255 255 / 0.14);
+	border-radius: 6px;
+	background: rgb(12 14 18 / 0.88);
+	backdrop-filter: blur(8px);
+	color: #f2f4f8;
+	font-size: 0.78rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.2;
+	white-space: nowrap;
+	pointer-events: none;
+	transition: opacity 0.12s ease;
+
+	&.hide {
+		opacity: 0;
+	}
 }
 </style>

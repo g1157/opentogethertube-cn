@@ -1,8 +1,9 @@
 import { onMounted, onUnmounted, ref } from "vue";
 import clamp from "lodash/clamp";
 
-/** The room clock ticks at 4 Hz, the rate the progress bar and drift correction follow. */
+/** The room clock ticks at 4 Hz while active, slowing to 1 Hz when the tab is hidden. */
 export const ROOM_CLOCK_INTERVAL_MS = 250;
+const HIDDEN_CLOCK_INTERVAL_MS = 1000;
 
 export interface RoomClockOptions {
 	/**
@@ -33,6 +34,7 @@ export function useRoomClock(options: RoomClockOptions) {
 	const truePosition = ref(0);
 	const sliderPosition = ref(0);
 	let interval: ReturnType<typeof setInterval> | null = null;
+	let currentIntervalMs = ROOM_CLOCK_INTERVAL_MS;
 
 	function tick(): boolean {
 		options.beforeTick?.();
@@ -45,10 +47,22 @@ export function useRoomClock(options: RoomClockOptions) {
 		return options.onTick();
 	}
 
+	function desiredIntervalMs(): number {
+		return typeof document !== "undefined" && document.hidden
+			? HIDDEN_CLOCK_INTERVAL_MS
+			: ROOM_CLOCK_INTERVAL_MS;
+	}
+
 	function start() {
-		if (interval === null) {
-			interval = setInterval(tick, ROOM_CLOCK_INTERVAL_MS);
+		const nextMs = desiredIntervalMs();
+		if (interval !== null && currentIntervalMs === nextMs) {
+			return;
 		}
+		if (interval !== null) {
+			clearInterval(interval);
+		}
+		currentIntervalMs = nextMs;
+		interval = setInterval(tick, currentIntervalMs);
 	}
 
 	function stop() {
@@ -58,8 +72,28 @@ export function useRoomClock(options: RoomClockOptions) {
 		}
 	}
 
-	onMounted(start);
-	onUnmounted(stop);
+	function onVisibilityChange() {
+		if (interval === null) {
+			return;
+		}
+		start();
+		if (typeof document !== "undefined" && !document.hidden) {
+			tick();
+		}
+	}
+
+	onMounted(() => {
+		start();
+		if (typeof document !== "undefined") {
+			document.addEventListener("visibilitychange", onVisibilityChange);
+		}
+	});
+	onUnmounted(() => {
+		if (typeof document !== "undefined") {
+			document.removeEventListener("visibilitychange", onVisibilityChange);
+		}
+		stop();
+	});
 
 	return { truePosition, sliderPosition, tick, start, stop };
 }

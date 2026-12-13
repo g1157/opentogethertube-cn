@@ -148,12 +148,10 @@ $toast-content-padding: 14px 16px;
 
 @keyframes toast_timer {
 	0% {
-		// transform: scaleX(1);
-		width: 100%;
+		transform: scaleX(1);
 	}
 	100% {
-		// transform: scaleX(0);
-		width: 0;
+		transform: scaleX(0);
 	}
 }
 
@@ -190,6 +188,8 @@ $toast-content-padding: 14px 16px;
 		height: 4px;
 		right: 0;
 		bottom: 0;
+		transform-origin: right center;
+		will-change: transform;
 
 		animation-name: toast_timer;
 		animation-timing-function: linear;

@@ -26,8 +26,7 @@ const emit = defineEmits<{
 }>();
 </script>
 
-<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
-<style lang="scss">
+<style lang="scss" scoped>
 @use "../variables.scss";
 
 .message {
@@ -35,7 +34,9 @@ const emit = defineEmits<{
 	padding: 2px 4px;
 	line-height: 1.3;
 	opacity: 0;
-	transition: all 1s ease;
+	transition:
+		opacity 0.6s ease,
+		background-color 0.6s ease;
 
 	&:first-child {
 		margin-top: auto;

@@ -289,7 +289,7 @@ import {
 	mdiPencil,
 	mdiMagnify,
 } from "@mdi/js";
-import { ref, toRefs, computed, watch, watchEffect, onMounted, onBeforeUnmount } from "vue";
+import { ref, toRefs, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { API } from "@/common-http";
 import { secondsToTimestamp } from "@/util/timestamp";
 import { ToastStyle } from "@/models/toast";
@@ -343,7 +343,13 @@ watch([() => store.state.fullscreen, () => item.value.service, () => item.value.
 const isLoadingAdd = ref(false);
 const isLoadingVote = ref(false);
 const isLoadingEdit = ref(false);
-const hasBeenAdded = ref(false);
+const hasBeenAdded = computed(() => {
+	if (!props.isPreview) {
+		return false;
+	}
+	const keys = store.getters["room/queuedKeySet"] as Set<string> | undefined;
+	return keys ? keys.has(`${item.value.service}:${item.value.id}`) : false;
+});
 const thumbnailHasError = ref(false);
 const hasError = ref(false);
 const voted = ref(false);
@@ -420,24 +426,6 @@ const thumbnailSource = computed(() => {
 const votes = computed(() => {
 	return store.state.room.voteCounts?.get(item.value.service + item.value.id) ?? 0;
 });
-
-function updateHasBeenAdded() {
-	if (
-		store.state.room.currentSource &&
-		item.value.id === store.state.room.currentSource.id &&
-		item.value.service === store.state.room.currentSource.service
-	) {
-		hasBeenAdded.value = true;
-		return;
-	}
-	for (const video of store.state.room.queue) {
-		if (item.value.id === video.id && item.value.service === video.service) {
-			hasBeenAdded.value = true;
-			return;
-		}
-	}
-	hasBeenAdded.value = false;
-}
 
 function getPostData(emptySubtitle: "omit" | "clear" = "omit") {
 	const edited = (props.isPreview ? item.value.subtitleUrl : editedSubtitleUrl.value) ?? "";
@@ -636,10 +624,6 @@ function moveToBottom() {
 function onThumbnailError() {
 	thumbnailHasError.value = true;
 }
-
-watchEffect(() => {
-	updateHasBeenAdded();
-});
 </script>
 
 <style lang="scss" scoped>

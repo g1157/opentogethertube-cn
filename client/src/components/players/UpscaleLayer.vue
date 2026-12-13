@@ -72,7 +72,8 @@ let canvas: HTMLCanvasElement | null = null;
 let capturedTarget = false;
 let generation = 0;
 let startAbort: AbortController | undefined;
-let captionTimer: ReturnType<typeof setInterval> | undefined;
+let attachedTextTrackList: TextTrackList | null = null;
+const attachedTextTracks = new Set<TextTrack>();
 let monitorFrame = 0;
 /** The element the pending monitor callback was registered on; props.video may be newer. */
 let monitorElement: HTMLVideoElement | null = null;
@@ -202,6 +203,62 @@ function sizeCanvas(video: HTMLVideoElement, target: HTMLCanvasElement, cnnUpsca
 	if (target.height !== size.height) {
 		target.height = size.height;
 	}
+}
+
+function detachCaptionListeners() {
+	if (attachedTextTrackList) {
+		if (typeof attachedTextTrackList.removeEventListener === "function") {
+			attachedTextTrackList.removeEventListener("addtrack", syncCaptionTrackListeners);
+			attachedTextTrackList.removeEventListener("removetrack", syncCaptionTrackListeners);
+			attachedTextTrackList.removeEventListener("change", updateCaptions);
+		}
+		attachedTextTrackList = null;
+	}
+	for (const track of attachedTextTracks) {
+		if (typeof track.removeEventListener === "function") {
+			track.removeEventListener("cuechange", updateCaptions);
+		}
+	}
+	attachedTextTracks.clear();
+}
+
+function syncCaptionTrackListeners() {
+	const list = attachedTextTrackList;
+	if (!list) {
+		return;
+	}
+	const current = new Set<TextTrack>(Array.from(list));
+	for (const track of attachedTextTracks) {
+		if (!current.has(track)) {
+			if (typeof track.removeEventListener === "function") {
+				track.removeEventListener("cuechange", updateCaptions);
+			}
+			attachedTextTracks.delete(track);
+		}
+	}
+	for (const track of current) {
+		if (!attachedTextTracks.has(track)) {
+			if (typeof track.addEventListener === "function") {
+				track.addEventListener("cuechange", updateCaptions);
+			}
+			attachedTextTracks.add(track);
+		}
+	}
+	updateCaptions();
+}
+
+function attachCaptionListeners(video: HTMLVideoElement | undefined) {
+	detachCaptionListeners();
+	if (!video?.textTracks) {
+		return;
+	}
+	attachedTextTrackList = video.textTracks;
+	if (typeof attachedTextTrackList.addEventListener === "function") {
+		attachedTextTrackList.addEventListener("addtrack", syncCaptionTrackListeners);
+		attachedTextTrackList.addEventListener("removetrack", syncCaptionTrackListeners);
+		attachedTextTrackList.addEventListener("change", updateCaptions);
+	}
+	syncCaptionTrackListeners();
 }
 
 function updateCaptions() {
@@ -523,10 +580,7 @@ function stopRenderers() {
 	canvas = null;
 	capturedTarget = false;
 	reportEnhancementBackend(null);
-	if (captionTimer !== undefined) {
-		clearInterval(captionTimer);
-		captionTimer = undefined;
-	}
+	detachCaptionListeners();
 	if (monitorElement && monitorFrame) {
 		monitorElement.cancelVideoFrameCallback(monitorFrame);
 		monitorFrame = 0;
@@ -756,8 +810,7 @@ async function start() {
 	// cause is still current. The target label is not cleared here: the renderers report it
 	// on their first drawn frame, and start() has already drawn that frame by now.
 	reportEnhancementError(null);
-	updateCaptions();
-	captionTimer = setInterval(updateCaptions, 250);
+	attachCaptionListeners(video);
 	// The tier may have changed, so any evidence gathered before this point describes
 	// another pipeline.
 	monitorBadWindows = 0;

@@ -45,40 +45,34 @@ withDefaults(defineProps<{ active?: boolean; light?: boolean }>(), {
 .plasma-core {
 	background:
 		radial-gradient(
-			ellipse 30% 56% at 72% 32%,
-			color-mix(in srgb, var(--hero-core-a, var(--primary)) 55%, transparent),
-			transparent 72%
+			ellipse 34% 58% at 72% 32%,
+			color-mix(in srgb, var(--hero-core-a, var(--primary)) 46%, transparent) 0%,
+			color-mix(in srgb, var(--hero-core-a, var(--primary)) 18%, transparent) 44%,
+			transparent 76%
 		),
 		radial-gradient(
-			ellipse 54% 32% at 58% 78%,
-			color-mix(in srgb, var(--primary) 34%, transparent),
-			transparent 75%
-		),
-		conic-gradient(
-			from 145deg at 68% 48%,
-			transparent 0deg,
-			color-mix(in srgb, var(--primary) 25%, transparent) 60deg,
-			transparent 115deg,
-			color-mix(in srgb, var(--primary) 20%, transparent) 165deg,
-			transparent 245deg
+			ellipse 58% 36% at 58% 78%,
+			color-mix(in srgb, var(--primary) 28%, transparent) 0%,
+			color-mix(in srgb, var(--primary) 10%, transparent) 48%,
+			transparent 78%
 		);
-	filter: blur(22px);
 	opacity: 0.9;
 }
 
 .plasma-accent {
 	background:
 		radial-gradient(
-			ellipse 36% 12% at 68% 38%,
-			color-mix(in srgb, var(--signal) 28%, transparent),
-			transparent 75%
+			ellipse 40% 18% at 68% 38%,
+			color-mix(in srgb, var(--signal) 22%, transparent) 0%,
+			color-mix(in srgb, var(--signal) 8%, transparent) 45%,
+			transparent 78%
 		),
 		radial-gradient(
-			ellipse 16% 38% at 81% 62%,
-			color-mix(in srgb, var(--signal) 24%, transparent),
-			transparent 74%
+			ellipse 22% 42% at 81% 62%,
+			color-mix(in srgb, var(--signal) 20%, transparent) 0%,
+			color-mix(in srgb, var(--signal) 7%, transparent) 45%,
+			transparent 76%
 		);
-	filter: blur(15px);
 	mix-blend-mode: screen;
 	animation-name: accent-drift;
 	animation-duration: 38s;

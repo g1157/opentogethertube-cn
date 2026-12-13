@@ -91,6 +91,18 @@ function anchorFromServerTime(serverTime: number | null): Dayjs | null {
 
 export const roomModule: Module<RoomState, FullOTTStoreState> = {
 	namespaced: true,
+	getters: {
+		queuedKeySet(state): Set<string> {
+			const keys = new Set<string>();
+			if (state.currentSource?.id) {
+				keys.add(`${state.currentSource.service}:${state.currentSource.id}`);
+			}
+			for (const video of state.queue) {
+				keys.add(`${video.service}:${video.id}`);
+			}
+			return keys;
+		},
+	},
 	state: {
 		name: "",
 		title: "",

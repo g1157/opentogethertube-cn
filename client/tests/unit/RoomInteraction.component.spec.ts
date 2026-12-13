@@ -730,10 +730,11 @@ describe("room player interactions", () => {
 		await vi.advanceTimersByTimeAsync(0);
 		media.pause.mockClear();
 		media.play.mockClear();
-		page.wrapper
-			.findComponent(VideoProgressSlider)
-			.findComponent({ name: "VueSlider" })
-			.vm.$emit("change", 350);
+		(
+			page.wrapper.findComponent(VideoProgressSlider).vm as unknown as {
+				commitSeek: (value: number) => void;
+			}
+		).commitSeek(350);
 		expect(media.pause).toHaveBeenCalledOnce();
 		expect(page.connection.sent).toEqual([
 			{ action: "req", request: { type: RoomRequestType.SeekRequest, value: 350 } },

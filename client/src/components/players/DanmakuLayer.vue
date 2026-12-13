@@ -194,6 +194,99 @@ function sizeCanvas(video: HTMLVideoElement) {
 	frameHeight = height;
 }
 
+interface DanmakuSprite {
+	canvas: OffscreenCanvas | HTMLCanvasElement;
+	cssWidth: number;
+	cssHeight: number;
+	padX: number;
+	padY: number;
+}
+
+const SPRITE_CACHE_MAX = 200;
+const spriteCache = new Map<string, DanmakuSprite>();
+let spriteCacheFontPx = 0;
+let spriteCacheDpr = 0;
+
+function clearSpriteCache() {
+	spriteCache.clear();
+}
+
+function createOffscreenSurface(
+	width: number,
+	height: number,
+): {
+	canvas: OffscreenCanvas | HTMLCanvasElement;
+	ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
+} {
+	if (typeof OffscreenCanvas !== "undefined") {
+		try {
+			const surface = new OffscreenCanvas(width, height);
+			const ctx = surface.getContext("2d");
+			if (ctx) {
+				return { canvas: surface, ctx };
+			}
+		} catch {
+			// Fall back to HTMLCanvasElement below.
+		}
+	}
+	const surface = document.createElement("canvas");
+	surface.width = width;
+	surface.height = height;
+	return { canvas: surface, ctx: surface.getContext("2d") };
+}
+
+function getOrCreateSprite(
+	text: string,
+	color: string,
+	fontPx: number,
+	currentDpr: number,
+): DanmakuSprite | null {
+	if (fontPx !== spriteCacheFontPx || currentDpr !== spriteCacheDpr) {
+		spriteCache.clear();
+		spriteCacheFontPx = fontPx;
+		spriteCacheDpr = currentDpr;
+	}
+	const key = `${color}\0${text}`;
+	const existing = spriteCache.get(key);
+	if (existing) {
+		spriteCache.delete(key);
+		spriteCache.set(key, existing);
+		return existing;
+	}
+	const lineWidth = Math.max(1, fontPx * OUTLINE_WIDTH_RATIO);
+	const padX = Math.ceil(lineWidth) + 2;
+	const padY = Math.ceil(lineWidth) + 2;
+	const textWidth = Math.ceil(measureText(text, fontPx));
+	const cssWidth = Math.max(1, textWidth + padX * 2);
+	const cssHeight = Math.max(1, Math.ceil(fontPx * 1.35) + padY * 2);
+	const pixelWidth = Math.max(1, Math.ceil(cssWidth * currentDpr));
+	const pixelHeight = Math.max(1, Math.ceil(cssHeight * currentDpr));
+	const { canvas, ctx } = createOffscreenSurface(pixelWidth, pixelHeight);
+	if (!ctx) {
+		return null;
+	}
+	ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
+	ctx.font = fontSpec(fontPx);
+	ctx.textBaseline = "top";
+	ctx.lineJoin = "round";
+	ctx.strokeStyle = "#000";
+	ctx.lineWidth = lineWidth;
+	ctx.strokeText(text, padX, padY);
+	ctx.fillStyle = color;
+	ctx.fillText(text, padX, padY);
+
+	const sprite: DanmakuSprite = { canvas, cssWidth, cssHeight, padX, padY };
+	spriteCache.set(key, sprite);
+	while (spriteCache.size > SPRITE_CACHE_MAX) {
+		const oldest = spriteCache.keys().next().value;
+		if (oldest === undefined) {
+			break;
+		}
+		spriteCache.delete(oldest);
+	}
+	return sprite;
+}
+
 function draw(rendered: DanmakuRenderItem[]) {
 	const canvas = canvasElem.value;
 	// The desynchronized (low-latency) hint is deliberately not used: Chromium composites a
@@ -210,13 +303,31 @@ function draw(rendered: DanmakuRenderItem[]) {
 		return;
 	}
 	const fontPx = fontSizePx();
-	context.font = fontSpec(fontPx);
-	context.textBaseline = "top";
 	context.globalAlpha = store.state.settings.danmakuOpacity;
-	context.lineJoin = "round";
-	context.strokeStyle = "#000";
-	context.lineWidth = Math.max(1, fontPx * OUTLINE_WIDTH_RATIO);
+	let fallbackPrepared = false;
 	for (const item of rendered) {
+		const sprite =
+			typeof context.drawImage === "function"
+				? getOrCreateSprite(item.text, item.color, fontPx, dpr)
+				: null;
+		if (sprite) {
+			context.drawImage(
+				sprite.canvas,
+				Math.round(item.x - sprite.padX),
+				Math.round(item.y - sprite.padY),
+				sprite.cssWidth,
+				sprite.cssHeight,
+			);
+			continue;
+		}
+		if (!fallbackPrepared) {
+			context.font = fontSpec(fontPx);
+			context.textBaseline = "top";
+			context.lineJoin = "round";
+			context.strokeStyle = "#000";
+			context.lineWidth = Math.max(1, fontPx * OUTLINE_WIDTH_RATIO);
+			fallbackPrepared = true;
+		}
 		context.strokeText(item.text, item.x, item.y);
 		context.fillStyle = item.color;
 		context.fillText(item.text, item.x, item.y);
@@ -253,7 +364,12 @@ function smoothCurrentTime(video: HTMLVideoElement, now: number): number {
 	}
 	const rate = video.playbackRate;
 	if (rate !== clockRate) {
-		// The room or a rate bend changed the slope; the position stays where it is.
+		// Advance the anchor to the extrapolated position before switching slope so a rate
+		// change never jumps comments backwards.
+		clockMediaTime += Math.min(
+			((now - clockAnchoredAt) / 1000) * clockRate,
+			MAX_CLOCK_LEAD_SECONDS,
+		);
 		clockAnchoredAt = now;
 		clockRate = rate;
 	}
@@ -689,6 +805,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
 	loadGeneration++;
 	cancelFrame();
+	clearSpriteCache();
 	detachVideo(props.video);
 	window.removeEventListener("resize", onViewportChange);
 	document.removeEventListener("fullscreenchange", onViewportChange);

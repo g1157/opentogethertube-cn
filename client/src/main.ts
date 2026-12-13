@@ -19,6 +19,12 @@ async function start() {
 		console.warn("Could not load the saved settings, using this release's defaults", e);
 	}
 
+	// Start guest/session token acquisition in parallel with the active language pack so
+	// direct room visits do not wait for app mount before requesting a token. `users/getNewToken`
+	// deduplicates concurrent calls via `pendingGrant`, so App.vue's `loadIdentity()` shares
+	// this in-flight request (and keeps its own retry/error banner if it fails).
+	void store.dispatch("users/getNewToken").catch(() => undefined);
+
 	// Only English is bundled with the entry chunk; the active language pack is fetched here,
 	// before mounting, so the first paint is already in the visitor's language (PF4) instead
 	// of English waiting for a switch. A failed download falls back to English inside

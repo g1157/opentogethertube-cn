@@ -334,13 +334,9 @@ const clockProps: RoomDirtyProp[] = [
 	"playbackSpeed",
 	"playbackPosition",
 ];
-const queueCheckpointProps: RoomDirtyProp[] = [
-	"queue",
-	"currentSource",
-	"isPlaying",
-	"playbackPosition",
-	"prevQueue",
-];
+const queueStructureCheckpointProps: RoomDirtyProp[] = ["queue", "currentSource", "prevQueue"];
+const playbackCheckpointProps: RoomDirtyProp[] = ["isPlaying", "playbackPosition"];
+const PREV_QUEUE_SAVE_DELAY_MS = 30_000;
 const redisProps = new Set<string>([...storableProps, "hasOwner"]);
 const REDIS_SAVE_DELAY_MS = 5000;
 
@@ -1319,11 +1315,34 @@ export class Room implements RoomState {
 		if (dirty.has("hasOwner")) {
 			settings.owner = this.owner;
 		}
-		if (queueCheckpointProps.some(prop => dirty.has(prop))) {
+		if (queueStructureCheckpointProps.some(prop => dirty.has(prop))) {
 			settings.prevQueue = this.queueSnapshot();
 		}
 		return settings;
 	}
+
+	/**
+	 * Debounced Postgres checkpoint for playback-only updates (play/pause/seek) so hot
+	 * playback controls do not hit Postgres on every request. Queue/source mutations and
+	 * room unload still persist synchronously.
+	 */
+	savePrevQueueToStorageDebounced = _.debounce(
+		async () => {
+			if (this.isTemporary) {
+				return;
+			}
+			try {
+				await storage.updateRoom({
+					name: this.name,
+					prevQueue: this.queueSnapshot(),
+				});
+			} catch (error) {
+				this.log.error(`Background prevQueue checkpoint failed: ${error}`);
+			}
+		},
+		PREV_QUEUE_SAVE_DELAY_MS,
+		{ maxWait: PREV_QUEUE_SAVE_DELAY_MS },
+	);
 
 	private syncChanges(
 		dirty: Set<RoomDirtyProp>,
@@ -1390,6 +1409,11 @@ export class Room implements RoomState {
 				if (!persisted) {
 					throw new Error("Failed to persist permanent room state");
 				}
+				if ("prevQueue" in settings) {
+					this.savePrevQueueToStorageDebounced.cancel();
+				}
+			} else if (!this.isTemporary && playbackCheckpointProps.some(prop => dirty.has(prop))) {
+				this.savePrevQueueToStorageDebounced();
 			}
 			if (msg) {
 				this.log.debug("sending sync message");
@@ -1407,6 +1431,7 @@ export class Room implements RoomState {
 		this.syncScheduled = false;
 		this.throttledSync.cancel();
 		this.saveStateToRedisDebounced.cancel();
+		this.savePrevQueueToStorageDebounced.cancel();
 	}
 
 	public async syncUser(info: RoomUserInfo): Promise<void> {
@@ -1436,6 +1461,7 @@ export class Room implements RoomState {
 			this.markDirty("currentSource");
 		}
 		this.throttledSync.cancel();
+		this.savePrevQueueToStorageDebounced.cancel();
 		try {
 			await this.sync();
 			if (this.retryRedisSave) {
