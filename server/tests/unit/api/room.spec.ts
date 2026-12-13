@@ -25,6 +25,7 @@ import tokens from "../../../../server/auth/tokens.js";
 import roommanager from "../../../../server/roommanager.js";
 import { RoomNotFoundException } from "../../../../server/exceptions.js";
 import { main } from "../../../app.js";
+import { wss } from "../../../websockets.js";
 import { Room as RoomModel } from "../../../models/index.js";
 import usermanager from "../../../usermanager.js";
 import type { OttApiRequestRoomCreate } from "ott-common/models/rest-api.js";
@@ -114,6 +115,10 @@ describe("Room API", () => {
 
 	afterAll(async () => {
 		await owner?.destroy();
+	});
+
+	it("sets up a single connection listener on explicit startup", () => {
+		expect(wss.listenerCount("connection")).toBe(1);
 	});
 
 	describe("GET /room/:name", () => {
@@ -669,6 +674,7 @@ describe("Room API", () => {
 				isTemporary: true,
 			});
 			const room = (await roommanager.getRoom("testqueue")).unwrap();
+			room.currentSource = { service: "youtube", id: "current", length: 600 };
 			await room.queue.enqueue({ service: "direct", id: "foo" });
 
 			const resp = await request(app)
@@ -718,6 +724,7 @@ describe("Room API", () => {
 				isTemporary: true,
 			});
 			const room = (await roommanager.getRoom("testqueue")).unwrap();
+			room.currentSource = { service: "youtube", id: "current", length: 600 };
 			await room.queue.enqueue({ service: "direct", id: "foo" });
 
 			const resp = await request(app)
@@ -740,6 +747,7 @@ describe("Room API", () => {
 			dnsLookupSpy.mockResolvedValue([{ address: "192.168.1.10", family: 4 }]);
 			await roommanager.createRoom({ name: "testqueue", isTemporary: true });
 			const room = (await roommanager.getRoom("testqueue")).unwrap();
+			room.currentSource = { service: "youtube", id: "current", length: 600 };
 			await room.queue.enqueue({ service: "direct", id: "foo" });
 
 			await request(app)

@@ -298,11 +298,16 @@ async function shutdown() {
 	process.exit(0);
 }
 
-main().catch(error => {
-	getLogger("app").error(
-		`Failed to start: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
-	);
-	// A partially initialized process still holds Redis/DB handles; staying alive would
-	// serve nothing but keep the failure hidden from the supervisor until the next probe.
-	process.exit(1);
-});
+// Test suites explicitly await main(); importing this module must not start a second server.
+if (conf.get("env") !== "test" || process.argv.includes("--validate")) {
+	try {
+		await main();
+	} catch (error) {
+		getLogger("app").error(
+			`Failed to start: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+		);
+		// A partially initialized process still holds Redis/DB handles; staying alive would
+		// serve nothing but keep the failure hidden from the supervisor until the next probe.
+		process.exit(1);
+	}
+}
