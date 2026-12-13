@@ -6,14 +6,12 @@
 		class="media-control"
 		:disabled="disabled"
 		:aria-label="muteLabel"
-		:aria-pressed="volume.isMuted.value"
 		@click="toggleMute"
 		data-cy="volume-toggle"
 	>
 		<v-icon :icon="volumeIcon" />
-		<v-tooltip activator="parent" location="top" :disabled="!canHover">
+		<v-tooltip activator="parent" location="bottom" :disabled="!canHover">
 			<span>{{ muteLabel }}</span>
-			<kbd class="ott-kbd-hint">M</kbd>
 		</v-tooltip>
 	</v-btn>
 	<div class="volume">
@@ -22,7 +20,7 @@
 			:model-value="volume.volume.value"
 			:disabled="disabled"
 			@update:model-value="changed"
-			:tooltip-placement="'top'"
+			:tooltip-placement="'bottom'"
 			:tooltip="'hover'"
 			:tooltip-formatter="value => `${value}%`"
 			:tooltip-style="{
@@ -41,8 +39,6 @@
 				]
 			"
 			:drag-on-click="true"
-			:use-keyboard="false"
-			data-player-shortcuts="on"
 			data-cy="volume-slider"
 		/>
 	</div>

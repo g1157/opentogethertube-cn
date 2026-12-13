@@ -1,6 +1,6 @@
 <template>
 	<div class="add-video-helper">
-		<h2>{{ $t("add-preview.title") }}</h2>
+		<h1>{{ $t("add-preview.title") }}</h1>
 		<h3>{{ $t("add-preview.single-videos") }}</h3>
 		<ul>
 			<li>
@@ -75,37 +75,26 @@ function setAddPreviewText(url: string) {
 }
 </script>
 
-<style lang="scss" scoped>
+<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
+<style lang="scss">
 @use "../variables.scss";
 
 .add-video-helper {
-	width: min(100%, 460px);
-	color: var(--muted-foreground);
+	width: 400px;
+	@media (max-width: variables.$sm-max) {
+		width: 80%;
+	}
 
-	h2 {
+	h1 {
 		width: 100%;
-		margin-bottom: 12px;
-		font-size: 1.15rem;
-		color: var(--foreground);
 		text-align: center;
-	}
-
-	h3 {
-		margin: 12px 0 6px;
-		font-size: 0.9rem;
-		color: var(--foreground);
-	}
-
-	ul {
-		padding-left: 1.2rem;
-		margin-bottom: 8px;
 	}
 
 	li {
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
-		margin-bottom: 4px;
+		-webkit-line-clamp: 1;
 	}
 }
 </style>

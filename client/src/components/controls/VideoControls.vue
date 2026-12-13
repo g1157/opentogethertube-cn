@@ -149,24 +149,22 @@ withDefaults(
 );
 </script>
 
-<!-- biome-ignore lint/suspicious/useScopedStyles: shared child control layout rules -->
+<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
 <style lang="scss">
 @use "./media-controls.scss";
 
 $media-control-background: var(--v-theme-media-control-background, (0, 0, 0));
 
-.video-controls-wrapper .grow {
+.grow {
 	flex-grow: 1;
 }
 
 .video-controls {
 	position: relative;
 	min-height: media-controls.$video-controls-height;
-	transition:
-		opacity 0.2s ease,
-		visibility 0.2s ease;
-	z-index: var(--z-player-controls, 100);
-	padding: 10px 14px 12px;
+	transition: all 0.2s;
+	z-index: 100;
+	padding: 12px;
 	width: 100%;
 
 	&.hide {
@@ -180,32 +178,25 @@ $media-control-background: var(--v-theme-media-control-background, (0, 0, 0));
 
 		background: linear-gradient(
 			to top,
-			rgba($media-control-background, 0.82) 0%,
-			rgba($media-control-background, 0.48) 58%,
-			rgba($media-control-background, 0) 100%
+			rgba($media-control-background, 0.65),
+			rgba($media-control-background, 0)
 		);
-		transition:
-			opacity 0.2s ease,
-			visibility 0.2s ease;
+		transition: all 0.2s;
 
 		&.hide {
 			opacity: 0;
-			transition:
-				opacity 0.35s ease,
-				visibility 0.35s ease;
+			transition: all 0.5s;
 			bottom: 0;
 		}
 	}
 
 	&.outside-video {
 		background: rgb($media-control-background);
-		border-top: 1px solid rgb(255 255 255 / 0.1);
-		border-radius: 0 0 8px 8px;
+		border-radius: 0 0 10px 10px;
 
 		&.hide {
-			opacity: 0.72;
-			pointer-events: auto;
-			visibility: visible;
+			opacity: 0;
+			transition: all 0.5s;
 		}
 	}
 
@@ -215,7 +206,7 @@ $media-control-background: var(--v-theme-media-control-background, (0, 0, 0));
 		// trackpad gestures drag the whole control strip sideways, and hid whatever
 		// did not fit. Wrapped rows just take a second line.
 		flex-wrap: wrap;
-		row-gap: 4px;
+		row-gap: 6px;
 		align-items: center;
 
 		> * {
@@ -226,14 +217,6 @@ $media-control-background: var(--v-theme-media-control-background, (0, 0, 0));
 	&.compact-controls {
 		padding: 6px 8px;
 		min-height: 0;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.video-controls,
-	.video-controls.in-video,
-	.video-controls.in-video.hide {
-		transition: none;
 	}
 }
 
@@ -252,10 +235,11 @@ $media-control-background: var(--v-theme-media-control-background, (0, 0, 0));
 }
 
 /*
- * On portrait phones/tablets whose browser does not lock orientation into landscape on
- * fullscreen, keep controls tidy instead of wrapping into three rows.
+ * On phones whose browser does not lock orientation into landscape on fullscreen, the
+ * unrotated fullscreen bar is still ~390px wide. Hiding the wide horizontal volume slider
+ * and tightening button spacing keeps the controls to at most two neat rows instead of three.
  */
-@media (max-width: 960px) and (orientation: portrait) {
+@media (max-width: 600px) and (orientation: portrait) {
 	.player-fullscreen:not(.player-rotated) .video-controls {
 		padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
 

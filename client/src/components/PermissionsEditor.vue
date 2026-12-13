@@ -1,12 +1,9 @@
 <template>
-	<div class="permissions-editor">
-		<p class="perm-intro">{{ $t("permissions-editor.title") }}</p>
-		<p class="perm-copy">{{ $t("permissions-editor.text1") }}</p>
-		<p class="perm-copy">{{ $t("permissions-editor.text2") }}</p>
-		<p class="perm-role">
-			{{ $t("permissions-editor.viewing-as") }}:
-			<strong>{{ $t(`roles.${currentRole}`) }}</strong>
-		</p>
+	<v-container fluid>
+		{{ $t("permissions-editor.title") }}<br />
+		{{ $t("permissions-editor.text1") }}<br />
+		{{ $t("permissions-editor.text2") }}<br />
+		{{ $t("permissions-editor.viewing-as") }}: {{ $t(`roles.${currentRole}`) }}<br />
 		<v-expansion-panels v-model="openGroups" multiple variant="accordion">
 			<v-expansion-panel
 				v-for="group in groups"
@@ -22,68 +19,60 @@
 					}}</span>
 				</v-expansion-panel-title>
 				<v-expansion-panel-text>
-					<div class="perm-table-wrap">
-						<v-table density="compact">
-							<thead>
-								<tr>
-									<th class="text-left" scope="col">
-										{{ $t("permissions-editor.permission") }}
-									</th>
-									<th class="text-left" scope="col">
-										{{ $t(`roles.${Role.UnregisteredUser}`) }}
-									</th>
-									<th class="text-left" scope="col">
-										{{ $t(`roles.${Role.RegisteredUser}`) }}
-									</th>
-									<th class="text-left" scope="col">
-										{{ $t(`roles.${Role.TrustedUser}`) }}
-									</th>
-									<th class="text-left" scope="col">
-										{{ $t(`roles.${Role.Moderator}`) }}
-									</th>
-									<th class="text-left" scope="col">
-										{{ $t(`roles.${Role.Administrator}`) }}
-									</th>
-								</tr>
-							</thead>
-							<tbody>
-								<tr v-for="item in group.permissions" :key="item.name">
-									<th scope="row">{{ permissionLabel(item.name) }}</th>
-									<td v-for="r in 5" :key="r">
-										<v-checkbox
-											v-if="
-												r - 1 >= item.minRole &&
-												(currentRole > r - 1 || currentRole < 0) &&
-												r - 1 < 4 &&
-												granted(rolePerms[r - 1])
-											"
-											v-model="item[r - 1]"
-											:disabled="getLowestGranted(item) < r - 1"
-											:aria-label="`${permissionLabel(item.name)} · ${$t(`roles.${r - 1}`)}`"
-											density="compact"
-											hide-details
-											color="primary"
-											@update:model-value="onCheckboxModified"
-											:data-cy="`perm-chk-${item.name}-${r - 1}`"
-										/>
-										<v-checkbox
-											v-else
-											v-model="item[r - 1]"
-											:aria-label="`${permissionLabel(item.name)} · ${$t(`roles.${r - 1}`)}`"
-											density="compact"
-											hide-details
-											:disabled="true"
-											:data-cy="`perm-chk-${item.name}-${r - 1}`"
-										/>
-									</td>
-								</tr>
-							</tbody>
-						</v-table>
-					</div>
+					<v-table density="compact">
+						<thead>
+							<tr>
+								<th class="text-left" scope="col">
+									{{ $t("permissions-editor.permission") }}
+								</th>
+								<th class="text-left" scope="col">
+									{{ $t(`roles.${Role.UnregisteredUser}`) }}
+								</th>
+								<th class="text-left" scope="col">
+									{{ $t(`roles.${Role.RegisteredUser}`) }}
+								</th>
+								<th class="text-left" scope="col">
+									{{ $t(`roles.${Role.TrustedUser}`) }}
+								</th>
+								<th class="text-left" scope="col">
+									{{ $t(`roles.${Role.Moderator}`) }}
+								</th>
+								<th class="text-left" scope="col">
+									{{ $t(`roles.${Role.Administrator}`) }}
+								</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr v-for="item in group.permissions" :key="item.name">
+								<th scope="row">{{ permissionLabel(item.name) }}</th>
+								<td v-for="r in 5" :key="r">
+									<v-checkbox
+										v-if="
+											r - 1 >= item.minRole &&
+											(currentRole > r - 1 || currentRole < 0) &&
+											r - 1 < 4 &&
+											granted(rolePerms[r - 1])
+										"
+										v-model="item[r - 1]"
+										:disabled="getLowestGranted(item) < r - 1"
+										color="primary"
+										@update:model-value="onCheckboxModified"
+										:data-cy="`perm-chk-${item.name}-${r - 1}`"
+									/>
+									<v-checkbox
+										v-else
+										v-model="item[r - 1]"
+										:disabled="true"
+										:data-cy="`perm-chk-${item.name}-${r - 1}`"
+									/>
+								</td>
+							</tr>
+						</tbody>
+					</v-table>
 				</v-expansion-panel-text>
 			</v-expansion-panel>
 		</v-expansion-panels>
-	</div>
+	</v-container>
 </template>
 
 <script lang="ts" setup>
@@ -127,7 +116,8 @@ function permissionLabel(name: string): string {
 const model = defineModel<Grants>({ required: true, validator: val => val instanceof Grants });
 const props = withDefaults(
 	defineProps<{
-		currentRole?: number;
+		modelValue: Grants;
+		currentRole: number;
 	}>(),
 	{
 		currentRole: 4,
@@ -135,7 +125,7 @@ const props = withDefaults(
 );
 const { currentRole } = toRefs(props);
 
-const permissions: Ref<Permission[]> = ref(extractFromGrants(model.value));
+const permissions: Ref<Permission[]> = ref(extractFromGrants(props.modelValue));
 const granted = useGrants();
 
 interface PermissionGroup {
@@ -169,43 +159,44 @@ const rolePerms = {
 /**
  * Gets the id of the lowest role with this permission granted.
  */
-function getLowestGranted(permission: Permission): Role {
+function getLowestGranted(permission): Role {
 	const value = min(keys(pickBy(permission, v => v === true)));
 	if (value !== undefined) {
-		return parseInt(value, 10);
+		return parseInt(value);
+	} else {
+		return 4;
 	}
-	return 4;
 }
 
 function extractFromGrants(grants: Grants): Permission[] {
 	const extracted: Permission[] = [];
 	for (const perm of PERMISSIONS) {
-		const copy: Permission = { ...perm };
 		for (let role = 4; role >= 0; role--) {
 			let fullmask = grants.getMask(role);
 			for (let r = role - 1; r >= 0; r--) {
 				fullmask |= grants[r];
 			}
-			copy[role] = (fullmask & copy.mask) > 0;
+			perm[role] = (fullmask & perm.mask) > 0;
 		}
-		extracted.push(copy);
+		extracted.push(perm);
 	}
 	return extracted;
 }
 
 function rebuildMasks(): Grants {
-	const grants: Record<number, number> = {};
+	const grants = {};
 	for (let role = 4; role >= 0; role--) {
 		grants[role] = 0;
 	}
-	for (let i = 0; i < permissions.value.length; i++) {
+	for (let i = 0; i < PERMISSIONS.length; i++) {
 		const lowest = getLowestGranted(permissions.value[i]);
-		grants[lowest] |= permissions.value[i].mask;
+		grants[lowest] |= PERMISSIONS[i].mask;
 	}
 	return new Grants(grants);
 }
 
 watch(model, value => {
+	console.log("model changed", value);
 	permissions.value = extractFromGrants(value);
 });
 
@@ -215,48 +206,3 @@ function onCheckboxModified() {
 	model.value = masks;
 }
 </script>
-
-<style lang="scss" scoped>
-.permissions-editor {
-	margin-bottom: 12px;
-}
-
-.perm-intro {
-	margin: 0 0 6px;
-	font-weight: 600;
-	color: var(--foreground);
-}
-
-.perm-copy {
-	margin: 0 0 4px;
-	color: var(--muted-foreground);
-	font-size: 0.85rem;
-	line-height: 1.5;
-}
-
-.perm-role {
-	margin: 6px 0 12px;
-	font-size: 0.85rem;
-	color: var(--muted-foreground);
-
-	strong {
-		color: var(--foreground);
-	}
-}
-
-.perm-group-title {
-	font-weight: 600;
-}
-
-.perm-group-count {
-	margin-left: auto;
-	margin-right: 12px;
-	color: var(--muted-foreground);
-	font-family: var(--font-mono);
-	font-size: 0.75rem;
-}
-
-.perm-table-wrap {
-	overflow-x: auto;
-}
-</style>

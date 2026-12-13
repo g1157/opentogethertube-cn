@@ -26,16 +26,6 @@ export interface UseRoomShortcutsOptions {
 	exitFullscreen: () => void | Promise<unknown>;
 	shortcutHelp: Ref<boolean>;
 	debugMode: Ref<boolean>;
-	statsOpen?: Ref<boolean>;
-	onOpenCommandPalette?: () => void;
-	onVolumeAdjust?: (percent: number) => void;
-	onStepRate?: (direction: -1 | 1) => void;
-	onToggleCaptions?: () => void;
-	onToggleLayout?: () => void;
-	onToggleSidebar?: () => void;
-	onTogglePip?: () => void;
-	onToggleVoice?: () => void;
-	onOpenRoomSettings?: () => void;
 }
 
 // Holding the right arrow plays fast, the way the touch hold does: a tap still seeks one
@@ -71,23 +61,12 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 		exitFullscreen,
 		shortcutHelp,
 		debugMode,
-		statsOpen,
-		onOpenCommandPalette,
-		onVolumeAdjust,
-		onStepRate,
-		onToggleCaptions,
-		onToggleLayout,
-		onToggleSidebar,
-		onTogglePip,
-		onToggleVoice,
-		onOpenRoomSettings,
 	} = options;
 
 	const shortcuts = new KeyboardShortcuts();
 	let lastHeldSeekAt = Number.NEGATIVE_INFINITY;
 	let arrowHoldTimer: ReturnType<typeof setTimeout> | null = null;
 	let arrowHoldPlaying = false;
-	let arrowDeferredSeek = false;
 
 	function armArrowHold() {
 		if (arrowHoldTimer !== null || arrowHoldPlaying) {
@@ -95,23 +74,14 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 		}
 		arrowHoldTimer = setTimeout(() => {
 			arrowHoldTimer = null;
-			arrowDeferredSeek = false;
 			arrowHoldPlaying = temporarySpeed.start();
 		}, ARROW_HOLD_MS);
 	}
 
-	function releaseArrowHold(commitTapSeek = false) {
+	function releaseArrowHold() {
 		if (arrowHoldTimer !== null) {
 			clearTimeout(arrowHoldTimer);
 			arrowHoldTimer = null;
-		}
-		if (commitTapSeek && arrowDeferredSeek && !arrowHoldPlaying) {
-			arrowDeferredSeek = false;
-			if (granted("playback.seek")) {
-				seekDelta(store.state.settings.seekSeconds);
-			}
-		} else {
-			arrowDeferredSeek = false;
 		}
 		if (arrowHoldPlaying) {
 			arrowHoldPlaying = false;
@@ -128,19 +98,10 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 		if (e.repeat) {
 			return;
 		}
-		const canHoldSpeed =
-			store.state.room.isPlaying &&
-			!mediaPlaybackBlocked.value &&
-			Boolean(store.state.room.currentSource?.id);
-		if (canHoldSpeed) {
-			// Defer the seek until keyup so holding ArrowRight for 2x speed never skips content first.
-			arrowDeferredSeek = true;
-			armArrowHold();
-			return;
-		}
 		if (granted("playback.seek")) {
 			seekDelta(store.state.settings.seekSeconds);
 		}
+		armArrowHold();
 	});
 	shortcuts.bind(
 		["ArrowLeft", "KeyJ", "KeyL"].map(code => ({ code, repeat: true })),
@@ -175,15 +136,16 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 			{ code: "ArrowDown", repeat: true },
 		],
 		(e: KeyboardEvent) => {
-			const next = clamp(volume.volume.value + 5 * (e.code === "ArrowDown" ? -1 : 1), 0, 100);
-			volume.volume.value = next;
-			onVolumeAdjust?.(next);
+			volume.volume.value = clamp(
+				volume.volume.value + 5 * (e.code === "ArrowDown" ? -1 : 1),
+				0,
+				100,
+			);
 			activateVideoControls();
 		},
 	);
 	shortcuts.bind({ code: "KeyM" }, () => {
 		volume.isMuted.value = !volume.isMuted.value;
-		onVolumeAdjust?.(volume.isMuted.value ? 0 : volume.volume.value);
 		activateVideoControls();
 	});
 	shortcuts.bind({ code: "KeyD" }, () => {
@@ -200,43 +162,11 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 	shortcuts.bind({ code: "KeyF" }, () => {
 		void toggleFullscreen();
 	});
-	shortcuts.bind([{ code: "BracketLeft" }, { code: "Comma", shiftKey: true }], () => {
-		onStepRate?.(-1);
-	});
-	shortcuts.bind([{ code: "BracketRight" }, { code: "Period", shiftKey: true }], () => {
-		onStepRate?.(1);
-	});
-	shortcuts.bind({ code: "KeyC" }, () => {
-		onToggleCaptions?.();
-		activateVideoControls();
-	});
-	shortcuts.bind({ code: "KeyW" }, () => {
-		onToggleLayout?.();
-	});
-	shortcuts.bind({ code: "KeyN" }, () => {
-		onToggleSidebar?.();
-	});
-	shortcuts.bind({ code: "KeyI" }, () => {
-		if (statsOpen) {
-			statsOpen.value = !statsOpen.value;
-		}
-	});
-	shortcuts.bind({ code: "KeyP" }, () => {
-		onTogglePip?.();
-	});
-	shortcuts.bind({ code: "KeyV" }, () => {
-		onToggleVoice?.();
-	});
-	shortcuts.bind({ code: "KeyS" }, () => {
-		onOpenRoomSettings?.();
-	});
 	shortcuts.bind({ code: "Slash", shiftKey: true }, () => {
 		shortcutHelp.value = true;
 	});
 	shortcuts.bind({ code: "Escape" }, () => {
-		if (statsOpen?.value) {
-			statsOpen.value = false;
-		} else if (chatOpen.value) {
+		if (chatOpen.value) {
 			setChatActivated(false);
 		} else if (store.state.fullscreen) {
 			void exitFullscreen();
@@ -246,52 +176,16 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 		debugMode.value = !debugMode.value;
 	});
 
-	function isTypingTarget(target: EventTarget | null): boolean {
-		if (!(target instanceof Element)) {
-			return false;
-		}
-		return Boolean(
-			target.closest(
-				'input, textarea, select, [contenteditable="true"], [role="textbox"], [data-player-shortcuts="off"]',
-			),
-		);
-	}
-
 	function onKeyDown(e: KeyboardEvent) {
-		if (
-			onOpenCommandPalette &&
-			(e.ctrlKey || e.metaKey) &&
-			!e.altKey &&
-			!e.shiftKey &&
-			e.key.toLowerCase() === "k"
-		) {
-			e.preventDefault();
-			onOpenCommandPalette();
-			return;
-		}
-		// Support "?" on non-US keyboard layouts where "?" is not Shift+Slash.
-		if (
-			e.key === "?" &&
-			!e.ctrlKey &&
-			!e.metaKey &&
-			!e.altKey &&
-			!e.isComposing &&
-			!isTypingTarget(e.target) &&
-			!document.querySelector(".v-dialog.v-overlay--active, .v-menu.v-overlay--active")
-		) {
-			e.preventDefault();
-			shortcutHelp.value = true;
-			return;
-		}
 		shortcuts.handleKeyDown(e);
 	}
 	function onKeyUp(e: KeyboardEvent) {
 		if (e.code === "ArrowRight") {
-			releaseArrowHold(true);
+			releaseArrowHold();
 		}
 	}
 	function onWindowBlur() {
-		releaseArrowHold(false);
+		releaseArrowHold();
 	}
 
 	provide(RoomKeyboardShortcutsKey, shortcuts);

@@ -1,49 +1,40 @@
 <template>
+	<!-- The slider's own arrow-key handling is off and the room's shortcuts take over:
+	     focusing the bar (which a click or drag does) used to hand the arrows to 0.1s
+	     micro-steps that the sync dead band discarded, so the bar appeared not to move.
+	     The data-player-shortcuts marker keeps it out of the shortcuts' focus guard. -->
+	<vue-slider
+		id="videoSlider"
+		ref="slider"
+		:interval="0.1"
+		:lazy="true"
+		:model-value="hasSource ? currentPosition : 0"
+		:max="sliderMax"
+		:tooltip-formatter="sliderTooltipFormatter"
+		:disabled="sliderDisabled"
+		:clickable="!sliderDisabled"
+		:process="getSliderProcesses"
+		@change="sliderChange"
+		:drag-on-click="!sliderDisabled"
+		tooltip="none"
+		:duration="0"
+		:use-keyboard="false"
+		data-player-shortcuts="on"
+	/>
 	<div
-		ref="sliderWrap"
-		class="progress-slider-wrap"
-		@pointermove="onPointerMove"
-		@pointerdown="onPointerDown"
-		@pointerup="onPointerUp"
-		@pointercancel="resetSeekPreview"
-		@pointerleave="onPointerLeave"
+		id="seek-preview"
+		:class="{ hide: !seekPreviewVisible }"
+		:style="{
+			left: seekPreviewX + 'px',
+			top: seekPreviewY + 'px',
+		}"
 	>
-		<!-- The slider's own arrow-key handling is off and the room's shortcuts take over:
-		     focusing the bar (which a click or drag does) used to hand the arrows to 0.1s
-		     micro-steps that the sync dead band discarded, so the bar appeared not to move.
-		     The data-player-shortcuts marker keeps it out of the shortcuts' focus guard. -->
-		<vue-slider
-			id="videoSlider"
-			ref="slider"
-			:interval="0.1"
-			:lazy="true"
-			:model-value="hasSource ? currentPosition : 0"
-			:max="sliderMax"
-			:disabled="sliderDisabled"
-			:clickable="!sliderDisabled"
-			:process="getSliderProcesses"
-			@change="sliderChange"
-			:drag-on-click="!sliderDisabled"
-			tooltip="none"
-			:duration="0"
-			:use-keyboard="false"
-			data-player-shortcuts="on"
-		/>
-		<div
-			ref="seekPreviewRef"
-			id="seek-preview"
-			:class="{ hide: !seekPreviewVisible }"
-			:style="{
-				left: `${seekPreviewLeft}px`,
-			}"
-		>
-			<span>{{ seekPreviewTimestamp }}</span>
-		</div>
+		<span>{{ seekPreviewTimestamp }}</span>
 	</div>
 </template>
 
 <script lang="ts" setup>
-import { ref, type Ref, computed, inject } from "vue";
+import { ref, type Ref, onMounted, onUpdated, computed, inject } from "vue";
 import VueSlider from "vue-slider-component";
 import { useStore } from "@/store";
 import { secondsToTimestamp } from "@/util/timestamp";
@@ -57,7 +48,7 @@ import "./slider-tweaks.scss";
 import { useGrants } from "../composables/grants";
 import { useSliderHandleAttrs } from "./slider-a11y";
 
-const props = withDefaults(
+withDefaults(
 	defineProps<{
 		currentPosition?: number;
 	}>(),
@@ -71,10 +62,16 @@ const roomapi = useRoomApi(useConnection());
 const granted = useGrants();
 const actions = inject(PlayerActionsKey, undefined);
 
-const sliderWrap = ref<HTMLElement | null>(null);
+/**
+ * vue-slider renders its own `role="slider"` handle and forwards no label to it, so a
+ * screen reader announces an unnamed slider. The shared helper sets the name when the
+ * handle exists and on a language switch — not on every progress tick, which used to
+ * query the DOM four times a second while a room played.
+ */
 const slider = ref<{ $el?: HTMLElement } | null>(null);
-const seekPreviewRef = ref<HTMLElement | null>(null);
 const { t } = useI18n();
+
+useSliderHandleAttrs(slider, () => ({ "aria-label": t("player.progress") }));
 
 const hasSource = computed(() => Boolean(store.state.room.currentSource?.id));
 
@@ -83,13 +80,6 @@ const hasSource = computed(() => Boolean(store.state.room.currentSource?.id));
 const effectiveLength = computed(() =>
 	resolveVideoLength(store.state.room.currentSource?.length, store.state.playerDuration),
 );
-
-useSliderHandleAttrs(slider, () => ({
-	"aria-label": t("player.progress"),
-	"aria-valuetext": hasSource.value
-		? `${secondsToTimestamp(props.currentPosition)} / ${secondsToTimestamp(effectiveLength.value ?? 0)}`
-		: secondsToTimestamp(0),
-}));
 
 /**
  * vue-slider-component requires (props.max - props.min) to be divisible by props.interval.
@@ -117,6 +107,8 @@ const sliderDisabled = computed(
 		!granted("playback.seek"),
 );
 
+const sliderTooltipFormatter = ref(secondsToTimestamp);
+
 function sliderChange(value: number) {
 	if (sliderDisabled.value) {
 		return;
@@ -131,7 +123,7 @@ function sliderChange(value: number) {
 /**
  * Computes the `process` property of the playback position slider.
  * Used to show colored intervals in the slider.
- * Intervals will be layered in the order of they are listed. The last interval will appear on the top.
+ * Intervals will be layared in the order of they are listed. The last interval will appear on the top.
  * Values are from 0 to 100, regardless of min and max values of the slider.
  */
 function getSliderProcesses(dotsPos: number[]) {
@@ -140,7 +132,7 @@ function getSliderProcesses(dotsPos: number[]) {
 	}
 	const processes: [number, number, { backgroundColor: string }][] = [];
 
-	const bufferedColor = "rgba(var(--v-theme-primary), 0.35)";
+	const bufferedColor = "rgba(var(--v-theme-primary), 60%)";
 	// show buffered spans
 	const bufferSpans = store.state.playerBufferSpans;
 	const length = effectiveLength.value;
@@ -159,13 +151,11 @@ function getSliderProcesses(dotsPos: number[]) {
 	}
 
 	// show seek preview, if present
-	if (seekPreviewPercent.value !== null) {
-		processes.push([
-			0,
-			seekPreviewPercent.value * 100,
-			{ backgroundColor: "rgba(var(--v-theme-secondary), 0.55)" },
-		]);
-	}
+	processes.push([
+		0,
+		(seekPreviewPercent.value ?? 0) * 100,
+		{ backgroundColor: "rgba(var(--v-theme-secondary), 70%)" },
+	]);
 
 	// show video progress
 	processes.push([0, dotsPos[0], { backgroundColor: "rgb(var(--v-theme-primary))" }]);
@@ -193,141 +183,83 @@ function getSliderProcesses(dotsPos: number[]) {
 	return processes;
 }
 
-// computed as a clamped percentage [0, 1] of the slider width
+// computed as a percentage of the slider width
 const seekPreviewPercent: Ref<number | null> = ref(null);
 const seekPreviewTimestamp = ref("");
-const seekPreviewLeft = ref(0);
-const railActive = ref(false);
-const pointerDragging = ref(false);
-const seekPreviewVisible = computed(() => railActive.value && !sliderDisabled.value);
+const seekPreviewX = ref(0); // x position of the timestamp
+const seekPreviewY = ref(0); // y position of the timestamp
+const railHovered = ref(false);
+const seekPreviewVisible = computed(() => {
+	return railHovered.value;
+});
 
-function updateSeekPreview(e: PointerEvent) {
+function updateSeekPreview(e) {
 	if (sliderDisabled.value) {
 		resetSeekPreview();
 		return;
 	}
-	const wrap = sliderWrap.value;
-	if (!wrap) {
+	const slider = document.getElementById("videoSlider");
+	if (!slider) {
 		return;
 	}
-	const rotated = wrap.closest(".player-rotated") !== null;
-	const rect = wrap.getBoundingClientRect();
-	const trackLength = rotated ? rect.height : rect.width;
-	if (trackLength <= 0) {
-		return;
-	}
-	const rawOffset = rotated ? e.clientY - rect.top : e.clientX - rect.left;
-	const clampedOffset = Math.min(trackLength, Math.max(0, rawOffset));
-	const percent = clampedOffset / trackLength;
-	railActive.value = true;
-	seekPreviewPercent.value = percent;
-	seekPreviewTimestamp.value = secondsToTimestamp(percent * (effectiveLength.value ?? 0));
-
-	const previewWidth = seekPreviewRef.value?.offsetWidth ?? 56;
-	const half = previewWidth / 2;
-	const layoutWidth = wrap.clientWidth > 0 ? wrap.clientWidth : trackLength;
-	seekPreviewLeft.value = Math.min(
-		Math.max(half, percent * layoutWidth),
-		Math.max(half, layoutWidth - half),
+	railHovered.value = true;
+	const sliderRect = slider.getBoundingClientRect();
+	const sliderPos = e.clientX - sliderRect.left;
+	const sliderY = sliderRect.top;
+	seekPreviewPercent.value = sliderPos / sliderRect.width;
+	seekPreviewTimestamp.value = secondsToTimestamp(
+		seekPreviewPercent.value * (effectiveLength.value ?? 0),
 	);
-}
-
-function onPointerDown(e: PointerEvent) {
-	if (sliderDisabled.value) {
+	const seekPreview = document.getElementById("seek-preview");
+	if (!seekPreview) {
 		return;
 	}
-	pointerDragging.value = true;
-	updateSeekPreview(e);
-}
-
-function onPointerMove(e: PointerEvent) {
-	if (e.pointerType === "mouse" || pointerDragging.value) {
-		updateSeekPreview(e);
-	}
-}
-
-function onPointerUp(e: PointerEvent) {
-	pointerDragging.value = false;
-	if (e.pointerType !== "mouse") {
-		resetSeekPreview();
-	}
-}
-
-function onPointerLeave() {
-	if (!pointerDragging.value) {
-		resetSeekPreview();
-	}
+	const baseX = sliderPos;
+	const seekPreviewRect = seekPreview.getBoundingClientRect();
+	seekPreviewX.value = sliderRect.left + baseX - seekPreviewRect.width / 2;
+	seekPreviewY.value = sliderY - 14 - seekPreviewRect.height / 2;
 }
 
 function resetSeekPreview() {
-	pointerDragging.value = false;
 	seekPreviewPercent.value = null;
-	railActive.value = false;
+	railHovered.value = false;
 }
+
+onMounted(() => {
+	const slider = document.getElementById("videoSlider");
+	if (!slider) {
+		return;
+	}
+	slider.addEventListener("mousemove", updateSeekPreview);
+	slider.addEventListener("mouseleave", resetSeekPreview);
+});
+
+onUpdated(() => {
+	const slider = document.getElementById("videoSlider");
+	if (!slider) {
+		return;
+	}
+	slider.removeEventListener("mousemove", updateSeekPreview);
+	slider.removeEventListener("mouseleave", resetSeekPreview);
+	slider.addEventListener("mousemove", updateSeekPreview);
+	slider.addEventListener("mouseleave", resetSeekPreview);
+});
 </script>
 
 <style lang="scss" scoped>
-.progress-slider-wrap {
-	position: relative;
-	width: 100%;
-	padding: 6px 0 4px;
-}
-
-.progress-slider-wrap :deep(.vue-slider-rail) {
-	height: 4px;
-	background-color: rgb(255 255 255 / 0.24);
-	border-radius: 999px;
-	transition: height 140ms ease;
-}
-
-.progress-slider-wrap:hover :deep(.vue-slider-rail),
-.progress-slider-wrap:focus-within :deep(.vue-slider-rail) {
-	height: 6px;
-}
-
-.progress-slider-wrap :deep(.vue-slider-dot-handle) {
-	background-color: rgb(var(--v-theme-primary));
-	box-shadow:
-		0 0 0 2px rgb(0 0 0 / 0.45),
-		0 0 10px rgb(var(--v-theme-primary) / 0.65);
-	transition: transform 140ms ease;
-}
-
-.progress-slider-wrap:hover :deep(.vue-slider-dot-handle) {
-	transform: scale(1.18);
-}
-
 #seek-preview {
-	position: absolute;
-	bottom: calc(100% + 8px);
-	transform: translateX(-50%);
-	background: rgb(10 10 12 / 0.88);
-	backdrop-filter: blur(8px);
-	border: 1px solid rgb(255 255 255 / 0.16);
-	border-radius: 6px;
-	color: #fff;
-	font-family: var(--font-mono);
-	font-size: 12px;
-	font-variant-numeric: tabular-nums;
+	position: fixed;
+	background-color: rgba(0, 0, 0, 0.6);
+	color: white;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	padding: 3px 8px;
+	padding: 2px 6px;
 	text-align: center;
 	pointer-events: none;
-	white-space: nowrap;
-	transition: opacity 120ms ease;
 }
 
 .hide {
 	opacity: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.progress-slider-wrap :deep(.vue-slider-rail),
-	.progress-slider-wrap :deep(.vue-slider-dot-handle),
-	#seek-preview {
-		transition: none;
-	}
 }
 </style>

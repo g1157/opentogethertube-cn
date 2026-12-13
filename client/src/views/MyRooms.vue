@@ -62,7 +62,7 @@
 						</span>
 					</div>
 					<h2 class="room-title">{{ room.title?.trim() || room.name }}</h2>
-					<p v-if="room.title?.trim() && room.title.trim() !== room.name" class="room-id">
+					<p v-if="room.title && room.title !== room.name" class="room-id">
 						{{ room.name }}
 					</p>
 					<p class="room-description">
@@ -98,7 +98,6 @@
 			:persistent="isDeleting"
 			max-width="500"
 			aria-labelledby="delete-room-title"
-			@update:model-value="onDeleteDialogToggle"
 		>
 			<v-card>
 				<v-card-title id="delete-room-title" class="text-h6">{{
@@ -148,23 +147,17 @@ import {
 	mdiPlus,
 	mdiRefresh,
 } from "@mdi/js";
-import axios from "axios";
 import type { OttResponseBody, RoomListItem } from "ott-common/models/rest-api";
 import { onMounted, ref } from "vue";
-import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
 import { API } from "@/common-http";
 import PageHeader from "@/components/PageHeader.vue";
 import RoomCardSkeleton from "@/components/RoomCardSkeleton.vue";
 import { useStore } from "@/store";
-import { ToastStyle } from "@/models/toast";
 
 const isLoading = ref(false);
 const loadFailed = ref(false);
 const rooms = ref<RoomListItem[]>([]);
 const store = useStore();
-const router = useRouter();
-const { t } = useI18n();
 const showDeleteDialog = ref(false);
 const roomPendingDelete = ref<RoomListItem | null>(null);
 const isDeleting = ref(false);
@@ -185,16 +178,7 @@ async function loadRooms() {
 			throw new Error("Unable to load owned rooms");
 		}
 		rooms.value = result.data.data;
-	} catch (err) {
-		if (axios.isAxiosError(err) && err.response?.status === 401) {
-			store.commit("toast/ADD_TOAST", {
-				content: t("my-rooms.login-required"),
-				style: ToastStyle.Neutral,
-				duration: 5000,
-			});
-			await router.replace("/");
-			return;
-		}
+	} catch {
 		loadFailed.value = true;
 	} finally {
 		isLoading.value = false;
@@ -224,13 +208,6 @@ function closeDeleteDialog() {
 	deleteFailed.value = false;
 }
 
-function onDeleteDialogToggle(open: boolean) {
-	if (!open && !isDeleting.value) {
-		roomPendingDelete.value = null;
-		deleteFailed.value = false;
-	}
-}
-
 async function confirmDelete() {
 	const room = roomPendingDelete.value;
 	if (!room || isDeleting.value) {
@@ -250,11 +227,6 @@ async function confirmDelete() {
 		rooms.value = rooms.value.filter(item => item.name !== room.name);
 		showDeleteDialog.value = false;
 		roomPendingDelete.value = null;
-		store.commit("toast/ADD_TOAST", {
-			content: t("my-rooms.deleted", { name: room.title?.trim() || room.name }),
-			style: ToastStyle.Success,
-			duration: 4000,
-		});
 	} catch {
 		deleteFailed.value = true;
 	} finally {
@@ -286,11 +258,6 @@ async function confirmDelete() {
 	color: var(--foreground);
 	font-family: var(--font-display);
 	font-size: clamp(1.5rem, 4vw, 2rem);
-	font-weight: 400;
-}
-.list-state h2:lang(zh) {
-	font-family: var(--font-body);
-	font-weight: 700;
 }
 .state-eyebrow {
 	color: var(--signal);
@@ -351,13 +318,9 @@ async function confirmDelete() {
 .room-title {
 	font-family: var(--font-display);
 	font-size: 1.3rem;
-	font-weight: 400;
+	font-weight: 600;
 	line-height: 1.4;
 	overflow-wrap: anywhere;
-}
-.room-title:lang(zh) {
-	font-family: var(--font-body);
-	font-weight: 600;
 }
 .room-id {
 	margin-top: 0.2rem;

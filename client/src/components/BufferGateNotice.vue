@@ -7,13 +7,11 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import { useI18n } from "vue-i18n";
 import { mdiProgressDownload } from "@mdi/js";
 import { BufferGateMode, PlayerStatus } from "ott-common/models/types";
 import { useStore } from "@/store";
 
 const store = useStore();
-const { locale } = useI18n();
 const waitingNames = computed(() => {
 	const room = store.state.room;
 	// A solo room holds the clock regardless of the setting, so its notice must not require
@@ -39,16 +37,7 @@ const waitingNames = computed(() => {
 			names.push(viewer.name);
 		}
 	}
-	if (names.length === 0) {
-		return "";
-	}
-	try {
-		return new Intl.ListFormat(locale.value, { style: "short", type: "conjunction" }).format(
-			names,
-		);
-	} catch {
-		return names.join(", ");
-	}
+	return names.join("、");
 });
 </script>
 
@@ -58,18 +47,16 @@ const waitingNames = computed(() => {
 	top: 3.5rem;
 	left: 50%;
 	transform: translateX(-50%);
-	z-index: var(--z-player-hud, 5);
+	z-index: 3;
 	display: flex;
 	align-items: center;
 	gap: 0.4rem;
 	max-width: calc(100% - 2rem);
-	padding: 0.45rem 0.75rem;
-	border: 1px solid rgb(255 255 255 / 12%);
-	border-radius: 999px;
-	background: rgb(12 10 8 / 80%);
-	backdrop-filter: blur(8px);
+	padding: 0.45rem 0.7rem;
+	border-radius: 0.5rem;
+	background: rgb(0 0 0 / 75%);
 	color: white;
-	font-size: 0.85rem;
+	font-size: 0.875rem;
 	pointer-events: none;
 }
 .buffer-gate-notice span {

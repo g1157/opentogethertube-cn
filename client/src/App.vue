@@ -424,27 +424,9 @@ const App = defineComponent({
 		});
 
 		const logout = async () => {
-			try {
-				const res = await API.post("/user/logout");
-				if (res.data.success) {
-					store.commit("LOGOUT");
-					const currentRoute = router.currentRoute.value.name;
-					if (currentRoute === "account" || currentRoute === "my-rooms") {
-						await router.replace("/");
-					}
-				} else {
-					store.commit("toast/ADD_TOAST", {
-						style: ToastStyle.Error,
-						content: t("errors.network"),
-						duration: 5000,
-					});
-				}
-			} catch {
-				store.commit("toast/ADD_TOAST", {
-					style: ToastStyle.Error,
-					content: t("errors.network"),
-					duration: 5000,
-				});
+			const res = await API.post("/user/logout");
+			if (res.data.success) {
+				store.commit("LOGOUT");
 			}
 		};
 
@@ -665,7 +647,7 @@ export default App;
 	position: fixed;
 	top: -100px;
 	left: 12px;
-	z-index: var(--z-skip-link, 5000);
+	z-index: 5000;
 	padding: 12px 20px;
 	background: var(--primary);
 	color: var(--primary-foreground) !important;

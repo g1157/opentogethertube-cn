@@ -26,18 +26,16 @@ const emit = defineEmits<{
 }>();
 </script>
 
-<style lang="scss" scoped>
+<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
+<style lang="scss">
 @use "../variables.scss";
 
 .message {
-	margin: 2px 0;
-	padding: 3px 6px;
-	border-radius: 6px;
-	line-height: 1.4;
+	margin: 1px 0;
+	padding: 2px 4px;
+	line-height: 1.3;
 	opacity: 0;
-	transition:
-		opacity 0.8s ease,
-		background-color 0.3s ease;
+	transition: all 1s ease;
 
 	&:first-child {
 		margin-top: auto;
@@ -45,30 +43,24 @@ const emit = defineEmits<{
 
 	&.recent {
 		opacity: 1;
-		background: rgb(12 10 8 / 62%);
-		color: #fff;
-		text-shadow: 0 1px 2px rgb(0 0 0 / 70%);
+		background: rgba(var(--v-theme-background), $alpha: 0.6);
 	}
 
 	.from,
 	.text {
 		display: inline;
+		margin: 0 4px;
 		word-wrap: break-word;
 		overflow-wrap: anywhere;
 	}
 
 	.from {
-		font-weight: 700;
-		color: var(--primary);
-		margin-right: 6px;
+		font-weight: bold;
+		margin-left: 0;
 	}
 
 	@media screen and (max-width: variables.$sm-max) {
-		font-size: 0.85em;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		transition: none;
+		font-size: 0.8em;
 	}
 }
 </style>

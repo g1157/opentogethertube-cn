@@ -200,7 +200,6 @@
 								store.state.room.queueMode !== QueueMode.Vote &&
 								store.state.room.queueMode !== QueueMode.Dj
 							"
-							:disabled="!canMoveUp || !granted('manage-queue.order')"
 							data-cy="menu-btn-move-to-top"
 						>
 							<v-icon :icon="mdiSortDescending" />
@@ -210,7 +209,6 @@
 							class="button-with-icon"
 							@click="moveToBottom"
 							v-if="!isPreview && store.state.room.queueMode !== QueueMode.Vote"
-							:disabled="!canMoveDown || !granted('manage-queue.order')"
 							data-cy="menu-btn-move-to-bottom"
 						>
 							<v-icon :icon="mdiSortAscending" />
@@ -291,7 +289,7 @@ import {
 	mdiPencil,
 	mdiMagnify,
 } from "@mdi/js";
-import { ref, toRefs, computed, watch, onMounted, onBeforeUnmount } from "vue";
+import { ref, toRefs, computed, watch, watchEffect, onMounted, onBeforeUnmount } from "vue";
 import { API } from "@/common-http";
 import { secondsToTimestamp } from "@/util/timestamp";
 import { ToastStyle } from "@/models/toast";
@@ -345,15 +343,12 @@ watch([() => store.state.fullscreen, () => item.value.service, () => item.value.
 const isLoadingAdd = ref(false);
 const isLoadingVote = ref(false);
 const isLoadingEdit = ref(false);
-const justAdded = ref(false);
+const hasBeenAdded = ref(false);
 const thumbnailHasError = ref(false);
 const hasError = ref(false);
 const voted = ref(false);
 const showEditDialog = ref(false);
-const previewSubtitleOverride = ref<string | undefined>(item.value.subtitleUrl);
-const editedSubtitleUrl = ref<string | null>(
-	props.isPreview ? (item.value.subtitleUrl ?? "") : (item.value.subtitleUrl ?? ""),
-);
+const editedSubtitleUrl = props.isPreview ? ref("") : ref(item.value.subtitleUrl);
 const videoLength = computed(() => secondsToTimestamp(item.value?.length ?? 0));
 /**
  * The resolution the enhancement would render this source at, so a link can be judged
@@ -423,30 +418,30 @@ const thumbnailSource = computed(() => {
 	return !thumbnailHasError.value && item.value.thumbnail ? item.value.thumbnail : placeholderUrl;
 });
 const votes = computed(() => {
+	const store = useStore();
 	return store.state.room.voteCounts?.get(item.value.service + item.value.id) ?? 0;
 });
 
-const hasBeenAdded = computed(() => {
-	if (!props.isPreview) {
-		return false;
+function updateHasBeenAdded() {
+	if (
+		store.state.room.currentSource &&
+		item.value.id === store.state.room.currentSource.id &&
+		item.value.service === store.state.room.currentSource.service
+	) {
+		hasBeenAdded.value = true;
+		return;
 	}
-	if (justAdded.value) {
-		return true;
+	for (const video of store.state.room.queue) {
+		if (item.value.id === video.id && item.value.service === video.service) {
+			hasBeenAdded.value = true;
+			return;
+		}
 	}
-	const current = store.state.room.currentSource;
-	if (current && item.value.id === current.id && item.value.service === current.service) {
-		return true;
-	}
-	return store.state.room.queue.some(
-		video => item.value.id === video.id && item.value.service === video.service,
-	);
-});
+	hasBeenAdded.value = false;
+}
 
 function getPostData(emptySubtitle: "omit" | "clear" = "omit") {
-	const edited =
-		(props.isPreview
-			? (previewSubtitleOverride.value ?? item.value.subtitleUrl)
-			: editedSubtitleUrl.value) ?? "";
+	const edited = (props.isPreview ? item.value.subtitleUrl : editedSubtitleUrl.value) ?? "";
 	const subtitleUrl = edited.trim();
 	return {
 		service: item.value.service,
@@ -458,29 +453,17 @@ function getPostData(emptySubtitle: "omit" | "clear" = "omit") {
 	};
 }
 
-// Ensure that editedSubtitleUrl stays aligned with the current subtitle URL when reopening.
+// Ensure that the editedSubtitleUrl is reflected to the current subtitle URL after a failed update request
 watch(showEditDialog, open => {
-	if (open) {
-		editedSubtitleUrl.value = props.isPreview
-			? (previewSubtitleOverride.value ?? item.value.subtitleUrl ?? "")
-			: (item.value.subtitleUrl ?? "");
+	if (!props.isPreview && open) {
+		editedSubtitleUrl.value = item.value.subtitleUrl ?? "";
 	}
 });
 
-watch(
-	() => `${item.value.service}:${item.value.id}`,
-	() => {
-		justAdded.value = false;
-		thumbnailHasError.value = false;
-		previewSubtitleOverride.value = item.value.subtitleUrl;
-	},
-);
-
 async function saveEdit() {
-	const cleaned = (editedSubtitleUrl.value ?? "").trim();
 	if (props.isPreview) {
-		// Store locally instead of mutating the prop directly.
-		previewSubtitleOverride.value = cleaned || undefined;
+		// Update the subtitle URL for playNow(); an emptied field means "no subtitle".
+		item.value.subtitleUrl = editedSubtitleUrl.value.trim() || undefined;
 		showEditDialog.value = false;
 	} else {
 		isLoadingEdit.value = true;
@@ -490,20 +473,12 @@ async function saveEdit() {
 				getPostData("clear"),
 			);
 			hasError.value = !resp.data.success;
-			if (resp.data.success) {
-				showEditDialog.value = false;
-				toast.add({
-					style: ToastStyle.Success,
-					content: t("video-queue-item.messages.video-updated").toString(),
-					duration: 5000,
-				});
-			} else {
-				toast.add({
-					style: ToastStyle.Error,
-					content: serverErrorMessage(resp.data.error),
-					duration: 6000,
-				});
-			}
+			showEditDialog.value = false;
+			toast.add({
+				style: ToastStyle.Success,
+				content: t("video-queue-item.messages.video-updated").toString(),
+				duration: 5000,
+			});
 		} catch (e) {
 			hasError.value = true;
 			if (axios.isAxiosError(e)) {
@@ -515,9 +490,8 @@ async function saveEdit() {
 			} else {
 				console.error("Failed to update the queue item", e);
 			}
-		} finally {
-			isLoadingEdit.value = false;
 		}
+		isLoadingEdit.value = false;
 	}
 }
 
@@ -527,7 +501,7 @@ async function addToQueue() {
 		const resp = await API.post(`/room/${store.state.room.name}/queue`, getPostData());
 		hasError.value = !resp.data.success;
 		if (resp.data.success) {
-			justAdded.value = true;
+			hasBeenAdded.value = true;
 			toast.add({
 				style: ToastStyle.Success,
 				content: t("video-queue-item.messages.video-added").toString(),
@@ -548,9 +522,8 @@ async function addToQueue() {
 		} else {
 			console.error("Failed to add the video", e);
 		}
-	} finally {
-		isLoadingAdd.value = false;
 	}
+	isLoadingAdd.value = false;
 }
 
 async function removeFromQueue() {
@@ -560,19 +533,11 @@ async function removeFromQueue() {
 			data: getPostData(),
 		});
 		hasError.value = !resp.data.success;
-		if (resp.data.success) {
-			toast.add({
-				style: ToastStyle.Success,
-				content: t("video-queue-item.messages.video-removed").toString(),
-				duration: 5000,
-			});
-		} else {
-			toast.add({
-				style: ToastStyle.Error,
-				content: serverErrorMessage(resp.data.error),
-				duration: 6000,
-			});
-		}
+		toast.add({
+			style: ToastStyle.Success,
+			content: t("video-queue-item.messages.video-removed").toString(),
+			duration: 5000,
+		});
 	} catch (e) {
 		hasError.value = true;
 		if (axios.isAxiosError(e)) {
@@ -584,9 +549,8 @@ async function removeFromQueue() {
 		} else {
 			console.error("Failed to remove the video", e);
 		}
-	} finally {
-		isLoadingAdd.value = false;
 	}
+	isLoadingAdd.value = false;
 }
 
 async function vote() {
@@ -617,11 +581,7 @@ async function vote() {
 }
 
 function playNow() {
-	const payload =
-		props.isPreview && previewSubtitleOverride.value !== item.value.subtitleUrl
-			? { ...item.value, subtitleUrl: previewSubtitleOverride.value }
-			: item.value;
-	roomapi.playNow(payload);
+	roomapi.playNow(item.value);
 	if (props.isPreview) {
 		emit("added");
 	}
@@ -661,32 +621,26 @@ const canMoveDown = computed(() => (index.value ?? 0) < store.state.room.queue.l
  * Moves the video to the top of the queue.
  */
 function moveToTop() {
-	if (!granted("manage-queue.order")) {
-		return;
-	}
-	const from = index.value ?? 0;
-	if (from > 0) {
-		roomapi.queueMove(from, 0);
-	}
+	roomapi.queueMove(index.value ?? 0, 0);
 }
 
 /**
  * Moves the video to the bottom of the queue.
  */
 function moveToBottom() {
-	if (!granted("manage-queue.order")) {
-		return;
-	}
-	const last = store.state.room.queue.length - 1;
-	const from = index.value ?? last;
-	if (from < last && last >= 0) {
-		roomapi.queueMove(from, last);
-	}
+	roomapi.queueMove(
+		index.value ?? store.state.room.queue.length - 1,
+		store.state.room.queue.length - 1,
+	);
 }
 
 function onThumbnailError() {
 	thumbnailHasError.value = true;
 }
+
+watchEffect(() => {
+	updateHasBeenAdded();
+});
 </script>
 
 <style lang="scss" scoped>
@@ -699,7 +653,7 @@ function onThumbnailError() {
 	align-items: stretch;
 	justify-content: space-between;
 	width: 100%;
-	min-height: 76px;
+	max-height: 111px;
 	margin-top: 8px;
 	padding: 6px;
 	border: 1px solid var(--line);
@@ -802,7 +756,6 @@ function onThumbnailError() {
 		position: absolute;
 		top: 50%;
 		transform: translateY(-50%);
-		min-width: 36px;
 		width: 40%;
 		height: 100.5%;
 		background: linear-gradient(
@@ -812,13 +765,8 @@ function onThumbnailError() {
 			rgba(0, 0, 0, 0) 100%
 		);
 		cursor: move;
-		color: #fff;
-		opacity: 0;
 
-		/* Touch devices have no hover state: keep the handle subtly discoverable. */
-		@media (hover: none) {
-			opacity: 0.85;
-		}
+		opacity: 0;
 
 		/* The handle is a tab stop: a keyboard user has to see where focus went. */
 		&:focus-visible {
@@ -827,12 +775,12 @@ function onThumbnailError() {
 			outline-offset: -6px;
 		}
 
-		transition: opacity 0.2s ease;
+		transition: all 0.4s ease;
 
 		* {
 			position: absolute;
 			top: 50%;
-			left: 10px;
+			left: 12px;
 			transform: translateY(-50%);
 		}
 	}
@@ -854,17 +802,16 @@ function onThumbnailError() {
 }
 
 .video-length {
-	background: rgba(0, 0, 0, 0.82);
+	background: rgba(0, 0, 0, 0.8);
 	color: #fff;
 	font-family: var(--font-mono);
-	font-variant-numeric: tabular-nums;
 	font-size: 0.7rem;
 	padding: 2px 5px;
 	border-top-left-radius: 3px;
 	position: absolute;
 	bottom: 0;
 	right: 0;
-	z-index: 2;
+	z-index: 1000;
 }
 
 .video-start-at {

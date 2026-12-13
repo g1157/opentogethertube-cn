@@ -13,7 +13,7 @@
 			<span class="upscale-preparing-label">{{ $t("room.upscale.preparing") }}</span>
 			<span class="upscale-preparing-hint">{{ $t("room.upscale.preparing-hint") }}</span>
 		</div>
-		<div ref="captionElem" class="upscale-captions" aria-hidden="true"></div>
+		<div ref="captionElem" class="upscale-captions" role="status" aria-live="polite"></div>
 	</div>
 </template>
 
@@ -185,14 +185,12 @@ const supersample = () => cnnTier() && capturedTarget;
 
 /** Sizes the target for the current source and box the picture is displayed in. */
 function sizeCanvas(video: HTMLVideoElement, target: HTMLCanvasElement, cnnUpscale: boolean) {
-	const rect = video.getBoundingClientRect();
-	const boxWidth = video.clientWidth > 0 ? video.clientWidth : rect.width;
-	const boxHeight = video.clientHeight > 0 ? video.clientHeight : rect.height;
+	const box = video.getBoundingClientRect();
 	const size = computeCanvasSize({
 		nativeWidth: video.videoWidth,
 		nativeHeight: video.videoHeight,
-		boxWidth,
-		boxHeight,
+		boxWidth: box.width,
+		boxHeight: box.height,
 		dpr: Math.min(window.devicePixelRatio || 1, MAX_DPR),
 		requestedScale: store.state.settings.upscaleScale,
 		cnnUpscale,
@@ -204,10 +202,6 @@ function sizeCanvas(video: HTMLVideoElement, target: HTMLCanvasElement, cnnUpsca
 	if (target.height !== size.height) {
 		target.height = size.height;
 	}
-}
-
-function cleanCueText(raw: string): string {
-	return raw.replace(/<[^>]+>|\{\\[^}]+\}/g, "");
 }
 
 function updateCaptions() {
@@ -224,10 +218,7 @@ function updateCaptions() {
 		for (const cue of Array.from(track.activeCues)) {
 			const cueText = (cue as VTTCue).text;
 			if (cueText) {
-				const cleaned = cleanCueText(cueText);
-				if (cleaned) {
-					text += `${text ? "\n" : ""}${cleaned}`;
-				}
+				text += `${text ? "\n" : ""}${cueText}`;
 			}
 		}
 	}
@@ -993,16 +984,15 @@ onBeforeUnmount(() => {
 
 .upscale-preparing {
 	position: absolute;
-	top: max(52px, calc(env(safe-area-inset-top) + 44px));
-	left: 14px;
+	top: 8%;
+	left: 4%;
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	max-width: 70%;
 	padding: 6px 10px;
 	border-radius: 999px;
-	background: rgb(0 0 0 / 0.68);
-	backdrop-filter: blur(8px);
+	background: rgb(0 0 0 / 0.62);
 	color: #fff;
 	font-size: clamp(11px, 1.5vw, 14px);
 	line-height: 1.3;
@@ -1048,17 +1038,11 @@ onBeforeUnmount(() => {
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.upscale-preparing::before {
-		animation: none;
-	}
-}
-
 .upscale-captions {
 	position: absolute;
 	left: 5%;
 	right: 5%;
-	bottom: max(8%, calc(var(--player-controls-height, 0px) + 10px));
+	bottom: 8%;
 	color: #fff;
 	text-align: center;
 	font-size: clamp(14px, 2.2vw, 22px);

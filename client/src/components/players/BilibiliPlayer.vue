@@ -10,7 +10,6 @@
 			allowfullscreen="true"
 			referrerpolicy="no-referrer"
 			class="bilibili-iframe"
-			@load="emit('ready')"
 		></iframe>
 	</div>
 </template>
@@ -29,7 +28,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
 	apiready: [];
-	ready: [];
 	buffering: [];
 	playing: [];
 	paused: [];

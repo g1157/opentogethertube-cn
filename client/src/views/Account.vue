@@ -1,13 +1,10 @@
 <template>
-	<div class="account-page" :aria-busy="isLoading">
-		<div
-			v-if="isLoading"
-			class="account-state"
-			role="status"
-			:aria-label="$t('common.loading')"
-		>
-			<v-progress-circular color="primary" indeterminate />
-		</div>
+	<v-container :aria-busy="isLoading">
+		<v-row v-if="isLoading" justify="center">
+			<v-col cols="12" class="text-center">
+				<v-progress-circular indeterminate />
+			</v-col>
+		</v-row>
 
 		<div v-else-if="loadFailed" class="account-state" role="alert" data-cy="account-load-error">
 			<v-icon :icon="mdiAlertCircleOutline" :size="36" aria-hidden="true" />
@@ -24,190 +21,251 @@
 		</div>
 
 		<template v-else-if="account">
-			<PageHeader
-				:eyebrow="$t('nav.account')"
-				:title="$t('account.title')"
-				:description="$t('account.description')"
-			/>
+			<v-row>
+				<v-col cols="12" md="8" lg="6">
+					<h1>{{ $t("account.title") }}</h1>
+					<p>{{ $t("account.description") }}</p>
+				</v-col>
+			</v-row>
 
-			<div class="account-grid">
-				<v-card class="account-card">
-					<v-card-title>{{ $t("account.details") }}</v-card-title>
-					<v-card-text>
-						<div class="account-row">
-							<strong>{{ $t("account.username") }}</strong>
-							<span class="account-value">{{ account.username }}</span>
-						</div>
-						<div class="account-row">
-							<strong>{{ $t("account.email") }}</strong>
-							<span class="account-value">{{
-								account.email ?? $t("account.no-email")
-							}}</span>
-						</div>
-					</v-card-text>
-				</v-card>
-
-				<v-card class="account-card">
-					<v-card-title>{{ $t("account.social") }}</v-card-title>
-					<v-card-text>
-						<div class="account-row">
-							<strong>{{ $t("account.discord") }}</strong>
-							<span class="account-value">{{
-								account.discordLinked
-									? $t("account.linked")
-									: $t("account.not-linked")
-							}}</span>
-						</div>
-						<p
-							v-if="account.discordLinked && !account.hasPassword"
-							class="text-muted social-note"
-						>
-							{{ $t("account.discord-unlink-requires-password") }}
-						</p>
-					</v-card-text>
-					<v-card-actions>
-						<v-spacer />
-						<v-btn
-							v-if="!account.discordLinked"
-							color="primary"
-							variant="flat"
-							data-cy="account-link-discord"
-							@click="goLoginDiscord"
-						>
-							{{ $t("account.link-discord") }}
-						</v-btn>
-						<v-btn
-							v-else
-							color="error"
-							variant="flat"
-							data-cy="account-unlink-discord"
-							:disabled="!account.hasPassword"
-							:loading="isSavingDiscord"
-							@click="unlinkDiscord"
-						>
-							{{ $t("account.unlink-discord") }}
-						</v-btn>
-					</v-card-actions>
-				</v-card>
-
-				<v-card class="account-card">
-					<v-card-title>{{ emailFormTitle }}</v-card-title>
-					<v-form ref="emailForm" v-model="emailValid" @submit.prevent="saveEmail">
+			<v-row>
+				<v-col cols="12" md="8" lg="6">
+					<v-card>
+						<v-card-title>{{ $t("account.details") }}</v-card-title>
 						<v-card-text>
-							<v-text-field
-								v-model="email"
-								data-cy="account-email"
-								:label="$t('account.email')"
-								type="email"
-								inputmode="email"
-								autocomplete="email"
-								variant="outlined"
-								density="comfortable"
-								:loading="isSavingEmail"
-								:rules="emailRules"
-								required
-							/>
+							<div class="account-row">
+								<strong>{{ $t("account.username") }}</strong>
+								<span>{{ account.username }}</span>
+							</div>
+							<div class="account-row">
+								<strong>{{ $t("account.email") }}</strong>
+								<span>{{ account.email ?? $t("account.no-email") }}</span>
+							</div>
 						</v-card-text>
-						<v-card-actions>
-							<v-spacer />
-							<v-btn
-								color="primary"
-								variant="flat"
-								type="submit"
-								data-cy="account-save-email"
-								:loading="isSavingEmail"
-								:disabled="!emailValid"
-							>
-								{{ emailSubmitText }}
-							</v-btn>
-						</v-card-actions>
-					</v-form>
-				</v-card>
+					</v-card>
+				</v-col>
+			</v-row>
 
-				<v-card class="account-card">
-					<v-card-title>{{ passwordFormTitle }}</v-card-title>
-					<v-form
-						ref="passwordForm"
-						v-model="passwordValid"
-						@submit.prevent="savePassword"
-					>
-						<v-card-text class="account-password-fields">
-							<PasswordField
-								v-if="account.hasPassword"
-								v-model="currentPassword"
-								data-cy="account-current-password"
-								:label="$t('account.current-password')"
-								autocomplete="current-password"
-								variant="outlined"
-								density="comfortable"
-								:loading="isSavingPassword"
-								:rules="currentPasswordRules"
-								required
-							/>
-							<PasswordField
-								v-model="newPassword"
-								data-cy="account-new-password"
-								:label="$t('login-form.password')"
-								autocomplete="new-password"
-								variant="outlined"
-								density="comfortable"
-								:loading="isSavingPassword"
-								:rules="passwordRules"
-								required
-							/>
-							<PasswordField
-								v-model="newPasswordConfirm"
-								data-cy="account-new-password-confirm"
-								:label="$t('login-form.retype-password')"
-								autocomplete="new-password"
-								variant="outlined"
-								density="comfortable"
-								:loading="isSavingPassword"
-								:rules="passwordConfirmRules"
-								required
-							/>
+			<v-row>
+				<v-col cols="12" md="8" lg="6">
+					<v-card>
+						<v-card-title>{{ $t("account.social") }}</v-card-title>
+						<v-card-text>
+							<div class="account-row">
+								<strong>{{ $t("account.discord") }}</strong>
+								<span>{{
+									account.discordLinked
+										? $t("account.linked")
+										: $t("account.not-linked")
+								}}</span>
+							</div>
+							<p
+								v-if="account.discordLinked && !account.hasPassword"
+								class="text-muted social-note"
+							>
+								{{ $t("account.discord-unlink-requires-password") }}
+							</p>
 						</v-card-text>
 						<v-card-actions>
 							<v-spacer />
 							<v-btn
+								v-if="!account.discordLinked"
 								color="primary"
-								variant="flat"
-								type="submit"
-								data-cy="account-save-password"
-								:loading="isSavingPassword"
-								:disabled="!passwordValid"
+								data-cy="account-link-discord"
+								@click="goLoginDiscord"
 							>
-								{{ passwordSubmitText }}
+								{{ $t("account.link-discord") }}
+							</v-btn>
+							<v-btn
+								v-else
+								color="error"
+								variant="flat"
+								data-cy="account-unlink-discord"
+								:disabled="!account.hasPassword"
+								:loading="isSavingDiscord"
+								@click="unlinkDiscord"
+							>
+								{{ $t("account.unlink-discord") }}
 							</v-btn>
 						</v-card-actions>
-					</v-form>
-				</v-card>
-			</div>
+					</v-card>
+				</v-col>
+			</v-row>
+
+			<v-row>
+				<v-col cols="12" md="8" lg="6">
+					<v-card>
+						<v-card-title>{{ emailFormTitle }}</v-card-title>
+						<v-form ref="emailForm" v-model="emailValid" @submit.prevent="saveEmail">
+							<v-card-text>
+								<v-text-field
+									v-model="email"
+									data-cy="account-email"
+									:label="$t('account.email')"
+									:loading="isSavingEmail"
+									:rules="emailRules"
+									required
+								/>
+							</v-card-text>
+							<v-card-actions>
+								<v-spacer />
+								<v-btn
+									color="primary"
+									type="submit"
+									data-cy="account-save-email"
+									:loading="isSavingEmail"
+									:disabled="!emailValid"
+								>
+									{{ emailSubmitText }}
+								</v-btn>
+							</v-card-actions>
+						</v-form>
+					</v-card>
+				</v-col>
+			</v-row>
+
+			<v-row>
+				<v-col cols="12" md="8" lg="6">
+					<v-card>
+						<v-card-title>{{ passwordFormTitle }}</v-card-title>
+						<v-form
+							ref="passwordForm"
+							v-model="passwordValid"
+							@submit.prevent="savePassword"
+						>
+							<v-card-text>
+								<v-text-field
+									v-if="account.hasPassword"
+									v-model="currentPassword"
+									data-cy="account-current-password"
+									:label="$t('account.current-password')"
+									:type="showCurrentPassword ? 'text' : 'password'"
+									autocomplete="current-password"
+									:loading="isSavingPassword"
+									:rules="currentPasswordRules"
+									required
+								>
+									<template #append-inner>
+										<v-btn
+											type="button"
+											:icon="
+												showCurrentPassword
+													? mdiEyeOffOutline
+													: mdiEyeOutline
+											"
+											variant="text"
+											size="x-small"
+											:aria-label="
+												$t(
+													showCurrentPassword
+														? 'room-password.hide'
+														: 'room-password.show',
+												)
+											"
+											:aria-pressed="showCurrentPassword"
+											@click="showCurrentPassword = !showCurrentPassword"
+										/>
+									</template>
+								</v-text-field>
+								<v-text-field
+									v-model="newPassword"
+									data-cy="account-new-password"
+									:label="$t('login-form.password')"
+									:type="showNewPassword ? 'text' : 'password'"
+									autocomplete="new-password"
+									:loading="isSavingPassword"
+									:rules="passwordRules"
+									required
+								>
+									<template #append-inner>
+										<v-btn
+											type="button"
+											:icon="
+												showNewPassword ? mdiEyeOffOutline : mdiEyeOutline
+											"
+											variant="text"
+											size="x-small"
+											:aria-label="
+												$t(
+													showNewPassword
+														? 'room-password.hide'
+														: 'room-password.show',
+												)
+											"
+											:aria-pressed="showNewPassword"
+											@click="showNewPassword = !showNewPassword"
+										/>
+									</template>
+								</v-text-field>
+								<v-text-field
+									v-model="newPasswordConfirm"
+									data-cy="account-new-password-confirm"
+									:label="$t('login-form.retype-password')"
+									:type="showNewPasswordConfirm ? 'text' : 'password'"
+									autocomplete="new-password"
+									:loading="isSavingPassword"
+									:rules="passwordConfirmRules"
+									required
+								>
+									<template #append-inner>
+										<v-btn
+											type="button"
+											:icon="
+												showNewPasswordConfirm
+													? mdiEyeOffOutline
+													: mdiEyeOutline
+											"
+											variant="text"
+											size="x-small"
+											:aria-label="
+												$t(
+													showNewPasswordConfirm
+														? 'room-password.hide'
+														: 'room-password.show',
+												)
+											"
+											:aria-pressed="showNewPasswordConfirm"
+											@click="
+												showNewPasswordConfirm = !showNewPasswordConfirm
+											"
+										/>
+									</template>
+								</v-text-field>
+							</v-card-text>
+							<v-card-actions>
+								<v-spacer />
+								<v-btn
+									color="primary"
+									type="submit"
+									data-cy="account-save-password"
+									:loading="isSavingPassword"
+									:disabled="!passwordValid"
+								>
+									{{ passwordSubmitText }}
+								</v-btn>
+							</v-card-actions>
+						</v-form>
+					</v-card>
+				</v-col>
+			</v-row>
 		</template>
-	</div>
+	</v-container>
 </template>
 
 <script lang="ts" setup>
-import { mdiAlertCircleOutline, mdiRefresh } from "@mdi/js";
+import { mdiAlertCircleOutline, mdiEyeOffOutline, mdiEyeOutline, mdiRefresh } from "@mdi/js";
 import { AxiosError } from "axios";
 import type { OttApiResponseAccount, OttResponseBody } from "ott-common/models/rest-api";
 import isEmail from "validator/es/lib/isEmail";
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
+import type { VForm } from "vuetify/lib/components/VForm/VForm.mjs";
 import { API } from "@/common-http";
-import PageHeader from "@/components/PageHeader.vue";
-import PasswordField from "@/components/PasswordField.vue";
 import { ToastStyle } from "@/models/toast";
 import { useStore } from "@/store";
 import { goLoginDiscord } from "@/util/discord";
-import { meetsPasswordPolicy } from "@/util/password-policy";
 import toast from "@/util/toast";
-
-interface FormHandle {
-	validate(): Promise<{ valid: boolean }>;
-	resetValidation(): void;
-}
 
 const { t } = useI18n();
 const router = useRouter();
@@ -224,25 +282,31 @@ const email = ref("");
 const currentPassword = ref("");
 const newPassword = ref("");
 const newPasswordConfirm = ref("");
+const showCurrentPassword = ref(false);
+const showNewPassword = ref(false);
+const showNewPasswordConfirm = ref(false);
 
 const emailValid = ref(false);
 const passwordValid = ref(false);
 
-const emailForm = ref<FormHandle | null>(null);
-const passwordForm = ref<FormHandle | null>(null);
+const emailForm = ref<VForm | undefined>(null);
+const passwordForm = ref<VForm | undefined>(null);
 
 const emailRules = [
-	(v: string) => !!v || t("login-form.rules.email-required"),
-	(v: string) => (v && isEmail(v)) || t("login-form.rules.valid-email"),
+	v => !!v || t("login-form.rules.email-required"),
+	v => (v && isEmail(v)) || t("login-form.rules.valid-email"),
 ];
 const passwordRules = [
-	(v: string) => !!v || t("login-form.rules.password-required"),
-	(v: string) => meetsPasswordPolicy(v || "") || t("login-form.rules.password-length"),
+	v => !!v || t("login-form.rules.password-required"),
+	v =>
+		(v && v.length >= 10) ||
+		(import.meta.env.DEV && v === "1") ||
+		t("login-form.rules.password-length"),
 ];
-const currentPasswordRules = [(v: string) => !!v || t("account.current-password-required")];
+const currentPasswordRules = [v => !!v || t("account.current-password-required")];
 const passwordConfirmRules = [
-	(v: string) => !!v || t("login-form.rules.retype-password"),
-	(v: string) => (v && v === newPassword.value) || t("login-form.rules.passwords-match"),
+	v => !!v || t("login-form.rules.retype-password"),
+	v => (v && v === newPassword.value) || t("login-form.rules.passwords-match"),
 ];
 
 const emailFormTitle = computed(() =>
@@ -330,11 +394,8 @@ async function refreshAccount() {
 }
 
 async function saveEmail() {
-	if (isSavingEmail.value) {
-		return;
-	}
-	const result = await emailForm.value?.validate();
-	if (result ? !result.valid : !emailValid.value) {
+	emailForm.value?.validate();
+	if (!emailValid.value) {
 		return;
 	}
 	isSavingEmail.value = true;
@@ -363,11 +424,8 @@ async function saveEmail() {
 }
 
 async function savePassword() {
-	if (isSavingPassword.value) {
-		return;
-	}
-	const result = await passwordForm.value?.validate();
-	if (result ? !result.valid : !passwordValid.value) {
+	passwordForm.value?.validate();
+	if (!passwordValid.value) {
 		return;
 	}
 	isSavingPassword.value = true;
@@ -387,8 +445,6 @@ async function savePassword() {
 		newPassword.value = "";
 		newPasswordConfirm.value = "";
 		currentPassword.value = "";
-		await nextTick();
-		passwordForm.value?.resetValidation();
 		await refreshAccount();
 	} catch (err) {
 		toast.add({
@@ -402,9 +458,6 @@ async function savePassword() {
 }
 
 async function unlinkDiscord() {
-	if (isSavingDiscord.value) {
-		return;
-	}
 	isSavingDiscord.value = true;
 	try {
 		const resp = await API.delete<OttResponseBody>("/user/account/discord");
@@ -432,28 +485,6 @@ onMounted(loadAccount);
 </script>
 
 <style lang="scss" scoped>
-.account-page {
-	max-width: 920px;
-	margin: 0 auto;
-	padding: 2.5rem 1.25rem 3.5rem;
-}
-
-.account-grid {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 1.25rem;
-}
-
-.account-card {
-	background: var(--card);
-}
-
-.account-password-fields {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-}
-
 .account-state {
 	display: flex;
 	min-height: 45vh;
@@ -468,26 +499,12 @@ onMounted(loadAccount);
 
 .account-row {
 	display: flex;
-	flex-wrap: wrap;
 	justify-content: space-between;
-	gap: 6px 16px;
+	gap: 16px;
 	padding: 6px 0;
-}
-
-.account-value {
-	overflow-wrap: anywhere;
-	color: var(--muted-foreground);
-	font-family: var(--font-mono);
-	font-size: 0.9rem;
 }
 
 .social-note {
 	margin: 8px 0 0;
-}
-
-@media (max-width: 760px) {
-	.account-grid {
-		grid-template-columns: minmax(0, 1fr);
-	}
 }
 </style>

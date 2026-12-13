@@ -1,12 +1,7 @@
 <template>
-	<div
-		class="player-stats"
-		role="region"
-		:aria-label="$t('player.stats.title')"
-		data-cy="player-stats-panel"
-	>
+	<div class="player-stats" data-cy="player-stats-panel">
 		<div class="player-stats-header">
-			<span class="player-stats-title">{{ $t("player.stats.title") }}</span>
+			<span>{{ $t("player.stats.title") }}</span>
 			<button
 				type="button"
 				class="player-stats-close"
@@ -28,14 +23,10 @@
 		<!-- The A/B step: bending off makes the same clip play without the continuous rate
 		     re-timing. The choice is saved on this device, so it stays off after a reload. -->
 		<div class="player-stats-row player-stats-action-row">
-			<button
-				type="button"
-				class="player-stats-bend-toggle"
-				:aria-pressed="rateBendEnabled"
-				@click="toggleRateBend"
-			>
-				{{ $t("player.stats.rate-bend") }}:
-				{{ $t(rateBendEnabled ? "common.on" : "common.off") }}
+			<button type="button" class="player-stats-bend-toggle" @click="toggleRateBend">
+				{{ $t("player.stats.rate-bend") }}：{{
+					$t(rateBendEnabled ? "common.on" : "common.off")
+				}}
 			</button>
 		</div>
 	</div>
@@ -67,30 +58,37 @@ const { sections } = usePlayerStats(
 
 <style scoped>
 /*
- * Precision telemetry HUD pinned to top-left over the frame. Stays pointer-events: none
- * on normal desktop heights so the video and gestures stay reachable, and switches to
- * scrollable on compact/mobile viewports so diagnostics are never silently clipped.
+ * Floats over the picture the way YouTube's "stats for nerds" and Bilibili's 统计信息 do:
+ * pinned to the top-left, narrow enough to leave most of the frame uncovered, and
+ * pointer-events none so it never blocks the video or the playback gestures underneath.
+ * Only the close button takes clicks.
  */
 .player-stats {
 	position: absolute;
 	/* Clear the "now playing" bar so the two translucent panels never overlap. */
 	top: calc(max(12px, env(safe-area-inset-top)) + 44px);
 	left: 0.5rem;
-	z-index: var(--z-player-hud, 5);
-	max-width: min(16.5rem, calc(100% - 1rem));
-	max-height: calc(100% - var(--player-controls-height, 64px) - 56px);
+	z-index: 4;
+	/* A glance, not a page. The label column and the values are the only things that
+	   need to fit; anything wider would start covering the picture it describes. */
+	max-width: min(15.5rem, calc(100% - 1rem));
+	max-height: calc(100% - 1rem);
 	overflow: hidden;
-	padding: 0.35rem 0.55rem 0.4rem;
-	border: 1px solid rgb(255 255 255 / 14%);
-	border-radius: 6px;
-	background: rgb(10 9 8 / 62%);
-	backdrop-filter: blur(8px) saturate(125%);
+	padding: 0.3rem 0.45rem 0.35rem;
+	border-radius: 3px;
+	/* Both references keep the video visible behind their numbers; the blur does the
+	   legibility work that a dark fill would otherwise have to do. */
+	background: rgb(0 0 0 / 30%);
+	backdrop-filter: blur(5px) saturate(120%);
+	box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
 	color: rgb(255 255 255 / 96%);
+	/* A translucent fill cannot reach AA contrast over a white frame on its own, so the
+	   text carries its own outline the way subtitles do. */
 	text-shadow:
 		0 0 3px rgb(0 0 0 / 85%),
 		0 1px 2px rgb(0 0 0 / 70%);
 	font-size: 0.7rem;
-	line-height: 1.32;
+	line-height: 1.35;
 	font-variant-numeric: tabular-nums;
 	pointer-events: none;
 }
@@ -101,42 +99,23 @@ const { sections } = usePlayerStats(
 	justify-content: space-between;
 	gap: 0.4rem;
 	font-weight: 600;
-	opacity: 0.96;
-}
-
-.player-stats-title {
-	font-family: var(--font-mono);
-	letter-spacing: 0.04em;
+	opacity: 0.95;
 }
 
 .player-stats-close {
 	pointer-events: auto;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	min-width: 24px;
-	min-height: 24px;
 	border: none;
-	border-radius: 4px;
 	background: transparent;
 	color: inherit;
-	font-size: 1rem;
+	font-size: 0.9rem;
 	line-height: 1;
-	padding: 0;
+	padding: 0 0.1rem;
 	cursor: pointer;
-	opacity: 0.8;
+	opacity: 0.7;
 }
 
 .player-stats-close:hover {
 	opacity: 1;
-	background: rgb(255 255 255 / 12%);
-}
-
-.player-stats-close:focus-visible,
-.player-stats-bend-toggle:focus-visible {
-	outline: 2px solid var(--signal, #4fe6df);
-	outline-offset: 2px;
-	border-radius: 4px;
 }
 
 .player-stats-section {
@@ -145,11 +124,9 @@ const { sections } = usePlayerStats(
 
 .player-stats-section-title {
 	margin-top: 0.2rem;
-	color: var(--signal, #4fe6df);
-	opacity: 0.85;
-	font-family: var(--font-mono);
+	opacity: 0.55;
 	text-transform: uppercase;
-	letter-spacing: 0.06em;
+	letter-spacing: 0.03em;
 	font-size: 0.58rem;
 }
 
@@ -168,51 +145,43 @@ const { sections } = usePlayerStats(
 
 .player-stats-bend-toggle {
 	pointer-events: auto;
-	border: 1px solid rgb(255 255 255 / 16%);
-	border-radius: 4px;
-	background: rgb(255 255 255 / 6%);
+	border: none;
+	background: transparent;
 	color: inherit;
 	font: inherit;
-	font-family: var(--font-mono);
-	padding: 3px 8px;
-	min-height: 24px;
+	padding: 0;
 	cursor: pointer;
-	opacity: 0.9;
+	opacity: 0.8;
 }
 
 .player-stats-bend-toggle:hover {
 	opacity: 1;
-	background: rgb(255 255 255 / 14%);
 }
 
 .player-stats-label {
 	flex: 0 0 4.6rem;
-	opacity: 0.72;
+	opacity: 0.75;
 }
 
 .player-stats-value {
 	flex: 1 1 auto;
-	font-family: var(--font-mono);
 	overflow-wrap: anywhere;
 }
 
-@media (max-height: 520px) {
-	.player-stats {
-		overflow-y: auto;
-		pointer-events: auto;
-		overscroll-behavior: contain;
-	}
-}
-
 /* On phones the title bar, subtitles and controls crowd the same corner; sit above the
-   controls and voice pill instead, where nothing else is drawn. Keep the width in sync with
-   PHONE_MAX_QUERY in util/breakpoints.ts. */
+   controls instead, where nothing else is drawn. The panel also narrows further, so the
+   picture keeps most of the screen even with the details open. Keep the width in sync with
+   PHONE_MAX_QUERY in util/breakpoints.ts: the layout switches to the mobile one there, and
+   between the two values the panel would overlap the controls it dodges. */
 @media (max-width: 800px) {
 	.player-stats {
 		top: auto;
-		bottom: calc(var(--player-controls-height, 90px) + 3.25rem);
-		max-width: min(14.5rem, calc(100% - 1.25rem));
-		max-height: calc(100% - var(--player-controls-height, 90px) - 4.5rem);
+		bottom: calc(var(--player-controls-height, 90px) + 0.5rem);
+		max-width: min(13.5rem, calc(100% - 1.25rem));
+		max-height: calc(100% - var(--player-controls-height, 90px) - 1rem);
+		/* Phones have less vertical room than the panel needs for every row. Let the
+		   panel own the touch while it is open so the content can be scrolled instead of
+		   being clipped by overflow: hidden. */
 		overflow-y: auto;
 		pointer-events: auto;
 		overscroll-behavior: contain;

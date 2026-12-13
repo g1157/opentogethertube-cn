@@ -599,11 +599,3 @@ defineExpose({
 	MediaPlayerWithPlaybackRate &
 	MediaPlayerWithAudioBoost);
 </script>
-
-<style scoped>
-#dashplayer-ttml-rendering {
-	position: absolute;
-	inset: 0;
-	pointer-events: none;
-}
-</style>

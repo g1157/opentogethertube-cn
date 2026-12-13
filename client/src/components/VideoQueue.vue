@@ -1,36 +1,27 @@
 <template>
 	<div class="video-queue">
 		<div class="empty-queue" v-if="store.state.room.queue.length === 0">
-			<div class="empty-queue-inner">
-				<div class="msg">
-					{{ $t("video-queue.no-videos") }}
-				</div>
-				<v-btn
-					color="primary"
-					variant="tonal"
-					size="default"
-					class="empty-queue-cta"
-					@click="$emit('switchtab')"
-				>
-					<v-icon class="mr-2" :icon="mdiPlus" />
-					{{ $t("video-queue.add-video") }}
-				</v-btn>
-			</div>
+			<v-container style="height: 100%">
+				<v-row class="center-shit" style="height: 100%">
+					<div>
+						<div class="msg">
+							{{ $t("video-queue.no-videos") }}
+						</div>
+						<v-btn size="x-large" block @click="$emit('switchtab')">
+							<v-icon style="margin-right: 8px" :icon="mdiPlus" />
+							{{ $t("video-queue.add-video") }}
+						</v-btn>
+					</div>
+				</v-row>
+			</v-container>
 		</div>
 		<div class="queue-controls" v-if="store.state.room.queue.length > 0">
-			<v-btn
-				icon
-				variant="tonal"
-				size="small"
-				:disabled="!granted('manage-queue.order') || store.state.room.queue.length < 2"
-				:aria-label="$t('video-queue.shuffle')"
-				@click="roomapi.shuffle()"
-			>
+			<v-btn icon :aria-label="$t('video-queue.shuffle')" @click="roomapi.shuffle()">
 				<v-icon :icon="mdiShuffleVariant" />
 			</v-btn>
-			<v-dialog v-model="exportDialog" max-width="600">
+			<v-dialog v-model="exportDialog" width="600">
 				<template v-slot:activator="{ props }">
-					<v-btn variant="tonal" size="small" v-bind="props">
+					<v-btn v-bind="props">
 						{{ $t("video-queue.export") }}
 					</v-btn>
 				</template>
@@ -48,12 +39,11 @@
 						/>
 					</v-card-text>
 					<v-card-actions>
-						<v-spacer />
-						<v-btn variant="text" @click="exportDialog = false">
-							{{ $t("common.close") }}
-						</v-btn>
-						<v-btn color="primary" variant="flat" @click="copyExported">
+						<v-btn color="primary" @click="copyExported">
 							{{ $t("common.copy") }}
+						</v-btn>
+						<v-btn @click="exportDialog = false">
+							{{ $t("common.close") }}
 						</v-btn>
 					</v-card-actions>
 				</v-card>
@@ -66,17 +56,12 @@
 			@move.capture="() => granted('manage-queue.order')"
 			@end="onQueueDragDrop"
 			:options="{ animation: 200, handle: '.drag-handle' }"
-			:item-key="item => `${item.service}:${item.id}`"
+			item-key="id"
 			role="list"
 			:aria-label="$t('video-queue.label')"
 		>
 			<template #item="{ element, index }">
-				<VideoQueueItem
-					:key="`${element.service}:${element.id}`"
-					:item="element"
-					:index="index"
-					role="listitem"
-				/>
+				<VideoQueueItem :key="element.id" :item="element" :index="index" role="listitem" />
 			</template>
 		</Sortable>
 	</div>
@@ -101,14 +86,6 @@ const roomapi = useRoomApi(useConnection());
 const granted = useGrants();
 
 function onQueueDragDrop(e: { oldIndex: number; newIndex: number }) {
-	if (
-		!granted("manage-queue.order") ||
-		e.oldIndex === e.newIndex ||
-		e.oldIndex < 0 ||
-		e.newIndex < 0
-	) {
-		return;
-	}
 	roomapi.queueMove(e.oldIndex, e.newIndex);
 }
 
@@ -132,33 +109,17 @@ const {
 .video-queue {
 	margin: 0 12px;
 	padding-bottom: 12px;
-	min-height: 200px;
+	min-height: 320px;
 }
 
 .empty-queue {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	min-height: 188px;
-	padding: 28px 16px;
-	text-align: center;
-
-	.empty-queue-inner {
-		max-width: 360px;
-	}
+	height: 300px;
 
 	.msg {
 		color: var(--muted-foreground);
-		font-size: 0.9rem;
-		line-height: 1.65;
-		margin-bottom: 14px;
-	}
-
-	.empty-queue-cta {
-		border: 1px solid color-mix(in srgb, var(--primary) 34%, var(--line));
-		border-radius: 999px;
-		padding-inline: 20px;
-		font-weight: 600;
+		font-size: 16px;
+		line-height: 1.8;
+		margin-bottom: 16px;
 	}
 }
 
@@ -167,5 +128,19 @@ const {
 	align-items: center;
 	gap: 8px;
 	margin: 10px 0;
+}
+
+// Transition animation
+.video-queue-enter-active,
+.video-queue-leave-active {
+	transition: all 0.2s;
+}
+.video-queue-enter-from,
+.video-queue-leave-to {
+	opacity: 0;
+	transform: translateX(-30px) scaleY(0);
+}
+.video-queue-move {
+	transition: transform 0.2s;
 }
 </style>

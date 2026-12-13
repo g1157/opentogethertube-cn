@@ -39,10 +39,9 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, watch } from "vue";
+import { ref } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import { mdiTuneVariant } from "@mdi/js";
-import { useStore } from "@/store";
 import { usePlayerControlsActivity } from "@/util/player-controls";
 import DanmakuSettingsPanel from "./DanmakuSettingsPanel.vue";
 
@@ -55,15 +54,10 @@ withDefaults(
 	},
 );
 
-const store = useStore();
 const isMenuOpen = ref(false);
 const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 // The menu counts as player activity, so the control bar does not hide out from under it.
 usePlayerControlsActivity(isMenuOpen);
-
-watch([() => store.state.fullscreen, () => store.state.settings.roomLayout], () => {
-	isMenuOpen.value = false;
-});
 </script>
 
 <!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->

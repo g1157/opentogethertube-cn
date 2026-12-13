@@ -24,7 +24,8 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { useQualities } from "../composables";
-import { formatAutoQualityDisplay, formatQualityTrack } from "@/util/media-format";
+import { getFriendlyResolutionLabel } from "@/util/misc";
+import { qualityTierFromHeight } from "@/util/quality-display";
 import { ToastStyle } from "@/models/toast";
 import toast from "@/util/toast";
 import type { VideoTrack } from "@/models/media-tracks";
@@ -35,17 +36,26 @@ const { t } = useI18n();
 const qualities = useQualities();
 
 function formatQuality(videoTrack: VideoTrack): string {
-	return formatQualityTrack(videoTrack, t);
+	const resolution = videoTrack.label ?? getFriendlyResolutionLabel(videoTrack);
+	const resolutionText = `${resolution}p`;
+	const tier = qualityTierFromHeight(videoTrack.height);
+	if (!tier) {
+		return resolutionText;
+	}
+	return `${t(`player.settings.quality-tiers.${tier}`)} · ${resolutionText}`;
 }
 
-const autoQualityDisplay = computed(() =>
-	formatAutoQualityDisplay(
-		qualities.videoTracks.value,
-		qualities.currentVideoTrack.value,
-		qualities.currentActiveQuality.value,
-		t,
-	),
-);
+const autoQualityDisplay = computed(() => {
+	const hasActiveQuality =
+		qualities.currentVideoTrack.value === -1 &&
+		qualities.videoTracks.value.length > 0 &&
+		qualities.currentActiveQuality.value !== null;
+
+	const currentQuality = qualities.videoTracks.value[qualities.currentActiveQuality.value!];
+	return hasActiveQuality
+		? t("player.settings.auto-with-value", { value: formatQuality(currentQuality) })
+		: t("player.settings.auto");
+});
 
 const isAutoQualityActive = computed(() => qualities.currentVideoTrack.value === -1);
 

@@ -237,16 +237,11 @@ export function createPlayerFullscreen(
 	}
 
 	function onKeyDown(event: KeyboardEvent) {
-		const target = event.target instanceof Element ? event.target : null;
-		const editingInput = Boolean(
-			target?.closest('input, textarea, select, [contenteditable="true"]'),
-		);
 		if (
 			event.key === "Escape" &&
 			activeTarget &&
 			fallback &&
 			!event.defaultPrevented &&
-			!editingInput &&
 			!doc.querySelector(
 				".chat.activated, .settings-menu-container, .v-dialog.v-overlay--active, .v-menu.v-overlay--active",
 			)

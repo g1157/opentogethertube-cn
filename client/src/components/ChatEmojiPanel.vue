@@ -6,7 +6,6 @@
 				:key="`quick-${emoji}`"
 				type="button"
 				class="emoji-button"
-				:aria-label="emoji"
 				data-cy="chat-emoji-quick"
 				@mousedown.prevent
 				@click="emit('select', emoji)"
@@ -22,7 +21,6 @@
 					:key="`${group.id}-${emoji}`"
 					type="button"
 					class="emoji-button"
-					:aria-label="emoji"
 					data-cy="chat-emoji-item"
 					@mousedown.prevent
 					@click="emit('select', emoji)"
@@ -49,10 +47,7 @@ const emit = defineEmits<{ select: [emoji: string] }>();
 	max-height: min(320px, 52vh);
 	overflow-y: auto;
 	padding: 10px;
-	border: 1px solid var(--line-strong);
-	border-radius: 10px;
 	background: rgb(var(--v-theme-surface));
-	box-shadow: var(--shadow-panel);
 }
 
 .emoji-quick {

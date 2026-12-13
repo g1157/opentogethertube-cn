@@ -17,25 +17,19 @@
 				variant="text"
 				v-bind="props"
 				:key="store.state.user.username"
-				:title="store.state.user.username"
-				:append-icon="mdiChevronDown"
 				data-cy="user-logged-in"
 			>
-				<span class="nav-user-name">{{ store.state.user.username }}</span>
+				{{ store.state.user.username }}
 			</v-btn>
 		</template>
-		<v-list role="menu" density="compact" max-width="320">
-			<v-list-item role="menuitem" to="/account">
+		<v-list two-line max-width="400">
+			<v-list-item to="/account">
 				<v-list-item-title>{{ $t("nav.account") }}</v-list-item-title>
 			</v-list-item>
-			<v-list-item
-				v-if="!store.state.user.discordLinked"
-				role="menuitem"
-				@click="goLoginDiscord"
-			>
+			<v-list-item @click="goLoginDiscord" v-if="!store.state.user.discordLinked">
 				<v-list-item-title>{{ $t("nav.link-discord") }}</v-list-item-title>
 			</v-list-item>
-			<v-list-item role="menuitem" @click="$emit('logout')">
+			<v-list-item @click="$emit('logout')">
 				<v-list-item-title>{{ $t("nav.logout") }}</v-list-item-title>
 			</v-list-item>
 		</v-list>
@@ -46,7 +40,6 @@
 </template>
 
 <script lang="ts" setup>
-import { mdiChevronDown } from "@mdi/js";
 import { ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { goLoginDiscord } from "@/util/discord";
@@ -67,9 +60,9 @@ watch(
 
 <style scoped>
 .nav-user {
-	max-width: 176px;
+	max-width: 160px;
 }
-.nav-user-name {
+.nav-user :deep(.v-btn__content) {
 	display: block;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -77,7 +70,7 @@ watch(
 }
 @media (max-width: 959px) {
 	.nav-user {
-		max-width: 100px;
+		max-width: 80px;
 	}
 }
 </style>

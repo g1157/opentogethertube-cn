@@ -35,7 +35,6 @@
 						color="primary"
 						density="compact"
 						hide-details
-						:aria-label="$t('room.danmaku.opacity')"
 						data-cy="danmaku-opacity"
 					/>
 				</div>
@@ -150,7 +149,6 @@
 						density="compact"
 						hide-details
 						class="danmaku-switch"
-						:aria-label="$t('room.danmaku.anti-collision')"
 						data-cy="danmaku-anti-collision"
 					/>
 				</div>
@@ -292,38 +290,8 @@
 						{{ $t("room.danmaku.matching", { query: matchQuery ?? "" }) }}
 					</span>
 				</div>
-				<div v-if="hasSource" class="danmaku-row danmaku-row-slider danmaku-slider-row">
-					<div class="danmaku-row-top">
-						<span class="danmaku-row-label">{{ $t("room.danmaku.offset") }}</span>
-						<div class="danmaku-offset-actions">
-							<v-text-field
-								v-model="offsetInput"
-								type="number"
-								:step="0.5"
-								:min="-60"
-								:max="60"
-								suffix="s"
-								density="compact"
-								variant="outlined"
-								hide-details
-								:aria-label="$t('room.danmaku.offset')"
-								class="danmaku-offset-field"
-								data-cy="danmaku-offset-input"
-								@change="commitOffsetInput"
-							/>
-							<v-btn
-								icon
-								size="x-small"
-								variant="text"
-								:disabled="offsetSeconds === 0"
-								:aria-label="$t('room.danmaku.offset-reset')"
-								data-cy="danmaku-offset-reset"
-								@click="resetOffset"
-							>
-								<v-icon :icon="mdiRestore" />
-							</v-btn>
-						</div>
-					</div>
+				<div v-if="hasSource" class="danmaku-row danmaku-slider-row">
+					<span class="danmaku-row-label">{{ $t("room.danmaku.offset") }}</span>
 					<v-slider
 						v-model="offsetSeconds"
 						:min="-60"
@@ -332,10 +300,34 @@
 						color="primary"
 						density="compact"
 						hide-details
-						:aria-label="$t('room.danmaku.offset')"
 						class="danmaku-inline-slider"
 						data-cy="danmaku-offset"
 					/>
+					<v-text-field
+						v-model="offsetInput"
+						type="number"
+						:step="0.5"
+						:min="-60"
+						:max="60"
+						suffix="s"
+						density="compact"
+						variant="outlined"
+						hide-details
+						class="danmaku-offset-field"
+						data-cy="danmaku-offset-input"
+						@change="commitOffsetInput"
+					/>
+					<v-btn
+						icon
+						size="x-small"
+						variant="text"
+						:disabled="offsetSeconds === 0"
+						:aria-label="$t('room.danmaku.offset-reset')"
+						data-cy="danmaku-offset-reset"
+						@click="resetOffset"
+					>
+						<v-icon :icon="mdiRestore" />
+					</v-btn>
 				</div>
 				<div class="danmaku-section">
 					<div class="danmaku-section-title">girigiri</div>
@@ -346,7 +338,6 @@
 							variant="outlined"
 							hide-details
 							class="danmaku-slim-field"
-							:aria-label="$t('room.danmaku.girigiri-placeholder')"
 							:placeholder="$t('room.danmaku.girigiri-placeholder')"
 							data-cy="danmaku-girigiri-input"
 							@keyup.enter="runGirigiriSearch"
@@ -364,16 +355,13 @@
 				<div class="danmaku-section">
 					<div class="danmaku-section-title">danmu_api</div>
 					<v-text-field
-						v-model="danmakuApiBaseInput"
+						v-model="danmakuApiBase"
 						density="compact"
 						variant="outlined"
 						hide-details
 						class="danmaku-slim-field"
-						:aria-label="$t('room.danmaku.api-base-placeholder')"
 						:placeholder="$t('room.danmaku.api-base-placeholder')"
 						data-cy="danmaku-api-base"
-						@blur="flushApiBase"
-						@keyup.enter="flushApiBase"
 					/>
 					<div class="danmaku-search-inline">
 						<v-text-field
@@ -382,7 +370,6 @@
 							variant="outlined"
 							hide-details
 							class="danmaku-slim-field"
-							:aria-label="$t('room.danmaku.search-placeholder')"
 							:placeholder="$t('room.danmaku.search-placeholder')"
 							data-cy="danmaku-search-input"
 							@keyup.enter="runSearch"
@@ -404,7 +391,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onUnmounted, reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { mdiRestore } from "@mdi/js";
 import type { RoomDanmakuSource } from "ott-common/models/types";
@@ -412,7 +399,6 @@ import { API } from "@/common-http";
 import { ToastStyle } from "@/models/toast";
 import { useStore } from "@/store";
 import toast from "@/util/toast";
-import { useGrants } from "../composables/grants";
 import {
 	DANMAKU_AREAS,
 	DANMAKU_DENSITY_OPTIONS,
@@ -441,7 +427,6 @@ import { useDanmaku } from "../composables";
 const { t } = useI18n();
 
 const store = useStore();
-const granted = useGrants();
 const danmaku = useDanmaku();
 const danmakuAvailable = computed(() => danmaku.available.value);
 const currentVideoUrl = computed(() => danmaku.currentVideoUrl.value);
@@ -487,32 +472,6 @@ const danmakuApiBase = computed({
 	get: () => store.state.settings.danmakuApiBase,
 	set: value => store.commit("settings/UPDATE", { danmakuApiBase: value }),
 });
-const danmakuApiBaseInput = ref(store.state.settings.danmakuApiBase);
-let apiBaseTimer: ReturnType<typeof setTimeout> | undefined;
-watch(
-	() => store.state.settings.danmakuApiBase,
-	value => {
-		if (danmakuApiBaseInput.value !== value) {
-			danmakuApiBaseInput.value = value;
-		}
-	},
-);
-watch(danmakuApiBaseInput, value => {
-	clearTimeout(apiBaseTimer);
-	apiBaseTimer = setTimeout(() => {
-		apiBaseTimer = undefined;
-		if (store.state.settings.danmakuApiBase !== value) {
-			danmakuApiBase.value = value;
-		}
-	}, 400);
-});
-function flushApiBase() {
-	clearTimeout(apiBaseTimer);
-	apiBaseTimer = undefined;
-	if (store.state.settings.danmakuApiBase !== danmakuApiBaseInput.value) {
-		danmakuApiBase.value = danmakuApiBaseInput.value;
-	}
-}
 const binding = computed(() => {
 	const url = currentVideoUrl.value;
 	return url ? getBinding(url) : null;
@@ -567,9 +526,6 @@ const canClear = computed(() => !!(roomSourceForVideo.value || binding.value));
  * (default: everyone), and a failure leaves this device's own binding in effect.
  */
 async function publishRoomSource(source: RoomDanmakuSource | null) {
-	if (!store.state.room.name || !granted("configure-room.set-danmaku-source")) {
-		return;
-	}
 	try {
 		await API.patch(`/room/${encodeURIComponent(store.state.room.name)}`, {
 			danmakuSource: source,
@@ -587,13 +543,6 @@ async function publishRoomSource(source: RoomDanmakuSource | null) {
 /** The slider writes the room's copy when the room owns the track, debounced. */
 const offsetDraft = reactive<{ pending: number | null }>({ pending: null });
 let offsetPublishTimer: ReturnType<typeof setTimeout> | undefined;
-
-onUnmounted(() => {
-	clearTimeout(offsetPublishTimer);
-	offsetPublishTimer = undefined;
-	clearTimeout(apiBaseTimer);
-	apiBaseTimer = undefined;
-});
 
 function scheduleOffsetPublish() {
 	clearTimeout(offsetPublishTimer);
@@ -936,16 +885,15 @@ const blockedTypes = computed({
 	padding: 6px 10px 8px;
 	font-size: 0.85rem;
 
-	/* Let dense locales or bound+matching+search states scroll cleanly instead of silently clipping. */
+	/* Both pages share one fixed height: switching tabs never resizes the menu and the
+	   pages themselves never scroll; only a search list scrolls inside its own box. */
 	.danmaku-page {
 		display: flex;
 		flex-direction: column;
 		/* The rows keep a small gap so adjacent chip groups never look merged. */
 		gap: 4px;
-		min-height: 260px;
-		max-height: 340px;
-		overflow-y: auto;
-		overscroll-behavior: contain;
+		height: 304px;
+		overflow: hidden;
 	}
 
 	.danmaku-row {
@@ -1023,16 +971,10 @@ const blockedTypes = computed({
 		}
 	}
 
-	/* Full-width offset slider under its label + numeric input row. */
+	/* A slider that shares its row with the label and the value. */
 	.danmaku-slider-row {
-		.danmaku-offset-actions {
-			display: flex;
-			align-items: center;
-			gap: 4px;
-		}
-
 		.danmaku-inline-slider {
-			width: 100%;
+			flex: 1 1 auto;
 			margin: 0;
 		}
 

@@ -6,13 +6,12 @@
 				v-else-if="item.type === 'link'"
 				class="link text-primary"
 				:href="item.text"
-				:target="showAddQueueTooltip ? undefined : '_blank'"
 				rel="noopener noreferrer"
 				@click="e => onLinkClick(e, item.text)"
 			>
 				<span>
 					{{ item.text }}
-					<v-tooltip location="top" activator="parent" v-if="showAddQueueTooltip">
+					<v-tooltip top activator="parent" v-if="showAddQueueTooltip">
 						<span>{{ $t("processed-text.link-hint") }}</span>
 					</v-tooltip>
 				</span>
@@ -22,10 +21,9 @@
 </template>
 
 <script lang="ts" setup>
-import { computed } from "vue";
+import { ref, onMounted, watch, type Ref, toRefs } from "vue";
 
 const urlRegex = /(https?:\/\/[^\s]+)/;
-const TRAILING_PUNCTUATION = /[.,;:!?)'"\]。，；：！？）】》」』]+$/;
 
 interface ContentItem {
 	type: "text" | "link";
@@ -46,6 +44,9 @@ const emit = defineEmits<{
 	"link-click": [link: string];
 }>();
 
+const { text } = toRefs(props);
+const content: Ref<ContentItem[]> = ref([]);
+
 function onLinkClick(e: Event, link: string) {
 	if (props.showAddQueueTooltip) {
 		e.preventDefault();
@@ -54,36 +55,41 @@ function onLinkClick(e: Event, link: string) {
 	}
 }
 
-const content = computed<ContentItem[]>(() => {
-	const items: ContentItem[] = [];
-	const source = props.text;
-	if (!source) {
-		return items;
+function processText() {
+	content.value = [];
+	if (!text.value) {
+		return;
 	}
-	let match: RegExpExecArray | null;
+	let match;
 	let index = 0;
 	let loop = 0;
-	// biome-ignore lint/suspicious/noAssignInExpressions: incremental URL scanner
-	while ((match = urlRegex.exec(source.substring(index))) !== null) {
+	// biome-ignore lint/suspicious/noAssignInExpressions: biome migration
+	while ((match = urlRegex.exec(text.value.substring(index))) !== null) {
+		// console.log("msg:", this.text, "match", match, "content", this.content);
 		if (match.index > 0) {
-			items.push({
+			content.value.push({
 				type: "text",
-				text: source.slice(index, index + match.index),
+				text: text.value.slice(index, index + match.index),
 			});
 		}
-		const rawUrl = match[0];
-		const cleanedUrl = rawUrl.replace(TRAILING_PUNCTUATION, "") || rawUrl;
-		items.push({ type: "link", text: cleanedUrl });
-		index += match.index + cleanedUrl.length;
+		content.value.push({ type: "link", text: match[0] });
+		index += match.index + match[0].length;
 		loop++;
 		if (loop > 10) {
 			break;
 		}
 	}
-	if (index < source.length) {
-		items.push({ type: "text", text: source.substring(index) });
+	if (index < text.value.length) {
+		content.value.push({ type: "text", text: text.value.substring(index) });
 	}
-	return items;
+}
+
+onMounted(() => {
+	processText();
+});
+
+watch(text, () => {
+	processText();
 });
 </script>
 

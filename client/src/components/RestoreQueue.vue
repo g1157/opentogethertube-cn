@@ -11,43 +11,25 @@
 				v-if="(store.state.room.prevQueue?.length ?? 0) > 0"
 			>
 				<template v-slot:actions>
-					<v-btn color="primary" variant="tonal" @click="showDialog">{{
-						$t("common.show")
-					}}</v-btn>
-					<v-btn variant="text" @click="discard">{{ $t("common.discard") }}</v-btn>
+					<v-btn color="primary" @click="showDialog">{{ $t("common.show") }}</v-btn>
+					<v-btn color="default" @click="discard">{{ $t("common.discard") }}</v-btn>
 				</template>
 			</v-banner>
 		</Transition>
-		<v-dialog
-			v-model="showRestorePreview"
-			transition="dialog-bottom-transition"
-			max-width="640"
-			scrollable
-		>
+		<v-dialog v-model="showRestorePreview" transition="dialog-bottom-transition" width="auto">
 			<v-card>
 				<v-card-title>
 					{{ $t("video-queue.restore-queue") }}
 				</v-card-title>
 				<v-card-text>
 					<div>{{ $t("video-queue.restore-queue-hint") }}</div>
-					<div
-						v-for="video in store.state.room.prevQueue"
-						:key="`${video.service}:${video.id}`"
-					>
+					<div v-for="video in store.state.room.prevQueue" :key="video.id">
 						<VideoQueueItem :item="video" :hide-all-buttons="true" />
 					</div>
 				</v-card-text>
 				<v-card-actions>
-					<v-btn variant="text" color="error" @click="discard">{{
-						$t("common.discard")
-					}}</v-btn>
-					<v-spacer />
-					<v-btn variant="text" @click="showRestorePreview = false">{{
-						$t("common.cancel")
-					}}</v-btn>
-					<v-btn color="primary" variant="flat" @click="restore">{{
-						$t("common.restore")
-					}}</v-btn>
+					<v-btn color="primary" @click="restore">{{ $t("common.restore") }}</v-btn>
+					<v-btn @click="discard">{{ $t("common.discard") }}</v-btn>
 				</v-card-actions>
 			</v-card>
 		</v-dialog>
@@ -82,7 +64,8 @@ function discard() {
 }
 </script>
 
-<style lang="scss" scoped>
+<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
+<style lang="scss">
 @use "./banner-transitions.scss";
 
 .restore {

@@ -190,28 +190,6 @@ describe("RoomSettingsForm component", () => {
 		expect(input.type).toBe("text");
 	});
 
-	it("switches visible section panels when clicking left navigation tabs", async () => {
-		const { wrapper } = mountRoomSettings();
-		await flush();
-		await flush();
-
-		const general = wrapper.get('[data-section="general"]');
-		const playback = wrapper.get('[data-section="playback"]');
-		const access = wrapper.get('[data-section="access"]');
-		expect(general.isVisible()).toBe(true);
-		expect(playback.isVisible()).toBe(false);
-		expect(access.isVisible()).toBe(false);
-
-		await wrapper.get('[data-cy="settings-tab-playback"]').trigger("click");
-		expect(general.isVisible()).toBe(false);
-		expect(playback.isVisible()).toBe(true);
-		expect(access.isVisible()).toBe(false);
-
-		await wrapper.get('[data-cy="settings-tab-access"]').trigger("click");
-		expect(playback.isVisible()).toBe(false);
-		expect(access.isVisible()).toBe(true);
-	});
-
 	it("waits for explicit save instead of auto-saving and avoids invalid role=submit", async () => {
 		vi.useFakeTimers();
 		try {

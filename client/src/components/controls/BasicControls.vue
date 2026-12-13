@@ -10,9 +10,8 @@
 			:aria-label="$t('room.rewind', { seconds: seekStep })"
 		>
 			<v-icon :icon="mdiChevronLeft" />
-			<v-tooltip activator="parent" location="top" :disabled="!canHover">
+			<v-tooltip activator="parent" location="bottom">
 				<span>{{ $t("room.rewind", { seconds: seekStep }) }}</span>
-				<kbd class="ott-kbd-hint">←</kbd>
 			</v-tooltip>
 		</v-btn>
 		<v-btn
@@ -23,12 +22,18 @@
 			class="media-control"
 			data-cy="playback-toggle"
 			:aria-label="needsLocalPlayback ? $t('common.play') : $t('room.play-pause')"
-			:aria-pressed="isPlayingVisual"
 		>
-			<v-icon :icon="isPlayingVisual ? mdiPause : mdiPlay" />
-			<v-tooltip activator="parent" location="top" :disabled="!canHover">
+			<v-icon
+				:icon="
+					store.state.room.isPlaying &&
+					store.state.room.currentSource?.id &&
+					!needsLocalPlayback
+						? mdiPause
+						: mdiPlay
+				"
+			/>
+			<v-tooltip activator="parent" location="bottom">
 				<span>{{ needsLocalPlayback ? $t("common.play") : $t("room.play-pause") }}</span>
-				<kbd class="ott-kbd-hint">Space</kbd>
 			</v-tooltip>
 		</v-btn>
 		<v-btn
@@ -41,9 +46,8 @@
 			:aria-label="$t('room.skip', { seconds: seekStep })"
 		>
 			<v-icon :icon="mdiChevronRight" />
-			<v-tooltip activator="parent" location="top" :disabled="!canHover">
+			<v-tooltip activator="parent" location="bottom">
 				<span>{{ $t("room.skip", { seconds: seekStep }) }}</span>
-				<kbd class="ott-kbd-hint">→</kbd>
 			</v-tooltip>
 		</v-btn>
 		<v-btn
@@ -58,7 +62,7 @@
 			"
 		>
 			<v-icon :icon="mdiSkipForward" />
-			<v-tooltip activator="parent" location="top" :disabled="!canHover">
+			<v-tooltip activator="parent" location="bottom">
 				<span>
 					{{
 						store.state.room.enableVoteSkip
@@ -66,7 +70,6 @@
 							: $t("room.next-video")
 					}}
 				</span>
-				<kbd class="ott-kbd-hint">End</kbd>
 			</v-tooltip>
 		</v-btn>
 	</div>
@@ -76,7 +79,6 @@
 import { mdiChevronLeft, mdiPlay, mdiPause, mdiChevronRight, mdiSkipForward } from "@mdi/js";
 import clamp from "lodash/clamp";
 import { computed, inject, onMounted, onUnmounted, watch } from "vue";
-import { useMediaQuery } from "@vueuse/core";
 import { useStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
@@ -102,14 +104,7 @@ const store = useStore();
 const roomapi = useRoomApi(useConnection());
 const granted = useGrants();
 const actions = inject(PlayerActionsKey, undefined);
-const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 const needsLocalPlayback = computed(() => actions?.playbackBlocked.value ?? false);
-const isPlayingVisual = computed(
-	() =>
-		Boolean(store.state.room.isPlaying) &&
-		Boolean(store.state.room.currentSource?.id) &&
-		!needsLocalPlayback.value,
-);
 // The arrow keys, the swipe gesture and these buttons share one step, so the label and
 // the actual jump always agree.
 const seekStep = computed(() => store.state.settings.seekSeconds);
@@ -195,6 +190,7 @@ function skip() {
 }
 </script>
 
-<style lang="scss" scoped>
+<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
+<style lang="scss">
 @use "./media-controls.scss";
 </style>

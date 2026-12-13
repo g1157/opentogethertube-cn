@@ -43,10 +43,9 @@ function dismiss() {
 <style lang="scss" scoped>
 .client-update-notice {
 	display: flex;
-	flex-wrap: wrap;
 	align-items: center;
 	justify-content: center;
-	gap: 8px 12px;
+	gap: 12px;
 	padding: 6px 16px;
 	font-size: 0.875rem;
 	color: var(--foreground);

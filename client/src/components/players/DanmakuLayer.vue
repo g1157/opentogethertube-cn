@@ -164,15 +164,12 @@ function applyConfig() {
  */
 function sizeCanvas(video: HTMLVideoElement) {
 	const canvas = canvasElem.value;
-	// Prefer untransformed layout dimensions so iOS `.player-rotated` (90deg) does not swap width/height.
-	const rect = video.getBoundingClientRect();
-	const boxWidth = video.clientWidth > 0 ? video.clientWidth : rect.width;
-	const boxHeight = video.clientHeight > 0 ? video.clientHeight : rect.height;
-	if (!canvas || boxWidth <= 0 || boxHeight <= 0) {
+	const box = video.getBoundingClientRect();
+	if (!canvas || box.width <= 0 || box.height <= 0) {
 		return;
 	}
-	let width = boxWidth;
-	let height = boxHeight;
+	let width = box.width;
+	let height = box.height;
 	let left = 0;
 	let top = 0;
 	if (
@@ -180,11 +177,11 @@ function sizeCanvas(video: HTMLVideoElement) {
 		video.videoWidth > 0 &&
 		video.videoHeight > 0
 	) {
-		const scale = Math.min(boxWidth / video.videoWidth, boxHeight / video.videoHeight);
+		const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight);
 		width = video.videoWidth * scale;
 		height = video.videoHeight * scale;
-		left = (boxWidth - width) / 2;
-		top = (boxHeight - height) / 2;
+		left = (box.width - width) / 2;
+		top = (box.height - height) / 2;
 	}
 	dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
 	canvas.style.left = `${left}px`;
@@ -697,10 +694,6 @@ onBeforeUnmount(() => {
 	document.removeEventListener("fullscreenchange", onViewportChange);
 	document.removeEventListener("visibilitychange", onVisibilityChange);
 	available.value = false;
-	loadedCount.value = 0;
-	currentVideoUrl.value = "";
-	matching.value = false;
-	matchQuery.value = "";
 });
 </script>
 
