@@ -23,7 +23,7 @@ describe("corrupted persisted settings", () => {
 
 	afterEach(() => {
 		vi.unstubAllGlobals();
-		vuetify.theme.global.name.value = Theme.teal;
+		vuetify.theme.global.name.value = Theme.obsidian;
 	});
 
 	it("normalizes out-of-range and wrong-typed values instead of trusting storage", async () => {
@@ -54,7 +54,7 @@ describe("corrupted persisted settings", () => {
 		expect(state.muted).toBe(false);
 		expect(state.audioBoost).toBe(300);
 		expect(state.roomLayout).toBe(RoomLayoutMode.default);
-		expect(state.theme).toBe(Theme.teal);
+		expect(state.theme).toBe(Theme.obsidian);
 		expect(state.enableAdapterSelector).toBe(false);
 		expect(state.sfxVolume).toBe(0.8);
 		expect(state.danmakuOpacity).toBe(1);

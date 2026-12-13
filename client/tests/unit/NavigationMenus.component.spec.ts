@@ -98,14 +98,14 @@ describe("Navigation and user menus", () => {
 	it("closes a language menu when navigating away from its anchor", async () => {
 		const { wrapper, router } = mountComponent(LocaleSelector);
 		await router.isReady();
-		const field = wrapper.get(".v-field");
-		await field.trigger("mousedown", { button: 0 });
+		const button = wrapper.get('[data-cy="locale-selector"]');
+		await button.trigger("click");
 		await flushPromises();
-		expect(wrapper.get('[role="combobox"]').attributes("aria-expanded")).toBe("true");
+		expect(button.attributes("aria-expanded")).toBe("true");
 
 		await router.push("/rooms");
 		await flushPromises();
-		expect(wrapper.get('[role="combobox"]').attributes("aria-expanded")).toBe("false");
+		expect(button.attributes("aria-expanded")).toBe("false");
 	});
 
 	it("removes an open drawer menu when the mobile drawer closes", async () => {

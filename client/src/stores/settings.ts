@@ -164,6 +164,7 @@ export enum RoomLayoutMode {
 }
 
 export enum Theme {
+	obsidian = "obsidian",
 	dark = "dark",
 	light = "light",
 	deepred = "deepred",
@@ -196,9 +197,9 @@ const DEFAULT_UPSCALE_VERSION = "v1.3.10";
 // still shows (3s overlay, 1s join/leave and seek); the longer durations earlier releases
 // shipped (5s overlay, 3s join/leave and seek) move there once.
 const DEFAULT_NOTICE_VERSION = "v1.3.10";
-// The default theme moved from dark to teal; the previously shipped dark default moves
+// The default theme moved from dark -> teal -> obsidian; previously shipped defaults move
 // once, and any theme the visitor picked themselves is left alone.
-const DEFAULT_THEME_VERSION = "v1.3.11";
+const DEFAULT_THEME_VERSION = "v1.5.0";
 // The danmaku density now starts at 适中 and the seek step at 7 seconds; the previously
 // shipped defaults (密集 / 10s) move once, and a value the visitor picked stays theirs.
 const DEFAULT_DANMAKU_DENSITY_VERSION = "v1.4.2";
@@ -239,7 +240,7 @@ function normalizeSettings(state: SettingsState) {
 		state.roomLayout = RoomLayoutMode.default;
 	}
 	if (!ALL_THEMES.includes(state.theme)) {
-		state.theme = Theme.teal;
+		state.theme = Theme.obsidian;
 	}
 	if (typeof state.enableAdapterSelector !== "boolean") {
 		state.enableAdapterSelector = false;
@@ -400,7 +401,7 @@ export const settingsModule: Module<SettingsState, unknown> = {
 		// Same detection `i18n.ts` uses, so a first visit shows and stores one language (U1).
 		locale: detectLocale(),
 		roomLayout: RoomLayoutMode.default,
-		theme: Theme.teal,
+		theme: Theme.obsidian,
 		sfxEnabled: false,
 		sfxVolume: 0.8,
 		enableAdapterSelector: false,
@@ -447,9 +448,9 @@ export const settingsModule: Module<SettingsState, unknown> = {
 					vuetify.theme.global.name.value = settings.theme;
 				} else {
 					console.warn(
-						`Can't apply invalid theme: ${settings.theme}, defaulting to the teal theme`,
+						`Can't apply invalid theme: ${settings.theme}, defaulting to the obsidian theme`,
 					);
-					vuetify.theme.global.name.value = Theme.teal;
+					vuetify.theme.global.name.value = Theme.obsidian;
 				}
 				// The browser chrome (address bar, PWA status bar) follows the page theme.
 				applyThemeColor(settings.theme);
@@ -540,10 +541,13 @@ export const settingsModule: Module<SettingsState, unknown> = {
 					settings.seekNoticeSeconds = 1;
 				}
 			}
-			// The default theme moved from dark to teal; only the previously shipped default
-			// is moved, so a theme the visitor picked themselves stays theirs.
-			if (defaultThemeVersion !== DEFAULT_THEME_VERSION && settings.theme === Theme.dark) {
-				settings.theme = Theme.teal;
+			// The default theme moved to obsidian; previously shipped defaults (dark / teal)
+			// move once, so a theme the visitor picked themselves stays theirs.
+			if (
+				defaultThemeVersion !== DEFAULT_THEME_VERSION &&
+				(settings.theme === Theme.dark || settings.theme === Theme.teal)
+			) {
+				settings.theme = Theme.obsidian;
 			}
 			// The danmaku density shipped as 密集 for a while; that exact value moves once
 			// to 适中, while any other stored value (including 稀疏) is a choice.

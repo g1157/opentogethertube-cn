@@ -27,7 +27,7 @@ const vuetify = createVuetify({
 		},
 	},
 	theme: {
-		defaultTheme: "teal",
+		defaultTheme: "obsidian",
 		themes,
 	},
 });

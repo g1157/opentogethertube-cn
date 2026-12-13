@@ -22,13 +22,13 @@ describe("saved settings and default migrations", () => {
 	});
 	afterEach(() => {
 		vi.unstubAllGlobals();
-		vuetify.theme.global.name.value = Theme.teal;
+		vuetify.theme.global.name.value = Theme.obsidian;
 	});
 
-	it("starts new visitors in Simplified Chinese on the teal theme and records the defaults", async () => {
+	it("starts new visitors in Simplified Chinese on the obsidian theme and records the defaults", async () => {
 		const store = newStore();
 		expect(store.state.settings.locale).toBe("zh-CN");
-		expect(store.state.settings.theme).toBe(Theme.teal);
+		expect(store.state.settings.theme).toBe(Theme.obsidian);
 		await store.dispatch("settings/load");
 		expect(store.state.settings.locale).toBe("zh-CN");
 		expect(JSON.parse(saved.get("settings")!)).toMatchObject({
@@ -39,7 +39,7 @@ describe("saved settings and default migrations", () => {
 			defaultDanmakuEnabledVersion: "v1.4.1",
 			defaultUpscaleVersion: "v1.3.10",
 			defaultNoticeVersion: "v1.3.10",
-			defaultThemeVersion: "v1.3.11",
+			defaultThemeVersion: "v1.5.0",
 			defaultDanmakuDensityVersion: "v1.4.2",
 			defaultSeekSecondsVersion: "v1.4.2",
 			defaultHlsBufferVersion: "v1.4.10",
@@ -58,7 +58,7 @@ describe("saved settings and default migrations", () => {
 		expect(store.state.settings).not.toHaveProperty("defaultDanmakuDensityVersion");
 		expect(store.state.settings).not.toHaveProperty("defaultSeekSecondsVersion");
 		expect(store.state.settings.sfxEnabled).toBe(false);
-		expect(store.state.settings.theme).toBe(Theme.teal);
+		expect(store.state.settings.theme).toBe(Theme.obsidian);
 		expect(store.state.settings.danmakuEnabled).toBe(false);
 		expect(store.state.settings.chatOverlaySeconds).toBe(3);
 		expect(store.state.settings.presenceNoticeSeconds).toBe(1);
@@ -69,12 +69,17 @@ describe("saved settings and default migrations", () => {
 		expect(store.state.settings.danmakuOpacity).toBe(0.6);
 	});
 
-	it("moves the old dark default theme to teal once and keeps picked themes", async () => {
+	it("moves the old dark and teal default themes to obsidian once and keeps picked themes", async () => {
 		saved.set("settings", JSON.stringify({ theme: "dark", volume: 37 }));
 		const store = newStore();
 		await store.dispatch("settings/load");
-		expect(store.state.settings.theme).toBe(Theme.teal);
+		expect(store.state.settings.theme).toBe(Theme.obsidian);
 		expect(store.state.settings.volume).toBe(37);
+
+		saved.set("settings", JSON.stringify({ theme: "teal", defaultThemeVersion: "v1.3.11" }));
+		const fromTeal = newStore();
+		await fromTeal.dispatch("settings/load");
+		expect(fromTeal.state.settings.theme).toBe(Theme.obsidian);
 
 		// A theme the visitor picked is not the shipped default and stays theirs.
 		saved.set("settings", JSON.stringify({ theme: "deepblue" }));
@@ -82,7 +87,7 @@ describe("saved settings and default migrations", () => {
 		await picked.dispatch("settings/load");
 		expect(picked.state.settings.theme).toBe(Theme.deepblue);
 
-		// Once the marker is stored, picking dark again is a choice that survives.
+		// Once the marker is stored, picking dark or teal again is a choice that survives.
 		const firstVisit = newStore();
 		await firstVisit.dispatch("settings/load");
 		firstVisit.commit("settings/UPDATE", { theme: Theme.dark });

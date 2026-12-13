@@ -8,6 +8,7 @@
 				'fullscreen': store.state.fullscreen,
 				'layout-default': store.state.settings.roomLayout === 'default',
 				'layout-theater': store.state.settings.roomLayout === 'theater',
+				'has-sidebar': showNotesSidebar,
 				'is-resizing-sidebar': isResizingSidebar,
 			}"
 			:style="roomStyle"
@@ -69,99 +70,101 @@
 							@close="closeStats"
 						/>
 						<BufferGateNotice v-if="hasRoomSync" />
-						<div
-							class="voice-bar"
-							:class="{ 'voice-bar-collapsed': voiceBarCollapsed }"
-							v-if="voiceAvailable && controlsVisible"
-							data-cy="voice-bar"
-						>
-							<v-btn
-								:color="voiceSpeaking ? 'primary' : undefined"
-								:variant="voiceJoined && !voiceMuted ? 'flat' : 'plain'"
-								size="small"
-								density="comfortable"
-								:aria-label="voiceToggleLabel"
-								:aria-pressed="voiceJoined ? voiceMuted : undefined"
-								:data-cy="voiceJoined ? 'voice-mute' : 'voice-join'"
-								@click="voiceJoined ? toggleVoiceMute() : joinVoice()"
+						<Transition name="cinema-fade">
+							<div
+								class="voice-bar"
+								:class="{ 'voice-bar-collapsed': voiceBarCollapsed }"
+								v-if="voiceAvailable && controlsVisible"
+								data-cy="voice-bar"
 							>
-								<v-icon
-									:icon="
-										voiceJoined && !voiceMuted
-											? mdiMicrophone
-											: mdiMicrophoneOff
-									"
-								/>
-								<v-tooltip activator="parent" location="top">
-									{{ voiceToggleLabel }}
-								</v-tooltip>
-							</v-btn>
-							<template v-if="!voiceBarCollapsed">
+								<v-btn
+									:color="voiceSpeaking ? 'primary' : undefined"
+									:variant="voiceJoined && !voiceMuted ? 'flat' : 'plain'"
+									size="small"
+									density="comfortable"
+									:aria-label="voiceToggleLabel"
+									:aria-pressed="voiceJoined ? voiceMuted : undefined"
+									:data-cy="voiceJoined ? 'voice-mute' : 'voice-join'"
+									@click="voiceJoined ? toggleVoiceMute() : joinVoice()"
+								>
+									<v-icon
+										:icon="
+											voiceJoined && !voiceMuted
+												? mdiMicrophone
+												: mdiMicrophoneOff
+										"
+									/>
+									<v-tooltip activator="parent" location="top">
+										{{ voiceToggleLabel }}
+									</v-tooltip>
+								</v-btn>
+								<template v-if="!voiceBarCollapsed">
+									<v-btn
+										v-if="voiceJoined"
+										variant="plain"
+										size="small"
+										density="comfortable"
+										:aria-label="$t('room.voice-leave')"
+										data-cy="voice-leave"
+										@click="leaveVoice()"
+									>
+										<v-icon :icon="mdiPhoneHangup" />
+										<v-tooltip activator="parent" location="top">
+											{{ $t("room.voice-leave") }}
+										</v-tooltip>
+									</v-btn>
+									<span class="voice-count" v-if="voiceParticipants.length > 0">
+										{{
+											$t("room.voice-participants", {
+												count: voiceParticipants.length,
+											})
+										}}
+									</span>
+									<span
+										v-if="voiceStatus"
+										class="voice-status"
+										:class="`voice-status-${voiceStatus.tone}`"
+										:title="voiceStatusDetail"
+										data-cy="voice-status"
+									>
+										{{ voiceStatus.text }}
+									</span>
+									<span class="voice-error" v-if="voiceError">
+										{{ voiceErrorText }}
+									</span>
+								</template>
+								<!-- The expand/collapse handle only makes sense once voice is joined: before that
+							     the pill is just the microphone button. -->
 								<v-btn
 									v-if="voiceJoined"
 									variant="plain"
 									size="small"
 									density="comfortable"
-									:aria-label="$t('room.voice-leave')"
-									data-cy="voice-leave"
-									@click="leaveVoice()"
-								>
-									<v-icon :icon="mdiPhoneHangup" />
-									<v-tooltip activator="parent" location="top">
-										{{ $t("room.voice-leave") }}
-									</v-tooltip>
-								</v-btn>
-								<span class="voice-count" v-if="voiceParticipants.length > 0">
-									{{
-										$t("room.voice-participants", {
-											count: voiceParticipants.length,
-										})
-									}}
-								</span>
-								<span
-									v-if="voiceStatus"
-									class="voice-status"
-									:class="`voice-status-${voiceStatus.tone}`"
-									:title="voiceStatusDetail"
-									data-cy="voice-status"
-								>
-									{{ voiceStatus.text }}
-								</span>
-								<span class="voice-error" v-if="voiceError">
-									{{ voiceErrorText }}
-								</span>
-							</template>
-							<!-- The expand/collapse handle only makes sense once voice is joined: before that
-							     the pill is just the microphone button. -->
-							<v-btn
-								v-if="voiceJoined"
-								variant="plain"
-								size="small"
-								density="comfortable"
-								:aria-label="
-									$t(
-										voiceBarCollapsed
-											? 'room.voice-expand'
-											: 'room.voice-collapse',
-									)
-								"
-								:data-cy="voiceBarCollapsed ? 'voice-expand' : 'voice-collapse'"
-								@click="toggleVoiceBar()"
-							>
-								<v-icon
-									:icon="voiceBarCollapsed ? mdiChevronRight : mdiChevronLeft"
-								/>
-								<v-tooltip activator="parent" location="top">
-									{{
+									:aria-label="
 										$t(
 											voiceBarCollapsed
-												? "room.voice-expand"
-												: "room.voice-collapse",
+												? 'room.voice-expand'
+												: 'room.voice-collapse',
 										)
-									}}
-								</v-tooltip>
-							</v-btn>
-						</div>
+									"
+									:data-cy="voiceBarCollapsed ? 'voice-expand' : 'voice-collapse'"
+									@click="toggleVoiceBar()"
+								>
+									<v-icon
+										:icon="voiceBarCollapsed ? mdiChevronRight : mdiChevronLeft"
+									/>
+									<v-tooltip activator="parent" location="top">
+										{{
+											$t(
+												voiceBarCollapsed
+													? "room.voice-expand"
+													: "room.voice-collapse",
+											)
+										}}
+									</v-tooltip>
+								</v-btn>
+							</div>
+						</Transition>
 						<OmniPlayer
 							v-if="hasRoomSync"
 							:source="currentSource"
@@ -281,15 +284,17 @@
 						>
 							{{ gestureHint }}
 						</div>
-						<div
-							class="now-playing"
-							v-if="currentSource?.id && controlsVisible"
-							data-cy="now-playing"
-						>
-							<span>{{ $t("player.now-playing") }}</span>
-							<strong v-if="episodeLabel">{{ episodeLabel }}</strong>
-							<span class="now-playing-title">{{ nowPlaying.title }}</span>
-						</div>
+						<Transition name="cinema-fade">
+							<div
+								class="now-playing"
+								v-if="currentSource?.id && controlsVisible"
+								data-cy="now-playing"
+							>
+								<span>{{ $t("player.now-playing") }}</span>
+								<strong v-if="episodeLabel">{{ episodeLabel }}</strong>
+								<span class="now-playing-title">{{ nowPlaying.title }}</span>
+							</div>
+						</Transition>
 						<div
 							class="in-video-chat"
 							:class="{ 'in-video-chat--open': chatOpen }"
@@ -488,7 +493,7 @@
 							<AddPreview ref="addpreview" @video-added="onVideoAdded" />
 						</v-window-item>
 						<v-window-item>
-							<RoomSettingsForm ref="settings" />
+							<RoomSettingsForm v-if="settingsTabLoaded" ref="settings" />
 						</v-window-item>
 						<v-window-item v-if="showNotesTabButton">
 							<RoomNotes />
@@ -567,9 +572,13 @@
 			:model-value="showDisconnectedOverlay"
 			content-class="content"
 		>
-			<RoomDisconnected @enter-password="passwordPromptVisible = true" />
+			<RoomDisconnected
+				v-if="showDisconnectedOverlay"
+				@enter-password="passwordPromptVisible = true"
+			/>
 		</v-overlay>
 		<RoomPasswordDialog
+			v-if="passwordPromptVisible"
 			v-model="passwordPromptVisible"
 			:room-name="roomNameForPassword"
 			@verified="onPasswordVerified"
@@ -661,19 +670,26 @@ import Chat from "@/components/Chat.vue";
 import UserList from "@/components/UserList.vue";
 import VideoQueue from "@/components/VideoQueue.vue";
 import { useDisplay, useGoTo } from "vuetify";
-import RoomSettingsForm from "@/components/RoomSettingsForm.vue";
 import RoomNotes from "@/components/RoomNotes.vue";
 import ShareInvite from "@/components/ShareInvite.vue";
 import ClientSettingsDialog from "@/components/ClientSettingsDialog.vue";
-import RoomDisconnected from "../components/RoomDisconnected.vue";
-import RoomPasswordDialog from "@/components/RoomPasswordDialog.vue";
 import RoomVisibilityMenu from "@/components/RoomVisibilityMenu.vue";
 import type { QueueItem } from "ott-common/models/video";
+import type RoomSettingsFormComponent from "@/components/RoomSettingsForm.vue";
 
-// The palette is a large overlay most visits never open: keep it out of the room chunk.
+// Rare/modal overlays and secondary tabs: keep them out of the initial room chunk.
+const RoomSettingsForm = defineAsyncComponent(() => import("@/components/RoomSettingsForm.vue"));
 const RoomCommandPalette = defineAsyncComponent(
 	() => import("@/components/RoomCommandPalette.vue"),
 );
+const RoomDisconnected = defineAsyncComponent(() => import("../components/RoomDisconnected.vue"));
+const RoomPasswordDialog = defineAsyncComponent(
+	() => import("@/components/RoomPasswordDialog.vue"),
+);
+const PlayerShortcutsDialog = defineAsyncComponent(
+	() => import("@/components/PlayerShortcutsDialog.vue"),
+);
+const PlayerStatsPanel = defineAsyncComponent(() => import("@/components/PlayerStatsPanel.vue"));
 import RoomConnectionNotice from "@/components/RoomConnectionNotice.vue";
 import BufferGateNotice from "@/components/BufferGateNotice.vue";
 import { useConnection } from "@/plugins/connection";
@@ -711,8 +727,6 @@ import { ToastStyle } from "@/models/toast";
 import { PHONE_MAX_QUERY } from "@/util/breakpoints";
 import { PlayerControlsActivityKey, usePlayerControls } from "@/util/player-controls";
 import { usePlayerBrightness } from "@/util/player-brightness";
-import PlayerShortcutsDialog from "@/components/PlayerShortcutsDialog.vue";
-import PlayerStatsPanel from "@/components/PlayerStatsPanel.vue";
 import AppFooter from "@/components/AppFooter.vue";
 import { nowPlayingDetails } from "@/util/now-playing";
 import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "@/stores/settings";
@@ -1211,8 +1225,10 @@ export default defineComponent({
 		const commandPaletteShortcut = isApplePlatform ? "⌘K" : "Ctrl K";
 		const orientation = useScreenOrientation();
 		const queueTab = ref(0);
+		const settingsTabLoaded = ref(false);
+		const pendingOpenVisibility = ref(false);
 		let fullscreenHintShown = false;
-		const roomSettingsForm = ref<typeof RoomSettingsForm | null>(null);
+		const roomSettingsForm = ref<InstanceType<typeof RoomSettingsFormComponent> | null>(null);
 
 		onMounted(() => {
 			if (!orientation.isSupported.value) {
@@ -1242,8 +1258,23 @@ export default defineComponent({
 		});
 
 		watch(queueTab, async newTab => {
-			if (roomSettingsForm.value && newTab === 2) {
-				await roomSettingsForm.value.loadRoomSettings();
+			if (newTab === 2) {
+				settingsTabLoaded.value = true;
+				if (roomSettingsForm.value) {
+					await roomSettingsForm.value.loadRoomSettings();
+				}
+			}
+		});
+		watch(roomSettingsForm, async form => {
+			if (!form || queueTab.value !== 2) {
+				return;
+			}
+			await form.loadRoomSettings();
+			if (pendingOpenVisibility.value) {
+				pendingOpenVisibility.value = false;
+				await nextTick();
+				form.openVisibilityMenu();
+				goTo(form.$el);
 			}
 		});
 
@@ -1372,6 +1403,7 @@ export default defineComponent({
 		});
 
 		async function onVisibilityClick() {
+			settingsTabLoaded.value = true;
 			queueTab.value = 2;
 			await nextTick();
 			if (roomSettingsForm.value) {
@@ -1379,6 +1411,8 @@ export default defineComponent({
 				await nextTick();
 				roomSettingsForm.value.openVisibilityMenu();
 				goTo(roomSettingsForm.value.$el);
+			} else {
+				pendingOpenVisibility.value = true;
 			}
 		}
 
@@ -1436,6 +1470,7 @@ export default defineComponent({
 		);
 
 		function openRoomSettingsTab() {
+			settingsTabLoaded.value = true;
 			queueTab.value = 2;
 			void nextTick().then(() => {
 				if (!roomSettingsForm.value) {
@@ -1760,6 +1795,7 @@ export default defineComponent({
 			copyRoomInvite,
 			playQueueItem,
 			skipVideo,
+			settingsTabLoaded,
 			settings: roomSettingsForm,
 			addpreview,
 			onVideoAdded,
@@ -1859,16 +1895,6 @@ $in-video-chat-width-small: 250px;
 
 .layout-default {
 	.video-subcontainer {
-		width: 80%;
-		justify-self: center;
-
-		@media (max-width: variables.$md-max) {
-			width: 100%;
-		}
-	}
-
-	// Docking notes takes width from the column; keeping the 80% cap would shrink the video twice.
-	.video-container.with-notes .video-subcontainer {
 		width: 100%;
 		justify-self: stretch;
 	}
@@ -2042,9 +2068,10 @@ $in-video-chat-width-small: 250px;
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow: hidden;
-	border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
-	border-radius: 10px;
-	background: color-mix(in srgb, var(--surface) 74%, transparent);
+	border: 1px solid var(--line);
+	border-radius: var(--r-lg);
+	background: var(--card);
+	box-shadow: var(--surface-highlight);
 }
 
 .notes-sidebar-header {
@@ -2052,11 +2079,11 @@ $in-video-chat-width-small: 250px;
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	padding: 6px 6px 6px 8px;
-	border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+	padding: 8px 8px 8px 10px;
+	border-bottom: 1px solid var(--line);
 	color: var(--text-dim);
 	font-size: 12px;
-	letter-spacing: 0.04em;
+	letter-spacing: 0.02em;
 }
 
 .sidebar-switcher {
@@ -2444,11 +2471,27 @@ $in-video-chat-width-small: 250px;
 	transition: transform 0s;
 }
 
+.cinema-fade-enter-active,
+.cinema-fade-leave-active {
+	transition: opacity 0.22s var(--ease-cinema);
+}
+
+.cinema-fade-enter-from,
+.cinema-fade-leave-to {
+	opacity: 0;
+}
+
 .room {
 	width: 100%;
 	max-width: 1600px;
 	margin: 0 auto;
-	padding: 24px;
+	padding: 16px 24px 24px;
+
+	/* Without the companion sidebar, cap the column to 1280px so the video stage and
+	   the lower queue/add/settings panel share one clean visual axis. */
+	&.layout-default:not(.has-sidebar) {
+		max-width: 1280px;
+	}
 }
 
 .room-header {
@@ -2456,35 +2499,42 @@ $in-video-chat-width-small: 250px;
 	flex-direction: row;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 12px;
-	margin: 0 0 20px;
+	gap: 10px;
+	margin: 0 0 14px;
 	> .grow {
 		display: none;
+	}
+
+	.v-btn {
+		height: var(--h-ctrl-sm);
+		border-radius: var(--r-md);
 	}
 }
 
 .room-title {
 	position: relative;
 	min-width: 0;
-	padding-left: 16px;
-	font-size: 30px;
+	padding-left: 12px;
+	font-size: 1.25rem;
+	font-weight: 650;
 	line-height: 1.3;
+	letter-spacing: -0.015em;
 	overflow-wrap: anywhere;
 	display: -webkit-box;
 	overflow: hidden;
 	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
-	line-clamp: 2;
+	-webkit-line-clamp: 1;
+	line-clamp: 1;
 
 	&::before {
 		content: "";
 		position: absolute;
 		left: 0;
-		top: 0.1em;
-		bottom: 0.1em;
-		width: 4px;
+		top: 0.16em;
+		bottom: 0.16em;
+		width: 3px;
+		border-radius: 999px;
 		background: var(--primary);
-		box-shadow: 0 0 12px var(--primary);
 	}
 }
 
@@ -2545,7 +2595,7 @@ $in-video-chat-width-small: 250px;
 	padding: 8px;
 	overflow-y: auto;
 
-	:deep(.v-card) {
+	.v-card {
 		border: 0;
 		background: transparent;
 		box-shadow: none;

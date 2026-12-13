@@ -15,13 +15,11 @@
 	--surface-3: #2c231b;
 	--success: #8ad96b;
 	--warning: #ffb13d;
-	--glow-primary: 0 0 0 1px rgb(255 190 61 / 0.35), 0 0 24px -4px rgb(255 190 61 / 0.55);
-	--glow-signal: 0 0 0 1px rgb(79 230 223 / 0.35), 0 0 22px -4px rgb(79 230 223 / 0.5);
-	--shadow-panel: 0 1px 0 0 rgb(255 230 190 / 0.05) inset, 0 18px 50px -24px rgb(0 0 0 / 0.9);
-	--text-glow-primary: 0 0 18px color-mix(in srgb, var(--primary) 55%, transparent),
-		0 0 2px var(--primary);
-	--hero-text-glow: 0 0 24px color-mix(in srgb, var(--primary) 45%, transparent),
-		0 0 2px var(--primary);
+	--glow-primary: 0 0 0 1px rgb(255 190 61 / 0.28), 0 10px 26px -12px rgb(255 190 61 / 0.36);
+	--glow-signal: 0 0 0 1px rgb(79 230 223 / 0.26), 0 8px 22px -12px rgb(79 230 223 / 0.32);
+	--shadow-panel: 0 1px 0 0 rgb(255 230 190 / 0.05) inset, 0 16px 40px -22px rgb(0 0 0 / 0.82);
+	--text-glow-primary: none;
+	--hero-text-glow: none;
 
 	--background: #100d0a;
 	--foreground: #f6ecd9;
@@ -283,6 +281,44 @@
 	--input: rgb(190 160 255 / 0.2);
 	--ring: #a06bff;
 	--radius: 0.35rem;
+}
+
+[data-theme="obsidian"] {
+	color-scheme: dark;
+	/* Quiet Cinema default: obsidian dark-gray surfaces with restrained celadon-teal accent. */
+	--ink: #07080a;
+	--primary-bright: #6be8d8;
+	--primary-deep: #1fb8a6;
+	--signal: #6be8d8;
+	--signal-deep: #1fb8a6;
+	--surface-2: #181b23;
+	--surface-3: #212530;
+	--success: #4ade80;
+	--warning: #f5b855;
+	--glow-primary: 0 0 0 1px rgb(56 217 197 / 0.26), 0 10px 28px -12px rgb(56 217 197 / 0.34);
+	--glow-signal: 0 0 0 1px rgb(107 232 216 / 0.22), 0 8px 22px -12px rgb(107 232 216 / 0.28);
+	--shadow-panel: 0 1px 0 0 rgb(255 255 255 / 0.06) inset, 0 16px 40px -22px rgb(0 0 0 / 0.78);
+
+	--background: #0b0c0f;
+	--foreground: #f2f4f8;
+	--card: #12141a;
+	--card-foreground: #f2f4f8;
+	--popover: #161922;
+	--popover-foreground: #f2f4f8;
+	--primary: #38d9c5;
+	--primary-foreground: #051b18;
+	--secondary: #181b23;
+	--secondary-foreground: #f2f4f8;
+	--muted: #181b23;
+	--muted-foreground: #9aa3b2;
+	--accent: #212530;
+	--accent-foreground: #6be8d8;
+	--destructive: #f87171;
+	--destructive-foreground: #1f0707;
+	--border: rgb(255 255 255 / 0.08);
+	--input: rgb(255 255 255 / 0.14);
+	--ring: #38d9c5;
+	--radius: 10px;
 }
 
 [data-theme="teal"] {

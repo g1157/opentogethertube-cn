@@ -11,8 +11,8 @@ import vuetify from "@/plugins/vuetify";
  * carries `DEFAULT_THEME_COLOR` for the moment before the store has loaded.
  */
 
-/** Background of the default theme (`teal`), also written into `index.html`. */
-export const DEFAULT_THEME_COLOR = "#04191c";
+/** Background of the default theme (`obsidian`), also written into `index.html`. */
+export const DEFAULT_THEME_COLOR = "#0b0c0f";
 
 function backgrounds(): Record<string, ThemeDefinition> {
 	return vuetify.theme.themes.value as Record<string, ThemeDefinition>;

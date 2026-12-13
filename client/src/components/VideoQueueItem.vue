@@ -638,14 +638,14 @@ function onThumbnailError() {
 	width: 100%;
 	max-height: 111px;
 	margin-top: 8px;
-	padding: 6px;
+	padding: 8px;
 	border: 1px solid var(--line);
-	border-left: 3px solid var(--primary);
-	border-radius: var(--radius);
+	border-radius: var(--r-md);
 	background: var(--card);
+	box-shadow: var(--surface-highlight);
 	transition:
-		background 0.2s,
-		border-color 0.2s;
+		background-color 0.18s ease,
+		border-color 0.18s ease;
 
 	> * {
 		display: flex;
@@ -774,7 +774,7 @@ function onThumbnailError() {
 
 	&:hover {
 		background: var(--surface-2);
-		border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+		border-color: var(--line-strong);
 		.drag-handle {
 			opacity: 1;
 		}
@@ -789,12 +789,13 @@ function onThumbnailError() {
 }
 
 .video-length {
-	background: rgba(0, 0, 0, 0.8);
+	background: rgba(0, 0, 0, 0.82);
 	color: #fff;
 	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums;
 	font-size: 0.7rem;
-	padding: 2px 5px;
-	border-top-left-radius: 3px;
+	padding: 2px 6px;
+	border-top-left-radius: var(--r-sm);
 	position: absolute;
 	bottom: 0;
 	right: 0;

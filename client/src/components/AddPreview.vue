@@ -1,7 +1,7 @@
 <template>
 	<div class="video-add">
 		<v-row>
-			<v-sheet rounded width="100%" elevation="10" style="margin: 8px 0; padding: 5px 20px">
+			<v-sheet class="add-preview-sheet" width="100%">
 				<v-textarea
 					clearable
 					auto-grow
@@ -808,6 +808,15 @@ function setAddPreviewText(text: string) {
 	margin-bottom: 8px;
 	color: rgb(var(--v-theme-primary));
 	opacity: 0.8;
+}
+
+.add-preview-sheet {
+	margin: 12px 0;
+	padding: 8px 18px 14px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-lg);
+	background: var(--card);
+	box-shadow: var(--surface-highlight);
 }
 
 .add-source-actions {

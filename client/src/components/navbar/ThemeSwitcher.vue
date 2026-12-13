@@ -10,12 +10,13 @@
 		<template #activator="{ props }">
 			<v-btn
 				icon
+				size="small"
 				variant="text"
 				v-bind="props"
 				data-cy="theme-switcher"
 				:aria-label="$t('client-settings.theme')"
 			>
-				<v-icon :icon="mdiThemeLightDark" />
+				<v-icon :icon="mdiThemeLightDark" size="20" />
 				<v-tooltip activator="parent" location="bottom" :disabled="!canHover || open">
 					{{ $t("client-settings.theme") }}
 				</v-tooltip>

@@ -7,17 +7,31 @@
 
 :root {
 	--font-body:
-		"Hanken Grotesk", "Roboto", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-	--font-display: "Bebas Neue", "Hanken Grotesk", "PingFang SC", "Microsoft YaHei", sans-serif;
-	--font-mono: "Space Mono", "PingFang SC", "Microsoft YaHei", ui-monospace, monospace;
+		"Inter", "Hanken Grotesk", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui,
+		sans-serif;
+	--font-display:
+		"Inter", "Hanken Grotesk", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui,
+		sans-serif;
+	--font-mono:
+		"JetBrains Mono", "Space Mono", "SFMono-Regular", ui-monospace, "PingFang SC", monospace;
 	--line: var(--border);
-	--line-strong: color-mix(in srgb, var(--foreground) 22%, transparent);
+	--line-strong: color-mix(in srgb, var(--foreground) 16%, transparent);
+	--surface-highlight: inset 0 1px 0 rgb(255 255 255 / 0.06);
+	--ease-cinema: cubic-bezier(0.22, 1, 0.36, 1);
 	--text-dim: var(--muted-foreground);
 	/* Aliases the components already reference; without them those rules silently drop. */
 	--surface: var(--card);
 	--text-secondary: var(--muted-foreground);
-	--radius-md: calc(var(--radius) + 1px);
-	--radius-lg: calc(var(--radius) + 2px);
+	/* 4-tier radius scale & 3-tier control heights */
+	--r-sm: 6px;
+	--r-md: 10px;
+	--r-lg: 14px;
+	--r-pill: 999px;
+	--h-ctrl-sm: 32px;
+	--h-ctrl-md: 38px;
+	--h-ctrl-lg: 44px;
+	--radius-md: var(--r-md);
+	--radius-lg: var(--r-lg);
 }
 
 html {
@@ -43,9 +57,9 @@ body {
 
 	:where(h1, h2, h3) {
 		font-family: var(--font-display);
-		font-weight: 400;
-		letter-spacing: 0.02em;
-		line-height: 1.12;
+		font-weight: 650;
+		letter-spacing: -0.015em;
+		line-height: 1.24;
 	}
 
 	:where(a) {
@@ -54,9 +68,9 @@ body {
 	}
 
 	.v-btn {
-		border-radius: var(--radius);
-		font-weight: 600;
-		letter-spacing: 0.035em;
+		border-radius: var(--r-md);
+		font-weight: 500;
+		letter-spacing: 0.01em;
 		text-transform: none;
 	}
 
@@ -66,14 +80,14 @@ body {
 
 	.v-card {
 		border: 1px solid var(--line);
-		border-radius: var(--radius-lg);
-		box-shadow: var(--shadow-panel);
+		border-radius: var(--r-lg);
+		box-shadow: var(--surface-highlight), var(--shadow-panel);
 	}
 
 	.v-card-title {
 		white-space: normal;
 		font-weight: 600;
-		letter-spacing: 0;
+		letter-spacing: -0.01em;
 	}
 
 	.v-list {
@@ -81,7 +95,7 @@ body {
 	}
 
 	.v-field {
-		border-radius: var(--radius);
+		border-radius: var(--r-md);
 	}
 
 	/* Vuetify draws a field's resting label and its native placeholder in the same spot, so any
@@ -112,10 +126,14 @@ html:lang(zh-CN) .ott-app :where(h1, h2, h3) {
 
 .label-mono {
 	font-family: var(--font-mono);
-	text-transform: uppercase;
-	letter-spacing: 0.16em;
-	font-size: 0.7rem;
-	line-height: 1.6;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: 0.08em;
+	font-size: 0.72rem;
+	line-height: 1.5;
+}
+
+.tabular-nums {
+	font-variant-numeric: tabular-nums;
 }
 
 .ott-text-scanlines {

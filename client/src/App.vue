@@ -4,13 +4,15 @@
 		<v-app-bar
 			v-show="!fullscreen"
 			class="ott-app-bar"
-			:height="$vuetify.display.mdAndUp ? 64 : 60"
+			:class="{ 'is-room-route': $route.name === 'room' }"
+			:height="$vuetify.display.mdAndUp ? 52 : 50"
 			:elevation="0"
 		>
 			<div class="nav-shell">
 				<v-btn
 					v-if="!$vuetify.display.lgAndUp"
 					icon
+					size="small"
 					variant="text"
 					:aria-label="$t('common.nav-menu')"
 					@click="drawer = true"
@@ -22,21 +24,28 @@
 					to="/"
 					:aria-label="`OpenTogetherTube · ${$t('nav.home')}`"
 				>
-					<img :src="logoUrl" width="30" height="30" alt="" />
-					<span class="ott-text-scanlines" data-text="OpenTogetherTube"
-						>OpenTogetherTube</span
-					>
+					<img :src="logoUrl" width="24" height="24" alt="" />
+					<span class="nav-brand-text">OpenTogetherTube</span>
 				</router-link>
 				<nav
 					v-if="$vuetify.display.lgAndUp"
 					class="nav-links"
 					:aria-label="$t('common.nav-menu')"
 				>
-					<v-btn variant="text" to="/rooms">{{ $t("nav.browse") }}</v-btn>
-					<v-btn v-if="store.state.user || isEdgePreview" variant="text" to="/my-rooms">{{
-						$t("nav.my-rooms")
+					<v-btn variant="text" size="small" class="nav-link-btn" to="/rooms">{{
+						$t("nav.browse")
 					}}</v-btn>
-					<v-btn variant="text" to="/help">{{ $t("nav.faq") }}</v-btn>
+					<v-btn
+						v-if="store.state.user || isEdgePreview"
+						variant="text"
+						size="small"
+						class="nav-link-btn"
+						to="/my-rooms"
+						>{{ $t("nav.my-rooms") }}</v-btn
+					>
+					<v-btn variant="text" size="small" class="nav-link-btn" to="/help">{{
+						$t("nav.faq")
+					}}</v-btn>
 				</nav>
 				<div class="nav-actions">
 					<v-menu
@@ -51,7 +60,8 @@
 						<template #activator="{ props }">
 							<v-btn
 								class="nav-create"
-								variant="outlined"
+								size="small"
+								variant="flat"
 								color="primary"
 								:prepend-icon="mdiPlusBox"
 								v-bind="props"
@@ -551,40 +561,45 @@ export default App;
 }
 
 .ott-app .ott-app-bar {
-	border-bottom: 1px solid var(--line-strong);
-	background: color-mix(in srgb, var(--background) 90%, transparent);
-	backdrop-filter: blur(14px);
+	border-bottom: 1px solid var(--line);
+	background: color-mix(in srgb, var(--background) 84%, transparent);
+	backdrop-filter: blur(16px);
+
+	&.is-room-route {
+		border-bottom-color: color-mix(in srgb, var(--line) 65%, transparent);
+		background: color-mix(in srgb, var(--background) 92%, transparent);
+	}
 }
 .nav-shell {
 	display: flex;
 	align-items: center;
-	gap: 12px;
+	gap: 10px;
 	width: 100%;
-	max-width: 1760px;
-	padding: 0 24px;
+	max-width: 1600px;
+	padding: 0 20px;
 	margin: 0 auto;
 }
 .nav-brand {
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: 9px;
 	flex: 0 1 auto;
 	min-width: 0;
-	color: var(--primary) !important;
-	/* Hollow neon wordmark: the glyph interiors stay transparent so the bar's own
-	   background shows through, and a hairline primary stroke plus the theme glow
-	   carries the letterform. Solid fill read as a flat bright block at 30px. */
-	-webkit-text-fill-color: transparent;
-	-webkit-text-stroke: 1px var(--primary);
+	color: var(--foreground) !important;
 	font-family: var(--font-display);
-	font-size: 30px;
-	font-weight: 400;
+	font-size: 1.05rem;
+	font-weight: 700;
 	line-height: 1;
-	letter-spacing: 0.02em;
-	text-shadow: var(--text-glow-primary);
+	letter-spacing: -0.02em;
+	transition: opacity 0.16s ease;
+
+	&:hover {
+		opacity: 0.88;
+	}
 }
 .nav-brand img {
 	flex-shrink: 0;
+	border-radius: 6px;
 }
 .nav-brand > span {
 	min-width: 0;
@@ -596,20 +611,47 @@ export default App;
 .nav-actions {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 4px;
 }
 .nav-links {
 	margin-left: 16px;
 }
+.nav-links .nav-link-btn {
+	position: relative;
+	height: var(--h-ctrl-sm);
+	font-size: 0.875rem;
+	font-weight: 500;
+	color: var(--muted-foreground);
+	border-radius: var(--r-sm);
+
+	&:hover {
+		color: var(--foreground);
+	}
+}
 .nav-links .v-btn--active {
-	color: var(--primary);
+	color: var(--foreground);
+
+	&::after {
+		content: "";
+		position: absolute;
+		left: 10px;
+		right: 10px;
+		bottom: -9px;
+		height: 2px;
+		border-radius: 2px;
+		background: var(--primary);
+	}
 }
 .nav-actions {
 	margin-left: auto;
 	flex-shrink: 0;
 }
 .nav-create {
-	margin-right: 8px;
+	height: var(--h-ctrl-sm);
+	margin-right: 4px;
+	padding-inline: 12px;
+	font-weight: 600;
+	letter-spacing: 0;
 }
 .ott-app .nav-drawer {
 	border-right: 1px solid var(--line-strong);

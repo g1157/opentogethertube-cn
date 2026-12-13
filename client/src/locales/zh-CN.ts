@@ -1104,6 +1104,7 @@ export default {
 		},
 		theme: "主题",
 		themes: {
+			obsidian: "黑曜石（默认）",
 			dark: "深色",
 			light: "浅色",
 			deepred: "暗红",

@@ -1146,6 +1146,7 @@ export default {
 		},
 		theme: "Theme",
 		themes: {
+			obsidian: "Obsidian (Default)",
 			dark: "Dark",
 			light: "Light",
 			deepred: "Deep red",
