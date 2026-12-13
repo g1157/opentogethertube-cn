@@ -1,12 +1,12 @@
 # AI 工作手册（opentogethertube-next）
 
-> 2026-11-19 补充：以 `f240d98` / `v1.4.20` 为基础，以下包含尚未提交、尚未发布的工作区修复；
-> 本轮证据与剩余范围见 [审查记录](archive/project-review-2026-11-19.zh-CN.md)。
+> 2026-12-14 发布说明：`v1.5.7` 包含 PostgreSQL 索引迁移；升级与回退见 [版本记录](version-notes.zh-CN.md)。
+> 下文历史快照并非线上状态。核对 Git 标签、镜像 revision 和 `/api/status/version`，不要以目录中的 `SOURCE_COMMIT` 代替运行版本。
 
 给在本仓库工作的 AI 代理的速查手册：**改哪里、怎么跑、有哪些坑**。目标是让新会话不必重新
 调查代码结构。人类可读的完整架构说明见 [architecture.zh-CN.md](./architecture.zh-CN.md)。
 
-**版本快照**：`v1.4.20` 的实现，审查基线为 `e3c6e832`（`v1.4.19`）。发布身份以 Git 标签与
+**历史版本快照**：`v1.4.20` 的实现，审查基线为 `e3c6e832`（`v1.4.19`）。发布身份以 Git 标签与
 镜像 revision 为准。[本轮审查](archive/project-review-2026-11-17.zh-CN.md)记录已修、剩余事项和实际验证范围。
 **维护规则**：发版或大改后更新本文件（§9 有核查命令）；过期信息比没有信息更糟。
 
@@ -215,7 +215,7 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 新增媒体源适配器            | `server/services/<x>.ts` 继承 `ServiceAdapter` → `server/infoextractor.ts` 注册 → `common/constants.ts` `ALL_VIDEO_SERVICES` → 配置允许列表 `info_extractor.services` → 如需嵌入播放器加 `client/src/components/players/*` 并在 `OmniPlayer.vue` 分发 → 测试 `server/tests/unit/services/`                           |
 | 新增 WS 消息                | `common/models/messages.ts` → 客户端消息：`server/ws-schemas.ts` + `clientmanager` 路由；服务端消息：`client/src/components/composables/room-server-bridge.ts`（`useRoomServerBridge`）映射 + 对应 store mutation                                                                                                    |
-| 改命令面板/房间快捷键       | `RoomCommandPalette.vue`（条目定义 + `onKeyDown`）→ `Room.vue` 的 `setup()` **返回对象**（模板用到的 ref/回调都得列出来）→ `composables/room-shortcuts.ts`（全局键位）→ en + zh-CN 文案 |
+| 改命令面板/房间快捷键       | `RoomCommandPalette.vue`（条目定义 + `onKeyDown`）→ `Room.vue` 的 `setup()` **返回对象**（模板用到的 ref/回调都得列出来）→ `composables/room-shortcuts.ts`（全局键位）→ en + zh-CN 文案                                                                                                                              |
 | 新增房间设置                | `common/models/types.ts` + `zod-schemas.ts` → `server/room.ts`（字段/setter/投影/`applySettings`）→ `RoomSettingsForm.vue` → en+zh-CN 文案                                                                                                                                                                           |
 | 新增权限                    | `common/permissions.ts`（位 + 默认授予）；新增位要历史房间生效则加回填迁移（`ROOM_PERMISSIONS_REVISION`）；收紧既有位改 `minRole` 即可追溯生效                                                                                                                                                                       |
 | 改同步算法                  | `client/src/util/playback-sync.ts` + 单测 + `docs/playback-sync.zh-CN.md` 同步更新                                                                                                                                                                                                                                   |
@@ -276,13 +276,13 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
     `room-password:<房>:<hash版本>:<token>`（24h，改密即失效）；`serializeState` 永远不包含它。
 19. **收紧默认权限别写回填迁移**：抬高 `Permission.minRole`，老房间在 `setRoleGrants` 装载时自动剥离；
     `ROOM_PERMISSIONS_REVISION` 机制只用于"加权限"，不能用于收紧。
-21. **Options API + `setup()` 返回对象漏项是静默故障**：`Room.vue` 用 `setup()` 返回对象暴露模板上下文，少写一个名字
+20. **Options API + `setup()` 返回对象漏项是静默故障**：`Room.vue` 用 `setup()` 返回对象暴露模板上下文，少写一个名字
     不会报错——`v-if="x"` 直接按 `undefined`（falsy）处理，而 `foo.bar.value` 这种点号访问会在渲染时抛 `TypeError` 并让
     整个组件不挂载（命令面板曾因此完全打不开）。改模板后回头核对返回对象，别只看模板。
-22. **Vuetify `v-dialog` 的焦点在 `.v-overlay__content`，不在你写的输入框上**：依赖 `@keydown` 挂在输入框上的键盘交互会
+21. **Vuetify `v-dialog` 的焦点在 `.v-overlay__content`，不在你写的输入框上**：依赖 `@keydown` 挂在输入框上的键盘交互会
     时灵时不灵。面板类交互把按键处理挂到 window（用 `props.modelValue` 守卫），再配 `@after-enter` 聚焦输入框；房间全局
     快捷键在任意 `.v-dialog.v-overlay--active` 存在时会自动短路，不会和面板抢键。
-20. **表达式索引只在 postgres 建**（`rooms_lower_name` 的迁移在 sqlite 上是空操作）：Sequelize sqlite 的
+22. **表达式索引只在 postgres 建**（`rooms_lower_name` 的迁移在 sqlite 上是空操作）：Sequelize sqlite 的
     `describeTable` 遇到表达式索引会让 `removeColumn`/`changeColumn` 直接崩；Rooms 的列删除（down）改用
     直落 SQL 绕开建表重建。
 

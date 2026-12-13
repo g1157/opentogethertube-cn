@@ -1161,6 +1161,23 @@ setInterval(() => {
 
 // Refresh short-lived TURN credentials for active voice participants so long calls stay live.
 const VOICE_CREDENTIAL_REFRESH_MS = 10 * 60_000;
+async function refreshVoiceRoom(
+	roomName: string,
+	participants: Set<ClientId>,
+	selection: RelaySelection,
+): Promise<void> {
+	try {
+		const msg = await buildVoiceMessage(roomName, selection);
+		for (const client of getClientsInRoom(roomName)) {
+			if (participants.has(client.id)) {
+				client.send(msg);
+			}
+		}
+	} catch (err) {
+		log.debug(`Failed to refresh voice credentials for ${roomName}: ${String(err)}`);
+	}
+}
+
 setInterval(() => {
 	if (!isVoiceEnabled()) {
 		return;
@@ -1173,17 +1190,7 @@ setInterval(() => {
 		if (!selection) {
 			continue;
 		}
-		void buildVoiceMessage(roomName, selection)
-			.then(msg => {
-				for (const client of getClientsInRoom(roomName)) {
-					if (participants.has(client.id)) {
-						client.send(msg);
-					}
-				}
-			})
-			.catch(err => {
-				log.debug(`Failed to refresh voice credentials for ${roomName}: ${String(err)}`);
-			});
+		void refreshVoiceRoom(roomName, participants, selection);
 	}
 }, VOICE_CREDENTIAL_REFRESH_MS).unref();
 

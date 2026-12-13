@@ -33,16 +33,16 @@
 				:key="`buf-${idx}`"
 				class="scrubber-segment scrubber-buffer"
 				:style="{ left: `${span.start}%`, width: `${span.width}%` }"
-			/>
+			></div>
 			<div
 				v-if="hoverPercent !== null && !sliderDisabled"
 				class="scrubber-fill scrubber-hover"
 				:style="{ transform: `scaleX(${hoverPercent})` }"
-			/>
+			></div>
 			<div
 				class="scrubber-fill scrubber-played"
 				:style="{ transform: `scaleX(${playedFraction})` }"
-			/>
+			></div>
 			<div
 				v-for="(seg, idx) in sponsorSegments"
 				:key="`sb-${idx}`"
@@ -52,13 +52,13 @@
 					width: `${seg.width}%`,
 					backgroundColor: seg.color,
 				}"
-			/>
+			></div>
 		</div>
 		<div
 			v-if="!sliderDisabled"
 			class="scrubber-thumb"
 			:style="{ left: `${playedFraction * 100}%` }"
-		/>
+		></div>
 		<div
 			id="seek-preview"
 			ref="previewEl"

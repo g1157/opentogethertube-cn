@@ -6,14 +6,11 @@
 @use "./theme-vars.generated";
 
 :root {
-	--font-body:
-		"Inter", "Hanken Grotesk", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui,
-		sans-serif;
-	--font-display:
-		"Inter", "Hanken Grotesk", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui,
-		sans-serif;
-	--font-mono:
-		"JetBrains Mono", "Space Mono", "SFMono-Regular", ui-monospace, "PingFang SC", monospace;
+	--font-body: "Inter", "Hanken Grotesk", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui,
+	sans-serif;
+	--font-display: "Inter", "Hanken Grotesk", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui,
+	sans-serif;
+	--font-mono: "JetBrains Mono", "Space Mono", "SFMono-Regular", ui-monospace, "PingFang SC", monospace;
 	--line: var(--border);
 	--line-strong: color-mix(in srgb, var(--foreground) 16%, transparent);
 	--surface-highlight: inset 0 1px 0 rgb(255 255 255 / 0.06);

@@ -677,6 +677,8 @@ import RoomVisibilityMenu from "@/components/RoomVisibilityMenu.vue";
 import type { QueueItem } from "ott-common/models/video";
 import type RoomSettingsFormComponent from "@/components/RoomSettingsForm.vue";
 
+const APPLE_PLATFORM = /(Mac|iPhone|iPad|iPod)/i;
+
 // Rare/modal overlays and secondary tabs: keep them out of the initial room chunk.
 const RoomSettingsForm = defineAsyncComponent(() => import("@/components/RoomSettingsForm.vue"));
 const RoomCommandPalette = defineAsyncComponent(
@@ -1221,7 +1223,7 @@ export default defineComponent({
 		const isMobile = useMediaQuery(PHONE_MAX_QUERY);
 		const isApplePlatform =
 			typeof navigator !== "undefined" &&
-			/(Mac|iPhone|iPad|iPod)/i.test(navigator.platform || navigator.userAgent || "");
+			APPLE_PLATFORM.test(navigator.platform || navigator.userAgent || "");
 		const commandPaletteShortcut = isApplePlatform ? "⌘K" : "Ctrl K";
 		const orientation = useScreenOrientation();
 		const queueTab = ref(0);

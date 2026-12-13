@@ -1,26 +1,13 @@
 # 版本记录（简体中文分支）
 
--   **v1.5.7（未发布，工作区）**：UI 回退后的精选重做——命令面板、可拖拽旁栏、聊天与房间列表打磨（无数据库迁移）。
-    -   **命令面板（`RoomCommandPalette.vue`、`Room.vue`）**：修复面板完全打不开——模板用到 `captions` / `playbackRate` /
-        `notesPanelOpen` / `danmakuAvailable` 与 22 个命令回调，但 `setup()` 的返回对象里没有暴露，渲染时
-        `captions.isCaptionsEnabled` 直接抛 `TypeError`，对话框从不挂载。补齐后可 `Ctrl+K` 开也可关（toggle）；
-        方向键 / `Enter` / `Esc` 改在窗口级处理（Vuetify 对话框把焦点放在 `.v-overlay__content` 上，而不是输入框），
-        首次打开用 `@after-enter` 聚焦搜索框，选中项自动滚入视野。面板只出现在桌面（≥960px）头部：手机端此前残留一个
-        没有图标的空心描边按钮（`mdiMagnify` 同样漏暴露），现在整颗按钮不渲染。
-    -   **旁栏与聊天（`Room.vue`、`Chat.vue`、`stores/settings.ts`）**：桌面同伴旁栏支持拖动调宽并持久化
-        （`sidebarWidth`，260–520px，`null` 为自适应）；旁栏从「聊天」切到「便签」或整体关闭时，聊天浮层不再自动展开
-        （`docked` 变 `false` 时收起）；聊天面板移除未读数字角标。
-    -   **加片与房间列表（`AddPreview.vue`、`RoomList.vue`）**：加片失败的提示与「重试」按钮改为同一行；`AddPreview`
-        暴露 `openEmby()`，命令面板可直接进入 Emby 浏览；房间列表搜索框加放大镜图标与占位文案，默认按在线人数排序。
-    -   **快捷键与语音（`room-shortcuts.ts`、`util/voice.ts`）**：`T` 打开聊天时同时聚焦输入框，下一次按键直接输入；
-        麦克风类错误提示 6 秒后自动消失，不再长期占着语音胶囊。
-    -   **语言与全局样式（`LocaleSelector.vue`、`cinema.scss`、`App.vue`）**：语言菜单把简体中文置顶；修复 Vuetify
-        输入框「浮动标签 + 原生 placeholder」同时显示造成的叠字；导航品牌字样改为空心霓虹（`-webkit-text-fill-color:
-        transparent` + 1px `--primary` 描边 + 主题辉光）。
-    -   **验证**：`tsc --noEmit` 0 错误；`biome check` 仅剩既有 info（`Chat/Home/Room` 的单字组件名）；`prettier` 通过；
-        headless Chrome + CDP 实测桌面 1400×900 与手机 390×844：手机端无命令面板按钮，桌面端按钮带放大镜与 `Ctrl K`
-        提示，点击与快捷键都能开/关，方向键逐项移动并跳过禁用项，`Enter` 执行后面板关闭且无残留遮罩。
-    -   注：`v1.5.5` / `v1.5.6` 的版本条目尚未补写，以 git 提交（`f51ccc3`、`be810c9`）为准。
+-   **v1.5.7（2026-12-14）**：Quiet Cinema 界面、房间交互与播放性能更新。包含 PostgreSQL 索引迁移。
+    -   **升级**：先备份数据库。迁移 `20261213100000-add-room-and-note-indexes.js` 在 PostgreSQL 为
+        `Rooms(visibility, name)` 和 `RoomNotes(roomName, id)` 建索引，建索引期间可能阻塞写入；SQLite 不建索引。
+        本次不改列或数据格式。应用回退可保留索引，切回原镜像；生产从 `v1.5.4` 升级时也要执行迁移。
+    -   **界面**：首页、房间列表、我的房间和导航改为 Quiet Cinema 风格，新增 Obsidian 主题。房间采用通用侧栏、空房引导与即时偏好设置；修复命令面板开关与键盘导航。
+    -   **播放**：重做进度条；弹幕缓存字形并限制画布像素，跳转后重放，默认透明度调整为 50%；字幕改用事件更新。
+    -   **服务端**：合并仅由播放进度触发的历史队列写入，与换片、队列变更和房间卸载串行保存，失败后重试；调整房间列表展示、语音加入、弹幕代理和媒体探测逻辑。独立转码器需另行部署。
+    -   **版本沿革**：`v1.5.5`（`f51ccc3`）发布了界面重做；`be810c9` 标注 `v1.5.6`，但未单独打标签。`6c28dd0` 回退界面后重新引入部分功能，本次以实际发布内容为准。
 
 -   **v1.5.4**：多人同步起播与房间增量持久化重构、前端首屏拆包优化、全面 UX（P1/P2）修复，以及 Cloudflare Edge / Rust 采集器 / Grafana 面板可靠性修复（无数据库迁移）。
     -   **多人同步起播与缓冲准备（`common/`、`server/`、`client/`）**：
