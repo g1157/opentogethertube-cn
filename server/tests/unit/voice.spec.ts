@@ -2,6 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { conf } from "../../ott-config.js";
 import {
 	getDirectIceServers,
+	getTurnChannels,
+	relayRefreshAt,
 	getRelayIceServers,
 	getVoiceIceServers,
 	hasRelayConfigured,
@@ -172,6 +174,38 @@ describe("voice configuration", () => {
 		const all = await getVoiceIceServers(true);
 		expect(all).toHaveLength(DEFAULT_STUN.length + 1);
 	});
+
+	it.each([300, 900])(
+		"returns fresh relay settings at the refresh boundary for %i seconds",
+		async ttl => {
+			vi.useFakeTimers();
+			try {
+				conf.set("voice.cloudflare_turn.key_id", `cf-refresh-${ttl}`);
+				conf.set("voice.cloudflare_turn.api_token", "test");
+				conf.set("voice.cloudflare_turn.ttl_seconds", ttl);
+				const first = mockCloudflareResponse(cloudflareIceServers());
+				await getRelayIceServers();
+				const channel = getTurnChannels()[0];
+				expect(relayRefreshAt({ channel, endpoint: channel.endpoints[0] })).toBe(
+					Date.now() + ttl * 800,
+				);
+				vi.setSystemTime(Date.now() + ttl * 800 - 1);
+				await getRelayIceServers();
+				expect(first).toHaveBeenCalledTimes(1);
+				const next = mockCloudflareResponse(
+					cloudflareIceServers().map(item => ({ ...item, username: "new" })),
+				);
+				vi.setSystemTime(Date.now() + 1);
+				const results = await Promise.all([getRelayIceServers(), getRelayIceServers()]);
+				expect(next).toHaveBeenCalledTimes(1);
+				for (const result of results) {
+					expect(result[0].username).toBe("new");
+				}
+			} finally {
+				vi.useRealTimers();
+			}
+		},
+	);
 
 	it("reuses a cached Cloudflare credential", async () => {
 		conf.set("voice.cloudflare_turn.key_id", "cf-cache-1");

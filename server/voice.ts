@@ -449,16 +449,26 @@ async function getCloudflareTurnIceServers(
 	if (cacheMatches && now < cache.refreshAt) {
 		return cache.iceServers;
 	}
-	if (cacheMatches && now < cache.expiresAt) {
-		// Keep using the still-valid credential while a fresh one is fetched in the background.
-		void refreshCloudflareTurnCache(channel, endpoint, ttlSeconds);
-		return cache.iceServers;
-	}
 	const failure = cloudflareFailures.get(cacheKey);
 	if (failure && failure.keyId === endpoint.keyId && now < failure.until) {
-		return [];
+		return cacheMatches && now < cache.expiresAt ? cache.iceServers : [];
 	}
+	// Scheduled deliveries must receive the renewed settings, not the old cache entry.
+	// Concurrent consumers share the same request; failures retain the valid fallback.
 	return refreshCloudflareTurnCache(channel, endpoint, ttlSeconds);
+}
+
+/** Capture the deadline of the settings actually distributed to this voice room. */
+export function relayRefreshAt(selection: RelaySelection): number {
+	const { channel, endpoint } = selection;
+	if (channel.kind === "static") {
+		return Infinity;
+	}
+	const active = endpoint ?? channel.endpoints[0];
+	if (!active) {
+		return 0;
+	}
+	return cloudflareCaches.get(endpointCacheKey(channel.id, active.id))?.refreshAt ?? 0;
 }
 
 export function findChannel(channelId: string): TurnChannel | undefined {

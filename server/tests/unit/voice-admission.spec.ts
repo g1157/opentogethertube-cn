@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client, ClientJoinStatus } from "../../client.js";
-import clientmanager from "../../clientmanager.js";
+import clientmanager, { refreshDueVoiceRooms } from "../../clientmanager.js";
 import roommanager from "../../roommanager.js";
 import { Room } from "../../room.js";
 import { buildClients } from "../../redisclient.js";
@@ -143,6 +143,8 @@ describe("voice admission lifecycle", () => {
 			channel: { id: "cf", kind: "cloudflare", endpoints: [] },
 			endpoint: { id: "cf-1", monthlyLimitMb: 1000 },
 		});
+		const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+		vi.spyOn(voice, "relayRefreshAt").mockReturnValueOnce(2000).mockReturnValue(3000);
 		const speaker = authenticate();
 		const spectator = authenticate();
 		await settle();
@@ -158,5 +160,17 @@ describe("voice admission lifecycle", () => {
 		expect(speakerVoice?.iceServers).toContainEqual(turnServer);
 		expect(spectatorVoice?.relay).toBe(false);
 		expect(spectatorVoice?.iceServers).toEqual([stunServer]);
+		speaker.sendRaw.mockClear();
+		spectator.sendRaw.mockClear();
+		refreshDueVoiceRooms();
+		await settle();
+		expect(speaker.sendRaw).not.toHaveBeenCalled();
+		clock.mockReturnValue(2000);
+		refreshDueVoiceRooms();
+		await settle();
+		refreshDueVoiceRooms();
+		await settle();
+		expect(speaker.sendRaw).toHaveBeenCalledTimes(1);
+		expect(spectator.sendRaw).not.toHaveBeenCalled();
 	});
 });

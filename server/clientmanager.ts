@@ -28,6 +28,7 @@ import {
 	getVoiceIceServers,
 	isVoiceEnabled,
 	warmRelayChannels,
+	relayRefreshAt,
 	type RelaySelection,
 } from "./voice.js";
 import { decideVoiceJoin, recordUsage, selectRelayChannel } from "./voice-budget.js";
@@ -97,6 +98,8 @@ const roomJoins: Map<string, Client[]> = new Map();
 const pendingRoomJoins = new Map<Client, Promise<void>>();
 const pendingIdentityUpdates = new WeakMap<Client, Promise<boolean>>();
 const voiceParticipants: Map<string, Set<ClientId>> = new Map();
+// Cache entries are shared across rooms; delivery deadlines belong to each audience.
+const voiceRefreshDeadlines = new WeakMap<Set<ClientId>, number>();
 const roomRelayChannels: Map<string, RelaySelection> = new Map();
 const pendingRelayChannels = new Map<string, Promise<RelaySelection | null>>();
 
@@ -138,6 +141,7 @@ async function broadcastVoicePresence(
 		return;
 	}
 	const participantMsg = await buildVoiceMessage(roomName, selection);
+	voiceRefreshDeadlines.set(participants, relayRefreshAt(selection));
 	const clients = getClientsInRoom(roomName);
 	for (const client of clients) {
 		client.send(participants.has(client.id) ? participantMsg : publicMsg);
@@ -1160,7 +1164,8 @@ setInterval(() => {
 }, voiceUsageTickSeconds * 1000).unref();
 
 // Refresh short-lived TURN credentials for active voice participants so long calls stay live.
-const VOICE_CREDENTIAL_REFRESH_MS = 10 * 60_000;
+// Even the shortest supported lifetime leaves 60s after the 80% renewal point.
+const VOICE_REFRESH_CHECK_MS = 20_000;
 async function refreshVoiceRoom(
 	roomName: string,
 	participants: Set<ClientId>,
@@ -1168,6 +1173,14 @@ async function refreshVoiceRoom(
 ): Promise<void> {
 	try {
 		const msg = await buildVoiceMessage(roomName, selection);
+		if (
+			voiceParticipants.get(roomName) !== participants ||
+			roomRelayChannels.get(roomName) !== selection ||
+			!msg.relay
+		) {
+			return;
+		}
+		voiceRefreshDeadlines.set(participants, relayRefreshAt(selection));
 		for (const client of getClientsInRoom(roomName)) {
 			if (participants.has(client.id)) {
 				client.send(msg);
@@ -1178,12 +1191,15 @@ async function refreshVoiceRoom(
 	}
 }
 
-setInterval(() => {
+export function refreshDueVoiceRooms() {
 	if (!isVoiceEnabled()) {
 		return;
 	}
 	for (const [roomName, participants] of voiceParticipants.entries()) {
-		if (participants.size === 0) {
+		if (
+			participants.size === 0 ||
+			Date.now() < (voiceRefreshDeadlines.get(participants) ?? 0)
+		) {
 			continue;
 		}
 		const selection = roomRelayChannels.get(roomName);
@@ -1192,7 +1208,8 @@ setInterval(() => {
 		}
 		void refreshVoiceRoom(roomName, participants, selection);
 	}
-}, VOICE_CREDENTIAL_REFRESH_MS).unref();
+}
+setInterval(refreshDueVoiceRooms, VOICE_REFRESH_CHECK_MS).unref();
 
 export type ClientManagerCommand = CmdKick;
 
