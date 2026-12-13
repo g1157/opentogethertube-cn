@@ -64,8 +64,12 @@ describe("girigiri track paths", () => {
 		);
 	});
 
-	it("refuses hosts and paths outside the girigiri layout", () => {
+	it("refuses hosts, non-https schemes, custom ports and paths outside the girigiri layout", () => {
 		expect(girigiriTrackPath("https://example.com/anime/01.mp4")).toBeNull();
+		expect(girigiriTrackPath("http://akua.girigirilove.com/anime/01/playlist.m3u8")).toBeNull();
+		expect(
+			girigiriTrackPath("https://akua.girigirilove.com:8443/anime/01/playlist.m3u8"),
+		).toBeNull();
 		expect(girigiriTrackPath("not a url")).toBeNull();
 		expect(girigiriTrackPath("https://ana.girigirilove.com/zijian/anime/")).toBeNull();
 	});
@@ -263,11 +267,18 @@ describe("girigiri track", () => {
 			.get("/api/danmaku/girigiri/track")
 			.query({ page })
 			.expect(200);
-		expect(first.headers["content-type"]).toContain("xml");
-		expect(first.text).toContain("<d ");
+		expect(first.headers["content-type"]).toContain("application/json");
+		expect(first.headers["x-content-type-options"]).toBe("nosniff");
+		expect(first.body.items).toEqual([
+			{ time: 1, mode: "scroll", color: "#ffffff", text: "hi" },
+		]);
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 
-		await request(app).get("/api/danmaku/girigiri/track").query({ page }).expect(200);
+		const second = await request(app)
+			.get("/api/danmaku/girigiri/track")
+			.query({ page })
+			.expect(200);
+		expect(second.body.items).toEqual(first.body.items);
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 
@@ -416,8 +427,9 @@ describe("girigiri resource admission and cache budgets", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(5);
 	});
 
-	it("evicts XML by total accounted bytes before the entry limit", async () => {
-		const body = "<i><!--" + "x".repeat(6 * 1024 * 1024) + '--><d p="1,1">hello</d></i>';
+	it("evicts parsed tracks by total accounted bytes before the entry limit", async () => {
+		const repeated = '<d p="1,1,25,16777215,0,0,0,0">' + "x".repeat(1500) + "</d>";
+		const body = "<i>" + repeated.repeat(5000) + "</i>";
 		const episode = "https://ani.girigirilove.com/cache-budget/01.mp4";
 		fetchMock.mockImplementation(async input =>
 			String(input).includes("/Vod/get_detail")

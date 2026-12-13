@@ -683,6 +683,8 @@ export default {
 		title: "从 Emby 添加",
 		close: "关闭",
 		help: "填入你自己的 Emby 地址和账号。浏览器会直接连接它，视频不经过本服务器。",
+		"public-room-warning":
+			"当前房间为公开无密码状态，直连 Emby 链接会包含访问凭据供房内观众播放；建议为房间设置密码或通过转码网关播放。",
 		server: "服务器地址",
 		"server-placeholder": "https://emby.example.com",
 		"server-scheme": "协议",

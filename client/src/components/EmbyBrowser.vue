@@ -28,6 +28,17 @@
 
 			<v-card-text class="emby-body">
 				<v-alert
+					v-if="isPublicUnprotectedRoom"
+					type="warning"
+					variant="tonal"
+					density="compact"
+					class="mb-4"
+					data-cy="emby-public-room-warning"
+				>
+					{{ t("emby-browser.public-room-warning") }}
+				</v-alert>
+
+				<v-alert
 					v-if="error"
 					type="error"
 					variant="tonal"
@@ -677,6 +688,7 @@ import {
 } from "@mdi/js";
 import type { VideoAdd } from "ott-common/models/video.js";
 import { API } from "@/common-http";
+import { Visibility } from "ott-common/models/types";
 import { serverErrorMessage } from "@/util/server-error";
 import { useStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
@@ -739,6 +751,10 @@ const isOpen = computed({
 	get: () => props.modelValue,
 	set: next => emit("update:modelValue", next),
 });
+
+const isPublicUnprotectedRoom = computed(
+	() => store.state.room.visibility === Visibility.Public && !store.state.room.hasPassword,
+);
 
 function storedValue(key: string): string {
 	try {

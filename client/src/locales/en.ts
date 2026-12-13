@@ -702,6 +702,8 @@ export default {
 		title: "Add from Emby",
 		close: "Close",
 		help: "Enter your own Emby server and account. The browser connects to it directly; video never passes through this server.",
+		"public-room-warning":
+			"This room is public without a password. Direct Emby links include your Emby access key for viewers in the room—consider setting a room password or using the transcoder gateway.",
 		server: "Server address",
 		"server-placeholder": "https://emby.example.com",
 		"server-scheme": "Scheme",

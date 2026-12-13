@@ -122,6 +122,49 @@ async function buildVoiceMessage(
 	};
 }
 
+/**
+ * Broadcast voice presence to a room without leaking TURN credentials to spectators.
+ * Non-participants only receive the participant list and direct STUN servers; admitted
+ * voice participants receive the room's TURN relay credentials directly.
+ */
+async function broadcastVoicePresence(
+	roomName: string,
+	selection: RelaySelection | null,
+): Promise<void> {
+	const participants = voiceParticipants.get(roomName);
+	const publicMsg = await buildVoiceMessage(roomName, null);
+	if (!selection || !participants || participants.size === 0) {
+		await broadcast(roomName, publicMsg);
+		return;
+	}
+	const participantMsg = await buildVoiceMessage(roomName, selection);
+	const clients = getClientsInRoom(roomName);
+	for (const client of clients) {
+		client.send(participants.has(client.id) ? participantMsg : publicMsg);
+	}
+}
+
+/**
+ * Kick every connected non-owner socket in a room after its password changes so existing
+ * sessions cannot continue watching without re-verifying the new password.
+ */
+export function revokeRoomPasswordAccess(room: {
+	name: string;
+	owner: { id: number } | null;
+}): void {
+	const ownerId = room.owner?.id;
+	for (const client of [...getClientsInRoom(room.name)]) {
+		if (
+			ownerId !== undefined &&
+			client.session?.isLoggedIn &&
+			client.session.user_id === ownerId
+		) {
+			continue;
+		}
+		client.kick(OttWebsocketError.ROOM_PASSWORD_REQUIRED);
+	}
+}
+
 /** A room keeps one channel/endpoint for the lifetime of its voice session. */
 async function getRoomRelayChannel(roomName: string): Promise<RelaySelection | null> {
 	const existing = roomRelayChannels.get(roomName);
@@ -235,7 +278,7 @@ async function setVoicePresence(client: Client, joinedVoice: boolean): Promise<v
 		pendingRelayChannels.delete(client.room);
 	}
 	const selection = participants.size > 0 ? await getRoomRelayChannel(client.room) : null;
-	await broadcast(client.room, await buildVoiceMessage(client.room, selection));
+	await broadcastVoicePresence(client.room, selection);
 }
 
 /**
@@ -254,7 +297,7 @@ async function removeFromVoice(client: Client): Promise<void> {
 	}
 	try {
 		const selection = participants.size > 0 ? await getRoomRelayChannel(client.room) : null;
-		await broadcast(client.room, await buildVoiceMessage(client.room, selection));
+		await broadcastVoicePresence(client.room, selection);
 	} catch (e) {
 		log.error(`Failed to broadcast voice presence after ${client.id} left: ${e}`);
 	}
@@ -386,6 +429,10 @@ async function onClientReauth(client: Client, token: AuthToken, session: Session
 		throw new InvalidTokenException();
 	}
 	const room = result.value;
+	if (!(await hasRoomAccess(room, token, session))) {
+		client.kick(OttWebsocketError.ROOM_PASSWORD_REQUIRED);
+		throw new InvalidTokenException();
+	}
 	const user = room.getUser(client.id);
 	if (!user) {
 		throw new InvalidTokenException();
@@ -518,8 +565,9 @@ async function joinAuthenticatedClient(client: Client, token: AuthToken, session
 	client.send(youmsg);
 
 	// Let the client know voice exists and who is already in it, before it joins.
+	// Never hand out TURN credentials until this socket is admitted into voice.
 	if (isVoiceEnabled()) {
-		client.send(await buildVoiceMessage(room.name, roomRelayChannels.get(room.name) ?? null));
+		client.send(await buildVoiceMessage(room.name, null));
 	}
 }
 
@@ -1109,7 +1157,35 @@ setInterval(() => {
 		};
 	});
 	void recordUsage(rooms, voiceUsageTickSeconds);
-}, voiceUsageTickSeconds * 1000);
+}, voiceUsageTickSeconds * 1000).unref();
+
+// Refresh short-lived TURN credentials for active voice participants so long calls stay live.
+const VOICE_CREDENTIAL_REFRESH_MS = 10 * 60_000;
+setInterval(() => {
+	if (!isVoiceEnabled()) {
+		return;
+	}
+	for (const [roomName, participants] of voiceParticipants.entries()) {
+		if (participants.size === 0) {
+			continue;
+		}
+		const selection = roomRelayChannels.get(roomName);
+		if (!selection) {
+			continue;
+		}
+		void buildVoiceMessage(roomName, selection)
+			.then(msg => {
+				for (const client of getClientsInRoom(roomName)) {
+					if (participants.has(client.id)) {
+						client.send(msg);
+					}
+				}
+			})
+			.catch(err => {
+				log.debug(`Failed to refresh voice credentials for ${roomName}: ${String(err)}`);
+			});
+	}
+}, VOICE_CREDENTIAL_REFRESH_MS).unref();
 
 export type ClientManagerCommand = CmdKick;
 
@@ -1154,4 +1230,5 @@ export default {
 	addClient,
 	getClient,
 	getClientsInRoom,
+	revokeRoomPasswordAccess,
 };

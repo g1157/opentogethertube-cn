@@ -7,6 +7,7 @@ import { conf } from "./ott-config.js";
 import { type Result, err, ok, intoResult } from "ott-common/result.js";
 import { replacer } from "ott-common/serialize.js";
 import roommanager from "./roommanager.js";
+import { sanitizePublicVideoSource } from "./api/room.js";
 import type { Room } from "./room.js";
 import type { RoomListItem } from "ott-common/models/rest-api.js";
 import _ from "lodash";
@@ -384,7 +385,7 @@ export function toGossipRoom(room: Room): GossipRoom {
 		isTemporary: room.isTemporary,
 		visibility: room.visibility,
 		queueMode: room.queueMode,
-		currentSource: room.hasPassword ? null : room.currentSource,
+		currentSource: room.hasPassword ? null : sanitizePublicVideoSource(room.currentSource),
 		users: room.users.length,
 	};
 }

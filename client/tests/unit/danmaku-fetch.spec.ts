@@ -26,6 +26,27 @@ describe("danmaku track cache", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 
+	it("parses structured JSON danmaku responses from the same-origin proxy", async () => {
+		const fetchMock = vi.fn(
+			async () =>
+				new Response(
+					JSON.stringify({
+						items: [
+							{ time: 3.5, mode: "top", color: "#00ff00", text: "from json" },
+							{ time: 1.0, mode: "scroll", color: "#ffffff", text: "earlier" },
+						],
+					}),
+					{ status: 200, headers: { "Content-Type": "application/json" } },
+				),
+		);
+		vi.stubGlobal("fetch", fetchMock);
+		const items = await loadDanmaku("/api/danmaku/girigiri/track?page=%2FplayGV1-1-1%2F");
+		expect(items).toEqual([
+			{ time: 1, mode: "scroll", color: "#ffffff", text: "earlier" },
+			{ time: 3.5, mode: "top", color: "#00ff00", text: "from json" },
+		]);
+	});
+
 	it("retries a failed track instead of caching the miss", async () => {
 		let calls = 0;
 		const fetchMock = vi.fn(async () => {

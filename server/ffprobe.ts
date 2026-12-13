@@ -356,13 +356,38 @@ process.once("SIGINT", () => killAllFfprobeChildren("sigint"));
 // Node.js terminates via OS Kill execution. Linux/Mac: Kill or service manager, Windows: taskkill or EndTask
 process.once("SIGTERM", () => killAllFfprobeChildren("sigterm"));
 
+const DISALLOWED_FFPROBE_FORMATS = new Set(["concat", "subfile", "hls", "applehttp", "dash"]);
+
+function assertSafeFfprobeFormat(result: { format?: { format_name?: unknown } }): void {
+	const rawFormat =
+		typeof result?.format?.format_name === "string" ? result.format.format_name : "";
+	const names = rawFormat
+		.toLowerCase()
+		.split(",")
+		.map(name => name.trim())
+		.filter(Boolean);
+	if (names.some(name => DISALLOWED_FFPROBE_FORMATS.has(name))) {
+		throw new FfprobeError(`Disallowed media container format: ${rawFormat}`);
+	}
+}
+
 function streamDataIntoFfprobe(
 	ffprobePath: string,
 	stream: Stream,
 	controller: AbortController,
 ): Promise<string> {
 	return new Promise((resolve, reject) => {
-		const args = ["-v", "quiet", "-print_format", "json", "-show_streams", "-show_format", "-"];
+		const args = [
+			"-v",
+			"quiet",
+			"-protocol_whitelist",
+			"file,pipe",
+			"-print_format",
+			"json",
+			"-show_streams",
+			"-show_format",
+			"-",
+		];
 		const child = childProcess.spawn(ffprobePath, args, {
 			stdio: "pipe",
 			windowsHide: true,
@@ -597,6 +622,16 @@ export class RunFfprobe extends FfprobeStrategy {
 			);
 			throw new Error("Unescaped double quote found in uri");
 		}
+		const supportsMaxRedirects = supportsFfprobeMaxRedirects(this.ffprobePath);
+		if (!supportsMaxRedirects && conf.get("env") !== "test") {
+			// Older ffprobe binaries (e.g. FFmpeg 4.x) cannot disable HTTP redirects natively.
+			// Fail closed by delegating to OnDiskPreviewFfprobe, which validates every redirect
+			// hop in Node via safeMediaDownload and runs ffprobe with -protocol_whitelist file,pipe.
+			log.warn(
+				"ffprobe lacks -max_redirects support; falling back to local preview probe to prevent redirect SSRF",
+			);
+			return new OnDiskPreviewFfprobe().getFileInfo(resolvedUri);
+		}
 		// minimal change: use spawn with args
 		const args = [
 			"-v",
@@ -607,7 +642,7 @@ export class RunFfprobe extends FfprobeStrategy {
 			"http,https,tcp,tls",
 			"-rw_timeout",
 			"12000000",
-			...(supportsFfprobeMaxRedirects(this.ffprobePath) ? ["-max_redirects", "0"] : []),
+			...(supportsMaxRedirects ? ["-max_redirects", "0"] : []),
 			// Cap the analysis work: extracting duration/mime needs the container index,
 			// not a full decode pass. This turns multi-second probes on slow sources into
 			// a couple of Range reads when the index is reachable early.
@@ -693,7 +728,9 @@ export class RunFfprobe extends FfprobeStrategy {
 				);
 			});
 		});
-		return JSON.parse(out);
+		const parsed = JSON.parse(out);
+		assertSafeFfprobeFormat(parsed);
+		return parsed;
 	}
 }
 
@@ -752,6 +789,8 @@ export class OnDiskPreviewFfprobe extends FfprobeStrategy {
 			const args = [
 				"-v",
 				"quiet",
+				"-protocol_whitelist",
+				"file,pipe",
 				"-i",
 				tmpfile,
 				"-print_format",
@@ -832,7 +871,9 @@ export class OnDiskPreviewFfprobe extends FfprobeStrategy {
 					);
 				});
 			});
-			return JSON.parse(out);
+			const parsed = JSON.parse(out);
+			assertSafeFfprobeFormat(parsed);
+			return parsed;
 		} finally {
 			// Include open/download failures in cleanup, not only ffprobe failures.
 			await fs.rm(tmpdir, { recursive: true, force: true });
@@ -855,7 +896,9 @@ export class StreamFfprobe extends FfprobeStrategy {
 				httpsAgent,
 			});
 			const stdout = await streamDataIntoFfprobe(this.ffprobePath, resp.data, controller);
-			return JSON.parse(stdout);
+			const parsed = JSON.parse(stdout);
+			assertSafeFfprobeFormat(parsed);
+			return parsed;
 		} finally {
 			controller.abort();
 			httpAgent.destroy();

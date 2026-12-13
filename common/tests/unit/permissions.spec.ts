@@ -173,5 +173,36 @@ describe("Permission System", () => {
 				expect(deser.getMask(i)).toEqual(grants.getMask(i));
 			}
 		});
+
+		it("preserves explicit zero grant masks during Map initialization and deserialization", () => {
+			const grants = new Grants(
+				new Map([
+					[Role.UnregisteredUser, 0],
+					[Role.RegisteredUser, 0],
+					[Role.TrustedUser, 1 << 7],
+				]),
+			);
+			expect(grants.getMask(Role.UnregisteredUser)).toBe(0);
+			expect(grants.getMask(Role.RegisteredUser)).toBe(0);
+			expect(grants.getMask(Role.TrustedUser)).toBe(1 << 7);
+
+			const roundTrip = new Grants();
+			roundTrip.deserialize(grants.serialize());
+			expect(roundTrip.getMask(Role.UnregisteredUser)).toBe(0);
+			expect(roundTrip.getMask(Role.RegisteredUser)).toBe(0);
+			expect(roundTrip.getMask(Role.TrustedUser)).toBe(1 << 7);
+		});
+	});
+
+	it("keeps every permission bitmask unique and within signed 31-bit bounds", () => {
+		const seen = new Set<number>();
+		for (const perm of permissions.PERMISSIONS) {
+			expect(perm.mask).toBeGreaterThan(0);
+			expect(perm.mask).toBeLessThanOrEqual(1 << 30);
+			// Single power-of-two bit per permission
+			expect(perm.mask & (perm.mask - 1)).toBe(0);
+			expect(seen.has(perm.mask)).toBe(false);
+			seen.add(perm.mask);
+		}
 	});
 });

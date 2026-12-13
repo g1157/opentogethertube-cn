@@ -4,7 +4,7 @@ import type { AuthToken } from "ott-common/models/types.js";
 
 const PREFIX = "auth";
 const EXPIRATION_TIME = 14 * 24 * 60 * 60; // 14 days in seconds
-const EXPIRATION_TIME_LOGGED_IN = 120 * 24 * 60 * 60 * 2; // 120 days in seconds
+const EXPIRATION_TIME_LOGGED_IN = 30 * 24 * 60 * 60; // 30 days in seconds
 
 export type SessionInfo =
 	{ isLoggedIn: false; username: string } | { isLoggedIn: true; user_id: number };

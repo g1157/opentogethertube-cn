@@ -49,17 +49,13 @@ function gitCommit() {
 	}
 }
 /**
- * Drops `console.log`/`console.info` calls from the production bundle.
- *
- * Vite 8 builds with Rolldown, where the top-level `esbuild` option is deprecated and no
- * longer reaches the build, so the previous `esbuild.pure` list silently did nothing and
- * `console.log` shipped to production. Rolldown's `output.minify.compress.dropConsole` would
- * be the natural place, but Vite replaces `output.minify` with `true` whenever
- * `build.minify === "oxc"`, and a config object there is discarded during option merging.
- * This looks only at the emitted chunk and keeps console.debug/warn/error intact.
+ * Drops `console.log`/`console.info` calls from the production bundle using Rollup/Rolldown's
+ * AST parser so strings, template literals, regexes and nested call arguments are never
+ * corrupted by regex matching. Keeps console.debug/warn/error intact.
  */
+const CONSOLE_LOG_OR_INFO_RE = /\bconsole\.(log|info)\s*\(/;
+
 function dropConsoleLogs() {
-	const pattern = /\bconsole\.(log|info)\(/g;
 	return {
 		name: "ott-drop-console-logs",
 		apply: "build",
@@ -71,16 +67,59 @@ function dropConsoleLogs() {
 			if (!cleanId.includes("/src/") || cleanId.includes("/node_modules/")) {
 				return null;
 			}
-			if (!pattern.test(code)) {
+			if (!CONSOLE_LOG_OR_INFO_RE.test(code)) {
 				return null;
 			}
-			pattern.lastIndex = 0;
-			// Preserve any trailing delimiter (semicolon, comma, paren) so expression
-			// contexts remain valid JavaScript.
-			const stripped = code.replace(
-				/(?<![.\w$])console\.(log|info)\((?:[^()]|\([^()]*\))*\)/g,
-				"void 0",
-			);
+			let ast;
+			try {
+				ast = this.parse(code);
+			} catch {
+				return null;
+			}
+			/** @type {Array<{ start: number; end: number }>} */
+			const ranges = [];
+			const walk = node => {
+				if (!node || typeof node !== "object") {
+					return;
+				}
+				if (
+					node.type === "CallExpression" &&
+					node.callee?.type === "MemberExpression" &&
+					!node.callee.computed &&
+					node.callee.object?.type === "Identifier" &&
+					node.callee.object.name === "console" &&
+					node.callee.property?.type === "Identifier" &&
+					(node.callee.property.name === "log" || node.callee.property.name === "info") &&
+					typeof node.start === "number" &&
+					typeof node.end === "number"
+				) {
+					ranges.push({ start: node.start, end: node.end });
+					// Do not recurse inside the dropped call expression; the entire call becomes `void 0`.
+					return;
+				}
+				for (const key of Object.keys(node)) {
+					if (key === "start" || key === "end" || key === "type") {
+						continue;
+					}
+					const child = node[key];
+					if (Array.isArray(child)) {
+						for (const item of child) {
+							walk(item);
+						}
+					} else if (child && typeof child === "object" && "type" in child) {
+						walk(child);
+					}
+				}
+			};
+			walk(ast);
+			if (ranges.length === 0) {
+				return null;
+			}
+			ranges.sort((a, b) => b.start - a.start);
+			let stripped = code;
+			for (const range of ranges) {
+				stripped = `${stripped.slice(0, range.start)}(void 0)${stripped.slice(range.end)}`;
+			}
 			return { code: stripped, map: null };
 		},
 	};

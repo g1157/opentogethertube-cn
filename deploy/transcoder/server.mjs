@@ -26,6 +26,10 @@ const MAX_PROBES = Math.max(1, Number(process.env.MAX_PROBES || 4));
 const MAX_PROBE_QUEUE = 16;
 const MAX_PROBE_OUTPUT_BYTES = 1024 * 1024;
 const MAX_SESSIONS = Math.max(2, Number(process.env.MAX_SESSIONS || 16));
+const MAX_CACHE_BYTES = Math.max(
+	256 * 1024 * 1024,
+	Number(process.env.MAX_CACHE_BYTES || 4 * 1024 * 1024 * 1024),
+);
 const MAX_DURATION_SECONDS = Math.max(
 	60,
 	Math.min(99_999 * SEG_SECONDS, Number(process.env.MAX_DURATION_SECONDS || 24 * 3600)),
@@ -50,6 +54,57 @@ const SAFE_HOST_HEADER_RE = /^(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\])(?::\d{1,5})?$
 const IPV6_GROUP_RE = /^[0-9a-f]{1,4}$/;
 const IPV6_BRACKETS_RE = /^\[|\]$/g;
 const VALID_MODES = new Set(["auto", "remux", "transcode"]);
+const DISALLOWED_DEMUXERS = new Set([
+	"hls",
+	"applehttp",
+	"concat",
+	"subfile",
+	"dash",
+	"rtsp",
+	"rtp",
+	"sdp",
+]);
+const ALLOWED_LOCKED_DEMUXERS = new Set([
+	"matroska",
+	"mov",
+	"mpegts",
+	"mpeg",
+	"avi",
+	"flv",
+	"ogg",
+	"asf",
+	"webm",
+	"mp3",
+	"flac",
+	"wav",
+	"mxf",
+]);
+
+function redactUrl(raw) {
+	try {
+		const parsed = new URL(raw);
+		return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+	} catch {
+		return "<invalid-url>";
+	}
+}
+
+function selectSafeDemuxer(formatName) {
+	const parts = String(formatName || "")
+		.toLowerCase()
+		.split(",")
+		.map(s => s.trim())
+		.filter(Boolean);
+	if (parts.length === 0 || parts.some(name => DISALLOWED_DEMUXERS.has(name))) {
+		return null;
+	}
+	for (const part of parts) {
+		if (ALLOWED_LOCKED_DEMUXERS.has(part)) {
+			return part;
+		}
+	}
+	return null;
+}
 
 /** @type {Map<string, any>} */
 const sessions = new Map();
@@ -441,6 +496,14 @@ function runFfprobe(sourceUrl) {
 				if (ffprobeSupportsMaxRedirects === null) {
 					ffprobeSupportsMaxRedirects = probeSupportsMaxRedirects("ffprobe");
 				}
+				if (!ffprobeSupportsMaxRedirects) {
+					reject(
+						new Error(
+							"ffprobe does not support -max_redirects; refusing network probe",
+						),
+					);
+					return;
+				}
 				const args = [
 					"-v",
 					"error",
@@ -450,18 +513,15 @@ function runFfprobe(sourceUrl) {
 					BROWSER_UA,
 					"-rw_timeout",
 					String(PROBE_TIMEOUT_MS * 1000),
-				];
-				if (ffprobeSupportsMaxRedirects) {
-					args.push("-max_redirects", "0");
-				}
-				args.push(
+					"-max_redirects",
+					"0",
 					"-print_format",
 					"json",
 					"-show_format",
 					"-show_streams",
 					"-i",
 					sourceUrl,
-				);
+				];
 				const proc = spawn("ffprobe", args, { stdio: ["ignore", "pipe", "pipe"] });
 				let stdout = "";
 				let stderr = "";
@@ -514,8 +574,18 @@ function runFfprobe(sourceUrl) {
 						const rawDuration = validateDurationSeconds(
 							parsed.format?.duration ?? video?.duration ?? 0,
 						);
+						const demuxer = selectSafeDemuxer(parsed.format?.format_name);
+						if (!demuxer) {
+							reject(
+								new Error(
+									`Disallowed or unsupported container format: ${String(parsed.format?.format_name || "unknown")}`,
+								),
+							);
+							return;
+						}
 						resolve({
 							duration: rawDuration ?? 0,
+							demuxer,
 							videoCodec: String(video?.codec_name || "").toLowerCase(),
 							pixFmt: String(video?.pix_fmt || "").toLowerCase(),
 							width: Number(video?.width || 0),
@@ -619,28 +689,41 @@ function segmentFilename(index, ext) {
 function stopWorker(session) {
 	const worker = session.worker;
 	if (!worker) {
-		return;
+		return Promise.resolve();
 	}
 	session.worker = null;
 	if (worker.idleTimer) {
 		clearTimeout(worker.idleTimer);
 	}
-	if (worker.proc && !worker.exited) {
+	if (!worker.proc || worker.exited) {
+		return Promise.resolve();
+	}
+	return new Promise(resolve => {
+		const done = () => {
+			clearTimeout(killTimer);
+			clearTimeout(waitTimer);
+			resolve();
+		};
+		worker.proc.once("close", done);
+		worker.proc.once("error", done);
+		const killTimer = setTimeout(() => {
+			if (!worker.exited) {
+				try {
+					worker.proc.kill("SIGKILL");
+				} catch {
+					// already exited
+				}
+			}
+		}, 3000);
+		killTimer.unref();
+		const waitTimer = setTimeout(done, 5000);
+		waitTimer.unref();
 		try {
 			worker.proc.kill("SIGTERM");
-			setTimeout(() => {
-				if (!worker.exited) {
-					try {
-						worker.proc.kill("SIGKILL");
-					} catch {
-						// already exited
-					}
-				}
-			}, 3000);
 		} catch {
-			// already exited
+			done();
 		}
-	}
+	});
 }
 
 function enforceMaxWorkers(excludeId) {
@@ -696,10 +779,20 @@ function startWorker(session, startSeg) {
 	if (ffmpegSupportsMaxRedirects === null) {
 		ffmpegSupportsMaxRedirects = probeSupportsMaxRedirects("ffmpeg");
 	}
+	if (!ffmpegSupportsMaxRedirects) {
+		throw new Error("ffmpeg does not support -max_redirects; refusing to spawn worker");
+	}
+	if (!session.probe?.demuxer || !ALLOWED_LOCKED_DEMUXERS.has(session.probe.demuxer)) {
+		throw new Error("Session lacks a validated safe input demuxer");
+	}
 	const args = [
 		"-hide_banner",
 		"-loglevel",
 		"warning",
+		"-protocol_whitelist",
+		"http,https,tcp,tls",
+		"-max_redirects",
+		"0",
 		"-user_agent",
 		BROWSER_UA,
 		"-reconnect",
@@ -708,10 +801,9 @@ function startWorker(session, startSeg) {
 		"1",
 		"-reconnect_delay_max",
 		"5",
+		"-f",
+		session.probe.demuxer,
 	];
-	if (ffmpegSupportsMaxRedirects) {
-		args.push("-max_redirects", "0");
-	}
 	if (startSec > 0) {
 		args.push("-ss", String(startSec));
 	}
@@ -1019,12 +1111,58 @@ async function downloadSubtitle(session, subtitleUrl) {
 }
 
 async function destroySession(session) {
-	stopWorker(session);
 	sessions.delete(session.id);
+	await stopWorker(session);
 	try {
 		await fsp.rm(session.dir, { recursive: true, force: true });
 	} catch {
 		// ignore cleanup failures
+	}
+}
+
+async function getDirectoryBytes(dir) {
+	let total = 0;
+	try {
+		for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
+			if (!entry.isFile()) {
+				continue;
+			}
+			const stat = await fsp.stat(path.join(dir, entry.name)).catch(() => null);
+			if (stat) {
+				total += stat.size;
+			}
+		}
+	} catch {
+		return 0;
+	}
+	return total;
+}
+
+async function enforceCacheBudget(excludeId = null) {
+	const sizes = await Promise.all(
+		[...sessions.values()].map(async session => ({
+			session,
+			bytes: await getDirectoryBytes(session.dir),
+		})),
+	);
+	let totalBytes = sizes.reduce((sum, entry) => sum + entry.bytes, 0);
+	if (totalBytes <= MAX_CACHE_BYTES) {
+		return;
+	}
+	sizes.sort((a, b) => a.session.lastAccess - b.session.lastAccess);
+	for (const entry of sizes) {
+		if (totalBytes <= MAX_CACHE_BYTES) {
+			break;
+		}
+		if (entry.session.id === excludeId) {
+			continue;
+		}
+		log("info", "Evicting oldest session to honor MAX_CACHE_BYTES", {
+			sessionId: entry.session.id,
+			bytes: entry.bytes,
+		});
+		await destroySession(entry.session);
+		totalBytes -= entry.bytes;
 	}
 }
 
@@ -1036,6 +1174,7 @@ async function cleanupIdleSessions() {
 			await destroySession(session);
 		}
 	}
+	await enforceCacheBudget();
 }
 
 function streamFile(req, res, filePath, contentType, cacheControl) {
@@ -1109,41 +1248,26 @@ async function handleCreateSession(req, res) {
 		return;
 	}
 
-	let probe = {
-		duration: callerDuration ?? 0,
-		videoCodec: String(body.videoCodec || "").toLowerCase(),
-		pixFmt: "",
-		width: 0,
-		height: 0,
-		audioCodec: String(body.audioCodec || "").toLowerCase(),
-		audioChannels: 0,
-	};
-
-	const hasCallerMetadata = probe.duration > 0 && probe.videoCodec !== "";
-	if (!hasCallerMetadata) {
-		try {
-			const probed = await runFfprobe(parsedSource.href);
-			probe = {
-				duration: probed.duration || probe.duration,
-				videoCodec: probed.videoCodec || probe.videoCodec,
-				pixFmt: probed.pixFmt,
-				width: probed.width,
-				height: probed.height,
-				audioCodec: probed.audioCodec || probe.audioCodec,
-				audioChannels: probed.audioChannels,
-			};
-		} catch (err) {
-			if (!(probe.duration > 0)) {
-				log("warn", "Failed to probe source media", {
-					error: err instanceof Error ? err.message : String(err),
-				});
-				sendError(res, 502, "Failed to probe source media", "PROBE_FAILED");
-				return;
-			}
-			log("warn", "ffprobe failed; falling back to caller metadata", {
-				error: err instanceof Error ? err.message : String(err),
-			});
-		}
+	let probe;
+	try {
+		const probed = await runFfprobe(parsedSource.href);
+		probe = {
+			duration: probed.duration || callerDuration || 0,
+			demuxer: probed.demuxer,
+			videoCodec: probed.videoCodec || String(body.videoCodec || "").toLowerCase(),
+			pixFmt: probed.pixFmt,
+			width: probed.width,
+			height: probed.height,
+			audioCodec: probed.audioCodec || String(body.audioCodec || "").toLowerCase(),
+			audioChannels: probed.audioChannels,
+		};
+	} catch (err) {
+		log("warn", "Failed to probe source media", {
+			source: redactUrl(parsedSource.href),
+			error: err instanceof Error ? err.message : String(err),
+		});
+		sendError(res, 502, "Failed to probe source media", "PROBE_FAILED");
+		return;
 	}
 
 	const validatedDuration = validateDurationSeconds(probe.duration);
@@ -1153,7 +1277,8 @@ async function handleCreateSession(req, res) {
 	}
 	probe.duration = validatedDuration;
 
-	// Evict oldest session if we hit MAX_SESSIONS
+	// Evict oldest session if we hit MAX_SESSIONS or the cache disk budget
+	await enforceCacheBudget();
 	if (sessions.size >= MAX_SESSIONS) {
 		const oldest = [...sessions.values()].sort((a, b) => a.lastAccess - b.lastAccess)[0];
 		if (oldest) {
@@ -1271,7 +1396,7 @@ async function handleRequest(req, res) {
 			session.lastAccess = Date.now();
 			try {
 				const filePath = await ensureInitReady(session);
-				streamFile(req, res, filePath, "video/mp4", "public, max-age=3600");
+				streamFile(req, res, filePath, "video/mp4", "private, max-age=3600");
 			} catch (err) {
 				sendError(res, 502, err instanceof Error ? err.message : "Init generation failed");
 			}
@@ -1297,7 +1422,7 @@ async function handleRequest(req, res) {
 			try {
 				const filePath = await ensureSegmentReady(session, segIndex);
 				const contentType = ext === "m4s" ? "video/iso.segment" : "video/mp2t";
-				streamFile(req, res, filePath, contentType, "public, max-age=3600");
+				streamFile(req, res, filePath, contentType, "private, max-age=3600");
 			} catch (err) {
 				log("error", "Segment generation failed", {
 					sessionId: id,
@@ -1320,7 +1445,7 @@ async function handleRequest(req, res) {
 			session.lastAccess = Date.now();
 			const contentType =
 				ext === "vtt" ? "text/vtt; charset=utf-8" : "text/plain; charset=utf-8";
-			streamFile(req, res, session.subtitle.path, contentType, "public, max-age=3600");
+			streamFile(req, res, session.subtitle.path, contentType, "private, max-age=3600");
 			return;
 		}
 	}

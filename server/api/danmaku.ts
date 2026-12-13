@@ -1,10 +1,11 @@
 import { Semaphore } from "@divine/synchronization";
 import { readBoundedText } from "ott-common/response-body.js";
 import {
-	assertDanmakuTrack,
 	DANMAKU_CACHE_MAX_BYTES,
 	DANMAKU_MAX_CONCURRENT_DOWNLOADS,
 	DANMAKU_MAX_XML_BYTES,
+	parseDanmakuXmlText,
+	type DanmakuComment,
 } from "ott-common/danmaku.js";
 import express from "express";
 import { z } from "zod";
@@ -105,7 +106,7 @@ function createCache<T>(ttlMs: number, maxEntries: number, maxBytes = METADATA_C
 
 const searchCache = createCache<GirigiriSearchResult[] | null>(SEARCH_TTL_MS, SEARCH_CACHE_MAX);
 const episodesCache = createCache<GirigiriLine[] | null>(EPISODES_TTL_MS, EPISODES_CACHE_MAX);
-const trackCache = createCache<string | null>(
+const trackCache = createCache<DanmakuComment[] | null>(
 	TRACK_TTL_MS,
 	TRACK_CACHE_MAX,
 	DANMAKU_CACHE_MAX_BYTES,
@@ -148,7 +149,7 @@ export function girigiriTrackPath(videoUrl: string): string | null {
 	} catch {
 		return null;
 	}
-	if (url.protocol !== "https:" && url.protocol !== "http:") {
+	if (url.protocol !== "https:" || (url.port !== "" && url.port !== "443")) {
 		return null;
 	}
 	const host = url.hostname.toLowerCase();
@@ -156,7 +157,7 @@ export function girigiriTrackPath(videoUrl: string): string | null {
 		return null;
 	}
 	if (M3U8_SUFFIX.test(url.pathname)) {
-		return `${url.protocol}//${url.host}${url.pathname.replace(M3U8_FILENAME, ".xml")}`;
+		return `https://${host}${url.pathname.replace(M3U8_FILENAME, ".xml")}`;
 	}
 	if (!FILE_EXTENSION.test(url.pathname)) {
 		return null;
@@ -230,6 +231,24 @@ const searchSchema = z.object({
 		.catch({ rows: [] }),
 });
 
+function sanitizePosterUrl(raw: string): string {
+	if (!raw) {
+		return "";
+	}
+	if (raw.startsWith("/") && !raw.startsWith("//")) {
+		return `${GIRIGIRI_POSTER_ORIGIN}${raw}`;
+	}
+	try {
+		const parsed = new URL(raw);
+		if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+			return parsed.href;
+		}
+	} catch {
+		// Malformed or non-HTTP(S) poster URLs are dropped.
+	}
+	return "";
+}
+
 function parseSearch(body: string): GirigiriSearchResult[] {
 	try {
 		const parsed = searchSchema.safeParse(JSON.parse(body));
@@ -239,11 +258,7 @@ function parseSearch(body: string): GirigiriSearchResult[] {
 		return parsed.data.info.rows.map(item => ({
 			id: item.vod_id,
 			name: item.vod_name,
-			poster: !item.vod_pic
-				? ""
-				: item.vod_pic.startsWith("/")
-					? `${GIRIGIRI_POSTER_ORIGIN}${item.vod_pic}`
-					: item.vod_pic,
+			poster: sanitizePosterUrl(item.vod_pic.trim()),
 		}));
 	} catch {
 		return [];
@@ -420,7 +435,7 @@ router.get(
 				res.status(502).json({ error: "the track is unavailable" });
 				return;
 			}
-			sendXml(res, cached);
+			sendTrackJson(res, cached);
 			return;
 		}
 		const [, showId, lineNumber, episodeNumber] = match;
@@ -439,33 +454,34 @@ router.get(
 			return;
 		}
 		const track = await fetchText(trackUrl, TRACK_TIMEOUT_MS, DANMAKU_MAX_XML_BYTES);
-		let xml = track.body;
-		if (xml !== null) {
+		let items: DanmakuComment[] | null = null;
+		if (track.body !== null) {
 			try {
-				assertDanmakuTrack(xml);
+				items = parseDanmakuXmlText(track.body);
 			} catch {
-				xml = null;
+				items = null;
 			}
 		}
 		// Fewer than one comment, a track that cannot be parsed or an unreachable download: all of them
 		// are worth remembering, but not a request that never left this server.
-		if (xml === null || !xml.includes("<d ")) {
+		if (items === null || items.length === 0) {
 			if (track.failure !== "busy") {
 				trackCache.set(page, null, NEGATIVE_TTL_MS);
 			}
 			res.status(502).json({ error: "the track is unavailable" });
 			return;
 		}
-		trackCache.set(page, xml);
-		sendXml(res, xml);
+		trackCache.set(page, items);
+		sendTrackJson(res, items);
 	}),
 );
 
-function sendXml(res: express.Response, xml: string) {
-	// The upstream cache is a day; keep the same lifetime here so a track is fetched once
-	// per episode per server, not once per viewer.
+function sendTrackJson(res: express.Response, items: DanmakuComment[]) {
+	// Parse upstream XML server-side and serve structured JSON so third-party XML can never
+	// execute in this origin if opened directly in a browser tab.
 	res.set("Cache-Control", "private, max-age=86400");
-	res.type("application/xml").send(xml);
+	res.set("X-Content-Type-Options", "nosniff");
+	res.json({ items });
 }
 
 export default router;

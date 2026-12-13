@@ -2,6 +2,7 @@ import permissions, { type GrantMask, Grants } from "ott-common/permissions.js";
 import { redisClient } from "./redisclient.js";
 import { getLogger } from "./logger.js";
 import type winston from "winston";
+import { temporaryPasswordKey } from "./room-password.js";
 import { RoomBufferGate } from "./room-buffer-gate.js";
 import { RoomPreparationManager } from "./room-preparation.js";
 import { RoomSponsorBlockTracker } from "./room-sponsorblock.js";
@@ -289,6 +290,7 @@ const storableProps: (keyof RoomStateStorable)[] = [
 	"bufferGateMode",
 	"danmakuSource",
 	"permissionsRevision",
+	"hasPassword",
 ];
 
 /** Only these should be stored in persistent storage */
@@ -1163,10 +1165,13 @@ export class Room implements RoomState {
 			this._keepAlivePing.add(conf.get("room.unload_after") * 0.9, "second").isBefore(dayjs())
 		) {
 			this._keepAlivePing = dayjs();
-			await redisClient.expire(
-				`room:${this.name.toLowerCase()}`,
-				conf.get("room.expire_after"),
-			);
+			const expireAfter = conf.get("room.expire_after");
+			await redisClient.expire(`room:${this.name.toLowerCase()}`, expireAfter);
+			if (this.isTemporary && this.passwordHash) {
+				await redisClient.set(temporaryPasswordKey(this.name), this.passwordHash, {
+					EX: expireAfter,
+				});
+			}
 		}
 
 		// Sort queue according to queue mode. A tick with no vote or queue change would
@@ -1233,6 +1238,7 @@ export class Room implements RoomState {
 			// common than Postgres leaks; never store password material here.
 			state.owner = { id: state.owner.id } as typeof state.owner;
 		}
+		state.hasPassword = this.hasPassword;
 
 		return JSON.stringify(state, replacer);
 	}
@@ -1264,9 +1270,15 @@ export class Room implements RoomState {
 		async () => {
 			try {
 				this.log.debug("saving full state in redis");
+				const expireAfter = conf.get("room.expire_after");
 				await redisClient.set(`room:${this.name.toLowerCase()}`, this.serializeState(), {
-					EX: conf.get("room.expire_after"),
+					EX: expireAfter,
 				});
+				if (this.isTemporary && this.passwordHash) {
+					await redisClient.set(temporaryPasswordKey(this.name), this.passwordHash, {
+						EX: expireAfter,
+					});
+				}
 				this.retryRedisSave = false;
 			} catch (error) {
 				this.retryRedisSave = true;

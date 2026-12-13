@@ -356,6 +356,7 @@ async function getRoomUnlocked(
 	}
 
 	let fixedState: ReturnType<typeof redisStateToState> | null = null;
+	let snapshotRequiredPassword = false;
 	let redisKey = roomRedisKey(roomName);
 	let redisState = await redisClient.get(redisKey);
 	if (!redisState && roomName !== roomName.toLowerCase()) {
@@ -369,6 +370,7 @@ async function getRoomUnlocked(
 		log.debug("found room in redis");
 		try {
 			const state = JSON.parse(redisState) as RoomStateFromRedis;
+			snapshotRequiredPassword = Boolean(state.hasPassword);
 			fixedState = redisStateToState(state);
 			if (!fixedState.isTemporary) {
 				fixedState.isPlaying = false;
@@ -386,6 +388,13 @@ async function getRoomUnlocked(
 		fixedState.passwordHash = fixedState.isTemporary
 			? await getTemporaryRoomPasswordHash(fixedState.name)
 			: await storage.getRoomPasswordHash(fixedState.name);
+		if (snapshotRequiredPassword && !fixedState.passwordHash) {
+			// Fail closed: never reopen a password-protected room as unlocked if its hash key expired or vanished.
+			log.error(
+				`Refusing to load room ${fixedState.name}: snapshot requires password but hash is missing`,
+			);
+			return err(new RoomNotFoundException(roomName));
+		}
 		const room = new Room(fixedState);
 		if (room.isTemporary && room.isPlaying) {
 			// A temporary room comes back playing, but nobody watched while the process was

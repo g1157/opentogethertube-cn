@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { assertDanmakuTrack, DANMAKU_MAX_COMMENTS, DANMAKU_MAX_XML_BYTES } from "../../danmaku.js";
+import {
+	assertDanmakuTrack,
+	DANMAKU_MAX_COMMENTS,
+	DANMAKU_MAX_XML_BYTES,
+	parseDanmakuXmlText,
+} from "../../danmaku.js";
 
 describe("danmaku track preflight", () => {
 	it("accepts normal comments, escaped text and a plain XML declaration", () => {
@@ -52,5 +57,20 @@ describe("danmaku lexical boundaries", () => {
 		const text = "\u4e2d".repeat(Math.floor(DANMAKU_MAX_XML_BYTES / 3));
 		expect(() => assertDanmakuTrack(text)).not.toThrow();
 		expect(() => assertDanmakuTrack(text + "\u4e2d")).toThrow("byte limit");
+	});
+});
+
+describe("parseDanmakuXmlText", () => {
+	it("parses Bilibili XML comments, decodes entities, strips control chars and sorts by time", () => {
+		const xml =
+			"<i>" +
+			'<d p="12.5,5,25,16711680,0,0,0,0">second &amp; &lt;top&gt;</d>' +
+			'<d p="2.0,1,25,16777215,0,0,0,0">first\u0008line</d>' +
+			'<d p="5.0,4,25,255,0,0,0,0"><script>nested</script></d>' +
+			"</i>";
+		expect(parseDanmakuXmlText(xml)).toEqual([
+			{ time: 2, mode: "scroll", color: "#ffffff", text: "firstline" },
+			{ time: 12.5, mode: "top", color: "#ff0000", text: "second & <top>" },
+		]);
 	});
 });

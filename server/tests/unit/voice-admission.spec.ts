@@ -127,4 +127,36 @@ describe("voice admission lifecycle", () => {
 			await settle();
 		}
 	});
+
+	it("withholds TURN credentials from non-voice spectators while sending them to admitted voice peers", async () => {
+		conf.set("voice.max_participants_per_room", 0);
+		const turnServer = {
+			urls: "turn:turn.example.test:3478",
+			username: "ephemeral-user",
+			credential: "ephemeral-secret",
+		};
+		const stunServer = { urls: "stun:stun.example.test:3478" };
+		vi.mocked(voice.getVoiceIceServers).mockImplementation(async includeRelay =>
+			includeRelay ? [stunServer, turnServer] : [stunServer],
+		);
+		vi.mocked(budget.selectRelayChannel).mockResolvedValue({
+			channel: { id: "cf", kind: "cloudflare", endpoints: [] },
+			endpoint: { id: "cf-1", monthlyLimitMb: 1000 },
+		});
+		const speaker = authenticate();
+		const spectator = authenticate();
+		await settle();
+		speaker.sendRaw.mockClear();
+		spectator.sendRaw.mockClear();
+
+		speaker.emit("message", speaker, { action: "voice", joined: true });
+		await settle();
+
+		const speakerVoice = messages(speaker).find(m => m.action === "voice");
+		const spectatorVoice = messages(spectator).find(m => m.action === "voice");
+		expect(speakerVoice?.relay).toBe(true);
+		expect(speakerVoice?.iceServers).toContainEqual(turnServer);
+		expect(spectatorVoice?.relay).toBe(false);
+		expect(spectatorVoice?.iceServers).toEqual([stunServer]);
+	});
 });

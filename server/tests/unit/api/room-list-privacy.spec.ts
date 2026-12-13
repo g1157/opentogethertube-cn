@@ -212,4 +212,29 @@ describe("public room list and create input boundaries", () => {
 		expect(toGossipRoom(loaded("protected-loaded-broadcast", true)).currentSource).toBeNull();
 		expect(toGossipRoom(loaded("open-loaded-broadcast", false)).currentSource).toEqual(source);
 	});
+
+	it("strips sensitive query parameters like Emby api_key from public room sources and gossip", async () => {
+		const embyRoom = loaded("emby-public", false);
+		embyRoom.currentSource = {
+			service: "direct",
+			id: "https://emby.example/Videos/42/stream.mp4?Static=true&api_key=super-secret",
+			title: "Episode 1",
+			thumbnail:
+				"https://emby.example/Items/42/Images/Primary?maxHeight=360&api_key=super-secret",
+			subtitleUrl:
+				"https://emby.example/Videos/42/Subtitles/1/Stream.ass?api_key=super-secret",
+		};
+		roommanager.rooms = [embyRoom];
+
+		const response = await request(app).get("/api/room/list").expect(200);
+		const listed = response.body.find((r: RoomListItem) => r.name === "emby-public");
+		expect(listed.currentSource.id).not.toContain("api_key");
+		expect(listed.currentSource.id).toContain("Static=true");
+		expect(listed.currentSource.thumbnail).not.toContain("api_key");
+		expect(listed.currentSource.subtitleUrl).not.toContain("api_key");
+
+		const gossip = toGossipRoom(embyRoom);
+		expect(gossip.currentSource?.id).not.toContain("api_key");
+		expect(gossip.currentSource?.thumbnail).not.toContain("api_key");
+	});
 });

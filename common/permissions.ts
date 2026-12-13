@@ -292,7 +292,7 @@ export class Grants {
 		} else if (grants instanceof Map) {
 			for (const role of grants.keys()) {
 				const mask = grants.get(role);
-				if (!mask) {
+				if (mask === undefined) {
 					continue;
 				}
 				this.setRoleGrants(role, mask);

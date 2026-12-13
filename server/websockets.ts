@@ -125,10 +125,20 @@ export function setup(httpServer: Server) {
 				activeConnectionsByIp.set(clientIp, next);
 			}
 		};
-		wss.handleUpgrade(req, socket as Socket, head, ws => {
-			ws.once("close", releaseConnection);
-			wss.emit("connection", ws, req);
-		});
+		// Bind release to the underlying TCP socket before handleUpgrade so malformed or
+		// aborted upgrades cannot leak IP slots permanently.
+		socket.once("close", releaseConnection);
+		socket.once("error", releaseConnection);
+		try {
+			wss.handleUpgrade(req, socket as Socket, head, ws => {
+				ws.once("close", releaseConnection);
+				wss.emit("connection", ws, req);
+			});
+		} catch (e) {
+			releaseConnection();
+			log.warn(`Failed to upgrade websocket from ${clientIp}: ${String(e)}`);
+			socket.destroy();
+		}
 	});
 }
 

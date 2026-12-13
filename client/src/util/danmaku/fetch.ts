@@ -1,10 +1,50 @@
 import { readBoundedText } from "ott-common/response-body";
 import {
 	DANMAKU_CACHE_MAX_BYTES,
+	DANMAKU_MAX_COMMENTS,
 	DANMAKU_MAX_CONCURRENT_DOWNLOADS,
+	DANMAKU_MAX_TEXT_LENGTH,
 	DANMAKU_MAX_XML_BYTES,
 } from "ott-common/danmaku";
-import { parseDanmakuXml, type DanmakuItem } from "./parse";
+import { parseDanmakuXml, type DanmakuItem, type DanmakuMode } from "./parse";
+
+const VALID_MODES = new Set<DanmakuMode>(["scroll", "top", "bottom"]);
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+function parseDanmakuJson(text: string): DanmakuItem[] | null {
+	const parsed = JSON.parse(text) as { items?: unknown };
+	if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.items)) {
+		return null;
+	}
+	if (parsed.items.length > DANMAKU_MAX_COMMENTS) {
+		throw new Error("Danmaku JSON exceeds comment limit");
+	}
+	const items: DanmakuItem[] = [];
+	for (const entry of parsed.items) {
+		if (!entry || typeof entry !== "object") {
+			continue;
+		}
+		const record = entry as Record<string, unknown>;
+		const time = typeof record.time === "number" ? record.time : Number.NaN;
+		const mode = record.mode as DanmakuMode;
+		const color =
+			typeof record.color === "string" && HEX_COLOR.test(record.color)
+				? record.color
+				: "#ffffff";
+		const body = typeof record.text === "string" ? record.text : "";
+		if (
+			!Number.isFinite(time) ||
+			!VALID_MODES.has(mode) ||
+			body.length === 0 ||
+			body.length > DANMAKU_MAX_TEXT_LENGTH
+		) {
+			continue;
+		}
+		items.push({ time, mode, color, text: body });
+	}
+	items.sort((a, b) => a.time - b.time);
+	return items;
+}
 
 const FETCH_TIMEOUT_MS = 10_000;
 const TRACK_CACHE_MAX = 64;
@@ -95,9 +135,12 @@ async function fetchDanmaku(
 			});
 			return null;
 		}
-		return parseDanmakuXml(
-			await readBoundedText(response, DANMAKU_MAX_XML_BYTES, controller.signal),
-		);
+		const body = await readBoundedText(response, DANMAKU_MAX_XML_BYTES, controller.signal);
+		const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+		if (contentType.includes("application/json") || body.trimStart().startsWith("{")) {
+			return parseDanmakuJson(body);
+		}
+		return parseDanmakuXml(body);
 	} catch {
 		// Failure or admission pressure leaves the layer empty and may be retried later.
 		return null;

@@ -364,9 +364,9 @@ export const conf = convict({
 				sensitive: true,
 			},
 			ttl_seconds: {
-				doc: "Lifetime of a generated TURN credential in seconds. Clamped to 300-172800; it should exceed the longest expected call.",
+				doc: "Lifetime of a generated TURN credential in seconds. Clamped to 300-172800; kept short (default 900s) and refreshed for active voice participants.",
 				format: "nat",
-				default: 86_400,
+				default: 900,
 				env: "VOICE_CLOUDFLARE_TURN_TTL_SECONDS",
 			},
 		},

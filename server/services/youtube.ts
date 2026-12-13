@@ -378,7 +378,7 @@ export default class YouTubeAdapter extends ServiceAdapter {
 				const idValue = channelData[key];
 				const redisKey = `ytchannel:${key}:${idValue}`;
 				log.info(`caching channel playlist id: ${redisKey}`);
-				await this.redisClient.set(redisKey, playlistId);
+				await this.redisClient.set(redisKey, playlistId, { EX: 14 * 24 * 60 * 60 });
 			}
 		}
 	}

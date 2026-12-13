@@ -102,4 +102,12 @@ describe("room password", () => {
 		await setRoomPassword(room, null);
 		await expect(getTemporaryRoomPasswordHash(room.name)).resolves.toBeNull();
 	});
+
+	it("marks hasPassword in serialized Redis state without storing password material", async () => {
+		await setRoomPassword(room, "hunter22");
+		const serialized = room.serializeState();
+		expect(serialized).not.toContain("hunter22");
+		expect(serialized).not.toContain("$argon2");
+		expect(JSON.parse(serialized).hasPassword).toBe(true);
+	});
 });

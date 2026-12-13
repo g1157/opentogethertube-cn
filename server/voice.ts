@@ -17,7 +17,7 @@ const DEFAULT_DIRECT_ICE_SERVERS: RtcIceServer[] = [
 const CLOUDFLARE_TURN_CREDENTIALS_URL = "https://rtc.live.cloudflare.com/v1/turn/keys";
 const CLOUDFLARE_TURN_MIN_TTL_SECONDS = 300;
 const CLOUDFLARE_TURN_MAX_TTL_SECONDS = 48 * 60 * 60;
-const CLOUDFLARE_TURN_DEFAULT_TTL_SECONDS = 24 * 60 * 60;
+const CLOUDFLARE_TURN_DEFAULT_TTL_SECONDS = 900;
 /** Refresh before the credential expires so a long call never starts with a stale key. */
 const CLOUDFLARE_TURN_REFRESH_RATIO = 0.8;
 const CLOUDFLARE_TURN_TIMEOUT_MS = 5000;

@@ -2,7 +2,7 @@ import _ from "lodash";
 import { getLogger } from "../logger.js";
 import roommanager from "../roommanager.js";
 import { Visibility, type RoomSettings } from "ott-common/models/types.js";
-import type { VideoAdd } from "ott-common/models/video.js";
+import type { Video, VideoAdd } from "ott-common/models/video.js";
 import { consumeRateLimitPoints } from "../rate-limit.js";
 import {
 	BadApiArgumentException,
@@ -27,6 +27,63 @@ import {
 	ROOM_LIST_MAX_LIMIT,
 } from "../storage/room.js";
 import { Grants } from "ott-common/permissions.js";
+
+/** Query parameter names that frequently carry user/server credentials (e.g. Emby api_key). */
+const SENSITIVE_URL_PARAMS = new Set([
+	"api_key",
+	"apikey",
+	"x-emby-token",
+	"x-mediabrowser-token",
+	"token",
+	"access_token",
+	"auth",
+	"key",
+	"sig",
+	"signature",
+]);
+
+function stripSensitiveQueryParams(raw: string): string {
+	if (!raw.includes("?")) {
+		return raw;
+	}
+	try {
+		const parsed = new URL(raw);
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+			return raw;
+		}
+		let mutated = false;
+		for (const key of [...parsed.searchParams.keys()]) {
+			if (SENSITIVE_URL_PARAMS.has(key.toLowerCase())) {
+				parsed.searchParams.delete(key);
+				mutated = true;
+			}
+		}
+		return mutated ? parsed.toString() : raw;
+	} catch {
+		return raw;
+	}
+}
+
+/**
+ * Strip embedded secrets (such as Emby `api_key` query parameters) from media metadata
+ * before exposing it in public room directories or balancer gossip.
+ */
+export function sanitizePublicVideoSource<T extends Video | null | undefined>(source: T): T {
+	if (!source) {
+		return source;
+	}
+	const sanitized: Video = {
+		...source,
+		id: stripSensitiveQueryParams(source.id),
+	};
+	if (typeof source.thumbnail === "string") {
+		sanitized.thumbnail = stripSensitiveQueryParams(source.thumbnail);
+	}
+	if (typeof source.subtitleUrl === "string") {
+		sanitized.subtitleUrl = stripSensitiveQueryParams(source.subtitleUrl);
+	}
+	return sanitized as T;
+}
 
 /** Integer query parameters: anything that is not a plain integer string is rejected. */
 const INTEGER_QUERY_RE = /^-?\d+$/;
@@ -162,9 +219,13 @@ router.get("/list", async (req, res, next) => {
 		};
 		rooms.push(obj);
 	}
-	// A public directory does not grant access to a password-protected media source.
+	// A public directory does not grant access to a password-protected media source,
+	// and must never leak embedded credentials (like Emby api_key) in public room metadata.
 	if (!isAuthorized) {
-		rooms = rooms.map(room => (room.hasPassword ? { ...room, currentSource: null } : room));
+		rooms = rooms.map(room => ({
+			...room,
+			currentSource: room.hasPassword ? null : sanitizePublicVideoSource(room.currentSource),
+		}));
 	}
 	rooms = _.orderBy(rooms, ["users", "name"], ["desc", "asc"]);
 	res.json(loadedNames.size === 0 ? rooms : rooms.slice(offset, offset + limit));
@@ -848,7 +909,13 @@ const setRoomPasswordHandler: RequestHandler<{ name: string }> = async (req, res
 	if (!req.user || !room.owner || room.owner.id !== req.user.id) {
 		throw new PermissionDeniedException("configure-room.password");
 	}
+	if (body.password === null && room.visibility === Visibility.Private) {
+		throw new BadApiArgumentException("password", "Private rooms require a password");
+	}
 	await setRoomPassword(room, body.password);
+	if (body.password !== null) {
+		clientmanager.revokeRoomPasswordAccess(room);
+	}
 	res.json({ success: true });
 };
 
