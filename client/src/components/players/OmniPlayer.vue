@@ -175,9 +175,79 @@
 				@paused="onPaused"
 				@buffering="onBuffering"
 			/>
-			<div v-else class="no-video">
-				<h1>{{ $t("video.no-video") }}</h1>
-				<span>{{ $t("video.no-video-text") }}</span>
+			<div v-else class="no-video" data-cy="zero-state-stage" @pointerdown.stop @click.stop>
+				<div class="zero-stage-card">
+					<div class="zero-stage-icon" aria-hidden="true">
+						<v-icon :icon="mdiMovieOpenPlayOutline" size="28" />
+					</div>
+					<h1 class="zero-stage-title">
+						{{
+							canAddVideo
+								? $t("video.zero-state-title")
+								: $t("video.zero-state-waiting")
+						}}
+					</h1>
+					<p v-if="canAddVideo" class="zero-stage-subtitle">
+						{{ $t("video.zero-state-subtitle") }}
+					</p>
+					<p v-else class="zero-stage-subtitle">
+						{{ $t("video.zero-state-viewers", { count: viewerCount }) }}
+					</p>
+
+					<form
+						v-if="canAddVideo"
+						class="zero-stage-form"
+						@submit.prevent="submitQuickAdd"
+					>
+						<input
+							v-model="quickAddInput"
+							type="text"
+							class="zero-stage-input"
+							:placeholder="$t('video.zero-state-placeholder')"
+							data-cy="zero-state-input"
+							@keydown.stop
+						/>
+						<v-btn
+							type="submit"
+							color="primary"
+							variant="flat"
+							class="zero-stage-submit"
+							:disabled="!quickAddInput.trim()"
+							data-cy="zero-state-submit"
+						>
+							{{ $t("video.zero-state-submit") }}
+						</v-btn>
+					</form>
+
+					<div class="zero-stage-actions">
+						<v-btn
+							v-if="canAddVideo"
+							variant="tonal"
+							size="small"
+							:prepend-icon="mdiServerNetwork"
+							class="zero-stage-btn"
+							data-cy="zero-state-emby"
+							@click="emit('open-emby')"
+						>
+							{{ $t("video.zero-state-emby") }}
+						</v-btn>
+						<v-btn
+							variant="outlined"
+							size="small"
+							:prepend-icon="inviteCopied ? mdiCheck : mdiLinkVariant"
+							:color="inviteCopied ? 'success' : undefined"
+							class="zero-stage-btn"
+							data-cy="zero-state-invite"
+							@click="onCopyInviteClick"
+						>
+							{{
+								inviteCopied
+									? $t("room.invite-copied")
+									: $t("video.zero-state-invite")
+							}}
+						</v-btn>
+					</div>
+				</div>
 			</div>
 			<template #fallback>
 				<div class="no-video">
@@ -202,7 +272,15 @@
 </template>
 
 <script lang="ts" setup>
-import { mdiAlertCircle, mdiClose, mdiPictureInPictureBottomRight } from "@mdi/js";
+import {
+	mdiAlertCircle,
+	mdiCheck,
+	mdiClose,
+	mdiLinkVariant,
+	mdiMovieOpenPlayOutline,
+	mdiPictureInPictureBottomRight,
+	mdiServerNetwork,
+} from "@mdi/js";
 import { ALL_VIDEO_SERVICES } from "ott-common";
 import { PlayerStatus } from "ott-common/models/types";
 import type { QueueItem } from "ott-common/models/video";
@@ -219,6 +297,7 @@ import {
 	watchEffect,
 } from "vue";
 import { useStore } from "@/store";
+import { useGrants } from "../composables/grants";
 import type { MediaLoadingState } from "@/util/media-loading-state";
 import { isInTimeRanges, secondsToTimestamp } from "@/util/timestamp";
 import {
@@ -261,6 +340,9 @@ const emit = defineEmits([
 	"loading-state",
 	"end",
 	"retry",
+	"quick-add",
+	"open-emby",
+	"copy-invite",
 ]);
 
 const YoutubePlayer = defineAsyncComponent(() => import("./YoutubePlayer.vue"));
@@ -272,6 +354,38 @@ const DirectPlayer = defineAsyncComponent(() => import("./DirectPlayer.vue"));
 const PeertubePlayer = defineAsyncComponent(() => import("./PeertubePlayer.vue"));
 
 const store = useStore();
+const granted = useGrants();
+const canAddVideo = computed(() => granted("manage-queue.add"));
+const viewerCount = computed(() => Math.max(1, store.state.users.users.size));
+const quickAddInput = ref("");
+const inviteCopied = ref(false);
+let inviteCopiedTimer: ReturnType<typeof setTimeout> | null = null;
+
+function submitQuickAdd() {
+	const value = quickAddInput.value.trim();
+	if (!value) {
+		return;
+	}
+	emit("quick-add", value);
+	quickAddInput.value = "";
+}
+
+function onCopyInviteClick() {
+	emit("copy-invite");
+	inviteCopied.value = true;
+	if (inviteCopiedTimer) {
+		clearTimeout(inviteCopiedTimer);
+	}
+	inviteCopiedTimer = setTimeout(() => {
+		inviteCopied.value = false;
+	}, 2000);
+}
+
+onBeforeUnmount(() => {
+	if (inviteCopiedTimer) {
+		clearTimeout(inviteCopiedTimer);
+	}
+});
 
 const player: Ref<MediaPlayer | null> = ref(null);
 
@@ -726,6 +840,112 @@ onBeforeUnmount(() => {
 		margin-top: 12px;
 		font-size: 0.875rem;
 		color: var(--muted-foreground);
+	}
+}
+
+.zero-stage-card {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	width: min(520px, calc(100% - 32px));
+	padding: 28px 24px;
+	border: 1px solid var(--line-strong);
+	border-radius: 14px;
+	background: color-mix(in srgb, var(--card) 92%, transparent);
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.06),
+		0 18px 44px rgb(0 0 0 / 0.34);
+	text-align: center;
+}
+
+.zero-stage-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 52px;
+	height: 52px;
+	margin-bottom: 14px;
+	border: 1px solid color-mix(in srgb, var(--primary) 28%, transparent);
+	border-radius: 14px;
+	background: color-mix(in srgb, var(--primary) 12%, transparent);
+	color: var(--primary);
+}
+
+.zero-stage-title {
+	margin: 0;
+	font-size: 1.25rem;
+	font-weight: 600;
+	letter-spacing: -0.015em;
+	color: var(--foreground);
+}
+
+.zero-stage-subtitle {
+	margin: 6px 0 0;
+	max-width: 420px;
+	color: var(--muted-foreground);
+	font-size: 0.875rem;
+	line-height: 1.55;
+}
+
+.zero-stage-form {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	margin-top: 18px;
+}
+
+.zero-stage-input {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 38px;
+	padding: 0 12px;
+	border: 1px solid var(--line-strong);
+	border-radius: 10px;
+	background: var(--surface-2, var(--surface));
+	color: var(--foreground);
+	font: inherit;
+	font-size: 0.875rem;
+	outline: none;
+	transition: border-color 0.15s ease;
+
+	&::placeholder {
+		color: var(--muted-foreground);
+	}
+
+	&:focus {
+		border-color: var(--primary);
+	}
+}
+
+.zero-stage-submit {
+	height: 38px;
+	border-radius: 10px;
+	text-transform: none;
+	font-weight: 600;
+}
+
+.zero-stage-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+	margin-top: 14px;
+}
+
+.zero-stage-btn {
+	border-radius: 10px;
+	text-transform: none;
+}
+
+@media (max-width: 520px) {
+	.zero-stage-card {
+		padding: 18px 16px;
+	}
+
+	.zero-stage-form {
+		flex-direction: column;
+		align-items: stretch;
 	}
 }
 </style>

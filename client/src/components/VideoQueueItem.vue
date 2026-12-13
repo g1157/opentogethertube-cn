@@ -758,7 +758,11 @@ function onThumbnailError() {
 			outline-offset: -6px;
 		}
 
-		transition: all 0.4s ease;
+		transition: opacity 0.2s ease;
+
+		@media (hover: none), (pointer: coarse) {
+			opacity: 0.55;
+		}
 
 		* {
 			position: absolute;

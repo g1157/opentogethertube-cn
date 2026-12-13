@@ -463,11 +463,14 @@ export default {
 		},
 		sidebar: {
 			chat: "Chat",
+			members: "Members",
 			notes: "Notes",
 			collapse: "Collapse sidebar",
 			expand: "Expand sidebar",
 			resize: "Drag to resize sidebar, double-click to reset",
 		},
+		"copy-invite": "Copy invite",
+		"invite-copied": "Copied",
 		"voice-join": "Join voice",
 		"voice-mute": "Mute",
 		"voice-unmute": "Unmute",
@@ -698,6 +701,15 @@ export default {
 			"Play this video now, pushing the current video to the top of the queue.",
 		"no-video": "No video is playing.",
 		"no-video-text": 'Click "Add" below to add a video.',
+		"zero-state-title": "Ready to screen",
+		"zero-state-subtitle":
+			"Paste a video link, HLS/DASH stream, Bilibili or YouTube URL to get started.",
+		"zero-state-placeholder": "Paste video link or search keywords…",
+		"zero-state-submit": "Load",
+		"zero-state-emby": "Browse Emby",
+		"zero-state-invite": "Copy invite link",
+		"zero-state-waiting": "Waiting for the host to pick a video",
+		"zero-state-viewers": "{count} watching in room",
 	},
 	"emby-browser": {
 		open: "Emby",
@@ -1119,8 +1131,14 @@ export default {
 	},
 	"client-settings": {
 		title: "Preferences",
-		description: "These settings are saved in your browser, and only affect you.",
+		description: "Saved in your browser and applied immediately.",
 		activator: "@:client-settings.title",
+		sections: {
+			appearance: "Appearance & Layout",
+			playback: "Playback & Buffer",
+			audio: "Audio & Notifications",
+			advanced: "Advanced & Room Defaults",
+		},
 		"room-layout": "Room Layout",
 		layouts: {
 			default: "@:room.default-layout",

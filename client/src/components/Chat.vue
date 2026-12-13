@@ -200,6 +200,9 @@ let disposed = false;
 
 onMounted(() => {
 	connection.addMessageHandler("chat", onChatReceived);
+	if (activated.value) {
+		emit("activation-change", true);
+	}
 });
 
 onUnmounted(() => {
@@ -412,6 +415,9 @@ function onInputKeyDown(e: KeyboardEvent): void {
 	}
 	if (submit) {
 		sendMessage();
+	} else if (props.docked) {
+		chatInput.value?.blur();
+		composing.value = false;
 	} else {
 		setActivated(false);
 	}

@@ -21,12 +21,11 @@
 		</div>
 
 		<template v-else-if="account">
-			<v-row>
-				<v-col cols="12" md="8" lg="6">
-					<h1>{{ $t("account.title") }}</h1>
-					<p>{{ $t("account.description") }}</p>
-				</v-col>
-			</v-row>
+			<PageHeader :eyebrow="$t('nav.account')" :title="$t('account.title')">
+				<template #subtitle>
+					<p class="account-subtitle">{{ $t("account.description") }}</p>
+				</template>
+			</PageHeader>
 
 			<v-row>
 				<v-col cols="12" md="8" lg="6">
@@ -262,6 +261,7 @@ import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import type { VForm } from "vuetify/lib/components/VForm/VForm.mjs";
 import { API } from "@/common-http";
+import PageHeader from "@/components/PageHeader.vue";
 import { meetsPasswordPolicy } from "@/util/password-policy";
 import { ToastStyle } from "@/models/toast";
 import { useStore } from "@/store";

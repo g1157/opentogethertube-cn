@@ -811,6 +811,8 @@ describe("room player interactions", () => {
 	});
 
 	it("keeps reading chat visible and lets a picture tap close it without losing the draft", async () => {
+		page.store.commit("settings/UPDATE", { notesPanelOpen: false });
+		await nextTick();
 		await page.wrapper.get('[data-cy="chat-activate"]').trigger("click");
 		const input = page.wrapper.get('[data-cy="chat-input"] input');
 		expect(document.activeElement).not.toBe(input.element);
@@ -863,6 +865,8 @@ describe("room player interactions", () => {
 	it.each(["Enter", "NumpadEnter"])(
 		"uses %s to focus chat first and sends only on the next press",
 		async code => {
+			page.store.commit("settings/UPDATE", { notesPanelOpen: false });
+			await nextTick();
 			const opening = key(code);
 			await nextTick();
 			const input = page.wrapper.get('[data-cy="chat-input"] input');
@@ -884,6 +888,8 @@ describe("room player interactions", () => {
 	);
 
 	it("keeps an escaped draft when reopening with Enter and ignores the held key", async () => {
+		page.store.commit("settings/UPDATE", { notesPanelOpen: false });
+		await nextTick();
 		key("Enter");
 		await nextTick();
 		const originalInput = page.wrapper.get('[data-cy="chat-input"] input');
@@ -915,6 +921,8 @@ describe("room player interactions", () => {
 	});
 
 	it("does not open chat for modified, composing or repeated Enter shortcuts", async () => {
+		page.store.commit("settings/UPDATE", { notesPanelOpen: false });
+		await nextTick();
 		for (const code of ["Enter", "NumpadEnter"]) {
 			for (const options of [
 				{ ctrlKey: true },
@@ -934,6 +942,8 @@ describe("room player interactions", () => {
 	});
 
 	it("keeps Enter available to interactive elements and open dialogs", async () => {
+		page.store.commit("settings/UPDATE", { notesPanelOpen: false });
+		await nextTick();
 		const targets = document.createElement("div");
 		targets.innerHTML =
 			'<input><textarea></textarea><button>Action</button><a href="#">Link</a><div contenteditable="true"><span>Edit</span></div>';
@@ -959,6 +969,8 @@ describe("room player interactions", () => {
 	});
 
 	it("keeps shortcuts working after source changes and does not steal typed characters", async () => {
+		page.store.commit("settings/UPDATE", { notesPanelOpen: false });
+		await nextTick();
 		key("KeyT");
 		await nextTick();
 		const input = page.wrapper.get('[data-cy="chat-input"] input');
@@ -1237,6 +1249,8 @@ describe("room player interactions", () => {
 	it.each(["fallback", "native"])(
 		"preserves one chat, its history and draft across %s fullscreen and source changes",
 		async mode => {
+			page.store.commit("settings/UPDATE", { notesPanelOpen: false });
+			await nextTick();
 			const target = page.wrapper.get(".video-subcontainer").element as HTMLElement;
 			const fullscreen = stubFullscreen(mode, target);
 

@@ -31,6 +31,17 @@
 					<span>{{ $t("command-palette.open") }}</span>
 					<kbd class="cmd-trigger-kbd">{{ commandPaletteShortcut }}</kbd>
 				</v-btn>
+				<v-btn
+					variant="tonal"
+					size="small"
+					class="header-invite-btn"
+					:color="headerInviteCopied ? 'success' : undefined"
+					:prepend-icon="headerInviteCopied ? mdiCheck : mdiLinkVariant"
+					data-cy="room-header-invite"
+					@click="copyRoomInvite"
+				>
+					{{ headerInviteCopied ? $t("room.invite-copied") : $t("room.copy-invite") }}
+				</v-btn>
 				<ClientSettingsDialog ref="clientSettingsDialog" />
 				<div class="grow"><!-- Spacer --></div>
 				<div class="room-status">
@@ -166,6 +177,9 @@
 							@loading-state="onMediaLoadingState"
 							@retry="onPlayerRetry"
 							@end="onMediaEnded"
+							@quick-add="setAddPreviewText"
+							@open-emby="openEmbyFromPalette"
+							@copy-invite="copyRoomInvite"
 						/>
 						<div
 							v-else
@@ -331,6 +345,32 @@
 									type="button"
 									role="tab"
 									class="sidebar-tab-btn"
+									:class="{ 'is-active': sidebarTab === 'chat' }"
+									:aria-selected="sidebarTab === 'chat'"
+									data-cy="sidebar-tab-chat"
+									@click="sidebarTab = 'chat'"
+								>
+									{{ $t("room.sidebar.chat") }}
+								</button>
+								<button
+									type="button"
+									role="tab"
+									class="sidebar-tab-btn"
+									:class="{ 'is-active': sidebarTab === 'members' }"
+									:aria-selected="sidebarTab === 'members'"
+									data-cy="sidebar-tab-members"
+									@click="sidebarTab = 'members'"
+								>
+									{{ $t("room.sidebar.members") }}
+									<span class="sidebar-tab-badge">{{
+										roomUsersList.length
+									}}</span>
+								</button>
+								<button
+									v-if="showNotesTab"
+									type="button"
+									role="tab"
+									class="sidebar-tab-btn"
 									:class="{ 'is-active': sidebarTab === 'notes' }"
 									:aria-selected="sidebarTab === 'notes'"
 									data-cy="sidebar-tab-notes"
@@ -341,29 +381,18 @@
 										notesCount
 									}}</span>
 								</button>
-								<button
-									type="button"
-									role="tab"
-									class="sidebar-tab-btn"
-									:class="{ 'is-active': sidebarTab === 'chat' }"
-									:aria-selected="sidebarTab === 'chat'"
-									data-cy="sidebar-tab-chat"
-									@click="sidebarTab = 'chat'"
-								>
-									{{ $t("room.sidebar.chat") }}
-								</button>
 							</div>
 							<v-btn
 								icon
 								size="x-small"
 								variant="text"
-								:aria-label="$t('player.notes-collapse')"
+								:aria-label="$t('room.sidebar.collapse')"
 								data-cy="notes-collapse"
 								@click="setNotesPanelOpen(false)"
 							>
 								<v-icon :icon="mdiChevronDoubleRight" />
 								<v-tooltip activator="parent" location="left">
-									{{ $t("player.notes-collapse") }}
+									{{ $t("room.sidebar.collapse") }}
 								</v-tooltip>
 							</v-btn>
 						</div>
@@ -373,7 +402,14 @@
 								class="sidebar-chat-target"
 								v-show="sidebarTab === 'chat'"
 							></div>
-							<RoomNotes v-show="sidebarTab === 'notes'" />
+							<div
+								v-show="sidebarTab === 'members'"
+								class="sidebar-members-pane"
+								data-cy="sidebar-members"
+							>
+								<UserList :users="roomUsersList" />
+							</div>
+							<RoomNotes v-if="showNotesTab" v-show="sidebarTab === 'notes'" />
 						</div>
 					</aside>
 				</div>
@@ -386,9 +422,9 @@
 					data-cy="notes-expand"
 					@click="setNotesPanelOpen(true)"
 				>
-					<v-icon :icon="mdiNoteTextOutline" />
+					<v-icon :icon="mdiCommentOutline" />
 					<v-tooltip activator="parent" location="left">
-						{{ $t("player.notes-expand") }}
+						{{ $t("room.sidebar.expand") }}
 					</v-tooltip>
 				</v-btn>
 				<Teleport v-if="chatTarget" :to="chatTarget">
@@ -407,7 +443,11 @@
 				<RestoreQueue />
 				<VoteSkip />
 			</div>
-			<div class="under-video-grid" v-show="!store.state.fullscreen">
+			<div
+				class="under-video-grid"
+				:class="{ 'single-column': showNotesSidebar && !debugMode }"
+				v-show="!store.state.fullscreen"
+			>
 				<div class="under-video-tabs">
 					<v-tabs fixed-tabs v-model="queueTab" color="primary">
 						<v-tab :aria-label="queueTabAriaLabel">
@@ -455,7 +495,7 @@
 						</v-window-item>
 					</v-window>
 				</div>
-				<div class="user-invite-container">
+				<div v-if="!showNotesSidebar || debugMode" class="user-invite-container">
 					<div v-if="debugMode" class="debug-container">
 						<v-card>
 							<v-card-title> Debug (prod: {{ production }}) </v-card-title>
@@ -513,8 +553,8 @@
 							</v-list-item>
 						</v-card>
 					</div>
-					<ShareInvite />
-					<UserList :users="Array.from(store.state.users.users.values())" />
+					<ShareInvite v-if="!showNotesSidebar" />
+					<UserList v-if="!showNotesSidebar" :users="roomUsersList" />
 				</div>
 			</div>
 		</v-container>
@@ -584,6 +624,9 @@
 
 <script lang="ts">
 import {
+	mdiCheck,
+	mdiCommentOutline,
+	mdiLinkVariant,
 	mdiPlay,
 	mdiFormatListBulleted,
 	mdiPlus,
@@ -734,19 +777,20 @@ export default defineComponent({
 		);
 		// Notes are append-only and only permanent rooms have storage for them.
 		const showNotesTab = computed(() => hasRoomSync.value && !store.state.room.isTemporary);
-		// Desktop docks the panel next to the video; narrow screens keep the tab instead.
+		// Desktop docks the companion sidebar (chat, members, and notes for permanent rooms)
+		// next to the video for EVERY room including temporary rooms.
 		const { mdAndUp } = useDisplay();
 		const notesPanelOpen = computed(() => store.state.settings.notesPanelOpen);
 		const showNotesSidebar = computed(
 			() =>
-				showNotesTab.value &&
+				hasRoomSync.value &&
 				mdAndUp.value &&
 				!store.state.fullscreen &&
 				notesPanelOpen.value,
 		);
 		const showNotesExpandButton = computed(
 			() =>
-				showNotesTab.value &&
+				hasRoomSync.value &&
 				mdAndUp.value &&
 				!store.state.fullscreen &&
 				!notesPanelOpen.value,
@@ -755,8 +799,15 @@ export default defineComponent({
 		function setNotesPanelOpen(open: boolean) {
 			store.commit("settings/UPDATE", { notesPanelOpen: open });
 		}
-		// The docked panel switches between notes and chat, and its width is a user preference.
-		const sidebarTab = ref<"notes" | "chat">("notes");
+		// Companion sidebar defaults to Chat so every room (including temporary rooms) opens
+		// with an unobstructed, persistent chat experience.
+		const sidebarTab = ref<"chat" | "members" | "notes">("chat");
+		watch(showNotesTab, available => {
+			if (!available && sidebarTab.value === "notes") {
+				sidebarTab.value = "chat";
+			}
+		});
+		const roomUsersList = computed(() => Array.from(store.state.users.users.values()));
 		const videoSideEl = useTemplateRef<HTMLDivElement>("videoSideEl");
 		const isResizingSidebar = ref(false);
 		const draggingSidebarWidth = ref<number | null>(null);
@@ -901,6 +952,11 @@ export default defineComponent({
 			}
 		}
 
+		const chatDockedInSidebar = computed(
+			() => showNotesSidebar.value && sidebarTab.value === "chat",
+		);
+		const floatingChatOpen = computed(() => chatOpen.value && !chatDockedInSidebar.value);
+
 		// Placeholder ref wired to playback.mediaPlaybackBlocked below so controls can query it.
 		const playbackBlockedRef = ref(false);
 		const controls = usePlayerControls(
@@ -909,7 +965,7 @@ export default defineComponent({
 				!currentSource.value?.id ||
 				playbackBlockedRef.value ||
 				store.state.playerStatus === PlayerStatus.error ||
-				chatOpen.value ||
+				floatingChatOpen.value ||
 				statsOpen.value ||
 				shortcutHelp.value,
 			() => store.state.settings.controlsHideSeconds,
@@ -943,9 +999,6 @@ export default defineComponent({
 		const inVideoChatTarget = useTemplateRef<HTMLDivElement>("inVideoChatTarget");
 		const outVideoChatTarget = useTemplateRef<HTMLDivElement>("outVideoChatTarget");
 		const sidebarChatTarget = useTemplateRef<HTMLDivElement>("sidebarChatTarget");
-		const chatDockedInSidebar = computed(
-			() => showNotesSidebar.value && sidebarTab.value === "chat",
-		);
 		const chatTarget = computed(() => {
 			if (chatDockedInSidebar.value && sidebarChatTarget.value) {
 				return sidebarChatTarget.value;
@@ -1195,7 +1248,7 @@ export default defineComponent({
 		});
 
 		function onVideoTap() {
-			if (chatOpen.value) {
+			if (floatingChatOpen.value) {
 				chat.value?.setActivated(false);
 				controls.hide();
 			} else if (controlsVisible.value) {
@@ -1309,7 +1362,7 @@ export default defineComponent({
 			volume,
 			danmakuAvailable,
 			activateVideoControls,
-			chatOpen,
+			chatOpen: floatingChatOpen,
 			setChatActivated: active => chat.value?.setActivated(active),
 			activateAndFocusChat: () => chat.value?.activateAndFocus(),
 			toggleFullscreen: () => fullscreen.toggle(),
@@ -1379,7 +1432,7 @@ export default defineComponent({
 			return Boolean(pipDoc.pictureInPictureEnabled);
 		});
 		const canToggleSidebar = computed(
-			() => showNotesTab.value && mdAndUp.value && !store.state.fullscreen,
+			() => hasRoomSync.value && mdAndUp.value && !store.state.fullscreen,
 		);
 
 		function openRoomSettingsTab() {
@@ -1396,7 +1449,11 @@ export default defineComponent({
 			clientSettingsDialog.value?.open?.();
 		}
 		function toggleChatCommand() {
-			chat.value?.setActivated(!chatOpen.value);
+			if (chatDockedInSidebar.value) {
+				chat.value?.activateAndFocus();
+			} else {
+				chat.value?.setActivated(!chatOpen.value);
+			}
 		}
 		function focusChatCommand() {
 			chat.value?.activateAndFocus();
@@ -1426,8 +1483,11 @@ export default defineComponent({
 				setNotesPanelOpen(!notesPanelOpen.value);
 			}
 		}
-		function switchSidebarTabCommand(tab: "notes" | "chat") {
+		function switchSidebarTabCommand(tab: "notes" | "chat" | "members") {
 			if (canToggleSidebar.value) {
+				if (tab === "notes" && !showNotesTab.value) {
+					return;
+				}
 				setNotesPanelOpen(true);
 				sidebarTab.value = tab;
 			}
@@ -1528,12 +1588,26 @@ export default defineComponent({
 			await nextTick();
 			addpreview.value?.openEmby?.();
 		}
+		const headerInviteCopied = ref(false);
+		let headerInviteTimer: ReturnType<typeof setTimeout> | null = null;
+		onUnmounted(() => {
+			if (headerInviteTimer) {
+				clearTimeout(headerInviteTimer);
+			}
+		});
 		async function copyRoomInvite() {
 			const link = store.state.shortUrl
 				? `https://${store.state.shortUrl}/${encodeURIComponent(store.state.room.name)}`
 				: window.location.href.split("?")[0];
 			try {
 				await navigator.clipboard.writeText(link);
+				headerInviteCopied.value = true;
+				if (headerInviteTimer) {
+					clearTimeout(headerInviteTimer);
+				}
+				headerInviteTimer = setTimeout(() => {
+					headerInviteCopied.value = false;
+				}, 2000);
 				toast.add({
 					style: ToastStyle.Success,
 					content: t("share-invite.copied"),
@@ -1630,13 +1704,16 @@ export default defineComponent({
 			isMobile,
 			mdAndUp,
 			queueTab,
+			showNotesTab,
 			showNotesSidebar,
 			showNotesExpandButton,
 			showNotesTabButton,
 			notesPanelOpen,
 			setNotesPanelOpen,
 			notesCount,
+			roomUsersList,
 			sidebarTab,
+			headerInviteCopied,
 			isResizingSidebar,
 			activeSidebarWidth,
 			roomStyle,
@@ -1710,6 +1787,9 @@ export default defineComponent({
 			onVisibilityClick,
 
 			// MDI Icons
+			mdiCheck,
+			mdiCommentOutline,
+			mdiLinkVariant,
 			mdiMagnify,
 			mdiPlay,
 			mdiFormatListBulleted,
@@ -2460,11 +2540,33 @@ $in-video-chat-width-small: 250px;
 	flex-grow: 1;
 }
 
+.sidebar-members-pane {
+	height: 100%;
+	padding: 8px;
+	overflow-y: auto;
+
+	:deep(.v-card) {
+		border: 0;
+		background: transparent;
+		box-shadow: none;
+	}
+}
+
+.header-invite-btn {
+	border-radius: 10px;
+	text-transform: none;
+	font-weight: 500;
+}
+
 .under-video-grid {
 	display: flex;
 	gap: 20px;
 	align-items: flex-start;
 	width: 100%;
+
+	&.single-column .under-video-tabs {
+		max-width: 100%;
+	}
 
 	@media screen and (max-width: variables.$sm-max) {
 		flex-direction: column;

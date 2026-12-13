@@ -432,6 +432,27 @@
 							>
 								{{ option.text }}
 							</v-list-item>
+							<v-divider class="my-1" />
+							<v-list-item class="audio-boost-inline" @click.stop>
+								<div class="audio-boost-inline-head">
+									<span>{{ $t("client-settings.audio-boost") }}</span>
+									<span class="audio-boost-inline-val"
+										>{{ store.state.settings.audioBoost }}%</span
+									>
+								</div>
+								<v-slider
+									:model-value="store.state.settings.audioBoost"
+									:aria-label="$t('client-settings.audio-boost')"
+									min="100"
+									max="300"
+									step="5"
+									density="compact"
+									color="primary"
+									hide-details
+									data-cy="video-settings-audio-boost"
+									@update:model-value="selectAudioBoost($event)"
+								/>
+							</v-list-item>
 							<v-list-item>
 								<v-list-item-subtitle class="settings-note">
 									{{ $t("room.audio.hint") }}
@@ -868,6 +889,12 @@ const audioLabel = computed(() =>
 			? t(`room.audio.${store.state.settings.audioEqPreset}`)
 			: t("player.settings.disabled"),
 );
+
+function selectAudioBoost(value: number): void {
+	store.commit("settings/UPDATE", {
+		audioBoost: Math.min(300, Math.max(100, Math.round(value))),
+	});
+}
 
 function selectAudioEq(preset: AudioEqPreset): void {
 	store.commit("settings/UPDATE", { audioEqPreset: preset });
@@ -1386,5 +1413,24 @@ function closeMenu(): void {
 		margin-bottom: 0;
 		opacity: 0.6;
 	}
+}
+
+.audio-boost-inline {
+	padding-top: 6px;
+	padding-bottom: 6px;
+}
+
+.audio-boost-inline-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	font-size: 0.84rem;
+	margin-bottom: 2px;
+}
+
+.audio-boost-inline-val {
+	font-variant-numeric: tabular-nums;
+	color: var(--muted-foreground);
+	font-size: 0.8rem;
 }
 </style>

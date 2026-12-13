@@ -97,6 +97,9 @@ describe("new message sound preferences", () => {
 		store.commit("settings/UPDATE", { volume: 37, muted: true });
 		await wrapper.get("button").trigger("click");
 		await nextTick();
+		const audioTab = document.querySelector<HTMLButtonElement>('[data-cy="prefs-tab-audio"]')!;
+		audioTab.click();
+		await nextTick();
 		const checkbox = document.querySelector<HTMLInputElement>(
 			'[data-cy="chat-sound-enabled"] input',
 		)!;
@@ -105,11 +108,6 @@ describe("new message sound preferences", () => {
 			"新消息提示音",
 		);
 		checkbox.click();
-		await nextTick();
-		const save = Array.from(
-			document.querySelectorAll<HTMLButtonElement>(".v-card-actions button"),
-		).find(button => button.textContent?.trim() === "保存")!;
-		save.click();
 		await nextTick();
 		expect(store.state.settings.sfxEnabled).toBe(true);
 		expect(sound.enabled).toBe(true);

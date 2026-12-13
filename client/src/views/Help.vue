@@ -1,60 +1,76 @@
 <template>
 	<v-container class="help-page">
-		<h1>{{ $t("help.title") }}</h1>
+		<PageHeader :eyebrow="$t('nav.help')" :title="$t('help.title')" />
 		<p class="intro">{{ $t("help.intro") }}</p>
 
-		<h2>{{ $t("help.add.title") }}</h2>
-		<p>{{ $t("help.add.text") }}</p>
-		<ul>
-			<li v-for="key in addItems" :key="key">{{ $t(`help.add.items.${key}`) }}</li>
-		</ul>
-		<p class="note">{{ $t("help.add.note") }}</p>
+		<section class="help-card">
+			<h2>{{ $t("help.add.title") }}</h2>
+			<p>{{ $t("help.add.text") }}</p>
+			<ul>
+				<li v-for="key in addItems" :key="key">{{ $t(`help.add.items.${key}`) }}</li>
+			</ul>
+			<p class="note">{{ $t("help.add.note") }}</p>
+		</section>
 
-		<h2>{{ $t("help.playback.title") }}</h2>
-		<p>{{ $t("help.playback.text") }}</p>
+		<section class="help-card">
+			<h2>{{ $t("help.playback.title") }}</h2>
+			<p>{{ $t("help.playback.text") }}</p>
+		</section>
 
-		<h2>{{ $t("help.buffering.title") }}</h2>
-		<ul>
-			<li v-for="key in bufferingItems" :key="key">
-				{{ $t(`help.buffering.items.${key}`) }}
-			</li>
-		</ul>
+		<section class="help-card">
+			<h2>{{ $t("help.buffering.title") }}</h2>
+			<ul>
+				<li v-for="key in bufferingItems" :key="key">
+					{{ $t(`help.buffering.items.${key}`) }}
+				</li>
+			</ul>
+		</section>
 
-		<h2>{{ $t("help.enhance.title") }}</h2>
-		<p>{{ $t("help.enhance.text") }}</p>
+		<section class="help-card">
+			<h2>{{ $t("help.enhance.title") }}</h2>
+			<p>{{ $t("help.enhance.text") }}</p>
+		</section>
 
-		<h2>{{ $t("help.shortcuts.title") }}</h2>
-		<p>{{ $t("help.shortcuts.text") }}</p>
+		<section class="help-card">
+			<h2>{{ $t("help.shortcuts.title") }}</h2>
+			<p>{{ $t("help.shortcuts.text") }}</p>
+		</section>
 
-		<h2>{{ $t("help.rooms.title") }}</h2>
-		<p>{{ $t("help.rooms.text") }}</p>
+		<section class="help-card">
+			<h2>{{ $t("help.rooms.title") }}</h2>
+			<p>{{ $t("help.rooms.text") }}</p>
+		</section>
 
-		<h2>{{ $t("help.contact.title") }}</h2>
-		<p>{{ $t("help.contact.text") }}</p>
-		<ul>
-			<li>
-				<a
-					href="https://github.com/dyc3/opentogethertube/discussions/830"
-					target="_blank"
-					rel="noopener noreferrer"
-				>
-					{{ $t("help.contact.upstream") }}
-				</a>
-			</li>
-			<li>
-				<a
-					href="https://github.com/g1157/opentogethertube-cn/issues"
-					target="_blank"
-					rel="noopener noreferrer"
-				>
-					{{ $t("help.contact.bug") }}
-				</a>
-			</li>
-		</ul>
+		<section class="help-card">
+			<h2>{{ $t("help.contact.title") }}</h2>
+			<p>{{ $t("help.contact.text") }}</p>
+			<ul>
+				<li>
+					<a
+						href="https://github.com/dyc3/opentogethertube/discussions/830"
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						{{ $t("help.contact.upstream") }}
+					</a>
+				</li>
+				<li>
+					<a
+						href="https://github.com/g1157/opentogethertube-cn/issues"
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						{{ $t("help.contact.bug") }}
+					</a>
+				</li>
+			</ul>
+		</section>
 	</v-container>
 </template>
 
 <script setup lang="ts">
+import PageHeader from "@/components/PageHeader.vue";
+
 const addItems = ["youtube", "vimeo", "direct", "hls", "dash", "manifest", "bilibili"] as const;
 const bufferingItems = ["cors", "unreachable", "retry", "gate", "source"] as const;
 </script>
@@ -62,14 +78,21 @@ const bufferingItems = ["cors", "unreachable", "retry", "gate", "source"] as con
 <style lang="scss" scoped>
 .help-page {
 	max-width: 900px;
+	padding-bottom: 3rem;
 
-	h1 {
-		margin-bottom: 12px;
+	.help-card {
+		margin-top: 16px;
+		padding: 20px 24px;
+		border: 1px solid var(--line);
+		border-radius: 14px;
+		background: var(--card);
 	}
 
 	h2 {
-		margin-top: 28px;
-		margin-bottom: 8px;
+		margin: 0 0 10px;
+		font-size: 1.1rem;
+		font-weight: 600;
+		letter-spacing: -0.01em;
 	}
 
 	p {
@@ -87,9 +110,14 @@ const bufferingItems = ["cors", "unreachable", "retry", "gate", "source"] as con
 		line-height: 1.6;
 	}
 
-	.intro,
+	.intro {
+		margin: 0 0 16px;
+		color: var(--muted-foreground);
+	}
+
 	.note {
 		color: var(--muted-foreground);
+		font-size: 0.9rem;
 	}
 }
 </style>
