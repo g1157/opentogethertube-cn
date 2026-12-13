@@ -1302,6 +1302,50 @@ export class Room implements RoomState {
 		await this.syncLock.protect(() => this.syncDirty());
 	}
 
+	/**
+	 * Keep a temporary room: it becomes permanent under the same name, so the invite link
+	 * everyone already has keeps working, and the queue checkpoint is written in the same
+	 * step. Saving the row without a checkpoint would produce a room that exists but
+	 * remembers nothing, which is worse than not saving it at all.
+	 *
+	 * Callers are responsible for checking that the requester may do this.
+	 */
+	public async promote(): Promise<void> {
+		if (!this.isTemporary) {
+			return;
+		}
+		const snapshot = this.queueSnapshot();
+		const previousQueue = this._prevQueue;
+		this.isTemporary = false;
+		if (snapshot) {
+			// Through the setter on purpose: the Redis snapshot outranks the row when a room is
+			// rebuilt, so a checkpoint that only reached Postgres would be shadowed by the
+			// temporary room's null prevQueue and the queue would look lost on the next load.
+			this.prevQueue = snapshot;
+		}
+		let saved = false;
+		try {
+			// Take the same lock the delayed checkpoint uses, so a pending save cannot land
+			// between the row being created and the room switching persistence mode.
+			saved = await this.syncLock.protect(() => storage.saveRoom(this));
+		} catch (error) {
+			this.log.error(`Failed to promote room ${this.name}: ${String(error)}`);
+		}
+		if (!saved) {
+			this.isTemporary = true;
+			this.prevQueue = previousQueue;
+			throw new Error(`Failed to save room ${this.name} to storage`);
+		}
+		this.markDirty("isTemporary");
+		await this.sync();
+		// Both stores have to agree before this returns: a room kept now and reloaded a second
+		// later must not read the old temporary snapshot.
+		await this.saveStateToRedisDebounced.flush();
+		// The notes tab is gated on isTemporary, and the note list only ever arrives with a
+		// notes message. A viewer who joined before the promote has never seen one.
+		await this.publishNotes();
+	}
+
 	private persistentChanges(dirty: Set<RoomDirtyProp>): Partial<RoomStatePersistable> {
 		if (this.isTemporary) {
 			return {};

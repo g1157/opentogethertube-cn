@@ -77,7 +77,10 @@ export const createModel = (sequelize: Sequelize) => {
 				unique: true,
 				validate: {
 					is: ROOM_NAME_REGEX,
-					len: [3, 32],
+					// User-chosen names stop at 32 (see OttApiRequestRoomCreateSchema), but a
+					// temporary room is named by uuidv4 and is 36 characters long. Keeping the
+					// limit at 32 meant no generated room could ever be saved as permanent.
+					len: [3, 64],
 				},
 			},
 			title: DataTypes.STRING,

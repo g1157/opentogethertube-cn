@@ -899,6 +899,55 @@ async function getRoomChecked(req: express.Request<{ name: string }>): Promise<R
 	return room;
 }
 
+router.post("/:name/promote", async (req, res, next) => {
+	try {
+		await promoteRoomHandler(req, res);
+	} catch (e) {
+		errorHandler(e, req, res, next);
+	}
+});
+
+/**
+ * Keep a temporary room as a permanent one, under the same name.
+ *
+ * The room is claimed when it has no owner yet: that is the same trust level the existing
+ * `claim` patch already grants any logged-in user, and temporary room names are uuids, so
+ * there is nothing worth squatting here.
+ */
+const promoteRoomHandler = async (
+	req: express.Request<{ name: string }>,
+	res: express.Response,
+): Promise<void> => {
+	if (!conf.get("room.enable_create_permanent")) {
+		throw new FeatureDisabledException("Permanent rooms are disabled.");
+	}
+	if (!(await consumeRateLimitPoints(res, req.ip, 50))) {
+		return;
+	}
+	if (!req.user) {
+		res.status(401).json({
+			success: false,
+			error: { message: "Must be logged in to keep a room." },
+		});
+		return;
+	}
+	const room = await getRoomChecked(req);
+	if (!room.isTemporary) {
+		// Retried after a lost response: the caller wanted the room kept, and it is.
+		res.json({ success: true, room: room.name });
+		return;
+	}
+	if (room.owner && room.owner.id !== req.user.id) {
+		throw new PermissionDeniedException("configure-room.promote");
+	}
+	if (!room.owner) {
+		room.owner = req.user;
+	}
+	await room.promote();
+	log.info(`Temporary room kept as permanent: name=${room.name} owner=${req.user.id}`);
+	res.json({ success: true, room: room.name });
+};
+
 const setRoomPasswordHandler: RequestHandler<{ name: string }> = async (req, res) => {
 	if (!(await consumeRateLimitPoints(res, req.ip, 10))) {
 		return;
