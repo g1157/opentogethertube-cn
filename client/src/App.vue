@@ -571,6 +571,11 @@ export default App;
 	flex: 0 1 auto;
 	min-width: 0;
 	color: var(--primary) !important;
+	/* Hollow neon wordmark: the glyph interiors stay transparent so the bar's own
+	   background shows through, and a hairline primary stroke plus the theme glow
+	   carries the letterform. Solid fill read as a flat bright block at 30px. */
+	-webkit-text-fill-color: transparent;
+	-webkit-text-stroke: 1px var(--primary);
 	font-family: var(--font-display);
 	font-size: 30px;
 	font-weight: 400;

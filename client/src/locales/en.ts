@@ -76,58 +76,97 @@ export default {
 				source: "View Source",
 			},
 		},
-		intro: {
-			title: "Remote Watch Parties, Easier in the Chinese Fork",
-			name: "OpenTogetherTube 中文版",
-			text1: "is the Chinese fork of upstream OpenTogetherTube:\nthe same synchronized playback, rooms and permissions, plus bullet comments (auto-matched for girigiri sources),\npicture enhancement (sharpen / film / Anime4K), a local audio EQ and phone fullscreen gestures — with a fully Chinese UI.",
-			text2: "The sync engine, player and overall design come from the upstream project.\nUpstream is maintained by Carson McManus (dyc3) and contributors under AGPL-3.0;\nthis fork is open source too, and fixes are welcome upstream.",
-			text3: "You can watch YouTube, Vimeo, Bilibili, direct .mp4 / .m3u8 links and more with your friends; questions and reports go to",
-			link: "this fork's issues",
+		showcase: {
+			"room-name": "Midnight Screening",
+			"sync-pill": "Sync Δ 12ms",
+			viewers: "3 watching",
+			"hud-badge": "Anime4K · 1080p",
+			dm1: "This soundtrack hits so hard!",
+			dm2: "Here comes the iconic scene",
+			dm3: "Upscaling looks razor sharp",
+			user1: "Alex",
+			msg1: "Jump to 42:18 for this shot",
+			user2: "Mina",
+			msg2: "Zero stutter, perfectly synced",
+			voice: "Voice live · 2",
+		},
+		sources: {
+			label: "Works with the streams, libraries, and subtitles you already watch",
+			direct: "MP4 / MKV Direct",
+			manifest: "Custom Manifest",
+			emby: "Emby Library",
+			subtitles: "ASS / VTT Subtitles",
+		},
+		steps: {
+			kicker: "How it works",
+			title: "From link to movie night in three seconds",
+			items: {
+				create: {
+					title: "Open a room",
+					text: "Launch a temporary room instantly without signing up, or sign in for a permanent room with password protection.",
+				},
+				share: {
+					title: "Share one link",
+					text: "Send the room URL to friends. Anyone on desktop, tablet, or phone joins straight from the browser.",
+				},
+				watch: {
+					title: "Press play together",
+					text: "Play, pause, seeks, and speed stay aligned for everyone while you chat, send bullet comments, or hop on voice.",
+				},
+			},
 		},
 		features: {
-			title: "What This Fork Adds",
-			danmaku: {
-				title: "Bullet Comments",
-				text: "Auto-matched for girigiri and similar sources; opacity, text size, speed, density, display area and type filters are all adjustable.",
-			},
-			enhancement: {
-				title: "Picture Enhancement",
-				text: "Sharpen, film (denoise + deband) and Anime4K tiers, off by default; a tier you pick steps down automatically when the device struggles.",
-			},
-			audio: {
-				title: "Local Audio",
-				text: "A 10-band EQ (bass boost / clear vocals) and a volume boost that change what this device hears, never the room.",
+			kicker: "Crafted for co-watching",
+			title: "Every detail tuned for watching together",
+			tags: {
+				"rate-bend": "Smooth rate-bend",
+				"buffer-gate": "Buffer sync",
+				"low-latency": "Background throttle",
+				password: "Room passwords",
+				emby: "Emby browser",
+				"command-palette": "Ctrl K palette",
+				themes: "10 cinema themes",
 			},
 			"sync-tuning": {
-				title: "Sync and Stalls",
-				text: "Small local rate bends avoid skips, viewers pause together while buffering, and background tabs stop competing for the GPU.",
+				title: "Millisecond playback sync",
+				text: "Continuous latency measurement and subtle playback-rate nudging keep everyone aligned without jarring jumps, with optional buffer gating for slower connections.",
 			},
-			"chinese-ui": {
-				title: "Chinese UI, China-friendly Hosting",
-				text: "Every string is in Chinese, and a CDN-free bare-IP entry keeps the site usable on mainland networks.",
+			danmaku: {
+				title: "Live chat & bullet comments",
+				text: "Dock chat beside the player or float it in fullscreen, with auto-matched bullet comments and full control over size, speed, opacity, and safe zones.",
+			},
+			enhancement: {
+				title: "Local WebGPU enhancement",
+				text: "Real-time sharpen, film denoise/deband, and Anime4K tiers run locally on your GPU and step down automatically if frames dip.",
+			},
+			"cinema-control": {
+				title: "Private theater control",
+				text: "Protect rooms with passwords, flip visibility in place, manage granular role permissions, browse your Emby server, and hit Ctrl K for instant keyboard control.",
+			},
+			audio: {
+				title: "Personal 10-band audio EQ",
+				text: "Dial in bass boost, clear vocals, and up to 300% gain for your own headphones or speakers without changing anyone else's mix.",
 			},
 			"room-extras": {
-				title: "Room Notes and Voice",
-				text: "Shared room notes and P2P voice chat on top of everything the upstream rooms already do.",
+				title: "Shared notes & P2P voice",
+				text: "Keep watchlists and timestamped notes right next to the screen, plus built-in room voice chat with no extra app required.",
 			},
 		},
-		upstream: {
-			title: "Upstream Project",
-			text1: "This site is built on top of upstream OpenTogetherTube: the sync algorithm, the players, rooms and permissions, voting and queue management all come from upstream — this fork adds Chinese localisation and incremental features.",
-			text2: "If these features are useful to you, please star the upstream project, or support its developer with a sponsorship.",
-			repo: "Upstream repository",
-			fork: "This fork",
-			sponsor: "Sponsor upstream",
+		cta: {
+			title: "Ready for tonight's feature?",
+			description:
+				"No downloads, no ads — create a screening room and invite your friends now.",
+			primary: "Create a Screening Room",
 		},
-		support: {
-			title: "Support Development",
-			description1:
-				"OpenTogetherTube would not be possible without the help of contributors and supporters like you.",
-			description2:
-				"Get involved with development by contributing your ideas or code, or show your support by becoming a sponsor. All donations are used to pay for hosting costs, for the development of OpenTogetherTube, and to keep OpenTogetherTube ad-free.",
-			how: "How Can I Help?",
-			sponsor: "Become a Sponsor",
-			contribute: "Contribute",
+		oss: {
+			summary:
+				"Open source under AGPL-3.0 · Built on upstream OpenTogetherTube, free and ad-free forever.",
+			issues: "Report an issue",
+		},
+		upstream: {
+			title: "Open Source & Upstream",
+			repo: "Upstream project",
+			sponsor: "Sponsor upstream",
 		},
 	},
 	footer: {
@@ -214,6 +253,7 @@ export default {
 	},
 	"room-list": {
 		search: "Search loaded rooms by name or title",
+		"search-placeholder": "Search room name or what is playing",
 		sort: "Sort loaded rooms",
 		"sort-default": "Directory order",
 		"sort-name": "Room name (A–Z)",
@@ -420,6 +460,13 @@ export default {
 			readonly: "Your current role cannot change room visibility",
 			"more-settings": "Open full room settings…",
 			updated: "Room visibility changed to {visibility}",
+		},
+		sidebar: {
+			chat: "Chat",
+			notes: "Notes",
+			collapse: "Collapse sidebar",
+			expand: "Expand sidebar",
+			resize: "Drag to resize sidebar, double-click to reset",
 		},
 		"voice-join": "Join voice",
 		"voice-mute": "Mute",

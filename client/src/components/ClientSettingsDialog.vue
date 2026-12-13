@@ -224,6 +224,9 @@ const seriesProbeLimitOptions = computed(() =>
 );
 
 const showRoomSettings = ref(false);
+
+// Opened from the command palette as well as the header activator.
+defineExpose({ open: () => (show.value = true) });
 const autoSkipCategories = ref(
 	settings.value.defaultRoomSettings?.autoSkipSegmentCategories ?? ALL_SKIP_CATEGORIES,
 );

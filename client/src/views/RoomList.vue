@@ -15,8 +15,21 @@
 
 		<div v-if="rooms.length > 0" class="room-controls">
 			<label class="room-search">
-				<span>{{ $t("room-list.search") }}</span>
-				<input v-model="search" type="search" data-cy="rooms-search" />
+				<span class="room-search-label">{{ $t("room-list.search") }}</span>
+				<span class="room-search-field">
+					<v-icon
+						:icon="mdiMagnify"
+						size="18"
+						class="room-search-icon"
+						aria-hidden="true"
+					/>
+					<input
+						v-model="search"
+						type="search"
+						:placeholder="$t('room-list.search-placeholder')"
+						data-cy="rooms-search"
+					/>
+				</span>
 			</label>
 			<label class="room-sort">
 				<span>{{ $t("room-list.sort") }}</span>
@@ -173,6 +186,7 @@ import {
 	mdiAlertCircleOutline,
 	mdiArrowRight,
 	mdiLockOutline,
+	mdiMagnify,
 	mdiPlayCircleOutline,
 	mdiPlus,
 	mdiRefresh,
@@ -195,7 +209,7 @@ const loadMoreFailed = ref(false);
 const hasMore = ref(false);
 const nextOffset = ref(0);
 const search = ref("");
-const sortOrder = ref("default");
+const sortOrder = ref("users");
 const PAGE_SIZE = 24;
 const rooms = ref<RoomListItem[]>([]);
 const store = useStore();
@@ -312,6 +326,20 @@ async function createRoom() {
 }
 .room-sort {
 	flex: 1 1 12rem;
+}
+.room-search-field {
+	position: relative;
+	display: flex;
+	align-items: center;
+}
+.room-search-icon {
+	position: absolute;
+	left: 0.8rem;
+	color: var(--muted-foreground);
+	pointer-events: none;
+}
+.room-search-field input {
+	padding-left: 2.5rem;
 }
 .room-controls input,
 .room-controls select {

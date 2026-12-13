@@ -110,12 +110,18 @@
 			</v-btn>
 		</v-row>
 		<v-row class="video-list" v-if="!isLoadingAddPreview">
-			<div v-if="hasAddPreviewFailed" data-cy="add-preview-error" role="alert">
+			<div
+				v-if="hasAddPreviewFailed"
+				data-cy="add-preview-error"
+				role="alert"
+				class="add-preview-error"
+			>
 				<p>{{ videosLoadFailureText }}</p>
 				<v-btn
 					@click="requestAddPreviewExplicit"
 					data-cy="add-preview-retry"
 					variant="text"
+					density="comfortable"
 				>
 					{{ $t("add-preview.retry") }}
 				</v-btn>
@@ -319,6 +325,9 @@ onMounted(async () => {
 });
 const isLoadingAddAll = ref(false);
 const showEmby = ref(false);
+
+// The command palette can jump straight into the Emby browser.
+defineExpose({ openEmby: () => (showEmby.value = true) });
 const videosLoadFailureText = ref("");
 const selectedTestVideo = ref<string | undefined>(undefined);
 const selectedAdapter = ref<string | null>(null);
@@ -760,6 +769,18 @@ function setAddPreviewText(text: string) {
 .video-list {
 	margin-top: 24px;
 	justify-content: center;
+}
+
+/* Failure text and its retry read as one sentence instead of stacking the button under it. */
+.add-preview-error {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+
+	p {
+		margin: 0;
+	}
 }
 
 .test-videos-container {

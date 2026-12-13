@@ -74,57 +74,95 @@ export default {
 				source: "查看源码",
 			},
 		},
-		intro: {
-			title: "远程观影派对，中文分支更好用",
-			name: "OpenTogetherTube 中文版",
-			text1: "是上游 OpenTogetherTube 的中文分支：\n保留同一套同步播放、房间与权限模型，另加弹幕（girigiri 片源自动匹配）、\n画质增强（清晰化 / 影视 / Anime4K 超分）、本地音效与手机全屏手势，界面全中文。",
-			text2: "同步引擎、播放器与整体设计都来自上游项目。\n上游由 Carson McManus（dyc3）与社区维护，以 AGPL-3.0 开源；\n本分支的改动同样开源，也欢迎回馈上游。",
-			text3: "你可以和朋友一起看 YouTube、Vimeo、Bilibili、.mp4 / .m3u8 直链等来源；问题与建议请提到",
-			link: "本分支的 Issues",
+		showcase: {
+			"room-name": "深夜放映厅",
+			"sync-pill": "同步偏差 12ms",
+			viewers: "3 人同看",
+			"hud-badge": "Anime4K 超分 · 1080p",
+			dm1: "这段配乐真的封神！",
+			dm2: "高能预警，准备好了吗",
+			dm3: "开了画质增强好清晰",
+			user1: "小陈",
+			msg1: "快进到 42 分那段名场面",
+			user2: "阿林",
+			msg2: "太爽了，完全同步不卡",
+			voice: "语音连麦中 · 2",
+		},
+		sources: {
+			label: "支持你常用的片源、媒体库与外挂字幕",
+			direct: "MP4 / MKV 直链",
+			manifest: "自定义媒体清单",
+			emby: "Emby 媒体库",
+			subtitles: "ASS / VTT 字幕",
+		},
+		steps: {
+			kicker: "三步开始",
+			title: "不用下载客户端，三秒开启放映厅",
+			items: {
+				create: {
+					title: "一键开房",
+					text: "免登录即可创建临时房间；登录账号可保留专属永久房间，并随时设置访问密码。",
+				},
+				share: {
+					title: "分享链接",
+					text: "复制房间链接发给朋友，电脑、平板或手机浏览器点开就能直接入座。",
+				},
+				watch: {
+					title: "同步开看",
+					text: "播放、暂停、跳转与倍速全员实时对齐，边看边聊、发弹幕或一键开麦语音。",
+				},
+			},
 		},
 		features: {
-			title: "本分支新增",
-			danmaku: {
-				title: "弹幕",
-				text: "girigiri 等片源自动匹配弹幕；不透明度、字号、速度、密度、显示区域与按类型屏蔽都可调。",
-			},
-			enhancement: {
-				title: "画质增强",
-				text: "清晰化、影视（去噪去带）与 Anime4K 超分四档；默认关闭、按需开启，设备吃力时自动降档。",
-			},
-			audio: {
-				title: "本地音效",
-				text: "10 段均衡（低音增强 / 人声清晰）与音量增强，只改你这台设备的听感，不动房间播放。",
+			kicker: "核心体验",
+			title: "为「一起看」打磨的每一处细节",
+			tags: {
+				"rate-bend": "平滑速率微调",
+				"buffer-gate": "全员缓冲同步",
+				"low-latency": "后台自动降载",
+				password: "房间密码保护",
+				emby: "Emby 片库直连",
+				"command-palette": "Ctrl K 命令面板",
+				themes: "10 套影院主题",
 			},
 			"sync-tuning": {
-				title: "同步与卡顿优化",
-				text: "本机小幅速率微调减少跳帧、缓冲时一起暂停、后台标签页不抢资源，弱网下也尽量对齐。",
+				title: "毫秒级同步播放",
+				text: "实时测算网络延迟，通过细微播速调节消除突兀跳帧；多人开启缓冲等待后，有人卡顿全员一起稍候，弱网也能稳稳对齐。",
 			},
-			"chinese-ui": {
-				title: "全中文与国内网络",
-				text: "界面、提示与错误文案全部中文化；提供不经 CDN 的裸 IP 入口，国内网络更稳。",
+			danmaku: {
+				title: "弹幕与实时聊天",
+				text: "聊天支持侧边栏停靠或全屏浮窗，不遮挡精彩画面；片源弹幕自动匹配，字号、速度、透明度与防挡区域都能按习惯微调。",
+			},
+			enhancement: {
+				title: "本地 WebGPU 画质增强",
+				text: "内置清晰化、影视去噪去带与 Anime4K 超分档位，只在你的设备上运行；性能吃紧时自动降档，兼顾清晰与流畅。",
+			},
+			"cinema-control": {
+				title: "私人影院级掌控",
+				text: "支持房间密码、公开/不公开原地秒切、细粒度角色权限矩阵与 Emby 媒体库浏览；按下 Ctrl K 即可用键盘直达几乎所有操作。",
+			},
+			audio: {
+				title: "专属 10 段本地音效",
+				text: "低音增强、人声清晰与最高 300% 音量增益，自由微调属于你这台设备的听感，完全不打扰同房间的其他人。",
 			},
 			"room-extras": {
-				title: "房间便签与语音",
-				text: "房间里可以贴共享便签、开 P2P 语音；上游的房间能力一个不少。",
+				title: "共享便签与 P2P 语音",
+				text: "随手记下想看的片单、剧集进度与高能时间点；内置低延迟房间语音，不用额外开软件也能随时边看边聊。",
 			},
 		},
-		upstream: {
-			title: "上游项目",
-			text1: "本站在上游 OpenTogetherTube 之上开发：同步算法、播放器、房间与权限体系、投票与队列管理等核心能力都来自上游，本分支只做中文适配与增量功能。",
-			text2: "如果这些功能对你有用，也请给上游项目一个 star，或通过赞助支持上游开发者。",
-			repo: "上游仓库",
-			fork: "本分支仓库",
-			sponsor: "赞助上游",
+		cta: {
+			title: "今晚看什么？现在就拉上朋友开一场。",
+			description: "打开浏览器 3 秒开播，永久免费、无插播广告。",
+			primary: "立即创建放映厅",
 		},
-		support: {
-			title: "支持开发",
-			description1: "没有像你这样的贡献者和支持者的帮助，OpenTogetherTube 就不可能实现。",
-			description2:
-				"通过贡献你的想法或代码来参与开发，或成为赞助者来表达支持。所有捐款都用于支付托管费用、OpenTogetherTube 的开发，以及保持 OpenTogetherTube 无广告。",
-			how: "我能帮上什么忙？",
-			sponsor: "成为赞助者",
-			contribute: "贡献代码",
+		oss: {
+			summary: "AGPL-3.0 开源项目 · 基于上游 OpenTogetherTube 构建，永久免费无广告。",
+			issues: "问题与建议",
+		},
+		upstream: {
+			title: "开源与上游",
+			repo: "上游项目",
+			sponsor: "赞助上游",
 		},
 	},
 	footer: {
@@ -210,6 +248,7 @@ export default {
 	},
 	"room-list": {
 		search: "按名称或标题搜索已加载房间",
+		"search-placeholder": "搜索房间名或正在播放的视频",
 		sort: "已加载房间排序",
 		"sort-default": "目录顺序",
 		"sort-name": "房间名称",
@@ -403,6 +442,13 @@ export default {
 			readonly: "当前角色无权更改房间可见性",
 			"more-settings": "打开完整房间设置…",
 			updated: "房间可见性已切换为「{visibility}」",
+		},
+		sidebar: {
+			chat: "聊天",
+			notes: "便签",
+			collapse: "收起侧边栏",
+			expand: "展开侧边栏",
+			resize: "拖动调节侧边栏宽度，双击重置",
 		},
 		"voice-join": "加入语音",
 		"voice-mute": "静音",

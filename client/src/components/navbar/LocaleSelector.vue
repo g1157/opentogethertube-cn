@@ -37,6 +37,12 @@ import { useStore } from "@/store";
 // English and Simplified Chinese are complete; the other translations only cover a part of
 // the interface, which the menu says out loud instead of pretending otherwise.
 const locales = [
+	// The fork's primary audience first: Chinese is the complete translation most visitors want.
+	{
+		text: "简体中文",
+		value: "zh-CN",
+		partial: false,
+	},
 	{
 		text: "English",
 		value: "en",
@@ -66,11 +72,6 @@ const locales = [
 		text: "Português",
 		value: "pt-br",
 		partial: true,
-	},
-	{
-		text: "简体中文",
-		value: "zh-CN",
-		partial: false,
 	},
 ];
 

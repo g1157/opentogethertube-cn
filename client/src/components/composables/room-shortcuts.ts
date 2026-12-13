@@ -157,7 +157,15 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 		});
 		activateVideoControls();
 	});
-	shortcuts.bind({ code: "KeyT" }, () => setChatActivated(!chatOpen.value));
+	shortcuts.bind({ code: "KeyT" }, () => {
+		// Opening chat with the keyboard should leave the caret in the composer, so the next
+		// keystroke types instead of triggering another shortcut.
+		if (chatOpen.value) {
+			setChatActivated(false);
+		} else {
+			activateAndFocusChat();
+		}
+	});
 	shortcuts.bind([{ code: "Enter" }, { code: "NumpadEnter" }], () => activateAndFocusChat());
 	shortcuts.bind({ code: "KeyF" }, () => {
 		void toggleFullscreen();

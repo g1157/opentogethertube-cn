@@ -5,6 +5,7 @@
 		max-width="620"
 		content-class="ott-cmd-dialog"
 		:aria-label="$t('command-palette.open')"
+		@after-enter="focusSearch"
 	>
 		<v-card class="cmd-card" data-cy="command-palette">
 			<div class="cmd-search-row">
@@ -22,7 +23,6 @@
 					autocomplete="off"
 					spellcheck="false"
 					data-cy="command-palette-input"
-					@keydown="onKeyDown"
 				/>
 				<kbd class="cmd-esc">ESC</kbd>
 			</div>
@@ -126,7 +126,7 @@ import {
 	mdiWrench,
 } from "@mdi/js";
 import type { QueueItem } from "ott-common/models/video";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useStore } from "@/store";
 import { AUDIO_EQ_PRESETS, RoomLayoutMode, Theme, UPSCALE_MODES } from "@/stores/settings";
@@ -873,15 +873,17 @@ function stepActiveIndex(delta: 1 | -1) {
 	}
 }
 
+function focusSearch() {
+	void nextTick().then(() => searchInput.value?.focus());
+}
+
 watch(
 	() => props.modelValue,
 	open => {
 		if (open) {
 			query.value = "";
 			activeIndex.value = firstEnabledIndex(flatItems.value);
-			void nextTick().then(() => {
-				searchInput.value?.focus();
-			});
+			focusSearch();
 		}
 	},
 );
@@ -918,6 +920,19 @@ function runItem(item: PaletteItem) {
 	emit("update:modelValue", false);
 	item.run();
 }
+
+// The dialog's focus trap parks focus on the overlay content rather than the input, so the
+// keys are handled at the window level while the palette is open; that keeps the arrows and
+// Enter working no matter where the focus landed.
+function onWindowKeyDown(e: KeyboardEvent) {
+	if (!props.modelValue) {
+		return;
+	}
+	onKeyDown(e);
+}
+
+onMounted(() => window.addEventListener("keydown", onWindowKeyDown));
+onUnmounted(() => window.removeEventListener("keydown", onWindowKeyDown));
 
 function onKeyDown(e: KeyboardEvent) {
 	if (e.key === "ArrowDown") {

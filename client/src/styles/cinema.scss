@@ -6,7 +6,8 @@
 @use "./theme-vars.generated";
 
 :root {
-	--font-body: "Hanken Grotesk", "Roboto", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+	--font-body:
+		"Hanken Grotesk", "Roboto", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
 	--font-display: "Bebas Neue", "Hanken Grotesk", "PingFang SC", "Microsoft YaHei", sans-serif;
 	--font-mono: "Space Mono", "PingFang SC", "Microsoft YaHei", ui-monospace, monospace;
 	--line: var(--border);
@@ -81,6 +82,13 @@ body {
 
 	.v-field {
 		border-radius: var(--radius);
+	}
+
+	/* Vuetify draws a field's resting label and its native placeholder in the same spot, so any
+	   field that sets both shows doubled text. The placeholder only earns its keep once the label
+	   floats away on focus, so keep it invisible while the label still sits inside the field. */
+	.v-field:has(.v-label):not(.v-field--focused) :is(input, textarea)::placeholder {
+		color: transparent;
 	}
 
 	.v-btn:focus-visible,

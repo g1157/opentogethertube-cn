@@ -8,30 +8,33 @@
 				'fullscreen': store.state.fullscreen,
 				'layout-default': store.state.settings.roomLayout === 'default',
 				'layout-theater': store.state.settings.roomLayout === 'theater',
+				'is-resizing-sidebar': isResizingSidebar,
 			}"
+			:style="roomStyle"
+			@pointerup="blurPointerActivatedControl"
 			v-if="!showDisconnectedOverlay"
 		>
 			<div class="room-header" v-if="!store.state.fullscreen">
 				<h1 class="room-title" :title="roomDisplayTitle">
 					{{ roomDisplayTitle }}
 				</h1>
-				<ClientSettingsDialog />
+				<v-btn
+					v-if="mdAndUp"
+					variant="outlined"
+					size="small"
+					class="cmd-trigger-btn"
+					:prepend-icon="mdiMagnify"
+					:aria-label="$t('command-palette.open')"
+					data-cy="command-palette-trigger"
+					@click="openCommandPalette"
+				>
+					<span>{{ $t("command-palette.open") }}</span>
+					<kbd class="cmd-trigger-kbd">Ctrl K</kbd>
+				</v-btn>
+				<ClientSettingsDialog ref="clientSettingsDialog" />
 				<div class="grow"><!-- Spacer --></div>
 				<div class="room-status">
-					<v-btn
-						class="room-visibility-badge"
-						data-cy="room-visibility"
-						variant="plain"
-						size="default"
-						slim
-						:prepend-icon="roomVisibilityIcon"
-						@click="onVisibilityClick"
-					>
-						{{ roomVisibilityLabel }}
-						<v-tooltip activator="parent" location="top">
-							{{ $t("room.visibility-badge-label") }}
-						</v-tooltip>
-					</v-btn>
+					<RoomVisibilityMenu @open-settings="onVisibilityClick" />
 					<v-icon :icon="mdiCircle" :color="connectionStatusColor" size="small" start />
 					<span id="connectStatus">{{ connectionStatus }}</span>
 				</div>
@@ -117,7 +120,10 @@
 									{{ voiceErrorText }}
 								</span>
 							</template>
+							<!-- The expand/collapse handle only makes sense once voice is joined: before that
+							     the pill is just the microphone button. -->
 							<v-btn
+								v-if="voiceJoined"
 								variant="plain"
 								size="small"
 								density="comfortable"
@@ -291,15 +297,68 @@
 						<PlayerShortcutsDialog v-model="shortcutHelp" />
 					</v-defaults-provider>
 				</div>
-				<div class="video-side">
-					<div class="out-video-chat" ref="outVideoChatTarget" v-show="!chatInside"></div>
+				<div class="video-side" ref="videoSideEl">
+					<div
+						v-if="showNotesSidebar"
+						class="sidebar-resizer"
+						:class="{ 'is-dragging': isResizingSidebar }"
+						role="separator"
+						aria-orientation="vertical"
+						:aria-label="$t('room.sidebar.resize')"
+						:title="$t('room.sidebar.resize')"
+						:aria-valuemin="MIN_SIDEBAR_WIDTH"
+						:aria-valuemax="MAX_SIDEBAR_WIDTH"
+						:aria-valuenow="activeSidebarWidth ?? 340"
+						tabindex="0"
+						data-cy="sidebar-resizer"
+						@pointerdown="onSidebarResizeStart"
+						@pointermove="onSidebarResizeMove"
+						@pointerup="onSidebarResizeEnd"
+						@pointercancel="onSidebarResizeEnd"
+						@dblclick="resetSidebarWidth"
+						@keydown="onSidebarResizeKeydown"
+					>
+						<span class="sidebar-resizer-pill" aria-hidden="true"></span>
+					</div>
+					<div
+						class="out-video-chat"
+						ref="outVideoChatTarget"
+						v-show="!chatInside && !chatDockedInSidebar"
+					></div>
 					<aside v-if="showNotesSidebar" class="notes-sidebar" data-cy="notes-sidebar">
 						<div class="notes-sidebar-header">
-							<span>{{ $t("room.tabs.notes") }}</span>
+							<div class="sidebar-switcher" role="tablist">
+								<button
+									type="button"
+									role="tab"
+									class="sidebar-tab-btn"
+									:class="{ 'is-active': sidebarTab === 'notes' }"
+									:aria-selected="sidebarTab === 'notes'"
+									data-cy="sidebar-tab-notes"
+									@click="sidebarTab = 'notes'"
+								>
+									{{ $t("room.sidebar.notes") }}
+									<span v-if="notesCount > 0" class="sidebar-tab-badge">{{
+										notesCount
+									}}</span>
+								</button>
+								<button
+									type="button"
+									role="tab"
+									class="sidebar-tab-btn"
+									:class="{ 'is-active': sidebarTab === 'chat' }"
+									:aria-selected="sidebarTab === 'chat'"
+									data-cy="sidebar-tab-chat"
+									@click="sidebarTab = 'chat'"
+								>
+									{{ $t("room.sidebar.chat") }}
+								</button>
+							</div>
 							<v-btn
 								icon
 								size="x-small"
 								variant="text"
+								:aria-label="$t('player.notes-collapse')"
 								data-cy="notes-collapse"
 								@click="setNotesPanelOpen(false)"
 							>
@@ -310,7 +369,12 @@
 							</v-btn>
 						</div>
 						<div class="notes-sidebar-body">
-							<RoomNotes />
+							<div
+								ref="sidebarChatTarget"
+								class="sidebar-chat-target"
+								v-show="sidebarTab === 'chat'"
+							></div>
+							<RoomNotes v-show="sidebarTab === 'notes'" />
 						</div>
 					</aside>
 				</div>
@@ -332,6 +396,7 @@
 					<Chat
 						ref="chat"
 						:draft="chatDraft"
+						:docked="chatDockedInSidebar"
 						@update:draft="chatDraft = $event"
 						:controls-visible="controlsVisible"
 						@activation-change="chatOpen = $event"
@@ -470,6 +535,51 @@
 			:room-name="roomNameForPassword"
 			@verified="onPasswordVerified"
 		/>
+		<RoomCommandPalette
+			v-if="commandPaletteLoaded"
+			v-model="commandPaletteOpen"
+			:danmaku-available="danmakuAvailable"
+			:captions-supported="captionsSupportedForPalette"
+			:captions-enabled="captions.isCaptionsEnabled.value"
+			:pip-supported="pipBrowserSupported"
+			:voice-available="voiceAvailable"
+			:voice-joined="voiceJoined"
+			:voice-muted="voiceMuted"
+			:can-toggle-sidebar="canToggleSidebar"
+			:sidebar-open="notesPanelOpen"
+			:has-custom-sidebar-width="store.state.settings.sidebarWidth !== null"
+			:available-playback-rates="playbackRate.availablePlaybackRates.value"
+			@toggle-playback="togglePlayback"
+			@skip="skipVideo"
+			@seek-to="requestRoomSeek"
+			@seek-delta="seekDelta"
+			@step-rate="stepPlaybackRate"
+			@set-rate="setPlaybackRateCommand"
+			@adjust-volume="adjustVolumeCommand"
+			@set-volume="setVolumeCommand"
+			@toggle-mute="toggleMuteCommand"
+			@toggle-captions="toggleCaptionsCommand"
+			@toggle-danmaku="toggleDanmakuCommand"
+			@toggle-pip="togglePipCommand"
+			@toggle-layout="toggleLayoutCommand"
+			@toggle-fullscreen="toggleFullscreenCommand"
+			@toggle-stats="openStats"
+			@toggle-chat="toggleChatCommand"
+			@focus-chat="focusChatCommand"
+			@toggle-voice="toggleVoiceCommand"
+			@toggle-voice-mute="toggleVoiceMuteCommand"
+			@open-shortcuts="shortcutHelp = true"
+			@open-preferences="openPreferences"
+			@open-room-settings="openRoomSettingsTab"
+			@open-emby="openEmbyFromPalette"
+			@copy-invite="copyRoomInvite"
+			@switch-tab="queueTab = $event"
+			@toggle-sidebar="toggleSidebarCommand"
+			@switch-sidebar-tab="switchSidebarTabCommand"
+			@reset-sidebar-width="resetSidebarWidth"
+			@play-queue-item="playQueueItem"
+			@navigate="navigateCommand"
+		/>
 	</div>
 </template>
 
@@ -486,6 +596,7 @@ import {
 	mdiChevronLeft,
 	mdiChevronRight,
 	mdiCircle,
+	mdiMagnify,
 	mdiNoteTextOutline,
 	mdiMicrophone,
 	mdiMicrophoneOff,
@@ -494,6 +605,7 @@ import {
 
 import {
 	defineComponent,
+	defineAsyncComponent,
 	ref,
 	unref,
 	computed,
@@ -516,6 +628,13 @@ import ShareInvite from "@/components/ShareInvite.vue";
 import ClientSettingsDialog from "@/components/ClientSettingsDialog.vue";
 import RoomDisconnected from "../components/RoomDisconnected.vue";
 import RoomPasswordDialog from "@/components/RoomPasswordDialog.vue";
+import RoomVisibilityMenu from "@/components/RoomVisibilityMenu.vue";
+import type { QueueItem } from "ott-common/models/video";
+
+// The palette is a large overlay most visits never open: keep it out of the room chunk.
+const RoomCommandPalette = defineAsyncComponent(
+	() => import("@/components/RoomCommandPalette.vue"),
+);
 import RoomConnectionNotice from "@/components/RoomConnectionNotice.vue";
 import BufferGateNotice from "@/components/BufferGateNotice.vue";
 import { useConnection } from "@/plugins/connection";
@@ -557,6 +676,7 @@ import PlayerShortcutsDialog from "@/components/PlayerShortcutsDialog.vue";
 import PlayerStatsPanel from "@/components/PlayerStatsPanel.vue";
 import AppFooter from "@/components/AppFooter.vue";
 import { nowPlayingDetails } from "@/util/now-playing";
+import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "@/stores/settings";
 import { subscribeServerClock } from "@/util/connection-latency";
 import { attachServerClock } from "@/stores/room";
 
@@ -576,6 +696,8 @@ export default defineComponent({
 		ClientSettingsDialog,
 		RoomDisconnected,
 		RoomPasswordDialog,
+		RoomVisibilityMenu,
+		RoomCommandPalette,
 		RoomConnectionNotice,
 		BufferGateNotice,
 		RestoreQueue,
@@ -636,6 +758,87 @@ export default defineComponent({
 		const showNotesTabButton = computed(() => showNotesTab.value && !mdAndUp.value);
 		function setNotesPanelOpen(open: boolean) {
 			store.commit("settings/UPDATE", { notesPanelOpen: open });
+		}
+		// The docked panel switches between notes and chat, and its width is a user preference.
+		const sidebarTab = ref<"notes" | "chat">("notes");
+		const videoSideEl = useTemplateRef<HTMLDivElement>("videoSideEl");
+		const isResizingSidebar = ref(false);
+		const draggingSidebarWidth = ref<number | null>(null);
+		let resizeStartX = 0;
+		let resizeStartWidth = 340;
+		let resizeMaxWidth = MAX_SIDEBAR_WIDTH;
+		const activeSidebarWidth = computed(
+			() => draggingSidebarWidth.value ?? store.state.settings.sidebarWidth,
+		);
+		const roomStyle = computed(() =>
+			activeSidebarWidth.value !== null
+				? { "--side-w": `${activeSidebarWidth.value}px` }
+				: undefined,
+		);
+		function clampSidebarWidth(width: number, maxWidth = MAX_SIDEBAR_WIDTH): number {
+			return Math.round(Math.min(maxWidth, Math.max(MIN_SIDEBAR_WIDTH, width)));
+		}
+		function onSidebarResizeStart(e: PointerEvent) {
+			if (e.button !== 0 || !showNotesSidebar.value) {
+				return;
+			}
+			const side = videoSideEl.value;
+			const stageWidth = side?.parentElement?.getBoundingClientRect().width ?? 0;
+			resizeStartWidth = side ? side.getBoundingClientRect().width : 340;
+			resizeMaxWidth =
+				stageWidth > 0
+					? Math.min(
+							MAX_SIDEBAR_WIDTH,
+							Math.max(MIN_SIDEBAR_WIDTH, Math.floor(stageWidth * 0.45)),
+						)
+					: MAX_SIDEBAR_WIDTH;
+			resizeStartX = e.clientX;
+			isResizingSidebar.value = true;
+			draggingSidebarWidth.value = clampSidebarWidth(resizeStartWidth, resizeMaxWidth);
+			(e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId);
+			e.preventDefault();
+		}
+		function onSidebarResizeMove(e: PointerEvent) {
+			if (!isResizingSidebar.value) {
+				return;
+			}
+			draggingSidebarWidth.value = clampSidebarWidth(
+				resizeStartWidth + (resizeStartX - e.clientX),
+				resizeMaxWidth,
+			);
+		}
+		function onSidebarResizeEnd(e: PointerEvent) {
+			if (!isResizingSidebar.value) {
+				return;
+			}
+			isResizingSidebar.value = false;
+			(e.currentTarget as HTMLElement | null)?.releasePointerCapture?.(e.pointerId);
+			const finalWidth = draggingSidebarWidth.value;
+			draggingSidebarWidth.value = null;
+			if (finalWidth !== null) {
+				store.commit("settings/UPDATE", { sidebarWidth: finalWidth });
+			}
+		}
+		function resetSidebarWidth() {
+			draggingSidebarWidth.value = null;
+			store.commit("settings/UPDATE", { sidebarWidth: null });
+		}
+		function onSidebarResizeKeydown(e: KeyboardEvent) {
+			if (e.key === "Home") {
+				e.preventDefault();
+				resetSidebarWidth();
+				return;
+			}
+			if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") {
+				return;
+			}
+			e.preventDefault();
+			const current =
+				activeSidebarWidth.value ?? videoSideEl.value?.getBoundingClientRect().width ?? 340;
+			const delta = e.key === "ArrowLeft" ? 16 : -16;
+			store.commit("settings/UPDATE", {
+				sidebarWidth: clampSidebarWidth(current + delta),
+			});
 		}
 		const notesCount = computed(() => store.state.notes.notes.length);
 		const nowPlaying = computed(() => nowPlayingDetails(currentSource.value));
@@ -743,9 +946,16 @@ export default defineComponent({
 		);
 		const inVideoChatTarget = useTemplateRef<HTMLDivElement>("inVideoChatTarget");
 		const outVideoChatTarget = useTemplateRef<HTMLDivElement>("outVideoChatTarget");
-		const chatTarget = computed(() =>
-			chatInside.value ? inVideoChatTarget.value : outVideoChatTarget.value,
+		const sidebarChatTarget = useTemplateRef<HTMLDivElement>("sidebarChatTarget");
+		const chatDockedInSidebar = computed(
+			() => showNotesSidebar.value && sidebarTab.value === "chat",
 		);
+		const chatTarget = computed(() => {
+			if (chatDockedInSidebar.value && sidebarChatTarget.value) {
+				return sidebarChatTarget.value;
+			}
+			return chatInside.value ? inVideoChatTarget.value : outVideoChatTarget.value;
+		});
 
 		const playback = useRoomPlaybackController({
 			store,
@@ -1148,6 +1358,230 @@ export default defineComponent({
 			}
 		}
 
+		// ---- Command palette ----
+		const commandPaletteOpen = ref(false);
+		const commandPaletteLoaded = ref(false);
+		const clientSettingsDialog = ref<InstanceType<typeof ClientSettingsDialog> | null>(null);
+		function blurPointerActivatedControl(e: PointerEvent) {
+			// A pointer click leaves the button focused, so the next Space press re-activates it
+			// instead of playing/pausing (that is how a click on fullscreen followed by Space used
+			// to drop back out of fullscreen). Keyboard users never go through pointerup.
+			const target = e.target;
+			if (!(target instanceof Element)) {
+				return;
+			}
+			const control = target.closest<HTMLElement>("button, [role='button'], a[href]");
+			if (control && document.activeElement === control) {
+				control.blur();
+			}
+		}
+
+		function openCommandPalette() {
+			commandPaletteLoaded.value = true;
+			commandPaletteOpen.value = true;
+		}
+		function onPaletteHotkey(e: KeyboardEvent) {
+			if (e.code !== "KeyK" || !(e.ctrlKey || e.metaKey) || e.altKey) {
+				return;
+			}
+			e.preventDefault();
+			// Second press closes, so the same keystroke both summons and dismisses it.
+			if (commandPaletteOpen.value) {
+				commandPaletteOpen.value = false;
+			} else {
+				openCommandPalette();
+			}
+		}
+		onMounted(() => window.addEventListener("keydown", onPaletteHotkey));
+		onUnmounted(() => window.removeEventListener("keydown", onPaletteHotkey));
+
+		const captionsSupportedForPalette = computed(
+			() =>
+				currentSource.value?.service === "youtube" ||
+				(captions.isCaptionsSupported.value && captions.captionsTracks.value.length > 0),
+		);
+		const pipBrowserSupported = computed(() => {
+			if (typeof document === "undefined") {
+				return false;
+			}
+			const pipDoc = document as Document & { pictureInPictureEnabled?: boolean };
+			return Boolean(pipDoc.pictureInPictureEnabled);
+		});
+		const canToggleSidebar = computed(
+			() => showNotesTab.value && mdAndUp.value && !store.state.fullscreen,
+		);
+
+		function openRoomSettingsTab() {
+			queueTab.value = 2;
+			void nextTick().then(() => {
+				if (!roomSettingsForm.value) {
+					return;
+				}
+				void roomSettingsForm.value.loadRoomSettings();
+				goTo(roomSettingsForm.value.$el);
+			});
+		}
+		function openPreferences() {
+			clientSettingsDialog.value?.open?.();
+		}
+		function toggleChatCommand() {
+			chat.value?.setActivated(!chatOpen.value);
+		}
+		function focusChatCommand() {
+			chat.value?.activateAndFocus();
+		}
+		function toggleVoiceCommand() {
+			if (!voiceAvailable.value) {
+				return;
+			}
+			if (voiceJoined.value) {
+				leaveVoice();
+			} else {
+				void joinVoice();
+			}
+		}
+		function toggleVoiceMuteCommand() {
+			if (!voiceAvailable.value) {
+				return;
+			}
+			if (voiceJoined.value) {
+				toggleVoiceMute();
+			} else {
+				void joinVoice();
+			}
+		}
+		function toggleSidebarCommand() {
+			if (canToggleSidebar.value) {
+				setNotesPanelOpen(!notesPanelOpen.value);
+			}
+		}
+		function switchSidebarTabCommand(tab: "notes" | "chat") {
+			if (canToggleSidebar.value) {
+				setNotesPanelOpen(true);
+				sidebarTab.value = tab;
+			}
+		}
+		function navigateCommand(path: string) {
+			void router.push(path);
+		}
+		function skipVideo() {
+			if (!granted("playback.skip")) {
+				return;
+			}
+			cancelPreparation();
+			roomapi.skip();
+		}
+		function stepPlaybackRate(direction: -1 | 1) {
+			if (!granted("playback.speed") || !currentSource.value?.id) {
+				return;
+			}
+			const rates = playbackRate.availablePlaybackRates.value.length
+				? playbackRate.availablePlaybackRates.value
+				: [0.5, 0.75, 1, 1.25, 1.5, 2];
+			const current = playbackRate.playbackRate.value || 1;
+			let idx = rates.findIndex(r => Math.abs(r - current) < 0.01);
+			if (idx < 0) {
+				idx = rates.reduce(
+					(best, r, i) =>
+						Math.abs(r - current) < Math.abs(rates[best] - current) ? i : best,
+					0,
+				);
+			}
+			const nextIdx = Math.min(rates.length - 1, Math.max(0, idx + direction));
+			if (rates[nextIdx] !== undefined && Math.abs(rates[nextIdx] - current) >= 0.01) {
+				roomapi.setPlaybackRate(rates[nextIdx]);
+			}
+		}
+		function setPlaybackRateCommand(rate: number) {
+			if (!granted("playback.speed") || !currentSource.value?.id) {
+				return;
+			}
+			roomapi.setPlaybackRate(rate);
+		}
+		function setVolumeCommand(nextVol: number) {
+			const clamped = Math.min(100, Math.max(0, Math.round(nextVol)));
+			if (volume.isMuted.value && clamped > 0) {
+				volume.isMuted.value = false;
+			}
+			volume.volume.value = clamped;
+			activateVideoControls();
+		}
+		function adjustVolumeCommand(delta: number) {
+			setVolumeCommand(volume.volume.value + delta);
+		}
+		function toggleMuteCommand() {
+			volume.isMuted.value = !volume.isMuted.value;
+			activateVideoControls();
+		}
+		function toggleCaptionsCommand() {
+			if (!captionsSupportedForPalette.value) {
+				return;
+			}
+			captions.isCaptionsEnabled.value = !captions.isCaptionsEnabled.value;
+		}
+		function toggleDanmakuCommand() {
+			if (!danmakuAvailable.value) {
+				return;
+			}
+			store.commit("settings/UPDATE", {
+				danmakuEnabled: !store.state.settings.danmakuEnabled,
+			});
+		}
+		function togglePipCommand() {
+			if (!pipBrowserSupported.value) {
+				return;
+			}
+			const video =
+				player.player.value?.getVideoElement?.() ??
+				document.querySelector<HTMLVideoElement>(".player-container video");
+			if (!video) {
+				return;
+			}
+			if (document.pictureInPictureElement) {
+				void document.exitPictureInPicture();
+			} else {
+				void video.requestPictureInPicture().catch(() => undefined);
+			}
+		}
+		function toggleLayoutCommand() {
+			store.commit("settings/UPDATE", {
+				roomLayout: store.state.settings.roomLayout === "theater" ? "default" : "theater",
+			});
+		}
+		function toggleFullscreenCommand() {
+			void fullscreen.toggle();
+		}
+		async function openEmbyFromPalette() {
+			queueTab.value = 1;
+			await nextTick();
+			await nextTick();
+			addpreview.value?.openEmby?.();
+		}
+		async function copyRoomInvite() {
+			const link = store.state.shortUrl
+				? `https://${store.state.shortUrl}/${encodeURIComponent(store.state.room.name)}`
+				: window.location.href.split("?")[0];
+			try {
+				await navigator.clipboard.writeText(link);
+				toast.add({
+					style: ToastStyle.Success,
+					content: t("share-invite.copied"),
+					duration: 3000,
+				});
+			} catch {
+				toast.add({
+					style: ToastStyle.Error,
+					content: t("share-invite.copy-failed"),
+					duration: 5000,
+				});
+			}
+		}
+		function playQueueItem(video: QueueItem) {
+			if (granted("manage-queue.play-now")) {
+				roomapi.playNow(video);
+			}
+		}
+
 		return {
 			store,
 			roomapi,
@@ -1218,14 +1652,66 @@ export default defineComponent({
 			waitingForPreparedPlayback,
 			isCaptionsSupported,
 			getCaptionsTracks,
+			captions,
+			playbackRate,
+			danmakuAvailable,
 
 			isMobile,
+			mdAndUp,
 			queueTab,
 			showNotesSidebar,
 			showNotesExpandButton,
 			showNotesTabButton,
+			notesPanelOpen,
 			setNotesPanelOpen,
 			notesCount,
+			sidebarTab,
+			isResizingSidebar,
+			activeSidebarWidth,
+			roomStyle,
+			MIN_SIDEBAR_WIDTH,
+			MAX_SIDEBAR_WIDTH,
+			onSidebarResizeStart,
+			onSidebarResizeMove,
+			onSidebarResizeEnd,
+			resetSidebarWidth,
+			onSidebarResizeKeydown,
+			chatDockedInSidebar,
+			commandPaletteOpen,
+			commandPaletteLoaded,
+			openCommandPalette,
+			// The palette emits straight into these handlers, so they must be reachable from the
+			// template; a missing one silently turned every entry into a no-op.
+			seekDelta,
+			requestRoomSeek,
+			stepPlaybackRate,
+			setPlaybackRateCommand,
+			setVolumeCommand,
+			adjustVolumeCommand,
+			toggleMuteCommand,
+			toggleCaptionsCommand,
+			toggleDanmakuCommand,
+			togglePipCommand,
+			toggleLayoutCommand,
+			toggleFullscreenCommand,
+			toggleChatCommand,
+			focusChatCommand,
+			toggleVoiceCommand,
+			toggleVoiceMuteCommand,
+			openPreferences,
+			openRoomSettingsTab,
+			openEmbyFromPalette,
+			toggleSidebarCommand,
+			switchSidebarTabCommand,
+			navigateCommand,
+			blurPointerActivatedControl,
+			captionsSupportedForPalette,
+			pipBrowserSupported,
+			canToggleSidebar,
+			clientSettingsDialog,
+			copyRoomInvite,
+			playQueueItem,
+			skipVideo,
 			settings: roomSettingsForm,
 			addpreview,
 			onVideoAdded,
@@ -1254,6 +1740,7 @@ export default defineComponent({
 			onVisibilityClick,
 
 			// MDI Icons
+			mdiMagnify,
 			mdiPlay,
 			mdiFormatListBulleted,
 			mdiPlus,
@@ -1436,11 +1923,54 @@ $in-video-chat-width-small: 250px;
 }
 
 .video-side {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
 	min-width: 0;
 	height: 100%;
+}
+
+.sidebar-resizer {
+	position: absolute;
+	inset: 0 auto 0 -16px;
+	z-index: 6;
+	width: 14px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: col-resize;
+	touch-action: none;
+
+	// Always show a faint grip so the width is discoverably draggable; stronger on hover.
+	.sidebar-resizer-pill {
+		opacity: 0.45;
+	}
+
+	&:hover .sidebar-resizer-pill,
+	&:focus-visible .sidebar-resizer-pill,
+	&.is-dragging .sidebar-resizer-pill {
+		opacity: 0.95;
+		height: 56px;
+		background: var(--primary);
+	}
+}
+
+.sidebar-resizer-pill {
+	width: 3px;
+	height: 36px;
+	border-radius: 999px;
+	background: var(--line-strong);
+	opacity: 0;
+	transition:
+		opacity 0.15s,
+		height 0.15s,
+		background-color 0.15s;
+}
+
+.room.is-resizing-sidebar {
+	user-select: none;
+	cursor: col-resize;
 }
 
 .out-video-chat {
@@ -1462,9 +1992,9 @@ $in-video-chat-width-small: 250px;
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow: hidden;
-	border: 1px solid var(--line-strong);
-	border-radius: 8px;
-	background: var(--card);
+	border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--surface) 74%, transparent);
 }
 
 .notes-sidebar-header {
@@ -1472,17 +2002,70 @@ $in-video-chat-width-small: 250px;
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	padding: 4px 4px 4px 12px;
-	border-bottom: 1px solid var(--line-strong);
+	padding: 6px 6px 6px 8px;
+	border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
 	color: var(--text-dim);
 	font-size: 12px;
 	letter-spacing: 0.04em;
 }
 
+.sidebar-switcher {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	background: var(--surface-2);
+}
+
+.sidebar-tab-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 4px 10px;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--muted-foreground);
+	font-family: var(--font-body);
+	font-size: 0.78rem;
+	font-weight: 600;
+	cursor: pointer;
+	transition:
+		background-color 0.15s ease,
+		color 0.15s ease;
+
+	&.is-active {
+		background: var(--card);
+		color: var(--primary);
+		box-shadow: 0 1px 2px rgb(0 0 0 / 0.16);
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--primary);
+		outline-offset: 1px;
+	}
+}
+
+.sidebar-tab-badge {
+	padding: 0 5px;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--primary) 16%, transparent);
+	color: var(--primary);
+	font-family: var(--font-mono);
+	font-size: 0.68rem;
+}
+
 .notes-sidebar-body {
+	position: relative;
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow-y: auto;
+}
+
+.sidebar-chat-target {
+	height: 100%;
 }
 
 // Collapsed on desktop: only the floating handle remains, so the player re-centers.
@@ -1495,11 +2078,11 @@ $in-video-chat-width-small: 250px;
 
 .video-container.with-notes {
 	// Keep the notes panel from touching the player surface.
-	column-gap: 20px;
+	column-gap: 18px;
 }
 
 .video-container.with-notes .video-side {
-	width: 400px;
+	width: var(--side-w, 320px);
 }
 
 .video-container.with-notes .out-video-chat {
@@ -1708,6 +2291,23 @@ $in-video-chat-width-small: 250px;
 	@media (max-width: variables.$phone-max) {
 		display: none;
 	}
+}
+
+.cmd-trigger-btn {
+	border-color: var(--line-strong);
+	color: var(--muted-foreground);
+	font-size: 0.8rem;
+}
+
+.cmd-trigger-kbd {
+	margin-left: 8px;
+	padding: 1px 5px;
+	border: 1px solid var(--line-strong);
+	border-radius: 4px;
+	background: var(--surface-2);
+	color: var(--muted-foreground);
+	font-family: var(--font-mono);
+	font-size: 0.68rem;
 }
 
 .room-status {

@@ -1,4 +1,4 @@
-import { computed, onUnmounted, ref } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import type {
 	ClientMessageSignal,
 	ClientMessageVoice,
@@ -103,6 +103,9 @@ export function voiceDroppedByReconnect(
 	}
 	return sessionSelfId !== currentSelfId;
 }
+
+/** How long a voice failure stays visible before the pill returns to its idle state. */
+const VOICE_ERROR_VISIBLE_MS = 6000;
 
 export function useVoice() {
 	const connection = useConnection();
@@ -708,8 +711,29 @@ export function useVoice() {
 	connection.addMessageHandler("voice", onVoiceMessage);
 	connection.addMessageHandler("signal", onSignalMessage);
 
+	// A voice failure is a transient hint, not a status the pill should wear forever: a browser
+	// with an unusable microphone would otherwise keep "microphone unavailable" on screen.
+	let errorClearTimer: ReturnType<typeof setTimeout> | null = null;
+	watch(error, current => {
+		if (errorClearTimer !== null) {
+			clearTimeout(errorClearTimer);
+			errorClearTimer = null;
+		}
+		if (current === null) {
+			return;
+		}
+		errorClearTimer = setTimeout(() => {
+			errorClearTimer = null;
+			error.value = null;
+		}, VOICE_ERROR_VISIBLE_MS);
+	});
+
 	onUnmounted(() => {
 		leave();
+		if (errorClearTimer !== null) {
+			clearTimeout(errorClearTimer);
+			errorClearTimer = null;
+		}
 		connection.removeMessageHandler("voice", onVoiceMessage);
 		connection.removeMessageHandler("signal", onSignalMessage);
 	});
