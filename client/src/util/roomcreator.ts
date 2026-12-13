@@ -43,9 +43,43 @@ export async function createRoom(
 	}
 }
 
+/**
+ * Queue a video in a room from its URL, without opening a socket first.
+ *
+ * Used to have the film ready before the invite goes out, which is the difference between
+ * "come to my empty room" and "come watch this with me".
+ */
+export async function addVideoUrlToRoom(name: string, url: string): Promise<void> {
+	const resp = await API.post(
+		`/room/${name}/queue`,
+		{ url },
+		{ validateStatus: status => status >= 200 && status < 400 },
+	);
+	const data: OttResponseBody<unknown> = resp.data;
+	if (!data.success) {
+		throw new Error(`${data.error.name}: ${data.error.message}`);
+	}
+}
+
+/**
+ * Keep a temporary room: same name, so the invite link already shared keeps working.
+ */
+export async function promoteRoom(name: string): Promise<void> {
+	const resp = await API.post(
+		`/room/${name}/promote`,
+		{},
+		{ validateStatus: status => status >= 200 && status < 400 },
+	);
+	const data: OttResponseBody<unknown> = resp.data;
+	if (!data.success) {
+		throw new Error(`${data.error.name}: ${data.error.message}`);
+	}
+}
+
 export async function createRoomHelper(
 	store: Store<FullOTTStoreState>,
 	options?: OttApiRequestRoomCreate,
+	extra?: { firstVideoUrl?: string },
 ): Promise<string | undefined> {
 	if (store.state.misc.isLoadingCreateRoom) {
 		return;
@@ -66,6 +100,20 @@ export async function createRoomHelper(
 		}
 		if (requestId !== store.state.misc.roomCreationId) {
 			return;
+		}
+		if (extra?.firstVideoUrl) {
+			// Land in the room either way: an empty room the viewer can add to is a better
+			// outcome than a created room they were never shown.
+			try {
+				await addVideoUrlToRoom(name, extra.firstVideoUrl);
+			} catch (err) {
+				console.error(err);
+				store.commit("toast/ADD_TOAST", {
+					style: ToastStyle.Error,
+					content: i18n.global.t("landing.quickstart.failed"),
+					duration: 9000,
+				});
+			}
 		}
 		store.commit("misc/ROOM_CREATED", { name });
 		return name;

@@ -1,0 +1,125 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises } from "@vue/test-utils";
+import { nextTick } from "vue";
+import { PlayerStatus, Role } from "ott-common/models/types";
+import KeepRoomBanner from "@/components/KeepRoomBanner.vue";
+import { mountComponent } from "./component-test-utils";
+import { promoteRoom } from "@/util/roomcreator";
+
+vi.mock("@/util/roomcreator", () => ({
+	promoteRoom: vi.fn(),
+}));
+
+const promoteRoomMock = vi.mocked(promoteRoom);
+
+function seedRoom(
+	store: ReturnType<typeof mountComponent>["store"],
+	options: { isTemporary?: boolean; hasOwner?: boolean; queue?: number } = {},
+) {
+	const { isTemporary = true, hasOwner = false, queue = 1 } = options;
+	store.state.room.name = "keep-me";
+	store.state.room.title = "周五夜间影院";
+	store.state.room.isTemporary = isTemporary;
+	store.state.room.hasOwner = hasOwner;
+	store.state.room.queue = Array.from({ length: queue }, (_, i) => ({
+		service: "direct" as const,
+		id: `episode-${i}.mp4`,
+		title: `Episode ${i}`,
+	}));
+}
+
+describe("keep room banner", () => {
+	beforeEach(() => {
+		promoteRoomMock.mockReset();
+		localStorage.clear();
+	});
+
+	it("offers to keep a temporary room that has something in the queue", async () => {
+		const { wrapper, store } = mountComponent(KeepRoomBanner);
+		seedRoom(store);
+		await nextTick();
+
+		expect(wrapper.find('[data-cy="keep-room-banner"]').exists()).toBe(true);
+	});
+
+	it("stays out of the way once the room is permanent", async () => {
+		const { wrapper, store } = mountComponent(KeepRoomBanner);
+		seedRoom(store, { isTemporary: false });
+		await nextTick();
+
+		expect(wrapper.find('[data-cy="keep-room-banner"]').exists()).toBe(false);
+	});
+
+	it("stays out of the way while the queue is still empty", async () => {
+		const { wrapper, store } = mountComponent(KeepRoomBanner);
+		seedRoom(store, { queue: 0 });
+		await nextTick();
+
+		expect(wrapper.find('[data-cy="keep-room-banner"]').exists()).toBe(false);
+	});
+
+	it("hides from a guest in someone else's room", async () => {
+		const { wrapper, store } = mountComponent(KeepRoomBanner);
+		seedRoom(store, { hasOwner: true });
+		store.state.users.you.id = "guest";
+		store.commit("users/INIT_USERS", [
+			{
+				id: "guest",
+				name: "Guest",
+				role: Role.UnregisteredUser,
+				status: PlayerStatus.ready,
+			},
+		]);
+		await nextTick();
+
+		expect(wrapper.find('[data-cy="keep-room-banner"]').exists()).toBe(false);
+	});
+
+	it("asks a guest to log in instead of calling the API", async () => {
+		const { wrapper, store } = mountComponent(KeepRoomBanner);
+		seedRoom(store);
+		await nextTick();
+
+		await wrapper.find('[data-cy="keep-room-action"]').trigger("click");
+		await flushPromises();
+
+		expect(store.state.misc.showLoginForm).toBe(true);
+		expect(promoteRoomMock).not.toHaveBeenCalled();
+	});
+
+	it("keeps the room and remembers it locally for the owner", async () => {
+		promoteRoomMock.mockResolvedValue(undefined);
+		const { wrapper, store } = mountComponent(KeepRoomBanner);
+		seedRoom(store, { hasOwner: true });
+		store.state.user = { username: "owner", loggedIn: true, discordLinked: false };
+		store.state.users.you.id = "owner";
+		store.commit("users/INIT_USERS", [
+			{
+				id: "owner",
+				name: "Owner",
+				role: Role.Owner,
+				status: PlayerStatus.ready,
+			},
+		]);
+		await nextTick();
+
+		await wrapper.find('[data-cy="keep-room-action"]').trigger("click");
+		await flushPromises();
+
+		expect(promoteRoomMock).toHaveBeenCalledWith("keep-me");
+		expect(store.state.misc.showLoginForm).toBe(false);
+		const stored = JSON.parse(localStorage.getItem("ott:recent-rooms") ?? "[]");
+		expect(stored[0]).toMatchObject({ name: "keep-me", permanent: true });
+	});
+
+	it("can be dismissed for this session", async () => {
+		const { wrapper, store } = mountComponent(KeepRoomBanner);
+		seedRoom(store);
+		await nextTick();
+
+		await wrapper.find('[data-cy="keep-room-dismiss"]').trigger("click");
+		await nextTick();
+
+		expect(wrapper.find('[data-cy="keep-room-banner"]').exists()).toBe(false);
+	});
+});

@@ -457,6 +457,18 @@ const App = defineComponent({
 			drawer.value = false;
 			showLogin.value = true;
 		};
+		// The dialog lives in the shell, but the need for it is discovered inside a room (a
+		// guest who wants to keep it needs an account first).
+		watch(
+			() => store.state.misc.showLoginForm,
+			requested => {
+				if (!requested) {
+					return;
+				}
+				store.commit("misc/SET_LOGIN_FORM", false);
+				openLogin();
+			},
+		);
 
 		onMounted(async () => {
 			unsubscribe = store.subscribe(mutation => {

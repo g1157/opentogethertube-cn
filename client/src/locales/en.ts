@@ -88,6 +88,22 @@ export default {
 				msg2Text: "That transition hits every single time",
 			},
 		},
+		quickstart: {
+			placeholder: "Paste a video link…",
+			action: "Start with this",
+			hint: "Opens a room with the film already queued, so the invite has something to show.",
+			failed: "That link could not be opened. You are in the room — add another one here.",
+		},
+		recent: {
+			kicker: "Your rooms",
+			title: "Where you left off",
+			kept: "Kept",
+			forget: "Remove from this list",
+			"just-now": "just now",
+			minutes: "{n}m ago",
+			hours: "{n}h ago",
+			days: "{n}d ago",
+		},
 		showcase: {
 			"room-name": "Midnight Screening",
 			"sync-pill": "Sync Δ 12ms",
@@ -1295,7 +1311,20 @@ export default {
 			"The video provider is having trouble right now. Try again later or pick another source.",
 		ServiceLinkParseException: "Could not parse that link. Check it and try again.",
 	},
+	"keep-room": {
+		title: "Keep this room?",
+		text: "Temporary rooms disappear when everyone leaves. Keeping it saves the queue, the position and the notes under the same link.",
+		action: "Keep this room",
+		dismiss: "Not now",
+		done: "Room kept. The same link now remembers where you stopped.",
+		failed: "Could not keep this room. Please try again.",
+	},
 	player: {
+		blocked: {
+			title: "Tap to start watching",
+			text: "Your browser needs one tap before it will play sound. Everyone else is already here.",
+			action: "Start together",
+		},
 		"now-playing": "Now playing",
 		progress: "Playback position",
 		volume: "Volume",

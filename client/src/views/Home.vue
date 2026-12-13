@@ -30,6 +30,35 @@
 							{{ $t("landing.hero.btns.browse") }}
 						</v-btn>
 					</div>
+					<!--
+						"Come to my empty room" and "come watch this with me" are different
+						invitations. Have the film ready before the link goes out.
+					-->
+					<form class="hero-quickstart" @submit.prevent="startWithLink">
+						<v-text-field
+							v-model="quickUrl"
+							class="quickstart-field"
+							density="comfortable"
+							variant="outlined"
+							hide-details
+							single-line
+							:placeholder="$t('landing.quickstart.placeholder')"
+							:disabled="quickBusy"
+							data-cy="home-quickstart-url"
+						/>
+						<v-btn
+							type="submit"
+							class="cinema-btn cinema-btn-primary quickstart-go"
+							size="large"
+							variant="flat"
+							:loading="quickBusy"
+							:disabled="!quickUrl.trim()"
+							data-cy="home-quickstart-start"
+						>
+							{{ $t("landing.quickstart.action") }}
+						</v-btn>
+					</form>
+					<p class="quickstart-hint">{{ $t("landing.quickstart.hint") }}</p>
 				</div>
 
 				<div class="hero-preview" aria-hidden="true">
@@ -101,6 +130,39 @@
 		</section>
 
 		<div class="home-content">
+			<section v-if="recentRooms.length" class="recent-section" data-cy="recent-rooms">
+				<header class="section-head">
+					<p class="section-kicker">{{ $t("landing.recent.kicker") }}</p>
+					<h2 class="section-heading">{{ $t("landing.recent.title") }}</h2>
+				</header>
+				<ul class="recent-list">
+					<li v-for="room in recentRooms" :key="room.name" class="recent-item">
+						<router-link
+							class="recent-link"
+							:to="{ name: 'room', params: { roomId: room.name } }"
+						>
+							<span class="recent-name">{{ room.title || room.name }}</span>
+							<span class="recent-meta">
+								<span v-if="room.permanent" class="recent-badge">
+									{{ $t("landing.recent.kept") }}
+								</span>
+								<span>{{ seenLabel(room.lastSeen) }}</span>
+							</span>
+						</router-link>
+						<v-btn
+							class="recent-forget"
+							variant="text"
+							size="x-small"
+							icon
+							:aria-label="$t('landing.recent.forget')"
+							@click="forget(room.name)"
+						>
+							<v-icon :icon="mdiClose" size="16" />
+						</v-btn>
+					</li>
+				</ul>
+			</section>
+
 			<section class="sources-strip">
 				<p class="sources-label">{{ $t("landing.sources.label") }}</p>
 				<div class="sources-list">
@@ -219,18 +281,20 @@ import {
 	mdiAutoFix,
 	mdiCommentMultiple,
 	mdiMusicNote,
+	mdiClose,
 	mdiNoteTextOutline,
 	mdiPlay,
 	mdiShieldLockOutline,
 	mdiSourceBranch,
 	mdiSync,
 } from "@mdi/js";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppFooter from "@/components/AppFooter.vue";
 import { isEdgePreview } from "@/edge-preview";
 import { useStore } from "@/store";
 import { createRoomHelper } from "@/util/roomcreator";
+import { forgetRoom, listRecentRooms, type RecentRoom } from "@/util/recent-rooms";
 
 const store = useStore();
 const { t } = useI18n();
@@ -280,6 +344,10 @@ const features: { key: string; icon: string; span: 2 | 3 | 4; tags?: string[] }[
 	{ key: "room-extras", icon: mdiNoteTextOutline, span: 3 },
 ];
 
+const quickUrl = ref("");
+const quickBusy = ref(false);
+const recentRooms = ref<RecentRoom[]>(listRecentRooms());
+
 async function createTempRoom() {
 	if (store.state.misc.isLoadingCreateRoom) {
 		return;
@@ -290,9 +358,137 @@ async function createTempRoom() {
 		// The shared helper already displays the failure and clears the loading state.
 	}
 }
+
+/**
+ * Open a room with the film already queued. The helper navigates on success; a link it
+ * could not resolve leaves the viewer in the room with a toast instead of nowhere.
+ */
+async function startWithLink() {
+	const url = quickUrl.value.trim();
+	if (!url || quickBusy.value || store.state.misc.isLoadingCreateRoom) {
+		return;
+	}
+	quickBusy.value = true;
+	try {
+		await createRoomHelper(store, undefined, { firstVideoUrl: url });
+	} catch {
+		// Reported by the shared helper.
+	} finally {
+		quickBusy.value = false;
+	}
+}
+
+function forget(name: string) {
+	forgetRoom(name);
+	recentRooms.value = listRecentRooms();
+}
+
+function seenLabel(timestamp: number): string {
+	const minutes = Math.floor((Date.now() - timestamp) / 60_000);
+	if (minutes < 1) {
+		return t("landing.recent.just-now");
+	}
+	if (minutes < 60) {
+		return t("landing.recent.minutes", { n: minutes });
+	}
+	const hours = Math.floor(minutes / 60);
+	if (hours < 24) {
+		return t("landing.recent.hours", { n: hours });
+	}
+	return t("landing.recent.days", { n: Math.floor(hours / 24) });
+}
 </script>
 
 <style scoped>
+.hero-quickstart {
+	display: flex;
+	max-width: 560px;
+	align-items: center;
+	gap: 8px;
+	margin-top: 18px;
+}
+
+.quickstart-field {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.quickstart-go {
+	flex: none;
+}
+
+.quickstart-hint {
+	margin: 8px 0 0;
+	color: var(--muted-foreground);
+	font-size: 0.78rem;
+}
+
+.recent-section {
+	margin: 0 0 40px;
+}
+
+.recent-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.recent-item {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--card);
+	padding: 2px 4px 2px 0;
+}
+
+.recent-link {
+	display: flex;
+	min-width: 0;
+	flex-direction: column;
+	gap: 2px;
+	padding: 8px 12px;
+	color: inherit;
+	text-decoration: none;
+}
+
+.recent-link:hover .recent-name,
+.recent-link:focus-visible .recent-name {
+	color: var(--primary);
+}
+
+.recent-name {
+	overflow: hidden;
+	font-size: 0.88rem;
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.recent-meta {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--muted-foreground);
+	font-size: 0.72rem;
+}
+
+.recent-badge {
+	padding: 1px 6px;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--primary) 16%, transparent);
+	color: var(--primary);
+	font-size: 0.68rem;
+}
+
+.recent-forget {
+	flex: none;
+}
+
 .home {
 	--h-accent-bg: color-mix(in srgb, var(--primary) 11%, transparent);
 	--h-accent-line: color-mix(in srgb, var(--primary) 30%, var(--line));

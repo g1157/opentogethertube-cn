@@ -86,6 +86,22 @@ export default {
 				msg2Text: "这一段转场每次看都起鸡皮疙瘩",
 			},
 		},
+		quickstart: {
+			placeholder: "粘贴视频链接…",
+			action: "就用这个开始",
+			hint: "直接开好房间并排上这部片，邀请链接打开就能看。",
+			failed: "这个链接暂时打不开。你已经进入房间，可以在这里换一个。",
+		},
+		recent: {
+			kicker: "我的房间",
+			title: "上次看到这里",
+			kept: "已保存",
+			forget: "从这个列表移除",
+			"just-now": "刚刚",
+			minutes: "{n} 分钟前",
+			hours: "{n} 小时前",
+			days: "{n} 天前",
+		},
 		showcase: {
 			"room-name": "深夜放映厅",
 			"sync-pill": "同步偏差 12ms",
@@ -1238,7 +1254,20 @@ export default {
 		UpstreamInvidiousException: "视频来源暂时出错，请稍后再试或更换片源。",
 		ServiceLinkParseException: "无法解析该链接，请检查后重试。",
 	},
+	"keep-room": {
+		title: "把这个房间留下来？",
+		text: "临时房间在人走空后会消失。留下来会保存播放队列、进度和便签，链接还是现在这个。",
+		action: "留下来",
+		dismiss: "暂时不用",
+		done: "已保存。同一个链接下次会记得你们看到哪里。",
+		failed: "没能保存这个房间，请再试一次。",
+	},
 	player: {
+		blocked: {
+			title: "点一下开始一起看",
+			text: "浏览器需要你点一次才允许播放声音，其他人已经在等你了。",
+			action: "一起开始",
+		},
 		"now-playing": "正在播放",
 		progress: "播放进度",
 		volume: "音量",

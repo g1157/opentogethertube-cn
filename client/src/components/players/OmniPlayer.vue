@@ -12,6 +12,33 @@
 			:waiting-for-viewer="waitingForPreparedPlayback"
 			@retry="retryLocalMedia"
 		/>
+		<!--
+			A browser that refuses to start a muted-autoplay-eligible video without a gesture
+			leaves the second person to join staring at a still frame. Nothing else on screen says
+			why, so say it here and make the whole surface the button.
+		-->
+		<div
+			v-if="playbackBlocked && !!source?.id && !showPlaybackError"
+			class="playback-blocked"
+			role="alertdialog"
+			aria-live="assertive"
+			data-cy="playback-blocked"
+			@click.stop="emit('unblock-playback')"
+		>
+			<div class="playback-blocked-card">
+				<v-icon :icon="mdiPlayCircleOutline" size="34" />
+				<p class="playback-blocked-title">{{ $t("player.blocked.title") }}</p>
+				<p class="playback-blocked-text">{{ $t("player.blocked.text") }}</p>
+				<v-btn
+					color="primary"
+					size="large"
+					data-cy="playback-blocked-start"
+					@click.stop="emit('unblock-playback')"
+				>
+					{{ $t("player.blocked.action") }}
+				</v-btn>
+			</div>
+		</div>
 		<div class="in-player-notifs">
 			<div v-if="showBufferWarning" class="buffer-warning" role="status">
 				<v-progress-circular indeterminate size="16" width="2" color="primary" />
@@ -277,6 +304,7 @@ import {
 	mdiCheck,
 	mdiClose,
 	mdiLinkVariant,
+	mdiPlayCircleOutline,
 	mdiMovieOpenPlayOutline,
 	mdiPictureInPictureBottomRight,
 	mdiServerNetwork,
@@ -345,6 +373,7 @@ const emit = defineEmits([
 	"quick-add",
 	"open-emby",
 	"copy-invite",
+	"unblock-playback",
 ]);
 
 const YoutubePlayer = defineAsyncComponent(() => import("./YoutubePlayer.vue"));
@@ -757,6 +786,48 @@ onBeforeUnmount(() => {
 </script>
 
 <style lang="scss" scoped>
+/* Covers the whole picture: the frame the viewer is looking at is the only thing that
+   explains why nothing is playing, so the explanation belongs on top of it. */
+.playback-blocked {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 16px;
+	background: color-mix(in srgb, var(--ink) 55%, transparent);
+	cursor: pointer;
+	text-align: center;
+}
+
+.playback-blocked-card {
+	display: flex;
+	max-width: 380px;
+	flex-direction: column;
+	align-items: center;
+	gap: 10px;
+	padding: 22px 26px;
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	background: color-mix(in srgb, var(--card) 92%, transparent);
+	box-shadow: 0 18px 40px rgb(0 0 0 / 45%);
+	color: var(--foreground);
+}
+
+.playback-blocked-title {
+	margin: 0;
+	font-size: 1.05rem;
+	font-weight: 600;
+}
+
+.playback-blocked-text {
+	margin: 0;
+	color: var(--muted-foreground);
+	font-size: 0.86rem;
+	line-height: 1.5;
+}
+
 .no-video {
 	display: flex;
 	height: 100%;

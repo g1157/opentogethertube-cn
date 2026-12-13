@@ -52,6 +52,7 @@
 				</div>
 			</div>
 			<RoomConnectionNotice />
+			<KeepRoomBanner />
 			<div class="video-container" :class="{ 'with-notes': showNotesSidebar }">
 				<div
 					class="video-subcontainer"
@@ -183,6 +184,7 @@
 							@quick-add="setAddPreviewText"
 							@open-emby="openEmbyFromPalette"
 							@copy-invite="copyRoomInvite"
+							@unblock-playback="onClickUnblockPlayback"
 						/>
 						<div
 							v-else
@@ -702,6 +704,8 @@ import { useRouter, useRoute } from "vue-router";
 import { useMediaQuery, useScreenOrientation } from "@vueuse/core";
 import VideoControls from "@/components/controls/VideoControls.vue";
 import RestoreQueue from "@/components/RestoreQueue.vue";
+import KeepRoomBanner from "@/components/KeepRoomBanner.vue";
+import { rememberRoom } from "@/util/recent-rooms";
 import VoteSkip from "@/components/VoteSkip.vue";
 import { waitForToken } from "@/util/token";
 import { secondsToTimestamp } from "@/util/timestamp";
@@ -756,6 +760,7 @@ export default defineComponent({
 		RoomConnectionNotice,
 		BufferGateNotice,
 		RestoreQueue,
+		KeepRoomBanner,
 		VoteSkip,
 		PlayerShortcutsDialog,
 		PlayerStatsPanel,
@@ -1070,6 +1075,24 @@ export default defineComponent({
 				playbackBlockedRef.value = blocked;
 			},
 			{ immediate: true, flush: "sync" },
+		);
+
+		// A guest has no account to find this room with later, so the browser keeps the
+		// note. Written on every change so a promote (isTemporary -> false) is reflected.
+		watch(
+			() =>
+				[
+					store.state.room.name,
+					store.state.room.title,
+					store.state.room.isTemporary,
+				] as const,
+			([name, title, isTemporary]) => {
+				if (!name) {
+					return;
+				}
+				rememberRoom({ name, title, isTemporary });
+			},
+			{ immediate: true },
 		);
 
 		let disposed = false;
