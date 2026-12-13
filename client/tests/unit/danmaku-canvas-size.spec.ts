@@ -38,6 +38,17 @@ describe("danmaku canvas backing-store size", () => {
 		expect(danmakuCanvasDpr(2, 7680, 4320)).toBe(MIN_DANMAKU_DPR);
 	});
 
+	it.each([
+		[10240, 4320],
+		[5120, 2160],
+		[4097, 2161],
+		[10000, 3333],
+	])("caps the rounded backing store at %i x %i", (width, height) => {
+		const dpr = danmakuCanvasDpr(2, width, height);
+		expect(dpr).toBeGreaterThan(0);
+		expect(pixels(dpr, width, height)).toBeLessThanOrEqual(MAX_DANMAKU_CANVAS_PIXELS);
+	});
+
 	it("keeps a plain 1080p desktop box at one device pixel per CSS pixel", () => {
 		expect(danmakuCanvasDpr(1, 1920, 1080)).toBe(1);
 	});

@@ -8,6 +8,8 @@ const LEFT_PX_RE = /left:\s*([\d.]+)px/;
 
 function mountSlider() {
 	const utils = mountComponent(VideoProgressSlider);
+	utils.store.commit("users/SET_YOU", { info: { id: "guest" } });
+	utils.store.commit("users/INIT_USERS", [{ id: "guest", role: Role.UnregisteredUser }]);
 	utils.store.state.room.grants.setRoleGrants(Role.UnregisteredUser, ["playback.seek"]);
 	return utils;
 }
@@ -56,6 +58,69 @@ describe("video progress slider length and pointer interactions", () => {
 		await expect(
 			slider.trigger("pointerup", { button: 0, clientX: 50 }),
 		).resolves.toBeUndefined();
+	});
+
+	async function startDrag(clientX = 100) {
+		const { wrapper, store, connection } = mountSlider();
+		const source = { service: "direct", id: "a.mp4", length: 200 };
+		store.commit("room/SYNC", { currentSource: source });
+		await nextTick();
+		const slider = wrapper.get("#videoSlider");
+		vi.spyOn(slider.element, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(0, 0, 200, 20),
+		);
+		const pointer = { button: 0, clientX, pointerId: 1 };
+		await slider.trigger("pointerdown", pointer);
+		expect(slider.classes()).toContain("is-dragging");
+		return {
+			store,
+			source,
+			slider,
+			connection,
+			async releaseCancelledDrag() {
+				await nextTick();
+				expect(slider.classes()).not.toContain("is-dragging");
+				expect(wrapper.get("#seek-preview").classes()).toContain("hide");
+				await slider.trigger("pointerup", { ...pointer, clientX: 150 });
+				return connection.sent;
+			},
+		};
+	}
+
+	it.each([{ id: "b.mp4", length: 480 }, { service: "hls" }])(
+		"cancels a drag on media change %o",
+		async change => {
+			const { store, source, releaseCancelledDrag } = await startDrag();
+			store.commit("room/SYNC", { currentSource: { ...source, ...change } });
+			expect(await releaseCancelledDrag()).toHaveLength(0);
+		},
+	);
+
+	it("cancels a drag even when permission is restored before release", async () => {
+		const { store, slider, releaseCancelledDrag } = await startDrag();
+		store.state.room.grants.setRoleGrants(Role.UnregisteredUser, []);
+		await nextTick();
+		expect(slider.attributes("aria-disabled")).toBe("true");
+		store.state.room.grants.setRoleGrants(Role.UnregisteredUser, ["playback.seek"]);
+		expect(await releaseCancelledDrag()).toHaveLength(0);
+	});
+
+	it("cancels a drag on lost capture", async () => {
+		const { slider, releaseCancelledDrag } = await startDrag();
+		await slider.trigger("lostpointercapture", { pointerId: 1 });
+		expect(await releaseCancelledDrag()).toHaveLength(0);
+	});
+
+	it("ignores another pointer and keeps the drag through metadata updates", async () => {
+		const { store, source, slider, connection } = await startDrag(50);
+		store.commit("room/SYNC", { currentSource: { ...source, title: "Updated" } });
+		for (const event of ["pointerdown", "pointermove", "pointercancel", "pointerup"]) {
+			await slider.trigger(event, { button: 0, clientX: 150, pointerId: 2 });
+		}
+		expect(slider.attributes("aria-valuenow")).toBe("50");
+		await slider.trigger("pointerup", { clientX: 80, pointerId: 1 });
+		expect(connection.sent).toHaveLength(1);
+		expect(connection.sent[0]).toMatchObject({ request: { value: 80 } });
 	});
 
 	it("seeks on pointer drag release and clamps the hover preview pill inside the track", async () => {

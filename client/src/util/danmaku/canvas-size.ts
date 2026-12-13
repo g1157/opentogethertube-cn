@@ -31,12 +31,26 @@ export function danmakuCanvasDpr(
 	cssWidth: number,
 	cssHeight: number,
 ): number {
-	const area = Math.max(1, cssWidth * cssHeight);
-	const budget = Math.sqrt(MAX_DANMAKU_CANVAS_PIXELS / area);
-	const dpr = Math.min(
+	const width = Math.max(1, cssWidth);
+	const height = Math.max(1, cssHeight);
+	const requested = Math.max(
+		MIN_DANMAKU_DPR,
 		Number.isFinite(devicePixelRatio) ? devicePixelRatio : 1,
-		MAX_DANMAKU_DPR,
-		budget,
 	);
-	return Math.max(MIN_DANMAKU_DPR, dpr);
+	const dpr = Math.min(
+		requested,
+		MAX_DANMAKU_DPR,
+		Math.sqrt(MAX_DANMAKU_CANVAS_PIXELS / (width * height)),
+	);
+	// Match the layer's integer backing-store dimensions. Rounding both axes up can
+	// exceed the budget even when the continuous area fits exactly.
+	const pixels = Math.max(1, Math.round(width * dpr)) * Math.max(1, Math.round(height * dpr));
+	if (pixels <= MAX_DANMAKU_CANVAS_PIXELS) {
+		return dpr;
+	}
+	return Math.min(
+		Math.max(1, Math.floor(width * dpr)) / width,
+		Math.max(1, Math.floor(height * dpr)) / height,
+		MAX_DANMAKU_CANVAS_PIXELS / Math.max(width, height),
+	);
 }

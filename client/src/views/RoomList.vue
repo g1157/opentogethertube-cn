@@ -213,13 +213,15 @@ const sortOrder = ref("default");
 const PAGE_SIZE = 24;
 const rooms = ref<RoomListItem[]>([]);
 const store = useStore();
+const roomCards = computed(() => rooms.value.map(toRoomCard));
 const displayRooms = computed(() => {
 	const query = search.value.trim().toLocaleLowerCase();
-	const filtered = rooms.value.filter(
+	const filtered = roomCards.value.filter(
 		room =>
 			!query ||
 			room.name.toLocaleLowerCase().includes(query) ||
-			room.title?.toLocaleLowerCase().includes(query),
+			room.title?.toLocaleLowerCase().includes(query) ||
+			room.videoTitle.toLocaleLowerCase().includes(query),
 	);
 	if (sortOrder.value !== "default") {
 		filtered.sort((left, right) => {
@@ -227,7 +229,7 @@ const displayRooms = computed(() => {
 			return byUsers || left.name.localeCompare(right.name);
 		});
 	}
-	return filtered.map(toRoomCard);
+	return filtered;
 });
 
 function toRoomCard(room: RoomListItem) {

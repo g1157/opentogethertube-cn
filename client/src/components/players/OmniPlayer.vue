@@ -203,7 +203,7 @@
 							v-model="quickAddInput"
 							type="text"
 							class="zero-stage-input"
-							:placeholder="$t('video.zero-state-placeholder')"
+							:placeholder="$t(quickAddPlaceholder)"
 							data-cy="zero-state-input"
 							@keydown.stop
 						/>
@@ -297,6 +297,8 @@ import {
 	watchEffect,
 } from "vue";
 import { useStore } from "@/store";
+import { isEdgePreview } from "@/edge-preview";
+import { getSearchEnabled } from "@/util/backend-status";
 import { useGrants } from "../composables/grants";
 import type { MediaLoadingState } from "@/util/media-loading-state";
 import { isInTimeRanges, secondsToTimestamp } from "@/util/timestamp";
@@ -358,6 +360,18 @@ const granted = useGrants();
 const canAddVideo = computed(() => granted("manage-queue.add"));
 const viewerCount = computed(() => Math.max(1, store.state.users.users.size));
 const quickAddInput = ref("");
+const quickAddPlaceholder = ref(
+	isEdgePreview ? "edge-preview.add-placeholder" : "add-preview.placeholder-no-search",
+);
+watch(
+	() => !props.source && canAddVideo.value,
+	async visible => {
+		if (visible && !isEdgePreview && (await getSearchEnabled())) {
+			quickAddPlaceholder.value = "video.zero-state-placeholder";
+		}
+	},
+	{ immediate: true },
+);
 const inviteCopied = ref(false);
 let inviteCopiedTimer: ReturnType<typeof setTimeout> | null = null;
 

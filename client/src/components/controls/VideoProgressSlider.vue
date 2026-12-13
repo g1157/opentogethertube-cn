@@ -26,6 +26,7 @@
 		@pointerdown="onPointerDown"
 		@pointerup="onPointerUp"
 		@pointercancel="onPointerCancel"
+		@lostpointercapture="onPointerCancel"
 	>
 		<div class="scrubber-rail">
 			<div
@@ -72,7 +73,7 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, computed, inject, onMounted, onBeforeUnmount } from "vue";
+import { ref, computed, inject, watch, onMounted, onBeforeUnmount } from "vue";
 import { useI18n } from "vue-i18n";
 import { useStore } from "@/store";
 import { secondsToTimestamp } from "@/util/timestamp";
@@ -286,6 +287,9 @@ function commitSeek(value: number) {
 }
 
 function onPointerEnter(e: PointerEvent) {
+	if (isDragging.value && activePointerId !== e.pointerId) {
+		return;
+	}
 	if (sliderDisabled.value) {
 		return;
 	}
@@ -295,6 +299,9 @@ function onPointerEnter(e: PointerEvent) {
 }
 
 function onPointerMove(e: PointerEvent) {
+	if (isDragging.value && activePointerId !== e.pointerId) {
+		return;
+	}
 	if (sliderDisabled.value) {
 		isHovered.value = false;
 		hoverPercent.value = null;
@@ -307,7 +314,10 @@ function onPointerMove(e: PointerEvent) {
 	updatePreviewFromEvent(e);
 }
 
-function onPointerLeave() {
+function onPointerLeave(e: PointerEvent) {
+	if (isDragging.value && activePointerId !== e.pointerId) {
+		return;
+	}
 	isHovered.value = false;
 	if (!isDragging.value) {
 		hoverPercent.value = null;
@@ -315,7 +325,7 @@ function onPointerLeave() {
 }
 
 function onPointerDown(e: PointerEvent) {
-	if (sliderDisabled.value || e.button !== 0) {
+	if (isDragging.value || sliderDisabled.value || e.button !== 0) {
 		return;
 	}
 	refreshRect();
@@ -325,34 +335,51 @@ function onPointerDown(e: PointerEvent) {
 	updatePreviewFromEvent(e);
 }
 
+function finishDrag() {
+	const id = activePointerId;
+	activePointerId = null;
+	isDragging.value = false;
+	dragPosition.value = null;
+	if (id != null && trackEl.value?.hasPointerCapture?.(id)) {
+		trackEl.value.releasePointerCapture(id);
+	}
+	if (!isHovered.value) {
+		hoverPercent.value = null;
+	}
+}
+
+function cancelPreview() {
+	isHovered.value = false;
+	finishDrag();
+}
+
+// Metadata updates are not a new video. Cancel even a transient source or grant change
+// before another pointer event can commit against the new timeline.
+watch(
+	[
+		() => store.state.room.currentSource?.service,
+		() => store.state.room.currentSource?.id,
+		sliderDisabled,
+	],
+	cancelPreview,
+	{ flush: "sync" },
+);
+
 function onPointerUp(e: PointerEvent) {
-	if (!isDragging.value || (activePointerId !== null && e.pointerId !== activePointerId)) {
+	if (!isDragging.value || e.pointerId !== activePointerId) {
 		return;
 	}
 	updatePreviewFromEvent(e);
 	const target = dragPosition.value;
-	isDragging.value = false;
-	dragPosition.value = null;
-	activePointerId = null;
-	trackEl.value?.releasePointerCapture?.(e.pointerId);
-	if (!isHovered.value) {
-		hoverPercent.value = null;
-	}
+	finishDrag();
 	if (target !== null) {
 		commitSeek(target);
 	}
 }
 
 function onPointerCancel(e: PointerEvent) {
-	if (!isDragging.value) {
-		return;
-	}
-	isDragging.value = false;
-	dragPosition.value = null;
-	activePointerId = null;
-	trackEl.value?.releasePointerCapture?.(e.pointerId);
-	if (!isHovered.value) {
-		hoverPercent.value = null;
+	if (isDragging.value && e.pointerId === activePointerId) {
+		cancelPreview();
 	}
 }
 
@@ -367,6 +394,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+	cancelPreview();
 	resizeObserver?.disconnect();
 	resizeObserver = null;
 });

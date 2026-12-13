@@ -11,6 +11,8 @@ import { PlayerStatus, Role } from "ott-common/models/types";
 import { Grants } from "ott-common/permissions";
 import { mountComponent } from "./component-test-utils";
 
+vi.mock("@/util/backend-status", () => ({ getSearchEnabled: vi.fn(async () => false) }));
+
 describe("Track B-2 room UX overhaul", () => {
 	afterEach(() => {
 		localStorage.clear();
@@ -41,6 +43,10 @@ describe("Track B-2 room UX overhaul", () => {
 
 		expect(wrapper.find('[data-cy="zero-state-stage"]').exists()).toBe(true);
 		const input = wrapper.get('[data-cy="zero-state-input"]');
+		await flushPromises();
+		expect(input.attributes("placeholder")).toBe(
+			wrapper.vm.$t("add-preview.placeholder-no-search"),
+		);
 		await input.setValue("https://example.com/movie.mp4");
 		await wrapper.get("form").trigger("submit");
 		expect(wrapper.emitted("quick-add")).toEqual([["https://example.com/movie.mp4"]]);

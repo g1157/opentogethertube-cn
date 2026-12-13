@@ -174,6 +174,28 @@ describe("Room browsing", () => {
 		expect(wrapper.find('[data-cy="rooms-load-error"]').exists()).toBe(false);
 	});
 
+	it("matches the displayed video title but not the underlying URL", async () => {
+		API.get.mockResolvedValueOnce({
+			data: [
+				room({
+					currentSource: {
+						service: "direct",
+						id: "https://example.com/hidden.mp4",
+						title: "Orion",
+					},
+				}),
+			],
+		});
+		const { wrapper } = mountComponent(RoomList);
+		await flushPromises();
+		expect(wrapper.get('[data-cy="room-video-title"]').text()).toContain("Orion");
+		const search = wrapper.get('[data-cy="rooms-search"]');
+		await search.setValue(" orION ");
+		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(1);
+		await search.setValue("hidden");
+		expect(wrapper.find('[data-cy="rooms-no-match"]').exists()).toBe(true);
+	});
+
 	it("filters by name and title, sorts, and loads the next page without losing the filter", async () => {
 		const firstPage = Array.from({ length: 24 }, (_, index) =>
 			room({

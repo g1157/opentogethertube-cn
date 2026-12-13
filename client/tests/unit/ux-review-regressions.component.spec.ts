@@ -202,6 +202,9 @@ describe("UX review regressions", () => {
 		expect(wrapper.get(".room-footer").isVisible()).toBe(true);
 
 		connection.kickReason.value = OttWebsocketError.ROOM_NOT_FOUND;
+		// The async overlay can still be loading its styles when the last test unmounts.
+		await nextTick();
+		await vi.dynamicImportSettled();
 		await nextTick();
 		expect(wrapper.get(".room-footer").isVisible()).toBe(false);
 		wrapper.unmount();
