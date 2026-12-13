@@ -1,5 +1,5 @@
 <template>
-	<div class="room-settings" :class="{ 'is-dialog': dialogMode }">
+	<div ref="rootEl" class="room-settings" :class="{ 'is-dialog': dialogMode }">
 		<v-alert
 			v-if="!canEditAnySetting"
 			type="info"
@@ -12,14 +12,18 @@
 		</v-alert>
 
 		<div class="settings-shell">
-			<nav class="settings-nav" :aria-label="$t('room-settings.dialog-title')">
+			<nav class="settings-nav" role="tablist" :aria-label="$t('room-settings.dialog-title')">
 				<button
 					v-for="section in navSections"
 					:key="section.id"
 					type="button"
+					role="tab"
 					class="settings-nav-item"
 					:class="{ 'is-active': activeSection === section.id }"
-					@click="jumpToSection(section.id)"
+					:aria-selected="activeSection === section.id"
+					:aria-controls="`settings-panel-${section.id}`"
+					:data-cy="`settings-tab-${section.id}`"
+					@click="selectSection(section.id)"
 				>
 					<v-icon :icon="section.icon" size="17" aria-hidden="true" />
 					<span>{{ section.label }}</span>
@@ -33,10 +37,11 @@
 
 			<v-form class="settings-main" @submit.prevent="submitRoomSettings">
 				<section
-					ref="generalSectionEl"
+					v-show="activeSection === 'general'"
+					id="settings-panel-general"
 					class="settings-group"
+					role="tabpanel"
 					data-section="general"
-					@focusin="activeSection = 'general'"
 				>
 					<header class="settings-group-head">
 						<h3 class="settings-group-title">
@@ -113,10 +118,11 @@
 				</section>
 
 				<section
-					ref="playbackSectionEl"
+					v-show="activeSection === 'playback'"
+					id="settings-panel-playback"
 					class="settings-group"
+					role="tabpanel"
 					data-section="playback"
-					@focusin="activeSection = 'playback'"
 				>
 					<header class="settings-group-head">
 						<h3 class="settings-group-title">
@@ -276,10 +282,11 @@
 				</section>
 
 				<section
-					ref="accessSectionEl"
+					v-show="activeSection === 'access'"
+					id="settings-panel-access"
 					class="settings-group"
+					role="tabpanel"
 					data-section="access"
-					@focusin="activeSection = 'access'"
 				>
 					<header class="settings-group-head">
 						<h3 class="settings-group-title">
@@ -535,9 +542,29 @@ const route = useRoute();
 
 type SettingsSection = "general" | "playback" | "access";
 const activeSection = ref<SettingsSection>("general");
-const generalSectionEl = ref<HTMLElement | null>(null);
-const playbackSectionEl = ref<HTMLElement | null>(null);
-const accessSectionEl = ref<HTMLElement | null>(null);
+const rootEl = ref<HTMLElement | null>(null);
+
+/** The dialog body scrolls, not the window, so the new tab has to start at its own top. */
+function nearestScroller(el: HTMLElement | null): HTMLElement | null {
+	let node = el?.parentElement ?? null;
+	while (node) {
+		const overflowY = getComputedStyle(node).overflowY;
+		if ((overflowY === "auto" || overflowY === "scroll") && node.scrollTop > 0) {
+			return node;
+		}
+		node = node.parentElement;
+	}
+	return null;
+}
+
+async function selectSection(id: SettingsSection) {
+	if (activeSection.value === id) {
+		return;
+	}
+	activeSection.value = id;
+	await nextTick();
+	nearestScroller(rootEl.value)?.scrollTo({ top: 0 });
+}
 
 const isLoadingRoomSettings = ref(false);
 const visibilityMenuOpen = ref(false);
@@ -600,17 +627,6 @@ const navSections = computed(() => [
 		dirty: dirtySettings.value.some(key => ACCESS_KEYS.includes(key)),
 	},
 ]);
-
-function jumpToSection(id: SettingsSection) {
-	activeSection.value = id;
-	const target =
-		id === "general"
-			? generalSectionEl.value
-			: id === "playback"
-				? playbackSectionEl.value
-				: accessSectionEl.value;
-	target?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-}
 
 const queueModeItems = computed(() => [
 	{
@@ -849,6 +865,9 @@ defineExpose({
 }
 
 .room-settings.is-dialog {
+	display: flex;
+	flex-direction: column;
+	min-height: 100%;
 	padding: 0;
 }
 
@@ -859,6 +878,7 @@ defineExpose({
 .settings-shell {
 	display: grid;
 	grid-template-columns: 184px minmax(0, 1fr);
+	flex: 1;
 	min-height: 460px;
 }
 
@@ -914,13 +934,14 @@ defineExpose({
 }
 
 .settings-main {
+	display: flex;
+	flex-direction: column;
 	min-width: 0;
 	padding: 18px 20px 16px;
 }
 
 .settings-group {
-	margin-bottom: 24px;
-	scroll-margin-top: 16px;
+	margin-bottom: 18px;
 }
 
 .settings-group-head {
@@ -1066,6 +1087,7 @@ defineExpose({
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
+	margin-top: auto;
 	padding: 10px 14px;
 	border: 1px solid var(--line);
 	border-radius: 11px;

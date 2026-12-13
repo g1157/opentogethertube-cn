@@ -1322,6 +1322,7 @@ export default {
 			fullscreen: "切换播放器全屏",
 			sidebar: "展开 / 收起桌面侧边栏",
 			voice: "语音开关麦 / 加入语音",
+			"room-settings": "打开房间设置",
 			escape: "关闭当前浮层 / 退出全屏",
 			chat: "展开 / 收起聊天",
 			"chat-type": "打开聊天输入 / 发送消息",

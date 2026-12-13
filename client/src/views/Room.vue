@@ -32,19 +32,18 @@
 				</v-btn>
 				<div class="grow"><!-- Spacer --></div>
 				<div class="room-status">
-					<RoomVisibilityMenu @open-settings="openRoomSettings" />
+					<RoomVisibilityMenu @open-settings="openRoomSettings('room')" />
 					<v-btn
 						class="room-settings-trigger"
 						data-cy="room-settings-trigger"
 						variant="tonal"
 						size="small"
 						:prepend-icon="mdiTuneVariant"
-						:aria-label="$t('room-settings.dialog-title')"
-						@click="openRoomSettings"
+						:aria-label="$t('room.tabs.settings')"
+						@click="openRoomSettings('room')"
 					>
-						<span>{{ $t("room-settings.dialog-title") }}</span>
+						<span>{{ $t("room.tabs.settings") }}</span>
 					</v-btn>
-					<ClientSettingsDialog ref="clientSettingsDialog" />
 					<span class="connect-pill" :class="{ 'is-connected': isConnected }">
 						<v-icon :icon="mdiCircle" :color="connectionStatusColor" size="x-small" />
 						<span id="connectStatus">{{ connectionStatus }}</span>
@@ -602,7 +601,7 @@
 			@toggle-voice-mute="toggleVoiceMuteCommand"
 			@open-shortcuts="shortcutHelp = true"
 			@open-preferences="openPreferences"
-			@open-room-settings="openRoomSettings"
+			@open-room-settings="openRoomSettings('room')"
 			@open-emby="openEmbyFromPalette"
 			@copy-invite="copyRoomInvite"
 			@switch-tab="queueTab = $event"
@@ -615,6 +614,8 @@
 		<RoomSettingsDialog
 			v-if="roomSettingsLoaded"
 			v-model="roomSettingsOpen"
+			:scope="roomSettingsScope"
+			@update:scope="roomSettingsScope = $event"
 			:room-title="roomDisplayTitle"
 		/>
 		<AppFooter
@@ -687,7 +688,6 @@ import { useDisplay } from "vuetify";
 import RoomVisibilityMenu from "@/components/RoomVisibilityMenu.vue";
 import RoomNotes from "@/components/RoomNotes.vue";
 import ShareInvite from "@/components/ShareInvite.vue";
-import ClientSettingsDialog from "@/components/ClientSettingsDialog.vue";
 import RoomDisconnected from "../components/RoomDisconnected.vue";
 import RoomPasswordDialog from "@/components/RoomPasswordDialog.vue";
 import RoomConnectionNotice from "@/components/RoomConnectionNotice.vue";
@@ -757,7 +757,6 @@ export default defineComponent({
 		RoomSettingsDialog,
 		RoomNotes,
 		ShareInvite,
-		ClientSettingsDialog,
 		RoomDisconnected,
 		RoomPasswordDialog,
 		RoomConnectionNotice,
@@ -959,7 +958,6 @@ export default defineComponent({
 		const granted = useGrants();
 		const { available: danmakuAvailable } = useDanmaku();
 		const chat = ref<InstanceType<typeof Chat> | null>(null);
-		const clientSettingsDialog = ref<InstanceType<typeof ClientSettingsDialog> | null>(null);
 		const chatOpen = ref(false);
 		const chatDraft = ref("");
 		const shortcutHelp = ref(false);
@@ -971,7 +969,9 @@ export default defineComponent({
 		}
 		const roomSettingsOpen = ref(false);
 		const roomSettingsLoaded = ref(false);
-		function openRoomSettings() {
+		const roomSettingsScope = ref<"room" | "preferences">("room");
+		function openRoomSettings(scope: "room" | "preferences" = "room") {
+			roomSettingsScope.value = scope;
 			roomSettingsLoaded.value = true;
 			roomSettingsOpen.value = true;
 		}
@@ -1537,6 +1537,7 @@ export default defineComponent({
 			onToggleSidebar: toggleSidebarCommand,
 			onTogglePip: togglePipCommand,
 			onToggleVoice: toggleVoiceMuteCommand,
+			onOpenRoomSettings: () => openRoomSettings("room"),
 		});
 
 		function skipVideo() {
@@ -1574,7 +1575,7 @@ export default defineComponent({
 		}
 
 		function openPreferences() {
-			clientSettingsDialog.value?.open();
+			openRoomSettings("preferences");
 		}
 
 		async function openEmbyFromPalette() {
@@ -1631,7 +1632,6 @@ export default defineComponent({
 			onSurfaceContextMenu,
 			onVideoTap,
 			chat,
-			clientSettingsDialog,
 			chatOpen,
 			chatDraft,
 			chatInside,
@@ -1644,6 +1644,7 @@ export default defineComponent({
 			openCommandPalette,
 			roomSettingsOpen,
 			roomSettingsLoaded,
+			roomSettingsScope,
 			openRoomSettings,
 			skipVideo,
 			stepPlaybackRate,
@@ -1872,13 +1873,13 @@ $in-video-chat-width-small: 250px;
 		grid-template-rows: minmax(400px, calc(100dvh - 116px));
 	}
 
-	.room-title {
-		font-size: 24px;
+	.video-subcontainer:not(.player-fullscreen) {
+		border-radius: 0;
 	}
 
 	.room-header,
 	.under-video-grid {
-		padding: 16px;
+		padding: 12px 16px;
 	}
 }
 
@@ -2370,13 +2371,7 @@ $in-video-chat-width-small: 250px;
 }
 
 .tab-text {
-	margin: 0 8px;
-
-	/* Below the phone breakpoint the tabs are icon only; the name stays in the aria-label
-	   so screen readers still announce them. */
-	@media (max-width: variables.$phone-max) {
-		display: none;
-	}
+	margin: 0 6px;
 }
 
 .room-status {
@@ -2646,6 +2641,11 @@ $in-video-chat-width-small: 250px;
 	border-radius: 999px;
 	background: var(--card);
 	color: var(--muted-foreground);
+	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums;
+	font-size: 12px;
+	font-weight: 500;
+	white-space: nowrap;
 }
 
 .connect-pill.is-connected {
@@ -2655,26 +2655,49 @@ $in-video-chat-width-small: 250px;
 
 @media (max-width: variables.$sm-max) {
 	.room {
-		padding: 16px 12px;
+		display: flex;
+		flex-direction: column;
+		padding: 0 12px 20px;
+	}
+	.room > :not(.video-container):not(.room-header):not(.banners):not(.under-video-grid) {
+		order: 0;
 	}
 	.video-container {
+		order: 1;
+		margin-inline: -12px;
+		width: calc(100% + 24px);
 		grid-template-columns: minmax(0, 1fr);
-		grid-template-rows: minmax(240px, 56.25vw) auto;
+		grid-template-rows: minmax(220px, min(58vw, 52dvh)) auto;
+
+		.video-subcontainer:not(.player-fullscreen) {
+			border-radius: 0;
+			box-shadow: none;
+			border-bottom: 1px solid color-mix(in srgb, var(--line-strong) 80%, transparent);
+		}
 	}
-	.out-video-chat,
-	.under-video-tabs,
-	.under-video-grid .share-invite {
-		width: 100%;
+	.room-header {
+		order: 2;
+		margin: 12px 0 8px;
+	}
+	.banners {
+		order: 3;
 	}
 	.under-video-grid {
+		order: 4;
 		flex-direction: column;
-		gap: 16px;
+		gap: 14px;
 
 		.user-invite-container {
 			display: contents;
 		}
 		.under-video-tabs {
 			order: 1;
+			margin-inline: -12px;
+			width: calc(100% + 24px);
+			border: 0;
+			border-top: 1px solid var(--line);
+			border-radius: 0;
+			background: transparent;
 		}
 		.share-invite {
 			order: 2;
@@ -2682,6 +2705,25 @@ $in-video-chat-width-small: 250px;
 		.user-list {
 			order: 3;
 		}
+		.debug-container {
+			order: 4;
+		}
+	}
+	.room.layout-theater {
+		padding: 0 12px 20px;
+
+		.video-container {
+			grid-template-rows: minmax(236px, min(64vw, 58dvh)) auto;
+		}
+
+		.room-header,
+		.under-video-grid {
+			padding: 0;
+		}
+	}
+	.out-video-chat,
+	.under-video-grid .share-invite {
+		width: 100%;
 	}
 	.user-invite-container {
 		flex-basis: auto;
@@ -2690,21 +2732,35 @@ $in-video-chat-width-small: 250px;
 }
 
 @media (max-width: variables.$xs-max) {
+	.room-header {
+		gap: 8px;
+		margin-bottom: 10px;
+	}
 	.room-title {
-		flex: 1;
+		flex: 1 1 100%;
+		padding-left: 12px;
 		font-size: 18px;
 		line-height: 1.3;
 	}
 	.room-status {
 		width: 100%;
-		justify-content: flex-end;
+		margin-left: 0;
+		flex-wrap: nowrap;
+		gap: 6px;
 	}
 	.room-status .room-visibility-badge {
 		margin-right: auto;
 	}
+	.connect-pill {
+		padding: 3px 9px;
+		font-size: 11px;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
 	.tab-text {
-		margin: 0 4px;
-		font-size: 12px;
+		margin: 0 5px;
+		font-size: 13px;
 	}
 	.under-video-tabs .v-tab {
 		padding: 0 10px;

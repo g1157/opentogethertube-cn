@@ -643,14 +643,18 @@ onBeforeUnmount(() => {
 	padding: 24px;
 	background:
 		radial-gradient(
-			60% 55% at 50% 45%,
-			color-mix(in srgb, var(--primary) 8%, transparent),
+			68% 60% at 50% 42%,
+			color-mix(in srgb, var(--primary) 12%, transparent),
 			transparent 70%
 		),
-		var(--card);
-	color: var(--muted-foreground);
+		linear-gradient(180deg, #071317 0%, #020608 100%);
+	color: rgb(228 239 241 / 0.72);
 	text-align: center;
 	border-radius: inherit;
+
+	.player-state-heading {
+		color: #f3f9fa;
+	}
 }
 
 .player-state-heading {

@@ -1,25 +1,21 @@
 <template>
 	<div class="video-queue">
 		<div class="empty-queue" v-if="store.state.room.queue.length === 0">
-			<v-container style="height: 100%">
-				<v-row class="center-fill" style="height: 100%">
-					<div>
-						<div class="msg">
-							{{ $t("video-queue.no-videos") }}
-						</div>
-						<v-btn
-							color="primary"
-							variant="flat"
-							size="large"
-							block
-							@click="$emit('switchtab')"
-						>
-							<v-icon class="mr-2" :icon="mdiPlus" />
-							{{ $t("video-queue.add-video") }}
-						</v-btn>
-					</div>
-				</v-row>
-			</v-container>
+			<div class="empty-queue-inner">
+				<div class="msg">
+					{{ $t("video-queue.no-videos") }}
+				</div>
+				<v-btn
+					color="primary"
+					variant="tonal"
+					size="default"
+					class="empty-queue-cta"
+					@click="$emit('switchtab')"
+				>
+					<v-icon class="mr-2" :icon="mdiPlus" />
+					{{ $t("video-queue.add-video") }}
+				</v-btn>
+			</div>
 		</div>
 		<div class="queue-controls" v-if="store.state.room.queue.length > 0">
 			<v-btn
@@ -136,17 +132,33 @@ const {
 .video-queue {
 	margin: 0 12px;
 	padding-bottom: 12px;
-	min-height: 320px;
+	min-height: 200px;
 }
 
 .empty-queue {
-	height: 300px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 188px;
+	padding: 28px 16px;
+	text-align: center;
+
+	.empty-queue-inner {
+		max-width: 360px;
+	}
 
 	.msg {
 		color: var(--muted-foreground);
-		font-size: 16px;
-		line-height: 1.8;
-		margin-bottom: 16px;
+		font-size: 0.9rem;
+		line-height: 1.65;
+		margin-bottom: 14px;
+	}
+
+	.empty-queue-cta {
+		border: 1px solid color-mix(in srgb, var(--primary) 34%, var(--line));
+		border-radius: 999px;
+		padding-inline: 20px;
+		font-weight: 600;
 	}
 }
 

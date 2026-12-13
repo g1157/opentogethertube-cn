@@ -718,6 +718,7 @@ const allItems = computed<PaletteItem[]>(() => {
 			id: "tab-settings",
 			group: "room",
 			label: t("command-palette.actions.tab-settings"),
+			shortcut: "S",
 			keywords:
 				"room settings permissions password visibility 房间 设置 权限 密码 可见性 公开",
 			icon: mdiWrench,

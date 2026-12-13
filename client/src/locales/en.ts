@@ -1378,6 +1378,7 @@ export default {
 			fullscreen: "Toggle player fullscreen",
 			sidebar: "Toggle desktop companion sidebar",
 			voice: "Toggle voice mic / join voice",
+			"room-settings": "Open room settings",
 			escape: "Close overlay / exit fullscreen",
 			chat: "Open / close chat",
 			"chat-type": "Open chat to type / send message",

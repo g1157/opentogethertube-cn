@@ -84,6 +84,7 @@ const shortcuts: ShortcutRow[] = [
 	{ keys: ["T"], label: "chat" },
 	{ keys: ["Enter"], label: "chat-type" },
 	{ keys: ["V"], label: "voice" },
+	{ keys: ["S"], label: "room-settings" },
 	{ keys: ["I", "player.shortcuts.key-right-click"], label: "stats", keyI18n: true },
 	{ keys: ["Ctrl / ⌘ + K"], label: "command-palette" },
 	{ keys: ["Esc"], label: "escape" },

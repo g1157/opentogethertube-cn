@@ -115,7 +115,7 @@ describe("room tab names", () => {
 		expect(names.some(name => name?.includes("队列") && name?.includes("待播"))).toBe(true);
 		expect(names).toContain("添加");
 		expect(page.wrapper.get('[data-cy="room-settings-trigger"]').attributes("aria-label")).toBe(
-			"房间设置",
+			"设置",
 		);
 		expect(page.wrapper.get('[data-cy="room-visibility"]').attributes("aria-label")).toContain(
 			"房间可见性",

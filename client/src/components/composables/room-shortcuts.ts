@@ -35,6 +35,7 @@ export interface UseRoomShortcutsOptions {
 	onToggleSidebar?: () => void;
 	onTogglePip?: () => void;
 	onToggleVoice?: () => void;
+	onOpenRoomSettings?: () => void;
 }
 
 // Holding the right arrow plays fast, the way the touch hold does: a tap still seeks one
@@ -79,6 +80,7 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 		onToggleSidebar,
 		onTogglePip,
 		onToggleVoice,
+		onOpenRoomSettings,
 	} = options;
 
 	const shortcuts = new KeyboardShortcuts();
@@ -224,6 +226,9 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 	});
 	shortcuts.bind({ code: "KeyV" }, () => {
 		onToggleVoice?.();
+	});
+	shortcuts.bind({ code: "KeyS" }, () => {
+		onOpenRoomSettings?.();
 	});
 	shortcuts.bind({ code: "Slash", shiftKey: true }, () => {
 		shortcutHelp.value = true;
