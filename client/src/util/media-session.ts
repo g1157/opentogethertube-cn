@@ -23,6 +23,7 @@ interface MediaSessionOptions {
 	onPlay: () => void;
 	onPause: () => void;
 	onSeekTo: (position: number) => void;
+	onNextTrack?: () => void;
 }
 
 /** Position updates are cheap but pointless at the player's 250 ms cadence. */
@@ -53,6 +54,9 @@ export function installMediaSession(options: MediaSessionOptions) {
 			options.onSeekTo(details.seekTime);
 		}
 	});
+	if (options.onNextTrack) {
+		setHandler("nexttrack", () => options.onNextTrack?.());
+	}
 
 	function update(force = false) {
 		if (disposed) {
@@ -134,7 +138,7 @@ export function installMediaSession(options: MediaSessionOptions) {
 			} catch {
 				// Clearing is best effort.
 			}
-			for (const action of ["play", "pause", "seekto"] as MediaSessionAction[]) {
+			for (const action of ["play", "pause", "seekto", "nexttrack"] as MediaSessionAction[]) {
 				try {
 					session.setActionHandler(action, null);
 				} catch {

@@ -326,8 +326,11 @@ onMounted(async () => {
 const isLoadingAddAll = ref(false);
 const showEmby = ref(false);
 
-// The command palette can jump straight into the Emby browser.
-defineExpose({ openEmby: () => (showEmby.value = true) });
+// Expose programmatic entry points for the command palette and chat video-link clicks.
+defineExpose({
+	openEmby: () => (showEmby.value = true),
+	setAddPreviewText,
+});
 const videosLoadFailureText = ref("");
 const selectedTestVideo = ref<string | undefined>(undefined);
 const selectedAdapter = ref<string | null>(null);

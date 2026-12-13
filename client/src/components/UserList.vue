@@ -76,7 +76,7 @@
 
 				<v-spacer />
 
-				<div v-if="user.id !== store.state.users.you.id">
+				<div v-if="user.id !== store.state.users.you.id && hasUserActions(user)">
 					<v-menu
 						:model-value="menuUserId === user.id"
 						@update:model-value="open => updateUserMenu(user.id, open)"
@@ -109,11 +109,13 @@
 										v-if="canUserBePromotedTo(user, role)"
 									>
 										{{
-											user.role > role
-												? $t("room.users.demote")
-												: $t("room.users.promote")
+											$t(
+												user.role > role
+													? "room.users.demote-to"
+													: "room.users.promote-to",
+												{ role: $t(`roles.${role}`) },
+											)
 										}}
-										to {{ $t(`roles.${role}`) }}
 									</v-list-item>
 								</div>
 							</div>
@@ -271,6 +273,18 @@ function canSelfKickUser(user: RoomUserInfo): boolean {
 	return granted("manage-users.kick") && canKickUser(you.role, user.role);
 }
 
+function hasUserActions(user: RoomUserInfo): boolean {
+	if (canSelfKickUser(user)) {
+		return true;
+	}
+	for (let role = 1; role <= 4; role++) {
+		if (canUserBePromotedTo(user, role)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 function getRoleIcon(role: Role) {
 	return {
 		[Role.Owner]: mdiStar,
@@ -305,8 +319,8 @@ function kickUser(clientId: ClientId) {
 	min-width: 0;
 
 	.name {
-		opacity: 0.6;
-		font-style: italic;
+		opacity: 0.92;
+		font-style: normal;
 		min-width: 0;
 		overflow-wrap: anywhere;
 	}

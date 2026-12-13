@@ -275,6 +275,7 @@ import type { VForm } from "vuetify/lib/components/VForm/VForm.mjs";
 import { goLoginDiscord } from "@/util/discord";
 import ForgotPassword from "./ForgotPassword.vue";
 import { serverErrorMessage } from "@/util/server-error";
+import { meetsPasswordPolicy } from "@/util/password-policy";
 import { useConnection } from "@/plugins/connection";
 
 const emit = defineEmits(["shouldClose"]);
@@ -322,23 +323,6 @@ const loginUserRules = [
 	(v: string) => !!v?.trim() || t("login-form.rules.email-or-username-required"),
 ];
 const loginPasswordRules = [(v: string) => !!v || t("login-form.rules.password-required")];
-
-const PASSWORD_LOWER_RE = /[a-z]/;
-const PASSWORD_UPPER_RE = /[A-Z]/;
-const PASSWORD_DIGIT_RE = /\d/;
-const PASSWORD_SYMBOL_RE = /[^a-zA-Z0-9]/;
-
-function meetsPasswordPolicy(v: string): boolean {
-	if (!v || v.length < 8) {
-		return false;
-	}
-	const classes =
-		Number(PASSWORD_LOWER_RE.test(v)) +
-		Number(PASSWORD_UPPER_RE.test(v)) +
-		Number(PASSWORD_DIGIT_RE.test(v)) +
-		Number(PASSWORD_SYMBOL_RE.test(v));
-	return classes >= 2;
-}
 
 const passwordRules = [
 	v => !!v || t("login-form.rules.password-required"),

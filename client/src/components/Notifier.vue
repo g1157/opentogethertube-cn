@@ -213,13 +213,14 @@ function closeAll() {
 
 .toast-list-enter-active,
 .toast-list-leave-active {
-	transition: all 0.25s;
+	transition:
+		opacity 0.25s ease,
+		transform 0.25s ease;
 }
-.toast-list-enter,
+.toast-list-enter-from,
 .toast-list-leave-to {
 	opacity: 0;
-	transform: translateY(50px);
-	// bottom: -50px;
+	transform: translateY(24px);
 }
 
 // Phones: this is a full-width material button by default, which costs a whole toast's

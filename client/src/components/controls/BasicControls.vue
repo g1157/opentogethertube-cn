@@ -78,7 +78,7 @@
 <script lang="ts" setup>
 import { mdiChevronLeft, mdiPlay, mdiPause, mdiChevronRight, mdiSkipForward } from "@mdi/js";
 import clamp from "lodash/clamp";
-import { computed, inject, onMounted, onUnmounted, watch } from "vue";
+import { computed, inject } from "vue";
 import { useStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
@@ -108,50 +108,6 @@ const needsLocalPlayback = computed(() => actions?.playbackBlocked.value ?? fals
 // The arrow keys, the swipe gesture and these buttons share one step, so the label and
 // the actual jump always agree.
 const seekStep = computed(() => store.state.settings.seekSeconds);
-
-// Setup Media Session API handlers for the controls in PiP
-onMounted(() => {
-	if ("mediaSession" in navigator) {
-		navigator.mediaSession.setActionHandler("play", () => {
-			if (needsLocalPlayback.value || granted("playback.play-pause")) {
-				togglePlayback();
-			}
-		});
-
-		navigator.mediaSession.setActionHandler("pause", () => {
-			if (granted("playback.play-pause")) {
-				togglePlayback();
-			}
-		});
-
-		navigator.mediaSession.setActionHandler("nexttrack", () => {
-			if (granted("playback.skip")) {
-				skip();
-			}
-		});
-	}
-});
-
-// The PiP window (and the OS media keys) draw their play/pause control from this state. Leaving
-// it unset made the floating window offer "play" over a playing video, and a press then looked
-// like it did nothing.
-watch(
-	() => store.state.room.isPlaying,
-	playing => {
-		if ("mediaSession" in navigator) {
-			navigator.mediaSession.playbackState = playing ? "playing" : "paused";
-		}
-	},
-	{ immediate: true },
-);
-
-onUnmounted(() => {
-	if ("mediaSession" in navigator) {
-		navigator.mediaSession.setActionHandler("play", null);
-		navigator.mediaSession.setActionHandler("pause", null);
-		navigator.mediaSession.setActionHandler("nexttrack", null);
-	}
-});
 
 /** Send a message to play or pause the video, depending on the current state. */
 function togglePlayback() {

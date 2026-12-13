@@ -29,7 +29,7 @@
 <script lang="ts" setup>
 import { isEdgePreview } from "@/edge-preview";
 import { mdiClose, mdiCheckBold, mdiAlertCircle } from "@mdi/js";
-import { ref, toRefs, onMounted, onUnmounted, type Ref, computed } from "vue";
+import { ref, toRefs, onMounted, onUnmounted, watch, type Ref, computed } from "vue";
 import { type Toast, ToastStyle } from "@/models/toast";
 import { RoomRequestType } from "ott-common/models/messages";
 import { API } from "@/common-http";
@@ -45,19 +45,40 @@ const { toast } = toRefs(props);
 const store = useStore();
 const closeTimeoutId: Ref<ReturnType<typeof setTimeout> | null> = ref(null);
 
-onMounted(() => {
+function clearCloseTimer() {
+	if (closeTimeoutId.value) {
+		clearTimeout(closeTimeoutId.value);
+		closeTimeoutId.value = null;
+	}
+}
+
+function scheduleAutoClose() {
+	clearCloseTimer();
 	// The review view holds notices open until they are closed on purpose.
 	if (!props.persistent && toast.value.duration) {
 		closeTimeoutId.value = setTimeout(() => {
 			close();
 		}, toast.value.duration);
 	}
+}
+
+onMounted(() => {
+	scheduleAutoClose();
 });
 
+watch(
+	() => props.persistent,
+	(persistent, wasPersistent) => {
+		// Notices that mounted while the review view was expanded never armed a timer.
+		// Start their countdown once the stack collapses back to normal mode.
+		if (wasPersistent && !persistent && closeTimeoutId.value === null) {
+			scheduleAutoClose();
+		}
+	},
+);
+
 onUnmounted(() => {
-	if (closeTimeoutId.value) {
-		clearTimeout(closeTimeoutId.value);
-	}
+	clearCloseTimer();
 });
 
 const color = computed(() => {

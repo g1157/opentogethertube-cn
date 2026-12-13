@@ -484,6 +484,8 @@ export default {
 			you: "你",
 			demote: "降级",
 			promote: "提升",
+			"demote-to": "降级为 {role}",
+			"promote-to": "提升为 {role}",
 			kick: "踢出",
 			"role-aria": "{name} 的身份：{detail}",
 			"player-status-aria": "{name} 的播放状态：{detail}",

@@ -707,7 +707,8 @@
 
 <script lang="ts" setup>
 import { ref, computed, nextTick, watch } from "vue";
-import { VBottomSheet, VMenu } from "vuetify/components";
+import { VBottomSheet } from "vuetify/components/VBottomSheet";
+import { VMenu } from "vuetify/components/VMenu";
 import { useI18n } from "vue-i18n";
 import { useMediaQuery } from "@vueuse/core";
 import {

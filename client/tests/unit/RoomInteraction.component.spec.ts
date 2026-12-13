@@ -343,6 +343,35 @@ describe("room player interactions", () => {
 	});
 
 	it("collapses and expands the voice bar", async () => {
+		const track = { enabled: true, stop: vi.fn() };
+		vi.stubGlobal("navigator", {
+			...navigator,
+			mediaDevices: {
+				getUserMedia: vi.fn(async () => ({
+					getAudioTracks: () => [track],
+					getTracks: () => [track],
+				})),
+			},
+		});
+		vi.stubGlobal(
+			"AudioContext",
+			class {
+				createMediaStreamSource() {
+					return { connect: () => undefined };
+				}
+				createAnalyser() {
+					return {
+						fftSize: 0,
+						getFloatTimeDomainData: (buffer: Float32Array) => {
+							buffer.fill(0);
+						},
+					};
+				}
+				close() {
+					return Promise.resolve();
+				}
+			},
+		);
 		page.connection.mockReceive({
 			action: "voice",
 			participants: [],
@@ -350,8 +379,18 @@ describe("room player interactions", () => {
 			relay: true,
 		});
 		await nextTick();
+		await page.wrapper.get('[data-cy="voice-join"]').trigger("click");
+		await flush();
+		await nextTick();
+		page.connection.mockReceive({
+			action: "voice",
+			participants: [page.store.state.users.you.id],
+			iceServers: [],
+			relay: true,
+		});
+		await nextTick();
 
-		// A pointer-only desktop starts expanded; the chevron folds it down to one pill.
+		// A pointer-only desktop starts expanded once joined; the chevron folds it down to one pill.
 		expect(page.wrapper.find('[data-cy="voice-collapse"]').exists()).toBe(true);
 		await page.wrapper.get('[data-cy="voice-collapse"]').trigger("click");
 		await nextTick();
@@ -922,9 +961,10 @@ describe("room player interactions", () => {
 		key("KeyT");
 		await nextTick();
 		const input = page.wrapper.get('[data-cy="chat-input"] input');
-		expect(document.activeElement).not.toBe(input.element);
+		expect(document.activeElement).toBe(input.element);
 		key("KeyK", input.element);
 		expect(page.connection.sent).toEqual([]);
+		(input.element as HTMLInputElement).blur();
 		key("KeyT");
 		await nextTick();
 		expect(page.wrapper.find('[data-cy="chat-input"]').exists()).toBe(false);
@@ -935,6 +975,9 @@ describe("room player interactions", () => {
 		key("KeyT");
 		await nextTick();
 		expect(page.wrapper.find('[data-cy="chat-input"]').exists()).toBe(true);
+		const reopened = page.wrapper.get('[data-cy="chat-input"] input')
+			.element as HTMLInputElement;
+		reopened.blur();
 		key("KeyT");
 		await nextTick();
 		key("KeyF");
@@ -1258,9 +1301,9 @@ describe("room player interactions", () => {
 								.element as HTMLInputElement
 						).value,
 					).toBe("切换布局后继续发送");
-					expect(document.activeElement).not.toBe(input.element);
 					expect(messages.element.scrollTop).toBe(80);
 				};
+				(input.element as HTMLInputElement).blur();
 				expectPreserved(".out-video-chat");
 				key("KeyF");
 				await nextTick();

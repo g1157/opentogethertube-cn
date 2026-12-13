@@ -29,7 +29,7 @@
 					@click="openCommandPalette"
 				>
 					<span>{{ $t("command-palette.open") }}</span>
-					<kbd class="cmd-trigger-kbd">Ctrl K</kbd>
+					<kbd class="cmd-trigger-kbd">{{ commandPaletteShortcut }}</kbd>
 				</v-btn>
 				<ClientSettingsDialog ref="clientSettingsDialog" />
 				<div class="grow"><!-- Spacer --></div>
@@ -589,9 +589,6 @@ import {
 	mdiFormatListBulleted,
 	mdiPlus,
 	mdiWrench,
-	mdiEarth,
-	mdiEyeOff,
-	mdiLock,
 	mdiChevronDoubleRight,
 	mdiChevronLeft,
 	mdiChevronRight,
@@ -642,7 +639,7 @@ import { useRoomApi } from "@/util/roomapi";
 import { useStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import { useRouter, useRoute } from "vue-router";
-import { useScreenOrientation } from "@vueuse/core";
+import { useMediaQuery, useScreenOrientation } from "@vueuse/core";
 import VideoControls from "@/components/controls/VideoControls.vue";
 import RestoreQueue from "@/components/RestoreQueue.vue";
 import VoteSkip from "@/components/VoteSkip.vue";
@@ -666,7 +663,7 @@ import {
 } from "@/components/composables/room-server-bridge";
 import { useRoomShortcuts } from "@/components/composables/room-shortcuts";
 import { useRoomVoiceDisplay } from "@/components/composables/room-voice-display";
-import { PlayerStatus, Visibility, OttWebsocketError } from "ott-common/models/types";
+import { PlayerStatus, OttWebsocketError } from "ott-common/models/types";
 import toast from "@/util/toast";
 import { ToastStyle } from "@/models/toast";
 import { PHONE_MAX_QUERY } from "@/util/breakpoints";
@@ -1155,7 +1152,11 @@ export default defineComponent({
 		}
 
 		// misc UI stuff
-		const isMobile = computed(() => window.matchMedia(PHONE_MAX_QUERY).matches);
+		const isMobile = useMediaQuery(PHONE_MAX_QUERY);
+		const isApplePlatform =
+			typeof navigator !== "undefined" &&
+			/(Mac|iPhone|iPad|iPod)/i.test(navigator.platform || navigator.userAgent || "");
+		const commandPaletteShortcut = isApplePlatform ? "⌘K" : "Ctrl K";
 		const orientation = useScreenOrientation();
 		const queueTab = ref(0);
 		let fullscreenHintShown = false;
@@ -1316,35 +1317,6 @@ export default defineComponent({
 			exitFullscreen: () => fullscreen.exit(),
 			shortcutHelp,
 			debugMode,
-		});
-
-		const roomVisibility = computed(() => store.state.room.visibility);
-
-		const roomVisibilityIcon = computed(() => {
-			switch (roomVisibility.value) {
-				case Visibility.Public:
-					return mdiEarth;
-				case Visibility.Unlisted:
-					return mdiEyeOff;
-				case Visibility.Private:
-					return mdiLock;
-				default:
-					return mdiEyeOff;
-			}
-		});
-
-		const roomVisibilityLabel = computed(() => {
-			switch (roomVisibility.value) {
-				case Visibility.Public:
-					return t("room-settings.public");
-				case Visibility.Unlisted:
-					return t("room-settings.unlisted");
-				case Visibility.Private:
-					return t("room-settings.private");
-				default:
-					console.warn(`Unknown room visibility: ${String(roomVisibility.value)}`);
-					return t("room.visibility-unknown");
-			}
 		});
 
 		async function onVisibilityClick() {
@@ -1735,8 +1707,7 @@ export default defineComponent({
 			onClickUnblockPlayback,
 			secondsToTimestamp,
 
-			roomVisibilityIcon,
-			roomVisibilityLabel,
+			commandPaletteShortcut,
 			onVisibilityClick,
 
 			// MDI Icons

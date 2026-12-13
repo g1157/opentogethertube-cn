@@ -262,6 +262,7 @@ import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import type { VForm } from "vuetify/lib/components/VForm/VForm.mjs";
 import { API } from "@/common-http";
+import { meetsPasswordPolicy } from "@/util/password-policy";
 import { ToastStyle } from "@/models/toast";
 import { useStore } from "@/store";
 import { goLoginDiscord } from "@/util/discord";
@@ -299,7 +300,7 @@ const emailRules = [
 const passwordRules = [
 	v => !!v || t("login-form.rules.password-required"),
 	v =>
-		(v && v.length >= 10) ||
+		meetsPasswordPolicy(v) ||
 		(import.meta.env.DEV && v === "1") ||
 		t("login-form.rules.password-length"),
 ];

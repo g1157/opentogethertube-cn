@@ -580,6 +580,11 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		onPlay: () => setRoomPlayback(true),
 		onPause: () => setRoomPlayback(false),
 		onSeekTo: position => requestRoomSeek(position),
+		onNextTrack: () => {
+			if (connection.connected.value && granted("playback.skip")) {
+				roomapi.skip();
+			}
+		},
 	});
 
 	const nextPrefetch = createNextMediaPrefetch({

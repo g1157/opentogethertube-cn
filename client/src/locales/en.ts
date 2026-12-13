@@ -502,6 +502,8 @@ export default {
 			you: "You",
 			demote: "Demote",
 			promote: "Promote",
+			"demote-to": "Demote to {role}",
+			"promote-to": "Promote to {role}",
 			kick: "Kick",
 			"role-aria": "{name}'s role: {detail}",
 			"player-status-aria": "{name}'s player status: {detail}",

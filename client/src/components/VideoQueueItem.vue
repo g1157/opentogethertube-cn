@@ -418,7 +418,6 @@ const thumbnailSource = computed(() => {
 	return !thumbnailHasError.value && item.value.thumbnail ? item.value.thumbnail : placeholderUrl;
 });
 const votes = computed(() => {
-	const store = useStore();
 	return store.state.room.voteCounts?.get(item.value.service + item.value.id) ?? 0;
 });
 

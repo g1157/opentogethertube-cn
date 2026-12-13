@@ -7,11 +7,31 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import { mdiProgressDownload } from "@mdi/js";
 import { BufferGateMode, PlayerStatus } from "ott-common/models/types";
 import { useStore } from "@/store";
 
 const store = useStore();
+const { locale } = useI18n();
+
+function formatNameList(names: string[], loc: string): string {
+	if (names.length <= 1) {
+		return names[0] ?? "";
+	}
+	if (typeof Intl !== "undefined" && typeof Intl.ListFormat === "function") {
+		try {
+			return new Intl.ListFormat(loc || undefined, {
+				style: "short",
+				type: "conjunction",
+			}).format(names);
+		} catch {
+			// Fall back to locale-neutral separator when the locale tag is unsupported.
+		}
+	}
+	return names.join(", ");
+}
+
 const waitingNames = computed(() => {
 	const room = store.state.room;
 	// A solo room holds the clock regardless of the setting, so its notice must not require
@@ -37,7 +57,7 @@ const waitingNames = computed(() => {
 			names.push(viewer.name);
 		}
 	}
-	return names.join("、");
+	return formatNameList(names, locale.value);
 });
 </script>
 
