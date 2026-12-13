@@ -403,19 +403,24 @@ async function createRoom() {
 	height: 100%;
 	flex-direction: column;
 	border: 1px solid var(--line);
-	border-radius: 0.75rem;
+	border-radius: var(--r-lg);
 	overflow: hidden;
 	background: var(--card);
+	box-shadow: var(--surface-highlight);
 	color: var(--foreground);
 	text-decoration: none;
 	transition:
-		border-color 160ms ease,
-		box-shadow 160ms ease;
+		border-color 180ms var(--ease-cinema),
+		transform 180ms var(--ease-cinema),
+		box-shadow 180ms var(--ease-cinema);
 }
 .room-ticket:hover,
 .room-ticket:focus-visible {
-	border-color: var(--primary);
-	box-shadow: 0 5px 20px rgb(0 0 0 / 12%);
+	border-color: var(--line-strong);
+	transform: translateY(-2px);
+	box-shadow:
+		var(--surface-highlight),
+		0 14px 32px -16px rgb(0 0 0 / 0.55);
 }
 .room-ticket:focus-visible {
 	outline: 2px solid var(--primary);
@@ -475,6 +480,7 @@ async function createRoom() {
 	gap: 0.35rem;
 	color: var(--muted-foreground);
 	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 }
 .room-title {
@@ -523,28 +529,12 @@ async function createRoom() {
 	align-items: center;
 	justify-content: space-between;
 	gap: 1rem;
-	border-top: 1px dashed var(--line-strong);
-	padding: 0.85rem 1rem;
+	border-top: 1px solid var(--line);
+	padding: 0.75rem 1rem;
+	background: color-mix(in srgb, var(--surface-2) 55%, transparent);
 	color: var(--primary);
 	font-size: 0.8rem;
 	font-weight: 600;
-}
-.ticket-entry::before,
-.ticket-entry::after {
-	position: absolute;
-	top: -7px;
-	width: 14px;
-	height: 14px;
-	border: 1px solid var(--line-strong);
-	border-radius: 50%;
-	background: var(--background);
-	content: "";
-}
-.ticket-entry::before {
-	left: -8px;
-}
-.ticket-entry::after {
-	right: -8px;
 }
 @media (max-width: 600px) {
 	.room-grid {

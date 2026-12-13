@@ -957,9 +957,10 @@ function onKeyDown(e: KeyboardEvent) {
 .cmd-card {
 	overflow: hidden;
 	border: 1px solid var(--line-strong);
-	border-radius: 12px;
+	border-radius: var(--r-lg);
 	background: var(--popover, var(--card));
 	box-shadow:
+		var(--surface-highlight),
 		var(--shadow-panel),
 		0 24px 64px rgb(0 0 0 / 0.55);
 }

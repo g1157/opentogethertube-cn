@@ -73,6 +73,18 @@ export default {
 				browse: "浏览房间",
 				source: "查看源码",
 			},
+			preview: {
+				room: "周五夜间放映室",
+				sync: "同步误差 0.02s",
+				viewers: "4 人同看",
+				episode: "第 3 集 · 1080p 原画",
+				chat: "聊天",
+				members: "成员",
+				msg1User: "林澈",
+				msg1Text: "开了画质增强和人声增强，质感好舒服",
+				msg2User: "阿远",
+				msg2Text: "这一段转场每次看都起鸡皮疙瘩",
+			},
 		},
 		showcase: {
 			"room-name": "深夜放映厅",

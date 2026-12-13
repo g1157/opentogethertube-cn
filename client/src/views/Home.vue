@@ -1,52 +1,103 @@
 <template>
 	<div class="home" :lang="$i18n.locale">
-		<section ref="hero" class="hero" :class="{ 'motion-active': effectsActive }">
-			<HeroShader :active="effectsActive" :light="isLightTheme" />
-			<div class="hero-content">
-				<p class="hero-eyebrow">
-					<span class="hero-status" aria-hidden="true"></span>
-					{{ $t("landing.hero.eyebrow") }}
-				</p>
-				<h1 class="hero-title">
-					{{ $t("landing.hero.title") }}
-					<span class="hero-scanlines" aria-hidden="true">{{
-						$t("landing.hero.title")
-					}}</span>
-				</h1>
-				<p class="hero-description">{{ $t("landing.hero.description") }}</p>
-				<div class="hero-buttons">
-					<v-btn
-						class="home-button home-button-primary"
-						size="x-large"
-						variant="flat"
-						:loading="store.state.misc.isLoadingCreateRoom"
-						:prepend-icon="mdiPlay"
-						@click="createTempRoom"
-					>
-						{{ $t("landing.hero.btns.create") }}
-					</v-btn>
-					<v-btn
-						class="home-button home-button-outline"
-						size="x-large"
-						variant="outlined"
-						to="/rooms"
-					>
-						{{ $t("landing.hero.btns.browse") }}
-					</v-btn>
-					<v-btn
-						class="home-button home-button-outline"
-						size="x-large"
-						variant="outlined"
-						:href="sourceUrl"
-						target="_blank"
-						rel="noopener noreferrer"
-						:prepend-icon="mdiGithub"
-					>
-						{{ $t("landing.hero.btns.source") }}
-					</v-btn>
+		<section class="hero">
+			<div class="hero-ambient" aria-hidden="true"></div>
+			<div class="hero-grid">
+				<div class="hero-copy">
+					<p class="hero-badge">
+						<span class="hero-status" aria-hidden="true"></span>
+						<span>{{ $t("landing.hero.eyebrow") }}</span>
+					</p>
+					<h1 class="hero-title">{{ $t("landing.hero.title") }}</h1>
+					<p class="hero-description">{{ $t("landing.hero.description") }}</p>
+					<div class="hero-buttons">
+						<v-btn
+							class="cinema-btn cinema-btn-primary"
+							size="large"
+							variant="flat"
+							:loading="store.state.misc.isLoadingCreateRoom"
+							:prepend-icon="mdiPlay"
+							@click="createTempRoom"
+						>
+							{{ $t("landing.hero.btns.create") }}
+						</v-btn>
+						<v-btn
+							class="cinema-btn cinema-btn-ghost"
+							size="large"
+							variant="outlined"
+							to="/rooms"
+						>
+							{{ $t("landing.hero.btns.browse") }}
+						</v-btn>
+					</div>
+				</div>
+
+				<div class="hero-preview" aria-hidden="true">
+					<div class="preview-topbar">
+						<div class="preview-room-id">
+							<span class="preview-accent-bar"></span>
+							<span class="preview-room-name">{{
+								$t("landing.hero.preview.room")
+							}}</span>
+						</div>
+						<div class="preview-badges">
+							<span class="preview-pill preview-pill-sync">
+								<span class="preview-dot"></span>
+								{{ $t("landing.hero.preview.sync") }}
+							</span>
+							<span class="preview-pill">{{
+								$t("landing.hero.preview.viewers")
+							}}</span>
+						</div>
+					</div>
+					<div class="preview-body">
+						<div class="preview-stage">
+							<div class="preview-screen-glow"></div>
+							<span class="preview-now-playing">{{
+								$t("landing.hero.preview.episode")
+							}}</span>
+							<div class="preview-controls">
+								<div class="preview-scrubber">
+									<div class="preview-scrubber-buf"></div>
+									<div class="preview-scrubber-fill"></div>
+								</div>
+								<div class="preview-time-row">
+									<span class="tabular-nums">24:18 / 48:00</span>
+									<span class="preview-tag">Anime4K</span>
+								</div>
+							</div>
+						</div>
+						<div class="preview-sidebar">
+							<div class="preview-tabs">
+								<span class="preview-tab is-active">{{
+									$t("landing.hero.preview.chat")
+								}}</span>
+								<span class="preview-tab">{{
+									$t("landing.hero.preview.members")
+								}}</span>
+							</div>
+							<div class="preview-messages">
+								<div class="preview-msg">
+									<span class="preview-msg-user">{{
+										$t("landing.hero.preview.msg1User")
+									}}</span>
+									<span class="preview-msg-text">{{
+										$t("landing.hero.preview.msg1Text")
+									}}</span>
+								</div>
+								<div class="preview-msg">
+									<span class="preview-msg-user">{{
+										$t("landing.hero.preview.msg2User")
+									}}</span>
+									<span class="preview-msg-text">{{
+										$t("landing.hero.preview.msg2Text")
+									}}</span>
+								</div>
+							</div>
+						</div>
+					</div>
 				</div>
 			</div>
-			<div class="hero-filmstrip" aria-hidden="true"></div>
 		</section>
 
 		<div class="home-content">
@@ -66,7 +117,9 @@
 				</header>
 				<div class="steps-grid">
 					<article v-for="(step, idx) in steps" :key="step" class="step-card">
-						<span class="step-num">{{ String(idx + 1).padStart(2, "0") }}</span>
+						<span class="step-num tabular-nums">{{
+							String(idx + 1).padStart(2, "0")
+						}}</span>
 						<h3>{{ $t(`landing.steps.items.${step}.title`) }}</h3>
 						<p>{{ $t(`landing.steps.items.${step}.text`) }}</p>
 					</article>
@@ -86,7 +139,7 @@
 						:class="`span-${feature.span}`"
 					>
 						<div class="bento-icon-wrap" aria-hidden="true">
-							<v-icon :icon="feature.icon" size="22" />
+							<v-icon :icon="feature.icon" size="20" />
 						</div>
 						<h3>{{ $t(`landing.features.${feature.key}.title`) }}</h3>
 						<p>{{ $t(`landing.features.${feature.key}.text`) }}</p>
@@ -106,7 +159,7 @@
 				</div>
 				<div class="closing-cta-actions">
 					<v-btn
-						class="home-btn home-btn-primary"
+						class="cinema-btn cinema-btn-primary"
 						size="large"
 						variant="flat"
 						:loading="store.state.misc.isLoadingCreateRoom"
@@ -116,7 +169,7 @@
 						{{ $t("landing.cta.primary") }}
 					</v-btn>
 					<v-btn
-						class="home-btn home-btn-ghost"
+						class="cinema-btn cinema-btn-ghost"
 						size="large"
 						variant="outlined"
 						to="/rooms"
@@ -165,7 +218,6 @@
 import {
 	mdiAutoFix,
 	mdiCommentMultiple,
-	mdiGithub,
 	mdiMusicNote,
 	mdiNoteTextOutline,
 	mdiPlay,
@@ -173,40 +225,17 @@ import {
 	mdiSourceBranch,
 	mdiSync,
 } from "@mdi/js";
-import {
-	useDocumentVisibility,
-	useIntersectionObserver,
-	usePreferredReducedMotion,
-} from "@vueuse/core";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import AppFooter from "@/components/AppFooter.vue";
-import HeroShader from "@/components/HeroShader.vue";
 import { isEdgePreview } from "@/edge-preview";
 import { useStore } from "@/store";
-import { LIGHT_THEMES } from "@/stores/settings";
 import { createRoomHelper } from "@/util/roomcreator";
 
 const store = useStore();
 const { t } = useI18n();
 const sourceUrl = import.meta.env.VITE_SOURCE_URL || "https://github.com/g1157/opentogethertube-cn";
 const upstreamUrl = "https://github.com/dyc3/opentogethertube";
-const hero = ref<HTMLElement | null>(null);
-const heroVisible = ref(false);
-const documentVisibility = useDocumentVisibility();
-const preferredMotion = usePreferredReducedMotion();
-const effectsActive = computed(
-	() =>
-		heroVisible.value &&
-		documentVisibility.value === "visible" &&
-		preferredMotion.value !== "reduce",
-);
-const isLightTheme = computed(() => LIGHT_THEMES.includes(store.state.settings.theme));
-
-// VueUse releases the observer and visibility/media listeners when this view unmounts.
-useIntersectionObserver(hero, ([entry]) => {
-	heroVisible.value = Boolean(entry?.isIntersecting);
-});
 
 const supportedSources = computed(() =>
 	isEdgePreview
@@ -265,8 +294,8 @@ async function createTempRoom() {
 
 <style scoped>
 .home {
-	--h-accent-bg: color-mix(in srgb, var(--primary) 12%, transparent);
-	--h-accent-line: color-mix(in srgb, var(--primary) 34%, var(--line));
+	--h-accent-bg: color-mix(in srgb, var(--primary) 11%, transparent);
+	--h-accent-line: color-mix(in srgb, var(--primary) 30%, var(--line));
 	width: 100%;
 	background: var(--background);
 	color: var(--foreground);
@@ -277,59 +306,331 @@ async function createTempRoom() {
 	position: relative;
 	isolation: isolate;
 	overflow: hidden;
-	background:
-		radial-gradient(
-			60% 50% at 50% 0%,
-			color-mix(in srgb, var(--primary) 10%, transparent),
-			transparent 70%
-		),
-		var(--ink);
-	border-bottom: 1px solid var(--line-strong);
+	border-bottom: 1px solid var(--line);
+	background: var(--ink);
 }
 
-.bento-card {
+.hero-ambient {
+	position: absolute;
+	inset: 0;
+	z-index: 0;
+	pointer-events: none;
+	background:
+		radial-gradient(
+			64% 58% at 24% -6%,
+			color-mix(in srgb, var(--primary) 14%, transparent),
+			transparent 70%
+		),
+		radial-gradient(
+			48% 52% at 84% 20%,
+			color-mix(in srgb, var(--signal) 9%, transparent),
+			transparent 72%
+		);
+}
+
+.hero-grid {
+	position: relative;
+	z-index: 1;
+	display: grid;
+	grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+	align-items: center;
+	gap: clamp(2rem, 4vw, 3.5rem);
+	max-width: 1200px;
+	margin: 0 auto;
+	padding: clamp(3.5rem, 8vh, 5.5rem) 1.5rem clamp(3.5rem, 7vh, 5rem);
+}
+
+.hero-copy {
 	min-width: 0;
 }
 
-.step-num,
-.bento-icon-wrap {
-	border: 1px solid var(--h-accent-line);
-	background: var(--h-accent-bg);
-	color: var(--primary);
+.hero-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 1.25rem;
+	padding: 5px 12px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-pill);
+	background: color-mix(in srgb, var(--card) 86%, transparent);
+	color: var(--muted-foreground);
+	font-size: 0.78rem;
+	font-weight: 500;
+	line-height: 1.4;
 }
 
-.step-num,
-.source-chip,
-.bento-tag {
-	border-radius: 999px;
+.hero-status {
+	flex: 0 0 7px;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--primary);
 }
 
-.closing-cta-actions {
+.hero-title {
+	margin: 0;
+	color: var(--foreground);
+	font-family: var(--font-display);
+	font-size: clamp(2.25rem, 4.8vw, 3.75rem);
+	font-weight: 700;
+	line-height: 1.15;
+	letter-spacing: -0.025em;
+	text-wrap: balance;
+}
+
+.hero-description {
+	max-width: 520px;
+	margin: 1.25rem 0 0;
+	color: var(--muted-foreground);
+	font-size: clamp(0.96rem, 1.35vw, 1.08rem);
+	line-height: 1.75;
+	white-space: pre-line;
+}
+
+.hero-buttons {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.75rem;
+	margin-top: 2rem;
 }
 
-.home-btn.v-btn {
-	min-height: 46px;
-	border-radius: 10px;
-	font-weight: 700;
-	letter-spacing: 0.02em;
+.cinema-btn.v-btn {
+	min-height: var(--h-ctrl-lg);
+	padding-inline: 22px;
+	border-radius: var(--r-md);
+	font-weight: 600;
+	letter-spacing: 0.01em;
 	text-transform: none;
 }
 
-.home-btn-primary.v-btn {
+.cinema-btn-primary.v-btn {
 	background: var(--primary);
 	color: var(--primary-foreground);
 	box-shadow: var(--glow-primary);
 }
 
-.home-btn-ghost.v-btn {
+.cinema-btn-ghost.v-btn {
 	border-color: var(--line-strong);
-	background: color-mix(in srgb, var(--card) 75%, transparent);
+	background: color-mix(in srgb, var(--card) 72%, transparent);
 	color: var(--foreground);
 }
 
+/* Quiet Cinema Screening Room Preview */
+.hero-preview {
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-lg);
+	background: var(--card);
+	box-shadow:
+		var(--surface-highlight),
+		0 24px 60px -24px rgb(0 0 0 / 0.75);
+	overflow: hidden;
+}
+
+.preview-topbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 10px 14px;
+	border-bottom: 1px solid var(--line);
+	background: var(--surface-2);
+}
+
+.preview-room-id {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.preview-accent-bar {
+	width: 3px;
+	height: 14px;
+	border-radius: 999px;
+	background: var(--primary);
+}
+
+.preview-room-name {
+	font-size: 0.8rem;
+	font-weight: 600;
+	color: var(--foreground);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.preview-badges {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.preview-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 8px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-pill);
+	background: var(--card);
+	color: var(--muted-foreground);
+	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums;
+	font-size: 0.68rem;
+}
+
+.preview-pill-sync {
+	color: var(--primary);
+	border-color: var(--h-accent-line);
+	background: var(--h-accent-bg);
+}
+
+.preview-dot {
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background: var(--primary);
+}
+
+.preview-body {
+	display: grid;
+	grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+	min-height: 230px;
+}
+
+.preview-stage {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	padding: 12px;
+	background: #06070a;
+	overflow: hidden;
+}
+
+.preview-screen-glow {
+	position: absolute;
+	inset: 0;
+	background: radial-gradient(
+		75% 65% at 50% 42%,
+		color-mix(in srgb, var(--primary) 18%, transparent),
+		transparent 70%
+	);
+	pointer-events: none;
+}
+
+.preview-now-playing {
+	position: relative;
+	z-index: 1;
+	align-self: flex-start;
+	padding: 3px 8px;
+	border-radius: var(--r-sm);
+	background: rgb(0 0 0 / 0.55);
+	color: rgb(255 255 255 / 0.88);
+	font-size: 0.7rem;
+	font-weight: 500;
+}
+
+.preview-controls {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.preview-scrubber {
+	position: relative;
+	height: 4px;
+	border-radius: var(--r-pill);
+	background: rgb(255 255 255 / 0.16);
+	overflow: hidden;
+}
+
+.preview-scrubber-buf {
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: 74%;
+	background: rgb(255 255 255 / 0.25);
+}
+
+.preview-scrubber-fill {
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: 52%;
+	background: var(--primary);
+}
+
+.preview-time-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	color: rgb(255 255 255 / 0.75);
+	font-family: var(--font-mono);
+	font-size: 0.68rem;
+}
+
+.preview-tag {
+	padding: 1px 6px;
+	border-radius: 4px;
+	background: var(--h-accent-bg);
+	color: var(--primary);
+	font-size: 0.64rem;
+}
+
+.preview-sidebar {
+	display: flex;
+	flex-direction: column;
+	border-left: 1px solid var(--line);
+	background: var(--card);
+}
+
+.preview-tabs {
+	display: flex;
+	gap: 4px;
+	padding: 8px;
+	border-bottom: 1px solid var(--line);
+}
+
+.preview-tab {
+	padding: 3px 8px;
+	border-radius: var(--r-sm);
+	color: var(--muted-foreground);
+	font-size: 0.7rem;
+	font-weight: 600;
+}
+
+.preview-tab.is-active {
+	background: var(--surface-2);
+	color: var(--primary);
+}
+
+.preview-messages {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 10px;
+}
+
+.preview-msg {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.preview-msg-user {
+	color: var(--primary);
+	font-size: 0.7rem;
+	font-weight: 600;
+}
+
+.preview-msg-text {
+	color: var(--muted-foreground);
+	font-size: 0.73rem;
+	line-height: 1.45;
+}
+
+/* Main Content */
 .home-content {
 	max-width: 1180px;
 	margin: 0 auto;
@@ -340,8 +641,8 @@ async function createTempRoom() {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	gap: 0.9rem;
-	margin-bottom: 4.5rem;
+	gap: 0.85rem;
+	margin-bottom: 4.25rem;
 	text-align: center;
 }
 
@@ -359,36 +660,37 @@ async function createTempRoom() {
 }
 
 .source-chip {
-	padding: 6px 13px;
+	padding: 5px 12px;
 	border: 1px solid var(--line);
+	border-radius: var(--r-pill);
 	background: var(--card);
 	font-size: 0.8rem;
 	font-weight: 500;
 }
 
 .section-head {
-	margin-bottom: 2rem;
+	margin-bottom: 1.75rem;
 }
 
 .section-kicker {
-	margin: 0 0 0.45rem;
+	margin: 0 0 0.4rem;
 	color: var(--primary);
-	font-size: 0.8rem;
-	font-weight: 700;
-	letter-spacing: 0.08em;
+	font-size: 0.78rem;
+	font-weight: 600;
+	letter-spacing: 0.06em;
 	text-transform: uppercase;
 }
 
 .section-heading {
 	margin: 0;
-	font-size: clamp(1.5rem, 3vw, 2.15rem);
-	font-weight: 800;
+	font-size: clamp(1.45rem, 2.8vw, 2rem);
+	font-weight: 700;
 	line-height: 1.25;
 }
 
 .steps-section,
 .bento-section {
-	margin-bottom: 5rem;
+	margin-bottom: 4.5rem;
 }
 
 .steps-grid,
@@ -407,18 +709,20 @@ async function createTempRoom() {
 
 .step-card,
 .bento-card {
+	min-width: 0;
 	padding: 1.5rem;
 	border: 1px solid var(--line);
-	border-radius: 15px;
+	border-radius: var(--r-lg);
 	background: var(--card);
+	box-shadow: var(--surface-highlight);
 }
 
 .bento-card {
 	display: flex;
 	flex-direction: column;
 	transition:
-		border-color 0.2s ease,
-		transform 0.2s ease;
+		border-color 0.2s var(--ease-cinema),
+		transform 0.2s var(--ease-cinema);
 }
 
 .span-4 {
@@ -436,34 +740,38 @@ async function createTempRoom() {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	border: 1px solid var(--h-accent-line);
+	background: var(--h-accent-bg);
+	color: var(--primary);
 }
 
 .step-num {
-	padding: 3px 9px;
+	padding: 2px 9px;
+	border-radius: var(--r-pill);
 	font-family: var(--font-mono);
 	font-size: 0.74rem;
 	font-weight: 600;
 }
 
 .bento-icon-wrap {
-	width: 40px;
-	height: 40px;
-	border-radius: 10px;
+	width: 38px;
+	height: 38px;
+	border-radius: var(--r-md);
 }
 
 .step-card h3,
 .bento-card h3 {
-	margin: 0.95rem 0 0.45rem;
-	font-size: 1.1rem;
-	font-weight: 700;
+	margin: 0.9rem 0 0.45rem;
+	font-size: 1.05rem;
+	font-weight: 650;
 }
 
 .step-card p,
 .bento-card p {
 	margin: 0;
 	color: var(--muted-foreground);
-	font-size: 0.9rem;
-	line-height: 1.72;
+	font-size: 0.89rem;
+	line-height: 1.7;
 }
 
 .bento-tags {
@@ -477,7 +785,8 @@ async function createTempRoom() {
 .bento-tag {
 	padding: 3px 9px;
 	border: 1px solid var(--line);
-	background: var(--background);
+	border-radius: var(--r-pill);
+	background: var(--surface-2);
 	color: var(--muted-foreground);
 	font-size: 0.74rem;
 }
@@ -487,27 +796,31 @@ async function createTempRoom() {
 	align-items: center;
 	justify-content: space-between;
 	gap: 2rem;
-	margin-bottom: 2.5rem;
-	padding: clamp(1.75rem, 4vw, 2.75rem);
+	margin-bottom: 2.25rem;
+	padding: clamp(1.75rem, 3.5vw, 2.5rem);
 	border: 1px solid var(--h-accent-line);
-	border-radius: 18px;
+	border-radius: var(--r-lg);
 	background:
 		radial-gradient(60% 100% at 85% 50%, var(--h-accent-bg), transparent 70%), var(--card);
+	box-shadow: var(--surface-highlight);
 }
 
 .closing-cta-copy h2 {
 	margin: 0;
-	font-size: clamp(1.35rem, 2.6vw, 1.85rem);
-	font-weight: 800;
+	font-size: clamp(1.3rem, 2.4vw, 1.75rem);
+	font-weight: 700;
 }
 
 .closing-cta-copy p {
-	margin: 0.5rem 0 0;
+	margin: 0.45rem 0 0;
 	color: var(--muted-foreground);
-	font-size: 0.94rem;
+	font-size: 0.92rem;
 }
 
 .closing-cta-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem;
 	flex-shrink: 0;
 }
 
@@ -517,10 +830,10 @@ async function createTempRoom() {
 	align-items: center;
 	justify-content: space-between;
 	gap: 0.75rem 1.5rem;
-	margin-bottom: 1.75rem;
-	padding: 0.95rem 1.2rem;
+	margin-bottom: 1.5rem;
+	padding: 0.9rem 1.2rem;
 	border: 1px solid var(--line);
-	border-radius: 12px;
+	border-radius: var(--r-md);
 	background: var(--card);
 	font-size: 0.82rem;
 	color: var(--muted-foreground);
@@ -561,24 +874,18 @@ async function createTempRoom() {
 	text-align: center;
 }
 
-.motion-active .hero-status {
-	animation-play-state: running;
-}
-
-@keyframes marquee-pulse {
-	50% {
-		opacity: 0.45;
-	}
-}
-
 @media (hover: hover) {
 	.bento-card:hover {
-		border-color: var(--h-accent-line);
+		border-color: var(--line-strong);
 		transform: translateY(-2px);
 	}
 }
 
 @media (max-width: 1023px) {
+	.hero-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
 	.steps-grid {
 		grid-template-columns: minmax(0, 1fr);
 	}
@@ -600,6 +907,27 @@ async function createTempRoom() {
 }
 
 @media (max-width: 599px) {
+	.hero-grid {
+		padding: 2.75rem 1.15rem 2.5rem;
+	}
+
+	.hero-buttons {
+		flex-direction: column;
+	}
+
+	.preview-body {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.preview-stage {
+		min-height: 150px;
+	}
+
+	.preview-sidebar {
+		border-left: 0;
+		border-top: 1px solid var(--line);
+	}
+
 	.bento-grid {
 		grid-template-columns: minmax(0, 1fr);
 	}
@@ -610,171 +938,8 @@ async function createTempRoom() {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.hero-status {
-		animation: none;
-	}
-
 	.bento-card {
 		transition: none;
-	}
-}
-.hero-content {
-	position: relative;
-	z-index: 1;
-	display: flex;
-	flex-direction: column;
-	justify-content: center;
-	max-width: 1024px;
-	min-height: 88vh;
-	min-height: 88svh;
-	margin: 0 auto;
-	padding: clamp(4rem, 10vh, 7rem) 1.5rem;
-}
-
-.hero-eyebrow {
-	display: flex;
-	align-items: center;
-	gap: 0.75rem;
-	margin-bottom: 1.5rem;
-	color: var(--primary);
-	font-family: var(--font-mono);
-	font-size: 0.75rem;
-	line-height: 1.7;
-	letter-spacing: 0.2em;
-	text-transform: uppercase;
-}
-
-.hero-status {
-	flex: 0 0 8px;
-	width: 8px;
-	height: 8px;
-	border-radius: 50%;
-	background: var(--primary);
-	box-shadow: 0 0 10px var(--primary);
-	animation: marquee-pulse 4s ease-in-out infinite;
-	animation-play-state: paused;
-}
-
-.hero-content .hero-title {
-	position: relative;
-	align-self: flex-start;
-	max-width: 100%;
-	margin: 0;
-	color: var(--primary);
-	font-family: var(--font-display);
-	font-size: clamp(3.5rem, 11vw, 8rem);
-	font-weight: 400;
-	line-height: 0.98;
-	letter-spacing: 0.01em;
-	text-transform: uppercase;
-	text-wrap: balance;
-	overflow-wrap: anywhere;
-	text-shadow: var(--hero-text-glow);
-}
-
-.hero-content .hero-title:lang(zh) {
-	font-size: clamp(2.4rem, 7vw, 6.5rem);
-	font-weight: 800;
-	line-height: 1.2;
-	letter-spacing: 0.025em;
-}
-
-.hero-scanlines {
-	position: absolute;
-	inset: 0;
-	pointer-events: none;
-	background: repeating-linear-gradient(
-		to bottom,
-		transparent 0,
-		transparent 2px,
-		rgb(0 0 0 / 0.45) 3px,
-		transparent 4px
-	);
-	background-clip: text;
-	-webkit-background-clip: text;
-	-webkit-text-fill-color: transparent;
-	color: transparent;
-	text-shadow: none;
-}
-
-.hero-content .hero-description {
-	max-width: 640px;
-	margin-top: 1.5rem;
-	color: var(--muted-foreground);
-	font-size: clamp(1rem, 1.8vw, 1.25rem);
-	line-height: 1.8;
-	white-space: pre-line;
-}
-
-.hero-buttons {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 1rem;
-	margin-top: 2.5rem;
-}
-
-.home-button.v-btn {
-	min-height: 48px;
-	border-radius: var(--radius-md, 8px);
-	font-family: var(--font-body);
-	font-weight: 700;
-	letter-spacing: 0.06em;
-	text-transform: none;
-	transition:
-		box-shadow 0.2s ease,
-		border-color 0.2s ease;
-}
-
-.home-button-primary.v-btn {
-	background: var(--primary);
-	color: var(--primary-foreground);
-	box-shadow: var(--glow-primary);
-}
-
-.home-button-outline.v-btn {
-	border-color: color-mix(in srgb, var(--primary) 55%, transparent);
-	background: color-mix(in srgb, var(--ink) 80%, transparent);
-	color: var(--primary);
-}
-
-.home-button-signal.v-btn {
-	border-color: color-mix(in srgb, var(--signal) 55%, transparent);
-	background: color-mix(in srgb, var(--signal) 8%, var(--card));
-	color: var(--signal);
-}
-
-.home-button:focus-visible {
-	outline: 2px solid var(--signal);
-	outline-offset: 4px;
-}
-
-.hero-filmstrip {
-	position: absolute;
-	z-index: 1;
-	bottom: 0;
-	left: 0;
-	right: 0;
-	height: 18px;
-	background: repeating-linear-gradient(to right, var(--primary) 0 14px, transparent 14px 34px);
-	opacity: 0.5;
-	mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent);
-}
-
-@media (max-width: 599px) {
-	.hero-content {
-		min-height: calc(100svh - 64px);
-		padding: 4.5rem 1.25rem 4rem;
-	}
-
-	.hero-eyebrow {
-		font-size: 0.6875rem;
-		letter-spacing: 0.12em;
-	}
-
-	.hero-buttons {
-		flex-direction: column;
-		gap: 0.75rem;
-		margin-top: 2rem;
 	}
 }
 </style>

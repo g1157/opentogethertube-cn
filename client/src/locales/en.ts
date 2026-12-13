@@ -75,6 +75,18 @@ export default {
 				browse: "Browse Rooms",
 				source: "View Source",
 			},
+			preview: {
+				room: "Friday Night Cinema",
+				sync: "SYNC 0.02s",
+				viewers: "4 watching",
+				episode: "EP 03 · 1080p HDR",
+				chat: "Chat",
+				members: "Members",
+				msg1User: "Lin",
+				msg1Text: "Audio boost + Anime4K looks super crisp!",
+				msg2User: "Alex",
+				msg2Text: "That transition hits every single time",
+			},
 		},
 		showcase: {
 			"room-name": "Midnight Screening",

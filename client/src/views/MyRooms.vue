@@ -277,13 +277,14 @@ async function confirmDelete() {
 	display: flex;
 	min-width: 0;
 	border: 1px solid var(--line);
-	border-radius: 0.75rem;
+	border-radius: var(--r-lg);
 	background: var(--card);
-	transition: border-color 160ms ease;
+	box-shadow: var(--surface-highlight);
+	transition: border-color 180ms var(--ease-cinema);
 }
 .owned-room:hover,
 .owned-room:focus-within {
-	border-color: var(--primary);
+	border-color: var(--line-strong);
 }
 .room-entry {
 	min-width: 0;
@@ -344,7 +345,7 @@ async function confirmDelete() {
 	justify-content: center;
 	flex-direction: column;
 	gap: 0.75rem;
-	border-left: 1px dashed var(--line-strong);
+	border-left: 1px solid var(--line);
 	padding: 1rem;
 }
 .enter-link {
@@ -371,7 +372,7 @@ async function confirmDelete() {
 		width: auto;
 		justify-content: space-between;
 		flex-direction: row;
-		border-top: 1px dashed var(--line-strong);
+		border-top: 1px solid var(--line);
 		border-left: 0;
 		padding: 0.35rem 1rem;
 	}
