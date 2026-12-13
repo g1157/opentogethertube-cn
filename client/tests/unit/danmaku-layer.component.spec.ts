@@ -128,6 +128,28 @@ describe("danmaku layer frame loop", () => {
 		return { wrapper, video, state, store };
 	}
 
+	it("takes the idle overlay out of the compositor and brings it back", async () => {
+		// A transparent full-frame canvas above the picture still costs a full-frame
+		// composite every frame, which is enough to make a modest GPU drop video frames
+		// while no comment is on screen.
+		const { wrapper, state, video } = await mountLayer();
+		const canvas = wrapper.find("canvas").element as HTMLCanvasElement;
+		expect(canvas.style.display).toBe("");
+
+		// Nothing is in flight 30 s into a track whose only comment is at 0 s.
+		state.currentTime = 30;
+		runFrame();
+		expect(canvas.style.display).toBe("none");
+
+		// A paused seek back into the comment's traverse replays what belongs there, so the
+		// picture is not left empty until playback resumes.
+		state.paused = true;
+		state.currentTime = 1;
+		video.dispatchEvent(new Event("seeked"));
+		expect(canvas.style.display).toBe("");
+		expect(lastDrawnX()).toBeLessThan(640);
+	});
+
 	it("repaints on every animation frame while the media clock advances", async () => {
 		// Regression: driving the loop from requestVideoFrameCallback capped the motion to
 		// the source's frame rate — 24fps anime juddered on a 60Hz screen. The display

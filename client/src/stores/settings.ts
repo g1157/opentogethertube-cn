@@ -68,6 +68,11 @@ export const PHONE_UPSCALE_STRENGTH = 0.4;
  * reference 8 s traverse (higher is faster), so users can calm a busy track down.
  */
 export const DANMAKU_SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+/**
+ * Default opacity of the comment layer: half, so the picture stays readable underneath on
+ * a bright scene while the text keeps its contrast against a dark one.
+ */
+export const DEFAULT_DANMAKU_OPACITY = 0.5;
 export const DANMAKU_FONT_SIZE_OPTIONS = ["small", "medium", "large"] as const;
 /**
  * Which part of the picture the comments may use. "top"/"bottom" halve the lane band, the
@@ -184,9 +189,10 @@ export const LIGHT_THEMES: string[] = [Theme.light, Theme.strawberry, Theme.mint
 
 const DEFAULT_LOCALE_VERSION = "v0.15.0-cn3";
 const DEFAULT_SFX_VERSION = "v0.15.0-cn6";
-// 40% was the shipped default through v1.4.2 (80%, then 30% before it); the default is now
-// 60%, and those shipped values move once, while a deliberately chosen value is left alone.
-const DEFAULT_DANMAKU_OPACITY_VERSION = "v1.4.3";
+// Every shipped default so far (80%, then 30%, then 40%, then 60%) moves once to 50%,
+// while a deliberately chosen value is left alone. Half opacity keeps the text readable
+// over a bright picture without turning the frame into a wall of white.
+const DEFAULT_DANMAKU_OPACITY_VERSION = "v1.5.7";
 // Danmaku now starts hidden: a session carrying the old default (visible, or no value at
 // all) moves to off once; once the marker is stored, turning it on is a choice.
 const DEFAULT_DANMAKU_ENABLED_VERSION = "v1.4.1";
@@ -295,7 +301,7 @@ function normalizeSettings(state: SettingsState) {
 		state.danmakuEnabled = false;
 	}
 	if (!Number.isFinite(state.danmakuOpacity)) {
-		state.danmakuOpacity = 1;
+		state.danmakuOpacity = DEFAULT_DANMAKU_OPACITY;
 	}
 	state.danmakuOpacity = Math.min(1, Math.max(0.1, state.danmakuOpacity));
 	if (!DANMAKU_FONT_SIZE_OPTIONS.includes(state.danmakuFontSize)) {
@@ -418,7 +424,7 @@ export const settingsModule: Module<SettingsState, unknown> = {
 		upscaleScale: "auto",
 		upscaleAutoDegrade: true,
 		danmakuEnabled: false,
-		danmakuOpacity: 0.6,
+		danmakuOpacity: DEFAULT_DANMAKU_OPACITY,
 		danmakuFontSize: "medium",
 		danmakuSpeed: 1,
 		danmakuDisplayArea: "full",
@@ -504,11 +510,12 @@ export const settingsModule: Module<SettingsState, unknown> = {
 				defaultDanmakuOpacityVersion !== DEFAULT_DANMAKU_OPACITY_VERSION &&
 				(settings.danmakuOpacity === 0.8 ||
 					settings.danmakuOpacity === 0.4 ||
-					settings.danmakuOpacity === 0.3)
+					settings.danmakuOpacity === 0.3 ||
+					settings.danmakuOpacity === 0.6)
 			) {
-				// Every shipped default (80%, then 30%, then 40%) moves once to 60%; any
-				// other stored value is a choice.
-				settings.danmakuOpacity = 0.6;
+				// Every shipped default (80%, then 30%, then 40%, then 60%) moves once to 50%;
+				// any other stored value is a choice.
+				settings.danmakuOpacity = DEFAULT_DANMAKU_OPACITY;
 			}
 			// Danmaku starts hidden now; the previously shipped default (visible, or no value
 			// at all) moves once. Once the marker is stored, turning it on is a choice.

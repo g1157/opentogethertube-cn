@@ -136,10 +136,62 @@ describe("DanmakuEngine scheduling", () => {
 		// repaint takes a small step back; the frame must not be wiped for that.
 		expect(engine.tick(3.8)).toHaveLength(1);
 		expect(engine.tick(4.2)).toHaveLength(1);
-		// A real rewind is still a seek: the screen clears and the schedule re-anchors.
-		expect(engine.tick(1)).toHaveLength(0);
+		// A real rewind is still a seek: the schedule re-anchors and the comments that are
+		// still in flight at the target are shown there instead of a blank screen.
+		const rewound = engine.tick(1);
+		expect(rewound.map(item => item.text)).toEqual(["现在"]);
 		expect(engine.tick(49.9)).toHaveLength(0);
 		expect(engine.tick(50.1)).toHaveLength(1);
+	});
+
+	it("rebuilds the picture at a paused seek instead of blanking it", () => {
+		// The layer re-anchors on every seeked event; a paused seek that cleared the screen
+		// left nothing to look at until playback resumed, which read as the comments being
+		// wiped whenever the picture stopped.
+		const engine = new DanmakuEngine(makeConfig(), measure);
+		engine.setItems([
+			makeItem({ time: 10, text: "十秒" }),
+			makeItem({ time: 10.5, mode: "top", text: "固定" }),
+			makeItem({ time: 11, text: "十一秒" }),
+		]);
+		engine.seekTo(12);
+		const rendered = engine.tick(12);
+		expect(rendered.map(item => item.text).sort()).toEqual(["十一秒", "十秒", "固定"]);
+		// Each is placed where its age puts it, not at the right edge.
+		const ten = rendered.find(item => item.text === "十秒");
+		expect(ten?.x).toBeCloseTo(1280 - ((1280 + measure("十秒", 20)) / 8) * 2, 5);
+		// The schedule continues from the seek target: the primed comments are not replayed.
+		expect(
+			engine
+				.tick(12.2)
+				.map(item => item.text)
+				.sort(),
+		).toEqual(["十一秒", "十秒", "固定"]);
+		expect(engine.activeCount).toBe(3);
+	});
+
+	it("primes only what is still on screen at the seek target", () => {
+		const engine = new DanmakuEngine(makeConfig(), measure);
+		engine.setItems([
+			makeItem({ time: 0, text: "太久以前" }),
+			makeItem({ time: 4, mode: "bottom", text: "固定到期" }),
+			makeItem({ time: 6, text: "仍在飞" }),
+		]);
+		// At 9.5 the 8 s traverse starts at 1.5, so the comment from 0 s is gone; the fixed
+		// comment from 4 s is past its 5 s hold; only the scroll comment from 6 s is still
+		// crossing.
+		engine.seekTo(9.5);
+		expect(engine.tick(9.5).map(item => item.text)).toEqual(["仍在飞"]);
+
+		// A track with nothing left in flight at the target stays blank rather than
+		// resurrecting comments that already left.
+		engine.seekTo(40);
+		expect(engine.tick(40)).toHaveLength(0);
+
+		const expired = new DanmakuEngine(makeConfig(), measure);
+		expired.setItems([makeItem({ time: 4, mode: "bottom", text: "固定到期" })]);
+		expired.seekTo(9.1);
+		expect(expired.tick(9.1)).toHaveLength(0);
 	});
 
 	it("holds fixed comments centered in a slot for their full duration", () => {

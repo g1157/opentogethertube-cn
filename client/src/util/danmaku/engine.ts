@@ -162,20 +162,114 @@ export class DanmakuEngine {
 		return this.render(now);
 	}
 
-	/** Drops everything on screen and re-anchors the schedule at media time `now`. */
+	/**
+	 * Re-anchors the schedule at media time `now` and re-places the comments that belong at
+	 * that instant instead of starting from a blank screen: a paused seek, or any jump,
+	 * otherwise showed nothing until the next comment happened to arrive, and a pause right
+	 * after one looked like the layer had thrown its comments away.
+	 */
 	seekTo(now: number) {
+		this.clearScreen();
+		this.scheduleIndex = lowerBound(this.items, now - this.primeWindow());
+		this.lastTime = now;
+		this.prime(now);
+	}
+
+	reset() {
+		this.clearScreen();
+		this.scheduleIndex = 0;
+		this.lastTime = null;
+	}
+
+	private clearScreen() {
 		this.active = [];
 		this.scrollLanes.fill(null);
 		this.topSlots.fill(null);
 		this.bottomSlots.fill(null);
 		this.spawnTimes = [];
-		this.scheduleIndex = lowerBound(this.items, now);
-		this.lastTime = now;
 	}
 
-	reset() {
-		this.seekTo(0);
-		this.lastTime = null;
+	/** How far back a comment can still be on screen: the traverse, or a fixed comment's hold. */
+	private primeWindow(): number {
+		const duration = this.config.scrollDuration / Math.max(this.config.speed, 0.1);
+		return Math.max(duration, FIXED_DURATION);
+	}
+
+	/**
+	 * Fills the screen with the comments that are still in flight at `now`, each at the
+	 * offset its age gives it. They are scheduled from their own media times, so the lane
+	 * and slot bookkeeping stays consistent with the comments normal playback spawns next.
+	 */
+	private prime(now: number) {
+		const { width, fontPx, blockScroll, blockTop, blockBottom, blockColored, maxOnScreen } =
+			this.config;
+		const duration = this.config.scrollDuration / Math.max(this.config.speed, 0.1);
+		let index = this.scheduleIndex;
+		while (index < this.items.length) {
+			const item = this.items[index];
+			if (item.time > now) {
+				break;
+			}
+			index++;
+			if (this.active.length >= maxOnScreen) {
+				continue;
+			}
+			if (item.mode === "scroll" && blockScroll) {
+				continue;
+			}
+			if (item.mode === "top" && blockTop) {
+				continue;
+			}
+			if (item.mode === "bottom" && blockBottom) {
+				continue;
+			}
+			if (blockColored && item.color.toLowerCase() !== "#ffffff") {
+				continue;
+			}
+			const age = now - item.time;
+			const textW = this.measure(item.text, fontPx);
+			if (item.mode === "scroll") {
+				const v = (width + textW) / duration;
+				if (width - v * age + textW <= 0) {
+					// It has already left the left edge.
+					continue;
+				}
+				const lane = this.findScrollLane(now, textW, v);
+				if (lane === null) {
+					continue;
+				}
+				this.scrollLanes[lane] = { startTime: item.time, textW, v };
+				this.active.push({
+					item,
+					startTime: item.time,
+					textW,
+					v,
+					y: this.laneY(lane),
+					lane,
+					expireAt: Number.POSITIVE_INFINITY,
+				});
+				continue;
+			}
+			if (age >= FIXED_DURATION) {
+				continue;
+			}
+			const slots = item.mode === "top" ? this.topSlots : this.bottomSlots;
+			const slot = slots.findIndex(expireAt => expireAt === null || expireAt <= now);
+			if (slot === -1) {
+				continue;
+			}
+			slots[slot] = item.time + FIXED_DURATION;
+			this.active.push({
+				item,
+				startTime: item.time,
+				textW,
+				v: 0,
+				y: this.slotY(item.mode, slot),
+				lane: slot,
+				expireAt: item.time + FIXED_DURATION,
+			});
+		}
+		this.scheduleIndex = index;
 	}
 
 	get activeCount(): number {

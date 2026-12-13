@@ -28,6 +28,7 @@ import {
 import { loadGirigiriTrack } from "@/util/danmaku/girigiri-api";
 import { girigiriProvider } from "@/util/danmaku/girigiri";
 import { findDanmakuProvider, type DanmakuSource } from "@/util/danmaku/provider";
+import { danmakuCanvasDpr } from "@/util/danmaku/canvas-size";
 import { shiftDanmakuTime, type DanmakuItem } from "@/util/danmaku/parse";
 import type { RoomDanmakuSource } from "ott-common/models/types";
 import { useDanmaku } from "../composables";
@@ -49,12 +50,6 @@ const MIN_FONT_PX = 12;
 const MAX_FONT_PX = 44;
 const SCROLL_DURATION_SECONDS = 8;
 const MAX_ON_SCREEN = 100;
-/**
- * Text is ~19px; two device pixels per CSS pixel is already supersampled well past what
- * the eye resolves, and the third used to multiply the per-frame clear/fill cost for
- * nothing on a 3x display.
- */
-const MAX_DPR = 2;
 /**
  * girigiri (and Bilibili behind it) draw danmaku in a CJK UI face with a black outline. The
  * stack prefers the platform's Chinese UI font and falls back to the system face; weight 500
@@ -107,6 +102,13 @@ let running = false;
 let frameWidth = 0;
 let frameHeight = 0;
 let dpr = 1;
+/**
+ * Whether the canvas currently holds anything. An idle overlay is taken out of the
+ * compositor (display: none): a transparent full-frame layer above the picture still costs
+ * a full-frame composite every frame, and on modest GPUs that alone is enough to drop
+ * video frames while no comment is even on screen.
+ */
+let canvasPainted = false;
 let measureContext: CanvasRenderingContext2D | null | undefined;
 
 function fontSizePx(): number {
@@ -115,16 +117,32 @@ function fontSizePx(): number {
 	return Math.round(Math.min(MAX_FONT_PX, Math.max(MIN_FONT_PX, base)));
 }
 
+/** Measured text widths, keyed by font size and text: a seek re-measures what it primes. */
+const measureCache = new Map<string, number>();
+const MEASURE_CACHE_MAX = 600;
+
 /** Lane placement needs text widths before anything is drawn, so a scratch context measures. */
 function measureText(text: string, fontPx: number): number {
+	const key = `${fontPx}\u0000${text}`;
+	const cached = measureCache.get(key);
+	if (cached !== undefined) {
+		return cached;
+	}
+	let width: number;
 	if (measureContext === undefined) {
 		measureContext = document.createElement("canvas").getContext("2d");
 	}
 	if (!measureContext) {
-		return text.length * fontPx * 0.8;
+		width = text.length * fontPx * 0.8;
+	} else {
+		measureContext.font = fontSpec(fontPx);
+		width = measureContext.measureText(text).width;
 	}
-	measureContext.font = fontSpec(fontPx);
-	return measureContext.measureText(text).width;
+	if (measureCache.size >= MEASURE_CACHE_MAX) {
+		measureCache.clear();
+	}
+	measureCache.set(key, width);
+	return width;
 }
 
 function engineConfig() {
@@ -183,13 +201,19 @@ function sizeCanvas(video: HTMLVideoElement) {
 		left = (box.width - width) / 2;
 		top = (box.height - height) / 2;
 	}
-	dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+	dpr = danmakuCanvasDpr(window.devicePixelRatio || 1, width, height);
 	canvas.style.left = `${left}px`;
 	canvas.style.top = `${top}px`;
 	canvas.style.width = `${width}px`;
 	canvas.style.height = `${height}px`;
-	canvas.width = Math.max(1, Math.round(width * dpr));
-	canvas.height = Math.max(1, Math.round(height * dpr));
+	const pixelWidth = Math.max(1, Math.round(width * dpr));
+	const pixelHeight = Math.max(1, Math.round(height * dpr));
+	if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+		// Assigning either dimension wipes the backing store; the next draw repaints it.
+		setCanvasPainted(false);
+		canvas.width = pixelWidth;
+		canvas.height = pixelHeight;
+	}
 	frameWidth = width;
 	frameHeight = height;
 }
@@ -287,21 +311,43 @@ function getOrCreateSprite(
 	return sprite;
 }
 
+function setCanvasPainted(painted: boolean) {
+	canvasPainted = painted;
+	const canvas = canvasElem.value;
+	if (!canvas) {
+		return;
+	}
+	const display = painted ? "" : "none";
+	if (canvas.style.display !== display) {
+		canvas.style.display = display;
+	}
+}
+
 function draw(rendered: DanmakuRenderItem[]) {
 	const canvas = canvasElem.value;
+	if (!canvas) {
+		return;
+	}
+	if (rendered.length === 0 && !canvasPainted) {
+		// Nothing on screen and nothing to erase: no context lookup, no full-frame clear and
+		// no texture upload this frame.
+		return;
+	}
 	// The desynchronized (low-latency) hint is deliberately not used: Chromium composites a
 	// transparent canvas created with it as opaque black on some Android GPUs
 	// (crbug 450752884), which turns this overlay into a black rectangle over the video.
 	// The hint only buys latency a text overlay has no use for.
-	const context = canvas?.getContext("2d");
-	if (!canvas || !context) {
+	const context = canvas.getContext("2d");
+	if (!context) {
 		return;
 	}
 	context.setTransform(dpr, 0, 0, dpr, 0, 0);
 	context.clearRect(0, 0, frameWidth, frameHeight);
 	if (rendered.length === 0) {
+		setCanvasPainted(false);
 		return;
 	}
+	setCanvasPainted(true);
 	const fontPx = fontSizePx();
 	context.globalAlpha = store.state.settings.danmakuOpacity;
 	let fallbackPrepared = false;
