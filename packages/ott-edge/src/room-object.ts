@@ -39,7 +39,7 @@ const messageSchema = z.discriminatedUnion("action", [
 				failed: z.boolean().optional(),
 				reason: z.string().max(200).optional(),
 				visible: z.boolean().optional(),
-				durationSeconds: z.number().finite().positive().optional(),
+				durationSeconds: z.number().finite().positive().max(604800).optional(),
 			})
 			.optional(),
 	}),
@@ -127,11 +127,13 @@ export class RoomObject extends DurableObject<Env> {
 		}
 	}
 
-	private send(socket: WebSocket, message: ServerMessage): void {
+	private send(socket: WebSocket, message: ServerMessage): boolean {
 		try {
 			socket.send(JSON.stringify(message));
+			return true;
 		} catch {
 			this.close(socket, 1011, "Connection lost");
+			return false;
 		}
 	}
 
@@ -475,10 +477,11 @@ export class RoomObject extends DurableObject<Env> {
 					await this.authenticate(socket, attachment, message.token);
 					return;
 				}
+				const needsRefresh =
+					attachment.session && attachment.session.expires_at <= Date.now();
 				if (
 					!attachment.session ||
-					(attachment.session.expires_at <= Date.now() &&
-						!(await this.refreshSession(socket, attachment)))
+					(needsRefresh && !(await this.refreshSession(socket, attachment)))
 				) {
 					this.close(socket, 4004, "Authenticate first");
 					await this.commit();
@@ -499,14 +502,19 @@ export class RoomObject extends DurableObject<Env> {
 				if (message.action === "kickme") {
 					this.close(socket, 1000, "Left room");
 				}
-				if (message.action === "ping") {
+				if (message.action === "ping" || message.action === "diagnostics") {
 					// Echo the client's own timestamp plus the server clock, matching the monolith
 					// so edge clients can calibrate both RTT and server-clock offset.
-					this.send(socket, {
-						action: "pong",
-						t0: message.t0,
-						serverTime: Date.now(),
-					});
+					const sent =
+						message.action === "diagnostics" ||
+						this.send(socket, {
+							action: "pong",
+							t0: message.t0,
+							serverTime: Date.now(),
+						});
+					if (sent && !needsRefresh && !room.dirty.size && this.indexed) {
+						return;
+					}
 				}
 				if (message.action === "status") {
 					attachment.status = message.status;

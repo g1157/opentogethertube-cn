@@ -43,6 +43,37 @@ describe("Navigation and user menus", () => {
 		vuetify.display.update();
 	});
 
+	it("loads the room and login forms only when their dialogs open", async () => {
+		vi.stubGlobal("innerWidth", 1440);
+		vuetify.display.update();
+		const { wrapper, store, router } = mountComponent(App, {
+			global: {
+				stubs: {
+					RouterView: true,
+					Notifier: true,
+					VDialog: {
+						props: ["modelValue"],
+						template: '<div v-if="modelValue" role="dialog"><slot /></div>',
+					},
+				},
+			},
+		});
+		await router.isReady();
+		await flushPromises();
+		expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+		store.commit("misc/SET_CREATE_ROOM_FORM", true);
+		await vi.waitFor(() =>
+			expect(wrapper.find('[role="dialog"] form input').exists()).toBe(true),
+		);
+		expect(wrapper.get('[role="dialog"]').text()).toContain("创建房间");
+		store.commit("misc/SET_CREATE_ROOM_FORM", false);
+		await flushPromises();
+		await wrapper.get('[data-cy="user-logged-out"]').trigger("click");
+		await vi.waitFor(() =>
+			expect(wrapper.find('[role="dialog"] input[type="password"]').exists()).toBe(true),
+		);
+	});
+
 	it("closes the account menu when entering fullscreen and keeps it closed on return", async () => {
 		const { wrapper, store, router } = mountComponent(NavUser);
 		await router.isReady();

@@ -166,6 +166,7 @@
 				is-preview
 				style="margin-bottom: 20px"
 				@probe-series="runSeriesProbe"
+				@added="onPreviewVideoAdded"
 			/>
 			<h4>{{ $t("add-preview.playlist") }}</h4>
 		</div>
@@ -175,6 +176,7 @@
 			:item="itemdata"
 			is-preview
 			@probe-series="runSeriesProbe"
+			@added="onPreviewVideoAdded"
 		/>
 		<div v-if="probingSeries" class="same-series" data-cy="same-series-probing">
 			<div class="same-series-label">
@@ -262,6 +264,8 @@ import { isEdgePreview } from "@/edge-preview";
 import { getSearchEnabled } from "@/util/backend-status";
 import { serverErrorMessage } from "@/util/server-error";
 import { probeSameSeries, seriesKey } from "@/util/episode-series";
+
+const emit = defineEmits<{ (e: "video-added"): void }>();
 
 const store = useStore();
 const { t } = useI18n();
@@ -460,7 +464,10 @@ watch(inputAddPreview, () => {
 const highlightedAddPreviewItem = ref<Video | undefined>(undefined);
 const isAddPreviewInputUrl = computed(() => {
 	try {
-		return !!new URL(inputAddPreview.value).host;
+		const parsed = new URL(inputAddPreview.value.trim());
+		return (
+			(parsed.protocol === "http:" || parsed.protocol === "https:") && Boolean(parsed.host)
+		);
 		// biome-ignore lint/correctness/noUnusedVariables: biome migration
 	} catch (e) {
 		return false;
@@ -592,7 +599,9 @@ async function requestAddPreviewExplicit() {
 		videos.value = [];
 		highlightedAddPreviewItem.value = undefined;
 		videosLoadFailureText.value = t(
-			isEdgePreview ? "edge-preview.add-placeholder" : "add-preview.placeholder-no-search",
+			isEdgePreview
+				? "edge-preview.invalid-url"
+				: "add-preview.messages.invalid-url-no-search",
 		);
 		return;
 	}
@@ -662,10 +671,21 @@ async function runSeriesProbe(url: string): Promise<void> {
 	}
 }
 
+function onPreviewVideoAdded() {
+	inputAddPreview.value = "";
+	emit("video-added");
+}
+
 async function addAllToQueue(list: Video[] = videos.value) {
 	isLoadingAddAll.value = true;
 	try {
 		await API.post(`/room/${route.params.roomId}/queue`, { videos: list });
+		toast.add({
+			style: ToastStyle.Success,
+			content: t("video-queue-item.messages.video-added").toString(),
+			duration: 4000,
+		});
+		onPreviewVideoAdded();
 	} catch (err) {
 		console.error("Failed to add all videos to the queue", err);
 		const message =

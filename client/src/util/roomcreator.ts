@@ -43,37 +43,34 @@ export async function createRoom(
 	}
 }
 
-/** Helper function to generate a temporary room, and then trigger a page navigation. */
 export async function createRoomHelper(
 	store: Store<FullOTTStoreState>,
 	options?: OttApiRequestRoomCreate,
-) {
+): Promise<string | undefined> {
+	if (store.state.misc.isLoadingCreateRoom) {
+		return;
+	}
 	store.commit("misc/CREATING_ROOM");
+	const requestId = store.state.misc.roomCreationId;
+	const defaults = {
+		autoSkipSegmentCategories:
+			store.state.settings.defaultRoomSettings?.autoSkipSegmentCategories,
+	};
 	try {
+		let name: string;
 		if (options) {
-			await createRoom({
-				...options,
-				autoSkipSegmentCategories:
-					store.state.settings.defaultRoomSettings?.autoSkipSegmentCategories,
-			});
-			if (store.state.misc.cancelledRoomCreation) {
-				return;
-			}
-			store.commit("misc/ROOM_CREATED", { name: options.name });
-			return options.name;
+			name = options.name;
+			await createRoom({ ...options, ...defaults });
 		} else {
-			const resp = await generateRoom({
-				autoSkipSegmentCategories:
-					store.state.settings.defaultRoomSettings?.autoSkipSegmentCategories,
-			});
-			if (store.state.misc.cancelledRoomCreation) {
-				return;
-			}
-			store.commit("misc/ROOM_CREATED", { name: resp.room });
-			return resp.room;
+			name = (await generateRoom(defaults)).room;
 		}
+		if (requestId !== store.state.misc.roomCreationId) {
+			return;
+		}
+		store.commit("misc/ROOM_CREATED", { name });
+		return name;
 	} catch (err) {
-		if (store.state.misc.cancelledRoomCreation) {
+		if (requestId !== store.state.misc.roomCreationId) {
 			return;
 		}
 		store.commit("misc/ROOM_CREATE_FAILED");

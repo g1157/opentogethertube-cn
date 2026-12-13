@@ -95,7 +95,7 @@ export interface ServerMessageChat extends ServerMessageBase {
 export interface ServerMessageEvent extends ServerMessageBase {
 	action: "event";
 	request: RoomRequest;
-	user: Pick<RoomUserInfo, "name" | "isLoggedIn">;
+	user: Pick<RoomUserInfo, "name" | "isLoggedIn"> & { id?: ClientId };
 	additional: RoomEventContext;
 }
 
@@ -309,6 +309,7 @@ export interface PlaybackReadyInfo {
 export interface PlaybackPrepared {
 	id: string;
 	position: number;
+	rttMs?: number;
 	/** Media duration measured by the client; fills a missing source length. */
 	durationSeconds?: number;
 	/** Seconds buffered ahead of the first frame; omitted by older clients. */

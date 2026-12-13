@@ -16,6 +16,7 @@
 					:aria-label="$t('share-invite.title')"
 					:append-icon="mdiClipboardOutline"
 					:messages="copySuccess ? $t('share-invite.copied') : ''"
+					:error-messages="copyError ? $t('share-invite.copy-failed') : ''"
 					@focus="onFocusHighlightText"
 					@click:control="onFocusHighlightText"
 					@click:append="copyInviteLink"
@@ -59,7 +60,11 @@ function onFocusHighlightText(e) {
 	}
 }
 
-const { copy: copyInviteLink, copySuccess } = useCopyFromTextbox(inviteLink, inviteLinkText);
+const {
+	copy: copyInviteLink,
+	copySuccess,
+	copyError,
+} = useCopyFromTextbox(inviteLink, inviteLinkText);
 </script>
 
 <!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->

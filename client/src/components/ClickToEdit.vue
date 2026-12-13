@@ -22,9 +22,11 @@
 			@keydown="onDisplayKeydown"
 			@keyup="onDisplayKeyup"
 			class="editable"
+			:class="{ 'editable--disabled': disabled }"
 			ref="display"
-			role="button"
-			tabindex="0"
+			:role="disabled ? undefined : 'button'"
+			:tabindex="disabled ? undefined : 0"
+			:aria-disabled="disabled ? 'true' : undefined"
 		>
 			{{ typeof modelValue === "number" ? valueFormatter(modelValue) : modelValue }}
 		</div>
@@ -41,10 +43,12 @@ const props = withDefaults(
 	defineProps<{
 		valueFormatter?: (value: number) => string;
 		valueParser?: (value: string) => number;
+		disabled?: boolean;
 	}>(),
 	{
 		valueFormatter: (value: number): string => value.toString(),
 		valueParser: (value: string): number => parseInt(value, 10),
+		disabled: false,
 	},
 );
 
@@ -68,6 +72,9 @@ const editorWidth = ref(120);
  * in the text field, whose own keyup.enter applies — closing the editor the user just opened.
  */
 function onDisplayKeydown(e: KeyboardEvent) {
+	if (props.disabled) {
+		return;
+	}
 	if (e.key === " " || e.key === "Spacebar") {
 		// A focused div scrolls the page on Space; a button must not.
 		e.preventDefault();
@@ -75,6 +82,9 @@ function onDisplayKeydown(e: KeyboardEvent) {
 }
 
 function onDisplayKeyup(e: KeyboardEvent) {
+	if (props.disabled) {
+		return;
+	}
 	if (e.key === "Enter" || e.key === " " || e.key === "Spacebar") {
 		e.preventDefault();
 		void activate();
@@ -82,6 +92,9 @@ function onDisplayKeyup(e: KeyboardEvent) {
 }
 
 async function activate() {
+	if (props.disabled) {
+		return;
+	}
 	if (display.value) {
 		editorWidth.value = display.value.offsetWidth + 24;
 	}
@@ -133,6 +146,11 @@ async function restoreDisplayFocus() {
 .editable {
 	cursor: pointer;
 	user-select: none;
+
+	&.editable--disabled {
+		cursor: default;
+		opacity: 0.55;
+	}
 
 	&:focus-visible {
 		outline: 2px solid rgb(var(--v-theme-primary));

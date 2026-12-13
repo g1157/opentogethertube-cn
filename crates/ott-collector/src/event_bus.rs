@@ -1,6 +1,6 @@
 use rocket::{
     futures::{SinkExt, StreamExt},
-    State,
+    Shutdown, State,
 };
 use tokio::sync::broadcast::error::RecvError;
 
@@ -79,6 +79,7 @@ impl EventBusSubscriber {
 pub fn event_stream(
     ws: rocket_ws::WebSocket,
     event_bus: &State<EventBusSubscriber>,
+    mut shutdown: Shutdown,
 ) -> rocket_ws::Channel<'static> {
     let mut bus_rx = event_bus.subscribe();
     ws.channel(move |mut stream| {
@@ -102,33 +103,37 @@ pub fn event_stream(
                             break;
                         }
                     }
-                    Some(msg) = stream.next() => {
+                    msg = stream.next() => {
                         match msg {
-                            Ok(rocket_ws::Message::Close(_)) => {
+                            None => {
+                                info!("Event bus WebSocket stream ended");
+                                break;
+                            }
+                            Some(Ok(rocket_ws::Message::Close(_))) => {
                                 info!("Event bus WebSocket closed");
                                 break;
                             }
-                            Ok(rocket_ws::Message::Ping(ping)) => {
+                            Some(Ok(rocket_ws::Message::Ping(ping))) => {
                                 if let Err(err) = stream.send(rocket_ws::Message::Pong(ping)).await {
                                     error!("Error sending Pong to Event bus WebSocket: {}", err);
                                     break;
                                 }
                             }
-                            Err(rocket_ws::result::Error::Io(err)) if err.kind() == std::io::ErrorKind::BrokenPipe => {
+                            Some(Err(rocket_ws::result::Error::Io(err))) if err.kind() == std::io::ErrorKind::BrokenPipe => {
                                 warn!("Event bus WebSocket connection broken");
                                 break;
                             }
-                            Err(err) => {
+                            Some(Err(err)) => {
                                 error!("Error receiving message from Event bus WebSocket: {}", err);
                                 break;
                             }
-                            msg => {
+                            Some(msg) => {
                                 warn!("Unexpected message from Event bus WebSocket: {:?}", msg);
                             }
                         }
                     }
-                    else => {
-                        warn!("Event bus WebSocket stream ending");
+                    _ = &mut shutdown => {
+                        info!("Event bus WebSocket shutting down");
                         break;
                     }
                 }

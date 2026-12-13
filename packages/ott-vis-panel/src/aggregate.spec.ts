@@ -298,4 +298,21 @@ describe("aggregation helpers", () => {
 			{ id: "b", region: "x", rooms: [] },
 		]);
 	});
+
+	it("merges large batches of rooms and monoliths without mutating inputs", () => {
+		const monoliths: Monolith[] = Array.from({ length: 10 }, (_, balancerIdx) => ({
+			id: "m-1",
+			region: "ewr",
+			rooms: Array.from({ length: 200 }, (_, roomIdx) => ({
+				name: `room-${roomIdx}`,
+				clients: [{ id: `c-${balancerIdx}-${roomIdx}`, edge_region: "ewr" }],
+			})),
+		}));
+		const merged = dedupeMonoliths(monoliths);
+		expect(merged).toHaveLength(1);
+		expect(merged[0].rooms).toHaveLength(200);
+		expect(merged[0].rooms[0].clients).toHaveLength(10);
+		// Original input room arrays are not mutated.
+		expect(monoliths[0].rooms[0].clients).toHaveLength(1);
+	});
 });

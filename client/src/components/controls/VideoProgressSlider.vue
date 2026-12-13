@@ -8,13 +8,14 @@
 		ref="slider"
 		:interval="0.1"
 		:lazy="true"
-		:model-value="currentPosition"
-		:max="normalisedVideoLength"
+		:model-value="hasSource ? currentPosition : 0"
+		:max="sliderMax"
 		:tooltip-formatter="sliderTooltipFormatter"
-		:disabled="effectiveLength === null || !granted('playback.seek')"
+		:disabled="sliderDisabled"
+		:clickable="!sliderDisabled"
 		:process="getSliderProcesses"
 		@change="sliderChange"
-		:drag-on-click="true"
+		:drag-on-click="!sliderDisabled"
 		tooltip="none"
 		:duration="0"
 		:use-keyboard="false"
@@ -72,6 +73,8 @@ const { t } = useI18n();
 
 useSliderHandleAttrs(slider, () => ({ "aria-label": t("player.progress") }));
 
+const hasSource = computed(() => Boolean(store.state.room.currentSource?.id));
+
 /** The length the slider runs on: the server's value, or the locally measured duration when
  * the source's metadata probe failed (see resolveVideoLength). */
 const effectiveLength = computed(() =>
@@ -92,9 +95,24 @@ const normalisedVideoLength = computed((): number => {
 	}
 });
 
+/** vue-slider-component divides by (max - min) on pointer events; keep max > 0 even when empty. */
+const sliderMax = computed(() =>
+	normalisedVideoLength.value > 0 ? normalisedVideoLength.value : 1,
+);
+const sliderDisabled = computed(
+	() =>
+		!hasSource.value ||
+		effectiveLength.value === null ||
+		normalisedVideoLength.value <= 0 ||
+		!granted("playback.seek"),
+);
+
 const sliderTooltipFormatter = ref(secondsToTimestamp);
 
 function sliderChange(value: number) {
+	if (sliderDisabled.value) {
+		return;
+	}
 	if (actions) {
 		actions.seek(value);
 	} else {
@@ -109,6 +127,9 @@ function sliderChange(value: number) {
  * Values are from 0 to 100, regardless of min and max values of the slider.
  */
 function getSliderProcesses(dotsPos: number[]) {
+	if (!hasSource.value || effectiveLength.value === null || normalisedVideoLength.value <= 0) {
+		return [];
+	}
 	const processes: [number, number, { backgroundColor: string }][] = [];
 
 	const bufferedColor = "rgba(var(--v-theme-primary), 60%)";
@@ -173,6 +194,10 @@ const seekPreviewVisible = computed(() => {
 });
 
 function updateSeekPreview(e) {
+	if (sliderDisabled.value) {
+		resetSeekPreview();
+		return;
+	}
 	const slider = document.getElementById("videoSlider");
 	if (!slider) {
 		return;

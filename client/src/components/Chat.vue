@@ -417,6 +417,17 @@ onUpdated(enforceStickToBottom);
 		pointer-events: auto;
 	}
 
+	@media screen and (max-width: 959px) {
+		&.activated {
+			margin: 0;
+			padding: 8px 12px max(8px, env(safe-area-inset-bottom));
+			background: var(--card);
+			border-top: 1px solid var(--line-strong);
+			border-radius: 12px 12px 0 0;
+			box-shadow: 0 -8px 28px rgb(0 0 0 / 45%);
+		}
+	}
+
 	&.controls-hidden:not(.activated) .manual-activate {
 		visibility: hidden;
 		pointer-events: none;
@@ -443,11 +454,13 @@ onUpdated(enforceStickToBottom);
 	display: flex;
 	flex-direction: row;
 	align-items: center;
-	border-bottom: 1px solid #666;
+	gap: 6px;
+	padding-bottom: 4px;
+	border-bottom: 1px solid var(--line-strong);
 
 	h4 {
 		margin: 0;
-		font-size: 0.85rem;
+		font-size: 0.9rem;
 	}
 }
 

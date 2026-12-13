@@ -5,7 +5,7 @@
 			variant="text"
 			icon
 			@click="seekDelta(-seekStep)"
-			:disabled="!granted('playback.seek')"
+			:disabled="disabled || !granted('playback.seek')"
 			class="media-control"
 			:aria-label="$t('room.rewind', { seconds: seekStep })"
 		>
@@ -18,7 +18,7 @@
 			variant="text"
 			icon
 			@click="togglePlayback()"
-			:disabled="!needsLocalPlayback && !granted('playback.play-pause')"
+			:disabled="disabled || (!needsLocalPlayback && !granted('playback.play-pause'))"
 			class="media-control"
 			data-cy="playback-toggle"
 			:aria-label="needsLocalPlayback ? $t('common.play') : $t('room.play-pause')"
@@ -26,7 +26,7 @@
 			<v-icon
 				:icon="
 					store.state.room.isPlaying &&
-					store.state.room.currentSource &&
+					store.state.room.currentSource?.id &&
 					!needsLocalPlayback
 						? mdiPause
 						: mdiPlay
@@ -41,7 +41,7 @@
 			icon
 			@click="seekDelta(seekStep)"
 			v-if="!compact"
-			:disabled="!granted('playback.seek')"
+			:disabled="disabled || !granted('playback.seek')"
 			class="media-control"
 			:aria-label="$t('room.skip', { seconds: seekStep })"
 		>
@@ -55,7 +55,7 @@
 			icon
 			@click="skip()"
 			v-if="!compact"
-			:disabled="!granted('playback.skip')"
+			:disabled="disabled || !granted('playback.skip')"
 			class="media-control"
 			:aria-label="
 				store.state.room.enableVoteSkip ? $t('room.next-video-vote') : $t('room.next-video')
@@ -90,9 +90,11 @@ const props = withDefaults(
 	defineProps<{
 		currentPosition?: number;
 		compact?: boolean;
+		disabled?: boolean;
 	}>(),
 	{
 		currentPosition: 0,
+		disabled: false,
 	},
 );
 
@@ -157,7 +159,7 @@ function togglePlayback() {
 		actions.togglePlayback();
 		return;
 	}
-	if (!store.state.room.currentSource) {
+	if (!store.state.room.currentSource?.id) {
 		// Nothing to play; an idle room must not gain a phantom isPlaying.
 		return;
 	}

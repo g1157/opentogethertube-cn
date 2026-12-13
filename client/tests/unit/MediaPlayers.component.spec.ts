@@ -313,15 +313,16 @@ describe("native and HLS player reliability", () => {
 				new Promise<Response>(resolve => pending.push(resolve)),
 		);
 		vi.stubGlobal("fetch", fetchMock);
-		({ wrapper } = mountComponent(DirectPlayer, {
+		const mounted = mountComponent(DirectPlayer, {
 			props: {
 				...directProps,
 				videoUrl: "https://media.example/old.json",
 				videoMime: "application/json",
 			},
-		}));
+		});
+		wrapper = mounted.wrapper;
 		const oldSignal = fetchMock.mock.calls[0][1].signal;
-		await wrapper.setProps({ videoUrl: "https://media.example/new.json" });
+		await mounted.wrapper.setProps({ videoUrl: "https://media.example/new.json" });
 		expect(oldSignal?.aborted).toBe(true);
 		const manifest = (url: string) =>
 			({
@@ -333,11 +334,17 @@ describe("native and HLS player reliability", () => {
 				}),
 			}) as Response;
 		pending[1](manifest("https://media.example/new.mp4"));
-		await flushPromises();
+		await vi.waitFor(() =>
+			expect(mounted.wrapper.get("video").attributes("src")).toBe(
+				"https://media.example/new.mp4",
+			),
+		);
 		pending[0](manifest("https://media.example/old.mp4"));
 		await flushPromises();
-		expect(wrapper.get("video").attributes("src")).toBe("https://media.example/new.mp4");
-		expect(wrapper.emitted("error")).toBeUndefined();
+		expect(mounted.wrapper.get("video").attributes("src")).toBe(
+			"https://media.example/new.mp4",
+		);
+		expect(mounted.wrapper.emitted("error")).toBeUndefined();
 	});
 
 	it("renders a manifest ASS track through jassub and frees it when captions are disabled", async () => {
@@ -376,13 +383,12 @@ describe("native and HLS player reliability", () => {
 				videoMime: "application/json",
 			},
 		}));
-		await flushPromises();
 		const api = wrapper.vm.$.exposed as MediaPlayerWithCaptions;
+		await vi.waitFor(() => expect(jassubMock.created).toHaveLength(1));
 		expect(api.getCaptionsTracks()).toEqual([
 			{ kind: "subtitles", label: "English", srclang: "en", default: true },
 		]);
 		expect(api.isCaptionsEnabled()).toBe(true);
-		expect(jassubMock.created).toHaveLength(1);
 		expect(jassubMock.created[0].opts.subUrl).toBe("https://media.example/subs.ass");
 		expect(jassubMock.created[0].opts.defaultFont).toBe("noto sans sc");
 		expect(jassubMock.created[0].opts.fonts).toHaveLength(1);

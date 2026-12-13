@@ -51,11 +51,29 @@
 							:label="$t('room-password.create-label')"
 							:hint="$t('room-password.create-hint')"
 							v-model="options.password"
-							type="password"
+							:type="showPassword ? 'text' : 'password'"
 							autocomplete="new-password"
 							:rules="rules.password"
 							persistent-hint
-						/>
+						>
+							<template #append-inner>
+								<v-btn
+									type="button"
+									:icon="showPassword ? mdiEyeOffOutline : mdiEyeOutline"
+									variant="text"
+									size="x-small"
+									:aria-label="
+										$t(
+											showPassword
+												? 'room-password.hide'
+												: 'room-password.show',
+										)
+									"
+									:aria-pressed="showPassword"
+									@click="showPassword = !showPassword"
+								/>
+							</template>
+						</v-text-field>
 						<v-select
 							:label="$t('create-room-form.queue-mode')"
 							:items="[
@@ -93,7 +111,7 @@
 </template>
 
 <script lang="ts" setup>
-import { mdiChevronUp, mdiChevronDown } from "@mdi/js";
+import { mdiChevronUp, mdiChevronDown, mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
 import { computed, reactive, type Ref, ref, watch } from "vue";
 import { createRoomHelper } from "@/util/roomcreator";
 import { ROOM_NAME_REGEX } from "ott-common/constants";
@@ -160,14 +178,18 @@ const isFormValid = computed(
 		rules.queueMode.every(rule => rule(options.queueMode) === true) &&
 		rules.password.every(rule => rule(options.password) === true),
 );
-const isSubmitting = ref(false);
+const isSubmitting = computed(() => store.state.misc.isLoadingCreateRoom);
 const isRoomNameTaken = ref(false);
 const error = ref("");
 const form: Ref<{ validate(): Promise<{ valid: boolean }> } | undefined> = ref();
 const showSettings = ref(false);
+const showPassword = ref(false);
 
 async function submit(e): Promise<void> {
 	e.preventDefault();
+	if (isSubmitting.value) {
+		return;
+	}
 	if (!form.value) {
 		console.error("Form not found");
 		return;
@@ -184,9 +206,11 @@ async function submit(e): Promise<void> {
 			isTemporary: false,
 			...(password ? { password } : {}),
 		};
-		await createRoomHelper(store, opts);
-		console.info("Room created");
-		emit("roomCreated", options.name);
+		const created = await createRoomHelper(store, opts);
+		if (!created) {
+			return;
+		}
+		emit("roomCreated", created);
 		options.name = "";
 		options.title = "";
 		options.description = "";
@@ -207,7 +231,7 @@ async function submit(e): Promise<void> {
 			console.error("Failed to create the room", err);
 			error.value = t("errors.network");
 		}
-		await form.value.validate();
+		await form.value?.validate();
 	}
 }
 

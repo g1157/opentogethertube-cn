@@ -139,29 +139,98 @@
 									v-model="currentPassword"
 									data-cy="account-current-password"
 									:label="$t('account.current-password')"
-									type="password"
+									:type="showCurrentPassword ? 'text' : 'password'"
+									autocomplete="current-password"
 									:loading="isSavingPassword"
 									:rules="currentPasswordRules"
 									required
-								/>
+								>
+									<template #append-inner>
+										<v-btn
+											type="button"
+											:icon="
+												showCurrentPassword
+													? mdiEyeOffOutline
+													: mdiEyeOutline
+											"
+											variant="text"
+											size="x-small"
+											:aria-label="
+												$t(
+													showCurrentPassword
+														? 'room-password.hide'
+														: 'room-password.show',
+												)
+											"
+											:aria-pressed="showCurrentPassword"
+											@click="showCurrentPassword = !showCurrentPassword"
+										/>
+									</template>
+								</v-text-field>
 								<v-text-field
 									v-model="newPassword"
 									data-cy="account-new-password"
 									:label="$t('login-form.password')"
-									type="password"
+									:type="showNewPassword ? 'text' : 'password'"
+									autocomplete="new-password"
 									:loading="isSavingPassword"
 									:rules="passwordRules"
 									required
-								/>
+								>
+									<template #append-inner>
+										<v-btn
+											type="button"
+											:icon="
+												showNewPassword ? mdiEyeOffOutline : mdiEyeOutline
+											"
+											variant="text"
+											size="x-small"
+											:aria-label="
+												$t(
+													showNewPassword
+														? 'room-password.hide'
+														: 'room-password.show',
+												)
+											"
+											:aria-pressed="showNewPassword"
+											@click="showNewPassword = !showNewPassword"
+										/>
+									</template>
+								</v-text-field>
 								<v-text-field
 									v-model="newPasswordConfirm"
 									data-cy="account-new-password-confirm"
 									:label="$t('login-form.retype-password')"
-									type="password"
+									:type="showNewPasswordConfirm ? 'text' : 'password'"
+									autocomplete="new-password"
 									:loading="isSavingPassword"
 									:rules="passwordConfirmRules"
 									required
-								/>
+								>
+									<template #append-inner>
+										<v-btn
+											type="button"
+											:icon="
+												showNewPasswordConfirm
+													? mdiEyeOffOutline
+													: mdiEyeOutline
+											"
+											variant="text"
+											size="x-small"
+											:aria-label="
+												$t(
+													showNewPasswordConfirm
+														? 'room-password.hide'
+														: 'room-password.show',
+												)
+											"
+											:aria-pressed="showNewPasswordConfirm"
+											@click="
+												showNewPasswordConfirm = !showNewPasswordConfirm
+											"
+										/>
+									</template>
+								</v-text-field>
 							</v-card-text>
 							<v-card-actions>
 								<v-spacer />
@@ -184,7 +253,7 @@
 </template>
 
 <script lang="ts" setup>
-import { mdiAlertCircleOutline, mdiRefresh } from "@mdi/js";
+import { mdiAlertCircleOutline, mdiEyeOffOutline, mdiEyeOutline, mdiRefresh } from "@mdi/js";
 import { AxiosError } from "axios";
 import type { OttApiResponseAccount, OttResponseBody } from "ott-common/models/rest-api";
 import isEmail from "validator/es/lib/isEmail";
@@ -213,6 +282,9 @@ const email = ref("");
 const currentPassword = ref("");
 const newPassword = ref("");
 const newPasswordConfirm = ref("");
+const showCurrentPassword = ref(false);
+const showNewPassword = ref(false);
+const showNewPasswordConfirm = ref(false);
 
 const emailValid = ref(false);
 const passwordValid = ref(false);

@@ -11,7 +11,7 @@ import { ApiError, errorResponse, json, readJson, type Env, type GuestSession } 
 export { RoomObject } from "./room-object";
 export { MaintenanceObject } from "./maintenance-object";
 
-let maintenance: Promise<void> | undefined;
+let maintenanceScheduled = false;
 
 const TRAILING_SLASH = /\/$/;
 const ROOM_ROUTE = /^\/api\/room\/([^/]+)(?:\/(queue|vote|undo))?$/;
@@ -64,7 +64,7 @@ async function createRoom(
 				options.name,
 				instance,
 				session.identity_id,
-				options.title || options.name,
+				options.title ?? "",
 				options.description ?? "",
 				options.visibility ?? Visibility.Public,
 				options.isTemporary ? 1 : 0,
@@ -279,16 +279,29 @@ async function api(request: Request, env: Env): Promise<Response> {
 
 export default {
 	async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-		maintenance ??= env.MAINTENANCE.get(env.MAINTENANCE.idFromName("maintenance"))
-			.ensureScheduled()
-			.catch(error => {
-				maintenance = undefined;
+		if (!maintenanceScheduled && env.MAINTENANCE) {
+			try {
+				// Never cache an I/O Promise across requests: workerd rejects reusing another
+				// request's IoContext in ctx.waitUntil() with error 1101.
+				const scheduleTask = env.MAINTENANCE.get(env.MAINTENANCE.idFromName("maintenance"))
+					.ensureScheduled()
+					.then(() => {
+						maintenanceScheduled = true;
+					})
+					.catch(error => {
+						console.error(
+							"edge cleanup scheduling failed",
+							error instanceof Error ? error.name : "Unknown",
+						);
+					});
+				ctx.waitUntil(scheduleTask);
+			} catch (error) {
 				console.error(
-					"edge cleanup scheduling failed",
+					"edge cleanup scheduling threw",
 					error instanceof Error ? error.name : "Unknown",
 				);
-			});
-		ctx.waitUntil(maintenance);
+			}
+		}
 		try {
 			if (new URL(request.url).pathname.startsWith("/api/")) {
 				return await api(request, env);

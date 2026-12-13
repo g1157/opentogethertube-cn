@@ -15,10 +15,3 @@ $secondary-color: rgb(var(--v-theme-secondary));
 $brand-color: $primary-color;
 
 $video-controls-height: 80px;
-
-:export {
-	toast-height: 48px; // $snackbar-wrapper-min-height;
-	toast-height-multiline: 68px; // vuetify.$snackbar-multi-line-wrapper-min-height;
-	toast-margin: 8px; // vuetify.$snackbar-wrapper-margin;
-	toast-padding: 0; // vuetify.$snackbar-wrapper-padding;
-}

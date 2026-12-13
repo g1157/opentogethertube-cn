@@ -18,7 +18,7 @@
 				v-bind="props"
 				variant="text"
 				icon
-				:disabled="!supported"
+				:disabled="disabled || !supported"
 				class="media-control"
 				data-cy="subtitle-toggle"
 				:aria-label="$t('room.subtitles')"
@@ -40,7 +40,7 @@
 		v-else
 		variant="text"
 		icon
-		:disabled="!supported"
+		:disabled="disabled || !supported"
 		class="media-control"
 		data-cy="subtitle-toggle"
 		:aria-label="$t('room.subtitles')"
@@ -61,6 +61,15 @@ import { useCaptions } from "../composables";
 import { useStore } from "@/store";
 import { usePlayerControlsActivity } from "@/util/player-controls";
 import SubtitleMenuPanel from "./SubtitleMenuPanel.vue";
+
+withDefaults(
+	defineProps<{
+		disabled?: boolean;
+	}>(),
+	{
+		disabled: false,
+	},
+);
 
 const store = useStore();
 const captions = useCaptions();

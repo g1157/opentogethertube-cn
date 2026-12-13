@@ -7,7 +7,6 @@
 				size="small"
 				:prepend-icon="mdiPencilOutline"
 				@click="openEditName"
-				:aria-label="$t('room.users.rename-hint')"
 				:aria-expanded="showEditName"
 			>
 				{{ $t("room.users.rename") }}

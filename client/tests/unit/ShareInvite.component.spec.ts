@@ -60,4 +60,28 @@ describe("ShareInvite component", () => {
 		);
 		vi.useRealTimers();
 	});
+
+	it("shows visible feedback when copying fails", async () => {
+		const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
+		});
+		const execCommand = vi.fn().mockReturnValue(false);
+		Object.defineProperty(document, "execCommand", {
+			configurable: true,
+			value: execCommand,
+		});
+		const { wrapper, store } = mountComponent(ShareInvite);
+		store.state.room.name = "foobar";
+		store.state.shortUrl = "ottr.cc";
+		await wrapper.vm.$nextTick();
+
+		await wrapper.get('[data-cy="share-invite-link"] [role="button"]').trigger("click");
+		await Promise.resolve();
+		await wrapper.vm.$nextTick();
+
+		expect(wrapper.text()).toContain("自动复制失败");
+		consoleError.mockRestore();
+	});
 });

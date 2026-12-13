@@ -2,7 +2,7 @@
 	<v-btn
 		variant="text"
 		icon
-		:disabled="!available"
+		:disabled="disabled || !available"
 		class="media-control"
 		data-cy="danmaku-toggle"
 		:aria-label="$t('room.danmaku.title')"
@@ -23,6 +23,15 @@ import { computed } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import { useDanmaku } from "../composables";
 import { useStore } from "@/store";
+
+withDefaults(
+	defineProps<{
+		disabled?: boolean;
+	}>(),
+	{
+		disabled: false,
+	},
+);
 
 const store = useStore();
 const { available } = useDanmaku();

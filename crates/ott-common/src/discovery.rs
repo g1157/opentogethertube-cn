@@ -121,6 +121,10 @@ impl DiscoveryTask {
     pub async fn do_continuous_discovery(&mut self) {
         loop {
             if let Err(e) = self.do_discovery().await {
+                if self.discovery_tx.is_closed() {
+                    debug!("Discovery receiver closed, stopping discovery task");
+                    break;
+                }
                 error!("Monolith Discovery failed: {:?}", e);
                 tokio::time::sleep(Duration::from_secs(5)).await;
             }
@@ -137,8 +141,10 @@ impl DiscoveryTask {
             self.monoliths.remove(m);
         }
         self.monoliths.extend(monoliths_new);
-        // send the message
-        self.discovery_tx.send(msg).await?;
+        // Only send when membership actually changed so empty poll ticks do not wake consumers.
+        if !msg.added.is_empty() || !msg.removed.is_empty() {
+            self.discovery_tx.send(msg).await?;
+        }
 
         if self.monoliths.is_empty() {
             warn!("No monoliths discovered");

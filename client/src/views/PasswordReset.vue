@@ -5,19 +5,47 @@
 			<v-text-field
 				v-model="password"
 				:label="$t('login-form.password')"
-				type="password"
+				:type="showPassword ? 'text' : 'password'"
+				autocomplete="new-password"
 				required
 				:rules="passwordRules"
 				:loading="isLoading"
-			/>
+			>
+				<template #append-inner>
+					<v-btn
+						type="button"
+						:icon="showPassword ? mdiEyeOffOutline : mdiEyeOutline"
+						variant="text"
+						size="x-small"
+						:aria-label="$t(showPassword ? 'room-password.hide' : 'room-password.show')"
+						:aria-pressed="showPassword"
+						@click="showPassword = !showPassword"
+					/>
+				</template>
+			</v-text-field>
 			<v-text-field
 				v-model="passwordConfirm"
 				:label="$t('login-form.retype-password')"
-				type="password"
+				:type="showPasswordConfirm ? 'text' : 'password'"
+				autocomplete="new-password"
 				required
 				:rules="passwordConfirmRules"
 				:loading="isLoading"
-			/>
+			>
+				<template #append-inner>
+					<v-btn
+						type="button"
+						:icon="showPasswordConfirm ? mdiEyeOffOutline : mdiEyeOutline"
+						variant="text"
+						size="x-small"
+						:aria-label="
+							$t(showPasswordConfirm ? 'room-password.hide' : 'room-password.show')
+						"
+						:aria-pressed="showPasswordConfirm"
+						@click="showPasswordConfirm = !showPasswordConfirm"
+					/>
+				</template>
+			</v-text-field>
 			<v-btn
 				type="submit"
 				color="primary"
@@ -31,6 +59,7 @@
 </template>
 
 <script lang="ts" setup>
+import { mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
 import { onMounted, ref } from "vue";
 import { API } from "@/common-http";
 import { useRoute, useRouter } from "vue-router";
@@ -48,6 +77,8 @@ const store = useStore();
 const verifyKey = ref(route.query.verifyKey);
 const password = ref("");
 const passwordConfirm = ref("");
+const showPassword = ref(false);
+const showPasswordConfirm = ref(false);
 
 const passwordRules = [v => !!v || i18n.t("login-form.rules.password-required")];
 

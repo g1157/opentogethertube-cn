@@ -7,6 +7,23 @@ import { clientMessageSchema } from "../../ws-schemas.js";
 const realisticToken = Buffer.alloc(512, 7).toString("base64");
 
 describe("inbound websocket messages", () => {
+	it("retains the bounded round-trip estimate for a readiness report", () => {
+		const status = {
+			action: "status",
+			status: PlayerStatus.ready,
+			playbackPrepared: { id: "prep", position: 0, rttMs: 55 },
+		};
+		expect(clientMessageSchema.parse(status)).toEqual(status);
+		for (const rttMs of [Infinity, -1, 5001]) {
+			expect(
+				clientMessageSchema.safeParse({
+					...status,
+					playbackPrepared: { ...status.playbackPrepared, rttMs },
+				}).success,
+			).toBe(false);
+		}
+	});
+
 	it("accepts the payloads the client actually sends", () => {
 		const messages: unknown[] = [
 			{ action: "auth", token: realisticToken },

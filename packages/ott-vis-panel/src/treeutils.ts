@@ -147,6 +147,9 @@ export function flipBoundingBoxH(box: BoundingBox): BoundingBox {
  * @returns
  */
 export function superBoundingBox(boxes: BoundingBox[]): BoundingBox {
+	if (boxes.length === 0) {
+		return [0, 0, 0, 0];
+	}
 	return boxes.reduce(combineBBoxes);
 }
 
@@ -192,11 +195,11 @@ export function stackBoxes(boxes: BoundingBox[], padding: number): number[] {
 }
 
 function traverseGroups(tree: d3.HierarchyNode<TreeNode>): string[] {
-	// def not the most efficient way to do this
-	return tree
-		.descendants()
-		.map(node => node.data.group)
-		.filter((value, index, self) => self.indexOf(value) === index);
+	const groups = new Set<string>();
+	for (const node of tree.descendants()) {
+		groups.add(node.data.group);
+	}
+	return Array.from(groups);
 }
 
 /**
@@ -277,7 +280,11 @@ export function filterTreeGroups(
 		const parent = findValidParent(node);
 		node.parent = parent;
 		if (parent) {
-			parent.children?.push(node);
+			if (!parent.children) {
+				parent.children = [node];
+			} else if (!parent.children.includes(node)) {
+				parent.children.push(node);
+			}
 		}
 
 		if (node.children) {
@@ -301,7 +308,10 @@ export function mergeTrees(trees: d3.HierarchyNode<TreeNode>[]): d3.HierarchyNod
 		}
 		if (seen.has(tree.data.id)) {
 			const existing = seen.get(tree.data.id)!;
-			existing.children?.push(...tree.children);
+			existing.children ??= [];
+			for (const child of tree.children) {
+				existing.children.push(child);
+			}
 		} else {
 			seen.set(tree.data.id, tree);
 		}
@@ -312,7 +322,12 @@ export function mergeTrees(trees: d3.HierarchyNode<TreeNode>[]): d3.HierarchyNod
 			tree.children ?? [],
 			d => d.data.id,
 			(a, b) => {
-				a.children?.push(...(b.children ?? []));
+				if (b.children?.length) {
+					a.children ??= [];
+					for (const child of b.children) {
+						a.children.push(child);
+					}
+				}
 				return a;
 			},
 		);

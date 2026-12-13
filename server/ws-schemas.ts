@@ -10,6 +10,7 @@ const AUTH_TOKEN_MAX_LENGTH = 1024;
 const playbackPreparedSchema = z.object({
 	id: z.string().max(100),
 	position: z.number().finite(),
+	rttMs: z.number().finite().min(0).max(5000).optional(),
 	/** A native player's measured media duration, used only when the source has none. */
 	durationSeconds: z
 		.number()

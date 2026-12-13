@@ -369,6 +369,48 @@ describe("room first viewer preparation integration", () => {
 			await vi.advanceTimersByTimeAsync(LEAD_MS + 20 - alreadyAdvanced);
 		}
 
+		it("reports the local RTT and starts a non-leading viewer without a second seek", async () => {
+			noteLatencySample(32.4, Date.now(), 0);
+			const preparation = { ...token, eligible: ["alice", "bob"] };
+			await join({ preparation, you: "bob" });
+			playerEvent("ready");
+			await frame();
+			playerEvent("playing");
+			await flushPromises();
+			expect(acknowledgements()).toMatchObject([
+				{ playbackPrepared: { id: token.id, rttMs: 33 } },
+			]);
+			expect(page.wrapper.vm.waitingForPreparedPlayback).toBe(true);
+			const seeks = media.setPosition.mock.calls.length;
+			const plays = media.play.mock.calls.length;
+			await sync({
+				currentSource: { ...video, title: "Updated title" },
+				playbackPreparation: { ...preparation, startAt: Date.now() + LEAD_MS },
+			});
+			await passScheduledStart();
+			expect(acknowledgements()).toHaveLength(1);
+			expect(media.setPosition).toHaveBeenCalledTimes(seeks);
+			expect(media.play).toHaveBeenCalledTimes(plays + 1);
+			expect(page.wrapper.vm.waitingForPreparedPlayback).toBe(false);
+		});
+
+		it("withdraws immediately when hidden and cancels an unconfirmed start", async () => {
+			measureClock();
+			await acknowledgeRound();
+			const plays = media.play.mock.calls.length;
+			const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+			document.dispatchEvent(new Event("visibilitychange"));
+			await flushPromises();
+			expect(acknowledgements().at(-1)).toMatchObject({
+				playbackPrepared: { id: token.id, visible: false, firstFrame: false },
+			});
+			hidden.mockReturnValue(false);
+			document.dispatchEvent(new Event("visibilitychange"));
+			await passScheduledStart();
+			expect(acknowledgements()).toHaveLength(2);
+			expect(media.play).toHaveBeenCalledTimes(plays);
+		});
+
 		it("starts at the scheduled moment instead of waiting for the isPlaying sync", async () => {
 			measureClock();
 			const startAt = await acknowledgeRound();

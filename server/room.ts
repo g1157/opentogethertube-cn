@@ -313,6 +313,35 @@ export type RoomStatePersistable = Omit<
 
 type RoomDirtyProp = keyof RoomStateSyncable | "userRoles";
 
+const persistentSettings: (keyof RoomStatePersistable & RoomDirtyProp)[] = [
+	"title",
+	"description",
+	"visibility",
+	"queueMode",
+	"autoSkipSegmentCategories",
+	"grants",
+	"userRoles",
+	"restoreQueueBehavior",
+	"enableVoteSkip",
+	"bufferGateMode",
+	"danmakuSource",
+];
+const clockProps: RoomDirtyProp[] = [
+	"currentSource",
+	"isPlaying",
+	"playbackSpeed",
+	"playbackPosition",
+];
+const queueCheckpointProps: RoomDirtyProp[] = [
+	"queue",
+	"currentSource",
+	"isPlaying",
+	"playbackPosition",
+	"prevQueue",
+];
+const redisProps = new Set<string>([...storableProps, "hasOwner"]);
+const REDIS_SAVE_DELAY_MS = 5000;
+
 export class Room implements RoomState {
 	_name = "";
 	_title = "";
@@ -389,6 +418,8 @@ export class Room implements RoomState {
 	/** Events this room published recently; undo may only replay one of these. */
 	private recentEvents: ServerMessageEvent[] = [];
 	private readonly syncLock = new Mutex();
+	private syncScheduled = false;
+	private retryRedisSave = false;
 	private readonly bufferGateManager: RoomBufferGate;
 	private readonly preparationManager: RoomPreparationManager;
 	private readonly sponsorBlock: RoomSponsorBlockTracker;
@@ -415,7 +446,6 @@ export class Room implements RoomState {
 		});
 		this.preparationManager = new RoomPreparationManager({
 			getUsers: () => this.realusers,
-			getUser: clientId => this.getUser(clientId),
 			canControlPlayback: user =>
 				this.grants.granted(this.getRole(user as RoomUser), "playback.play-pause"),
 			getCurrentSource: () => this.currentSource,
@@ -792,7 +822,10 @@ export class Room implements RoomState {
 
 	private markDirty(prop: RoomDirtyProp): void {
 		this._dirty.add(prop);
-		this.throttledSync();
+		if (!this.syncScheduled) {
+			this.syncScheduled = true;
+			this.throttledSync();
+		}
 	}
 
 	private cleanDirty() {
@@ -1050,17 +1083,21 @@ export class Room implements RoomState {
 	}
 
 	/** Get how much time (in seconds) has elapsed, in terms of where the playback head should be, since playback started. Returns 0 if the media is not playing. */
-	calcDurationFromPlaybackStart(): number {
+	calcDurationFromPlaybackStart(now = Date.now()): number {
 		if (this._playbackStart !== null) {
-			return calculateCurrentPosition(this._playbackStart, dayjs(), 0, this.playbackSpeed);
+			return calculateCurrentPosition(this._playbackStart, now, 0, this.playbackSpeed);
 		} else {
 			return 0;
 		}
 	}
 
 	get realPlaybackPosition(): number {
+		return this.playbackPositionAt(Date.now());
+	}
+
+	private playbackPositionAt(now: number): number {
 		if (this._playbackStart && this.isPlaying) {
-			return this.playbackPosition + this.calcDurationFromPlaybackStart();
+			return this.playbackPosition + this.calcDurationFromPlaybackStart(now);
 		} else {
 			return this.playbackPosition;
 		}
@@ -1080,7 +1117,11 @@ export class Room implements RoomState {
 		// A room that simply plays never dirties a storable field, so the snapshot would still
 		// describe the last pause. Check pointing on a schedule bounds what a crash can lose.
 		// Not every tick: the debounce is 5 s and the payload is the whole storable state.
-		if (this.isPlaying && Date.now() - this.lastPositionCheckpoint >= POSITION_CHECKPOINT_MS) {
+		if (
+			this.retryRedisSave ||
+			(this.isPlaying && Date.now() - this.lastPositionCheckpoint >= POSITION_CHECKPOINT_MS)
+		) {
+			this.retryRedisSave = false;
 			this.lastPositionCheckpoint = Date.now();
 			this.saveStateToRedisDebounced();
 		}
@@ -1148,12 +1189,14 @@ export class Room implements RoomState {
 	}
 
 	throttledSync = _.debounce(
-		() =>
+		() => {
+			this.syncScheduled = false;
 			// eslint-disable-next-line promise/prefer-await-to-then -- Debounced background saves must handle their own rejection.
-			this.sync().catch(error => {
+			return this.sync().catch(error => {
 				// syncDirty retains the checkpoint; the room manager will retry it.
 				this.log.error(`Background room checkpoint failed: ${error}`);
-			}),
+			});
+		},
 		50,
 		{ trailing: true },
 	);
@@ -1168,7 +1211,7 @@ export class Room implements RoomState {
 		// last pause. A process killed by the OOM killer then restored the room minutes behind.
 		// Always write where the room actually is, the same way syncableState does.
 		const now = dayjs();
-		state.playbackPosition = this.realPlaybackPosition;
+		state.playbackPosition = this.playbackPositionAt(now.valueOf());
 		if (this.isPlaying) {
 			// A restored room adds everything between `_playbackStart` and load time to the
 			// stored position. The position above is sampled now, so the anchor has to be now
@@ -1208,7 +1251,7 @@ export class Room implements RoomState {
 	 */
 	public playbackClock(): { playbackPosition: number; serverTime: number } {
 		const serverTime = Date.now();
-		return { playbackPosition: this.realPlaybackPosition, serverTime };
+		return { playbackPosition: this.playbackPositionAt(serverTime), serverTime };
 	}
 
 	public serializeSyncableState(): string {
@@ -1217,21 +1260,21 @@ export class Room implements RoomState {
 		return JSON.stringify(state, replacer);
 	}
 
-	private async saveStateToRedis(): Promise<void> {
-		this.log.debug("saving full state in redis");
-		await redisClient.set(`room:${this.name.toLowerCase()}`, this.serializeState(), {
-			EX: conf.get("room.expire_after"),
-		});
-	}
-
 	saveStateToRedisDebounced = _.debounce(
-		() =>
-			// eslint-disable-next-line promise/prefer-await-to-then -- A timer-triggered save has nobody to hand its rejection to.
-			this.saveStateToRedis().catch(error => {
-				// The dirty set was already cleared, so the next markDirty retries the save.
+		async () => {
+			try {
+				this.log.debug("saving full state in redis");
+				await redisClient.set(`room:${this.name.toLowerCase()}`, this.serializeState(), {
+					EX: conf.get("room.expire_after"),
+				});
+				this.retryRedisSave = false;
+			} catch (error) {
+				this.retryRedisSave = true;
 				this.log.error(`Background room state save failed: ${error}`);
-			}),
-		5000,
+			}
+		},
+		REDIS_SAVE_DELAY_MS,
+		{ maxWait: REDIS_SAVE_DELAY_MS },
 	);
 
 	/** Save the current item with its position, followed by the remaining queue. */
@@ -1250,88 +1293,93 @@ export class Room implements RoomState {
 		await this.syncLock.protect(() => this.syncDirty());
 	}
 
+	private persistentChanges(dirty: Set<RoomDirtyProp>): Partial<RoomStatePersistable> {
+		if (this.isTemporary) {
+			return {};
+		}
+		const settings: Partial<RoomStatePersistable> = _.pick(
+			this,
+			persistentSettings.filter(prop => dirty.has(prop)),
+		);
+		if (dirty.has("grants")) {
+			settings.permissionsRevision = this.permissionsRevision;
+		}
+		if (dirty.has("hasOwner")) {
+			settings.owner = this.owner;
+		}
+		if (queueCheckpointProps.some(prop => dirty.has(prop))) {
+			settings.prevQueue = this.queueSnapshot();
+		}
+		return settings;
+	}
+
+	private syncChanges(
+		dirty: Set<RoomDirtyProp>,
+		settings: Partial<RoomStatePersistable>,
+	): ServerMessageSync | null {
+		const props = syncableProps.filter(prop => dirty.has(prop));
+		if (props.length === 0) {
+			return null;
+		}
+		const values: Partial<RoomStateSyncable> = Object.fromEntries(
+			props.map(prop => [prop, this[prop]]),
+		);
+		const { queue, grants, voteCounts, votesToSkip, ...changes } = values;
+		const msg: ServerMessageSync = { action: "sync", ...changes };
+		if (clockProps.some(prop => dirty.has(prop))) {
+			Object.assign(msg, this.playbackClock());
+		}
+		if (queue) {
+			msg.queue = queue.items;
+			if (!this.isTemporary) {
+				msg.queue =
+					queue.length && settings.prevQueue
+						? settings.prevQueue.slice(-queue.length)
+						: [];
+			}
+		}
+		if (grants) {
+			msg.grants = grants.toJSON();
+		}
+		if (voteCounts) {
+			msg.voteCounts = [...voteCounts];
+		}
+		if (votesToSkip) {
+			msg.votesToSkip = [...votesToSkip];
+		}
+		if (msg.currentSource) {
+			msg.currentSource = { ...msg.currentSource };
+		}
+		if (msg.playbackPreparation) {
+			msg.playbackPreparation = { ...msg.playbackPreparation };
+		}
+		return msg;
+	}
+
 	private async syncDirty(): Promise<void> {
+		this.syncScheduled = false;
 		if (this._dirty.size === 0) {
 			return;
 		}
-
-		this.log.debug(`synchronizing dirty props: ${Array.from(this._dirty).toString()}`);
-
-		let msg: ServerMessageSync = {
-			action: "sync",
-		};
-
-		const state: RoomStateSyncable = this.syncableState();
-		const clock = this.playbackClock();
-		// hasOwner is the safe sync field, while the snapshot stores the owner identity.
-		const isAnyDirtyStorable =
-			this._dirty.has("hasOwner") ||
-			Array.from(this._dirty).some(prop => storableProps.includes(prop as any));
-
-		msg = Object.assign(msg, _.pick(state, Array.from(this._dirty)));
-		if (
-			["currentSource", "isPlaying", "playbackSpeed", "playbackPosition"].some(prop =>
-				this._dirty.has(prop as RoomDirtyProp),
-			)
-		) {
-			// A client anchors its clock on the position a sync carries. A message that changes
-			// the source or the clock without one made it re-anchor around its old position, so
-			// a metadata-only update moved every viewer by its own drift. This is outgoing only:
-			// the dirty set and the persisted snapshot are unchanged.
-			msg.playbackPosition = clock.playbackPosition;
-			// The matching sample instant, so an arriving message does not become the anchor.
-			// A position that is dirty on its own (an explicit seek) needs it most: that is the
-			// message every viewer is supposed to land on the same frame for.
-			msg.serverTime = clock.serverTime;
-		}
-		const persistentSettings: (keyof RoomStatePersistable)[] = [
-			"title",
-			"description",
-			"visibility",
-			"queueMode",
-			"autoSkipSegmentCategories",
-			"grants",
-			"userRoles",
-			"owner",
-			"prevQueue",
-			"restoreQueueBehavior",
-			"enableVoteSkip",
-			"bufferGateMode",
-			"danmakuSource",
-		];
-		const settings: Partial<RoomStatePersistable> = _.pick(
-			this,
-			persistentSettings.filter(prop => this._dirty.has(prop as RoomDirtyProp)),
-		);
-		if (this._dirty.has("grants")) {
-			settings.permissionsRevision = this.permissionsRevision;
-		}
-		if (this._dirty.has("hasOwner")) {
-			settings.owner = this.owner;
-		}
-		if (
-			["queue", "currentSource", "isPlaying", "playbackPosition", "prevQueue"].some(prop =>
-				this._dirty.has(prop as keyof RoomStateSyncable),
-			)
-		) {
-			settings.prevQueue = this.queueSnapshot();
-		}
-		// New changes arriving during I/O must remain dirty for the next checkpoint.
 		const dirty = new Set(this._dirty);
+		this.log.debug(`synchronizing dirty props: ${Array.from(dirty).toString()}`);
+		const settings = this.persistentChanges(dirty);
+		const msg = this.syncChanges(dirty, settings);
+		// New changes arriving during I/O must remain dirty for the next checkpoint.
 		this.cleanDirty();
 		try {
-			if (isAnyDirtyStorable) {
-				await this.saveStateToRedisDebounced();
+			if (Array.from(dirty).some(prop => redisProps.has(prop))) {
+				this.saveStateToRedisDebounced();
 			}
 			// Persist durable permanent-room state before broadcasting so a transient Postgres
 			// outage does not repeatedly broadcast `seekId` to clients while retrying the write.
-			if (!this.isTemporary && !_.isEmpty(settings)) {
+			if (!_.isEmpty(settings)) {
 				const persisted = await storage.updateRoom({ name: this.name, ...settings });
 				if (!persisted) {
 					throw new Error("Failed to persist permanent room state");
 				}
 			}
-			if (!_.isEmpty(msg)) {
+			if (msg) {
 				this.log.debug("sending sync message");
 				await this.publish(msg);
 			}
@@ -1344,6 +1392,7 @@ export class Room implements RoomState {
 	}
 
 	public cancelPendingPersistence(): void {
+		this.syncScheduled = false;
 		this.throttledSync.cancel();
 		this.saveStateToRedisDebounced.cancel();
 	}
@@ -1377,6 +1426,9 @@ export class Room implements RoomState {
 		this.throttledSync.cancel();
 		try {
 			await this.sync();
+			if (this.retryRedisSave) {
+				this.saveStateToRedisDebounced();
+			}
 			await this.saveStateToRedisDebounced.flush();
 		} finally {
 			this.cancelPendingPersistence();

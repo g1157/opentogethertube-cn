@@ -6,7 +6,7 @@ import {
 
 type PreparationOptions = Parameters<typeof createPlaybackPreparation>[0];
 
-describe("first viewer playback preparation", () => {
+describe("playback preparation rounds", () => {
 	let input: ReturnType<PreparationOptions["getState"]>;
 	let position: number;
 	let status: PlaybackPreparationState;
@@ -113,6 +113,72 @@ describe("first viewer playback preparation", () => {
 		input.preparation = null;
 		await preparation.tick();
 		expect(status.active).toBe(false);
+	});
+
+	it("lets the second eligible viewer park and report exactly once", async () => {
+		input.preparation!.eligible = ["alice", "bob"];
+		input.clientId = "bob";
+		await preparation.tick();
+		expect(setPosition).toHaveBeenCalledWith(125);
+		frame();
+		await preparation.tick();
+		expect(status.phase).toBe("waiting-ack");
+		input.preparation = { ...input.preparation!, clientId: "bob", eligible: ["bob"] };
+		await preparation.tick();
+		expect(sendReady).toHaveBeenCalledOnce();
+	});
+
+	it("keeps an acknowledged frame across a metadata-only update", async () => {
+		frame();
+		await preparation.tick();
+		input.source = { ...input.source! };
+		await preparation.tick();
+		expect(status.phase).toBe("waiting-ack");
+		expect(sendReady).toHaveBeenCalledOnce();
+	});
+
+	it("does not transfer an in-flight seek to a new eligible identity", async () => {
+		input.preparation!.eligible = ["alice", "bob"];
+		let resolve!: (value: number) => void;
+		getPosition.mockReturnValueOnce(new Promise<number>(done => (resolve = done)));
+		const pending = preparation.tick();
+		input.clientId = "bob";
+		resolve(0);
+		await pending;
+		expect(setPosition).not.toHaveBeenCalled();
+		await preparation.tick();
+		expect(setPosition).toHaveBeenCalledWith(125);
+	});
+
+	it.each(["direct", "hls", "dash"] as const)(
+		"accepts the fully buffered tail of a short %s video",
+		async service => {
+			const source = { ...input.source!, service, length: 126.5 };
+			input.source = source;
+			input.preparation!.video = source;
+			frame(125);
+			input.loading!.bufferAhead = 1;
+			await preparation.tick();
+			expect(sendReady).not.toHaveBeenCalled();
+			input.loading!.bufferAhead = 1.5;
+			await preparation.tick();
+			expect(sendReady).toHaveBeenCalledWith(expect.objectContaining({ bufferAhead: 1.5 }));
+		},
+	);
+
+	it("waits for the runway to refill if parking discarded the buffer", async () => {
+		frame(125);
+		setPosition.mockImplementationOnce(target => {
+			position = target;
+			input.loading!.bufferAhead = 0.2;
+		});
+		await preparation.tick();
+		expect(sendReady).not.toHaveBeenCalled();
+		expect(status.phase).toBe("buffering");
+		input.loading!.bufferAhead = 4;
+		await preparation.tick();
+		expect(sendReady).toHaveBeenCalledOnce();
+		expect(setPosition).toHaveBeenCalledOnce();
 	});
 
 	it("reports a hidden background tab instead of waiting for the round deadline", async () => {

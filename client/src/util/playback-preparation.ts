@@ -1,7 +1,8 @@
 import { playbackReadyBufferSeconds } from "ott-common/constants";
 import type { PlaybackPreparation, PlaybackPrepared } from "ott-common/models/messages";
-import type { VideoId } from "ott-common/models/video";
+import type { QueueItem } from "ott-common/models/video";
 import type { MediaLoadingState } from "./media-loading-state";
+import { resolveVideoLength } from "./video-length";
 
 export interface PlaybackPreparationState {
 	phase: "idle" | "aligning" | "preparing" | "buffering" | "parking" | "waiting-ack" | "failed";
@@ -13,7 +14,8 @@ export interface PlaybackPreparationState {
 interface PreparationInput {
 	preparation: PlaybackPreparation | null;
 	clientId: string;
-	source: VideoId | null;
+	source: QueueItem | null;
+	durationSeconds?: number;
 	player: object | null;
 	connected: boolean;
 	roomPlaying: boolean;
@@ -68,10 +70,14 @@ export function preparationSilenceFactor(
 	return state.active && !roomPlaying ? 0 : 1;
 }
 
-/** Only the server-selected first viewer may prime a paused, previously empty room. */
 export function createPlaybackPreparation(options: PreparationOptions) {
-	const now = options.now ?? (() => Date.now());
-	let context: (PlaybackPreparation & { source: VideoId; player: object | null }) | null = null;
+	const now = options.now ?? (() => performance.now());
+	let context:
+		| (Pick<PlaybackPreparation, "id" | "position" | "video"> & {
+				viewerId: string;
+				player: object | null;
+		  })
+		| null = null;
 	let phase: PlaybackPreparationState["phase"] = "idle";
 	let generation = 0;
 	let inFlight: symbol | null = null;
@@ -129,6 +135,7 @@ export function createPlaybackPreparation(options: PreparationOptions) {
 			!!state.clientId &&
 			!!preparation &&
 			preparation.id !== cancelledId &&
+			preparation.id !== hiddenReportedId &&
 			eligible &&
 			preparation.video.service === state.source?.service &&
 			preparation.video.id === state.source?.id &&
@@ -142,9 +149,10 @@ export function createPlaybackPreparation(options: PreparationOptions) {
 			isOwner(state) &&
 			!!context &&
 			context.id === state.preparation?.id &&
-			context.clientId === state.clientId &&
+			context.viewerId === state.clientId &&
 			context.position === state.preparation.position &&
-			context.source === state.source &&
+			context.video.service === state.source?.service &&
+			context.video.id === state.source.id &&
 			context.player === state.player
 		);
 	}
@@ -189,9 +197,16 @@ export function createPlaybackPreparation(options: PreparationOptions) {
 		positioned = false;
 		realignments = 0;
 		resetStage();
-		context = isOwner(state)
-			? { ...state.preparation!, source: state.source!, player: state.player }
-			: null;
+		context =
+			preparation && isOwner(state)
+				? {
+						id: preparation.id,
+						position: preparation.position,
+						video: preparation.video,
+						viewerId: state.clientId,
+						player: state.player,
+					}
+				: null;
 		publish(context ? "aligning" : "idle");
 	}
 
@@ -225,6 +240,15 @@ export function createPlaybackPreparation(options: PreparationOptions) {
 		}
 		// Milliseconds are the resolution a readiness value needs; the sum of two floats is not.
 		return Math.max(0, Math.round((loading.currentTime + ahead - target) * 1000) / 1000);
+	}
+
+	function requiredRunway(state: PreparationInput, target: number) {
+		return playbackReadyBufferSeconds(
+			state.source?.service,
+			target,
+			resolveVideoLength(state.source?.length, state.durationSeconds),
+			state.source?.endAt,
+		);
 	}
 
 	function canPosition(state: PreparationInput) {
@@ -330,7 +354,7 @@ export function createPlaybackPreparation(options: PreparationOptions) {
 			}
 			if (stage === "runway") {
 				const waiting = options.getState();
-				const requiredBuffer = playbackReadyBufferSeconds(waiting.source?.service);
+				const requiredBuffer = requiredRunway(waiting, preparation.position);
 				const runway = runwayFromTarget(waiting, preparation.position);
 				if (runway !== null && runway < requiredBuffer) {
 					if (playingWait) {
@@ -354,6 +378,7 @@ export function createPlaybackPreparation(options: PreparationOptions) {
 							// Nothing arrived in a whole paused window: this browser does not
 							// buffer while paused, so spend the rest of the round playing.
 							playingWait = true;
+							parkAttempts = 0;
 							publish("preparing");
 							return;
 						}
@@ -404,6 +429,15 @@ export function createPlaybackPreparation(options: PreparationOptions) {
 			if (!landed) {
 				return;
 			}
+			const runway = runwayFromTarget(latest, preparation.position);
+			if (runway !== null && runway < requiredRunway(latest, preparation.position)) {
+				stage = "runway";
+				playingWait = false;
+				pausedWaitSince = now();
+				pausedWaitRunway = runway;
+				publish("buffering");
+				return;
+			}
 			publish("waiting-ack");
 			options.sendReady({
 				id: preparation.id,
@@ -411,7 +445,10 @@ export function createPlaybackPreparation(options: PreparationOptions) {
 				// something; the room starts from the round's position either way.
 				position: parked,
 				firstFrame: true,
-				bufferAhead: runwayFromTarget(latest, preparation.position),
+				bufferAhead: runway,
+				...(latest.durationSeconds !== undefined
+					? { durationSeconds: latest.durationSeconds }
+					: {}),
 				...(latest.visible === false ? { visible: false } : {}),
 			});
 		} catch (error) {

@@ -9,6 +9,8 @@ export default {
 		"connection-failed": "Could not connect. Please try again.",
 		"add-label": "Video link",
 		"add-placeholder": "Paste an MP4, M3U8, MPD or custom media JSON URL",
+		"invalid-url":
+			"That is not a valid video link. The preview only accepts full http:// or https:// MP4, M3U8, MPD, or custom media JSON URLs.",
 		"intro-text3":
 			"Currently, you can watch together from direct MP4, HLS and DASH links or custom media manifests, and",
 		"media-help":
@@ -563,6 +565,7 @@ export default {
 		title: "Share Invite",
 		text: "Copy this link and share it with your friends!",
 		copied: "Copied!",
+		"copy-failed": "Could not copy automatically. Select the link and copy it manually.",
 	},
 	video: {
 		"add-explanation": "Add to the queue.",
@@ -719,6 +722,8 @@ export default {
 			"youtube-channels": "Youtube channels: {url}",
 		},
 		messages: {
+			"invalid-url-no-search":
+				"That is not a valid video URL. Search is disabled; paste a full http:// or https:// video link.",
 			timeout:
 				"Reading video information timed out after 45 seconds. The link may still be playable. Please retry.",
 			"metadata-timeout":
@@ -1286,6 +1291,10 @@ export default {
 			buffering: "Buffering video",
 			"waiting-frame": "Waiting for a video frame",
 			"waiting-viewer": "Waiting for the first viewer",
+			"round-ready": "{ready} of {total} ready",
+			"round-starting": "Starting together",
+			"wait-group":
+				"Waiting to start together. Viewers still buffering after the timeout will catch up.",
 			"wait-together":
 				"Everyone starts together: the room clock begins once the first viewer has a frame up, so nobody misses the start.",
 			"resume-saved":

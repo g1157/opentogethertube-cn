@@ -31,21 +31,24 @@ self.addEventListener("install", () => {
 	void self.skipWaiting();
 });
 
+async function removeOldCaches() {
+	const names = await caches.keys();
+	await Promise.all(
+		names
+			.filter(
+				name =>
+					(name.startsWith(CACHE_PREFIX) && name !== CACHE) ||
+					(ROOT_SCOPE && name === "ott-assets-v1"),
+			)
+			.map(name => caches.delete(name)),
+	);
+}
+
 self.addEventListener("activate", event => {
 	event.waitUntil(
-		(async () => {
-			const names = await caches.keys();
-			await Promise.all(
-				names
-					.filter(
-						name =>
-							(name.startsWith(CACHE_PREFIX) && name !== CACHE) ||
-							(ROOT_SCOPE && name === "ott-assets-v1"),
-					)
-					.map(name => caches.delete(name)),
-			);
-			await self.clients.claim();
-		})(),
+		removeOldCaches()
+			.catch(() => undefined)
+			.then(() => self.clients.claim()),
 	);
 });
 
@@ -62,10 +65,15 @@ self.addEventListener("fetch", event => {
 	}
 	event.respondWith(
 		(async () => {
-			const cache = await caches.open(CACHE);
-			const hit = await cache.match(request);
-			if (hit) {
-				return hit;
+			let cache;
+			try {
+				cache = await caches.open(CACHE);
+				const hit = await cache.match(request);
+				if (hit) {
+					return hit;
+				}
+			} catch {
+				return fetch(request);
 			}
 			const response = await fetch(request);
 			const contentType = response.headers.get("content-type")?.split(";")[0].trim() ?? "";

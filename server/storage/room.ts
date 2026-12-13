@@ -222,7 +222,7 @@ export async function updateRoom(room: Partial<RoomStatePersistable>): Promise<b
 		if (_.isEmpty(options)) {
 			return await isRoomNameTaken(room.name);
 		}
-		log.debug(`updating room ${room.name} in database ${JSON.stringify(options)}`);
+		log.debug(`updating room ${room.name} fields: ${Object.keys(options).join(", ")}`);
 		const result = await DbRoomModel.update(options, {
 			where: buildFindRoomWhere(room.name),
 		});

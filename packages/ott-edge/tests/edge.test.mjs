@@ -1140,6 +1140,102 @@ it("hibernation retains sockets, roles and playback without duplicating membersh
 	assert.equal(b.closed, undefined);
 });
 
+it("anchors full and incremental positions to the server clock and distinguishes repeated seeks", async t => {
+	const owner = await identity();
+	const name = await create(t, owner);
+	const peer = await connect(t, name, owner);
+	assert.ok(Number.isFinite(peer.state.serverTime));
+	await add(name, owner);
+	await peer.wait(message => message.action === "sync" && message.currentSource);
+	const pause = peer.req(R.play, { state: false });
+	await peer.wait(message => message.action === "sync" && message.isPlaying === false, pause);
+	let lastSeek = 0;
+	for (const position of [10, 10.1]) {
+		const start = peer.req(R.seek, { value: position });
+		const sync = await peer.wait(
+			message => message.action === "sync" && message.playbackPosition === position,
+			start,
+		);
+		assert.ok(Number.isFinite(sync.serverTime));
+		assert.ok(sync.seekId > lastSeek);
+		lastSeek = sync.seekId;
+	}
+});
+
+it("hands a hidden viewer's resume to another member and validates the runway", async t => {
+	const owner = await identity();
+	const name = await create(t, owner);
+	await add(name, owner);
+	const first = await connect(t, name, owner);
+	const second = await connect(t, name, await identity());
+	const previous = first.state.playbackPreparation;
+	first.send({
+		action: "status",
+		status: "ready",
+		playbackPrepared: {
+			id: previous.id,
+			position: previous.position,
+			visible: false,
+			firstFrame: false,
+		},
+	});
+	const handoff = await second.wait(
+		message => message.action === "sync" && "playbackPreparation" in message,
+	);
+	assert.equal(handoff.isPlaying, false);
+	assert.equal(handoff.playbackPreparation.clientId, second.id);
+	const { id, position } = handoff.playbackPreparation;
+	const start = second.send({
+		action: "status",
+		status: "ready",
+		playbackPrepared: { id, position, bufferAhead: 0.5, firstFrame: true },
+	});
+	second.send({ action: "ping", t0: 42 });
+	await second.wait(message => message.action === "pong" && message.t0 === 42, start);
+	assert.equal(second.state.isPlaying, false);
+	const ready = second.send({
+		action: "status",
+		status: "ready",
+		playbackPrepared: { id, position, bufferAhead: 3, firstFrame: true },
+	});
+	await second.wait(message => message.action === "sync" && message.isPlaying, ready);
+	assert.equal(second.state.playbackPreparation, null);
+});
+
+it("never starts from a failed frame at position zero or cycles back to a skipped viewer", async t => {
+	const owner = await identity();
+	const name = await create(t, owner);
+	await add(name, owner);
+	const first = await connect(t, name, owner);
+	const second = await connect(t, name, await identity());
+	for (const peer of [first, second]) {
+		const previous = peer.state.playbackPreparation;
+		assert.equal(previous.clientId, peer.id);
+		const start = second.messages.length;
+		peer.send({
+			action: "status",
+			status: "ready",
+			playbackPrepared: { id: previous.id, position: 0, failed: true },
+		});
+		await second.wait(
+			message => message.action === "sync" && "playbackPreparation" in message,
+			start,
+		);
+		assert.equal(second.state.isPlaying, false);
+	}
+	assert.equal(second.state.playbackPreparation, null);
+});
+
+it("starts live streams without waiting for a stored VOD position", async t => {
+	const owner = await identity();
+	const name = await create(t, owner);
+	await add(name, owner, "live.m3u8");
+	const peer = await connect(t, name, owner);
+	assert.equal(peer.state.currentSource.isLive, true);
+	assert.equal(peer.state.playbackPreparation, null);
+	assert.equal(peer.state.isPlaying, true);
+});
+
 it("leaving an active room pauses it and only the assigned viewer's matching preparation resumes playback", async t => {
 	const owner = await identity();
 	const name = await create(t, owner);
@@ -1275,4 +1371,55 @@ it("answers a latency probe with the client's own timestamp", async t => {
 	a.send({ action: "ping", t0: 1234 });
 	const pong = await a.wait(message => message.action === "pong", start);
 	assert.equal(pong.t0, 1234);
+});
+
+it("keeps generated room titles empty so the client displays Temporary Room, and persists skipped preparers", async t => {
+	const owner = await identity();
+	const second = await identity();
+	const third = await identity();
+	const generated = await request("/room/generate", owner, "POST", {});
+	assert.equal(generated.status, 201);
+	const { room: quickName } = await generated.json();
+	const inspected = await (await request(`/room/${quickName}`, owner)).json();
+	assert.equal(inspected.title, "");
+	assert.equal(inspected.isTemporary, true);
+
+	// Concurrent cold-start-safe requests succeed cleanly.
+	const statuses = await Promise.all([
+		request("/status/version"),
+		request("/status/version"),
+		request("/status/version"),
+	]);
+	for (const res of statuses) {
+		assert.equal(res.status, 200);
+	}
+
+	// Skipped preparers stay skipped when candidates are exhausted and a new viewer joins.
+	const name = await create(t, owner);
+	const a = await connect(t, name, owner);
+	await add(name, owner);
+	await a.wait(message => message.action === "sync" && message.currentSource);
+	a.close();
+	await a.waitClosed();
+	const b = await connect(t, name, second);
+	assert.equal(b.state.playbackPreparation?.clientId, b.id);
+	const afterFail = b.messages.length;
+	b.send({
+		action: "status",
+		status: "ready",
+		playbackPrepared: {
+			id: b.state.playbackPreparation.id,
+			position: b.state.playbackPreparation.position,
+			firstFrame: false,
+			failed: true,
+		},
+	});
+	await b.wait(
+		message => message.action === "sync" && message.playbackPreparation === null,
+		afterFail,
+	);
+
+	// Joining a third viewer must assign the newcomer, not re-assign the failed earlier member.
+	const c = await connect(t, name, third);
+	assert.equal(c.state.playbackPreparation?.clientId, c.id);
 });

@@ -2,6 +2,7 @@
 	<div class="media-control">
 		<ClickToEdit
 			:model-value="currentPosition"
+			:disabled="disabled"
 			@change="seek"
 			:value-formatter="secondsToTimestamp"
 			:value-parser="timestampToSeconds"
@@ -26,9 +27,11 @@ import ClickToEdit from "../ClickToEdit.vue";
 withDefaults(
 	defineProps<{
 		currentPosition?: number;
+		disabled?: boolean;
 	}>(),
 	{
 		currentPosition: 0,
+		disabled: false,
 	},
 );
 

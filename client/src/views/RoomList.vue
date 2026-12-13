@@ -450,11 +450,16 @@ async function createRoom() {
 	white-space: nowrap;
 }
 .room-title {
+	display: -webkit-box;
+	overflow: hidden;
 	font-family: var(--font-display);
 	font-size: 1.3rem;
 	font-weight: 600;
-	line-height: 1.4;
+	line-height: 1.35;
 	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
 }
 .room-description {
 	display: -webkit-box;
@@ -512,6 +517,56 @@ async function createRoom() {
 }
 .ticket-entry::after {
 	right: -8px;
+}
+@media (max-width: 600px) {
+	.room-grid {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0.75rem;
+	}
+
+	.room-ticket {
+		flex-direction: row;
+		align-items: stretch;
+	}
+
+	.room-thumbnail {
+		width: 112px;
+		min-width: 112px;
+		border-right: 1px solid var(--line);
+		border-bottom: 0;
+	}
+
+	.room-details {
+		min-width: 0;
+		gap: 0.35rem;
+		padding: 0.65rem 0.75rem;
+	}
+
+	.room-meta {
+		gap: 0.35rem;
+		font-size: 0.7rem;
+	}
+
+	.room-title {
+		font-size: 1rem;
+		line-height: 1.3;
+	}
+
+	.room-description {
+		min-height: 0;
+		font-size: 0.8rem;
+		-webkit-line-clamp: 1;
+		line-clamp: 1;
+	}
+
+	.room-video {
+		padding-top: 0.15rem;
+		font-size: 0.75rem;
+	}
+
+	.ticket-entry {
+		display: none;
+	}
 }
 @media (prefers-reduced-motion: reduce) {
 	.room-ticket {

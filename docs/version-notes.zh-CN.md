@@ -1,5 +1,29 @@
 # 版本记录（简体中文分支）
 
+-   **v1.5.4**：多人同步起播与房间增量持久化重构、前端首屏拆包优化、全面 UX（P1/P2）修复，以及 Cloudflare Edge / Rust 采集器 / Grafana 面板可靠性修复（无数据库迁移）。
+    -   **多人同步起播与缓冲准备（`common/`、`server/`、`client/`）**：
+        -   客户端播放准备状态机（`client/src/util/playback-preparation.ts`）改为按本人、轮次、片源与播放器实例精确核对回执，避免多人换片时第二位观众无法回执或后台退出本轮后重复上报；等待界面（`MediaLoadingNotice.vue`）多人模式下显示服务端确认的就绪人数（单人不显示 `0 / 1`）。
+        -   短片与片尾缓冲门槛统一收口至 `common/constants.ts`（`playbackReadyBufferSeconds`）：直链默认 3 秒、HLS/DASH 默认 6 秒，按有效片长与 `endAt` 剩余时间截断并修复 `position >= end` 处的边界跳变；`DirectPlayer.vue` 与 `OmniPlayer.vue` 在回位后复查缓冲。
+        -   服务端起播调度器（`server/room-preparation.ts`）改用单调时钟计量等待与提前量，单人立即起播，多人均具备 RTT 样本时按最慢成员动态估算起播提前量，唯一就绪者退出或全员失去播放权限时自动撤销安排。
+    -   **服务端房间增量同步与持久化（`server/`）**：
+        -   `server/room.ts` 只读取并广播实际脏字段，纯内部变更不再发送空 `sync` 帧，临时房间跳过永久队列快照；以独立调度标记与 50 毫秒合并窗口防止高频修改无限延后，并修复持久化失败后 `throttledSync` 不再重排以及卸载前未重试失败 Redis 写入的漏洞；`server/storage/room.ts` 与 `server/ws-schemas.ts` 同步收紧。
+    -   **前端入口瘦身与弱网健壮性（`client/`）**：
+        -   `client/vite.config.js` 移除全量依赖强制合包、改用 Vue 运行时构建，`App.vue` 懒加载登录/建房弹窗表单，按需加载自定义媒体清单校验器；中文首页静态 JS gzip 体积由 369 kB 降至 271 kB（-26.6%），CSS 由 31.9 kB 降至 23.2 kB（-27.2%）；`check-bundle-css.mjs` 改为按清单去重校验。
+        -   语言切换（`i18n.ts`、`LocaleSelector.vue`）只应用最后一次选择且仅在语言包加载成功后持久化设置；双击建房去重并在取消后忽略过期响应（`roomcreator.ts`）；Service Worker（`public/sw.js`）在缓存打开或读取异常时安全回源。
+    -   **用户体验 P1（5 项）与 P2（15 项）全面修复（`client/`）**：
+        -   **空房控制栏安全**：无片源（`!currentSource?.id`）时禁用进度条拖动与播放/音量/倍速/弹幕等控件，滑块增加 `max > 0` 守卫，消除空房点击进度条触发 `dragStartOnProcess` `TypeError`。
+        -   **加片闭环**：预览项点击添加或立即播放后自动切至队列页、清空输入框并平滑滚动到播放器。
+        -   **手机聊天与登录弹窗**：手机窗口模式下打开聊天改为固定全宽不透明底部抽屉（`50dvh`、最小 `280px`、支持底部安全区）；手机登录/建房弹窗启用全屏滚动、补齐可见关闭按钮、竖向分隔线在小屏改为横向、Discord 按钮底色加深至 `#4752C4`（对比度 6.27:1）、为全部密码框补齐显隐切换按钮。
+        -   **房间设置与通知收敛**：移除 `RoomSettingsForm.vue` 的 `watchDebounced` 自动保存，统一采用显式「保存」；清除无效 `role="submit"` 并统一按钮对比度；`stores/events.ts` 抑制本人非可撤销事件（含 `ApplySettingsRequest`）与重复添加提示，不再弹出「房间发生了一个操作」或双条叠层通知。
+        -   **移动端布局、文案、可访问性与分享**：手机端房间标签栏重排至分享卡之前（首屏可见）；房间标题在详情与列表页均为 2 行截断并适配手机横向卡片；竖屏全屏补充紧凑控制栏样式；无效 URL 提示改为清晰说明；邀请链接复制增加 `execCommand` 回退与失败可见反馈；补齐队列/便签标签 `aria-label` 与「改名」按钮一致命名；断线/房间不存在遮罩隐藏错位页脚；`index.html` 与 `manifest.webmanifest` 补齐 `viewport-fit=cover`、`og:image` 与统一主题色 `#04191c`。
+    -   **Cloudflare Edge 预览版（`packages/ott-edge/`，`cloudflare-preview-0.1.3`）**：
+        -   修复入口 `src/index.ts` 将跨请求 I/O Promise 缓存到模块变量并传入 `ctx.waitUntil` 导致的潜在 Cloudflare Error 1101，改为请求内局部调度并加 `try/catch` 隔离。
+        -   修复快速房间将 `room-<uuid>` 写入 `title` 的问题（留空由前端统一展示「临时房间」）；持久化已跳过/失败准备者集合防止候选耗尽后循环重派；补齐 `SeekRequest` 终点边界、`status()` 时长回退与事件用户 `id`。
+    -   **Rust 采集器与 Grafana 面板（`crates/`、`packages/ott-vis-panel/`）**：
+        -   `crates/ott-collector` 复用单个 `reqwest::Client` 并改为并发拉取各 balancer，单节点超时/故障不再丢弃健康节点状态；修复省略 `collect_interval` 默认为 `0s` 的配置缺陷（默认 5 秒并校验非零）；改用 `tokio::time::interval`（`MissedTickBehavior::Skip`）、清理已移除节点的流任务，并修复 `event_bus.rs` WebSocket 断流后的任务退出与优雅停机；`crates/ott-common` 跳过空服务发现广播并在通道关闭时退出循环。
+        -   `packages/ott-vis-panel` 将 `dedupeRooms` / `dedupeMonoliths` 与树遍历/合并改造为线性 O(N) 聚合与无展开栈溢出实现，修复 `superBoundingBox([])` 空输入与相邻层子节点重复问题。
+    -   **验证**：`yarn npm audit --all --severity high` 0 告警；`yarn lint-ci` 退出 0（Biome 0 error、Prettier、TypeScript 5.9、ESLint 与 10 主题 130 对比对全过）；`yarn build` 全工作区通过；`scripts/check-runtime-dependencies.mjs` 退出 0；Rust `fmt` / `check` / `clippy -D warnings` / `doc -D warnings` 与非 harness 单测 44 项全绿；JS/TS 全套单测 2,905 项全绿（tooling 18、common 103、server 1,324、client 1,384 / 24 跳过、edge 37、ott-vis 2、datasource 6、panel 31）；并通过本地 `wrangler dev` + Playwright 桌面（1440×900）与手机（390×664）UX 路径实测。
+
 -   **v1.5.3**：审计修复、仓库卫生与发布工具（无数据库迁移）。
     -   **安全修复**：`server/balancer.ts` 抽出 `toGossipRoom()`，让 `loaded` 广播与周期性 gossip 共用同一套脱敏规则；
         此前只有 gossip 做了 `hasPassword` 遮蔽，`loaded` 路径会把密码房的签名直链发给 balancer（已补回归测试）。

@@ -118,9 +118,20 @@ export default defineConfig({
 		},
 	},
 	resolve: {
-		alias: {
-			"@": path.resolve(searchForWorkspaceRoot(process.cwd()), "client/src"),
-		},
+		alias: [
+			{
+				find: "@",
+				replacement: path.resolve(searchForWorkspaceRoot(process.cwd()), "client/src"),
+			},
+			...(!process.env.VITEST
+				? [
+						{
+							find: /^vue$/,
+							replacement: require.resolve("vue/dist/vue.runtime.esm-bundler.js"),
+						},
+					]
+				: []),
+		],
 	},
 	server: {
 		port: 8080,
@@ -134,36 +145,7 @@ export default defineConfig({
 	envDir: path.resolve(searchForWorkspaceRoot(process.cwd()), "env"),
 	envPrefix: ["VITE_", "VUE_APP_", "OTT_"],
 	build: {
-		rollupOptions: {
-			output: {
-				manualChunks(id) {
-					if (!id.includes("node_modules")) {
-						return;
-					}
-					// Keep lazily imported players and the WebGL shaders bundle (with three.js)
-					// in their own async chunks instead of the startup vendor chunk.
-					// anime4k-webgpu is reached only through a dynamic import in
-					// util/upscale/anime4k.ts; without this it lands in the startup vendor
-					// chunk and every page pays for 3.4MB of WebGPU code nobody asked for.
-					if (
-						id.includes("hls.js") ||
-						id.includes("dashjs") ||
-						id.includes("node_modules/shaders") ||
-						id.includes("node_modules/three") ||
-						id.includes("anime4k-webgpu") ||
-						id.includes("node_modules/jassub") ||
-						// Optional players and the queue's drag-and-drop SDK are reached only
-						// through async components; keep them out of the startup vendor chunk.
-						id.includes("@vimeo/player") ||
-						id.includes("@peertube/embed-api") ||
-						id.includes("sortablejs")
-					) {
-						return;
-					}
-					return "vendor";
-				},
-			},
-		},
+		manifest: true,
 	},
 	// Vitest loads this config too and handles vuetify through its own deps pipeline (see
 	// test.server.deps.inline below); forcing the dev pre-bundle there breaks its module

@@ -52,10 +52,23 @@ export const PLAYBACK_DRIFT_BUCKET_SECONDS: readonly number[] = [
 	Number.POSITIVE_INFINITY,
 ];
 
-export function playbackReadyBufferSeconds(service: string | undefined): number {
-	return service === "hls" || service === "dash"
-		? PLAYBACK_READY_BUFFER_STREAM_SECONDS
-		: PLAYBACK_READY_BUFFER_DIRECT_SECONDS;
+export function playbackReadyBufferSeconds(
+	service: string | undefined,
+	position = 0,
+	duration?: number | null,
+	endAt?: number,
+): number {
+	let required =
+		service === "hls" || service === "dash"
+			? PLAYBACK_READY_BUFFER_STREAM_SECONDS
+			: PLAYBACK_READY_BUFFER_DIRECT_SECONDS;
+	for (const end of [duration, endAt]) {
+		if (typeof end === "number" && Number.isFinite(end) && end > 0) {
+			const remaining = Math.max(0, end - position);
+			required = Math.min(required, Math.round(remaining * 1000) / 1000);
+		}
+	}
+	return required;
 }
 export const ALL_VIDEO_SERVICES = [
 	"youtube",

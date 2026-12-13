@@ -113,7 +113,7 @@ describe("room tab names", () => {
 		});
 		const tabs = page.wrapper.findAll('[role="tab"]');
 		const names = tabs.map(tab => tab.attributes("aria-label"));
-		expect(names).toContain("队列");
+		expect(names.some(name => name?.includes("队列") && name?.includes("待播"))).toBe(true);
 		expect(names).toContain("添加");
 		expect(names).toContain("设置");
 	});

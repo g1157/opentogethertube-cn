@@ -10,7 +10,7 @@
 		>
 			{{ $t("room-settings.read-only-hint") }}
 		</v-alert>
-		<v-form @submit="submitRoomSettings">
+		<v-form @submit.prevent="submitRoomSettings">
 			<v-text-field
 				:label="$t('room-settings.title')"
 				v-model="settings.title.value"
@@ -264,10 +264,10 @@
 				<v-btn
 					size="large"
 					block
-					color="#2196f3"
+					color="primary"
 					v-if="!store.state.room.hasOwner"
 					:disabled="!store.state.user"
-					role="submit"
+					type="button"
 					@click="claimOwnership"
 					data-cy="claim"
 				>
@@ -276,8 +276,9 @@
 				<v-btn
 					size="x-large"
 					block
-					@click="submitRoomSettings"
-					role="submit"
+					color="primary"
+					type="submit"
+					@click.prevent="submitRoomSettings"
 					:loading="isLoadingRoomSettings"
 					:disabled="dirtySettings.length === 0"
 					data-cy="save"
@@ -313,14 +314,13 @@ import {
 } from "ott-common/models/types";
 import { Grants } from "ott-common/permissions";
 import toast from "@/util/toast";
-import { type Ref, computed, onMounted, reactive, ref, toRefs } from "vue";
+import { type Ref, computed, nextTick, onMounted, reactive, ref, toRefs } from "vue";
 import { useStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import type { OttApiResponseGetRoom } from "ott-common/models/rest-api";
 import { useGrants } from "./composables/grants";
 import { useRoute } from "vue-router";
 import { watch } from "vue";
-import { watchDebounced } from "@vueuse/core";
 import AutoSkipSegmentSettings from "./AutoSkipSegmentSettings.vue";
 import { serverErrorMessage } from "@/util/server-error";
 import { useConnection } from "@/plugins/connection";
@@ -368,16 +368,6 @@ for (const key of Object.keys(inputRoomSettings) as (keyof RoomSettings)[]) {
 		}
 	});
 }
-watchDebounced(
-	inputRoomSettings,
-	async () => {
-		if (dirtySettings.value.length === 0) {
-			return;
-		}
-		await submitRoomSettings();
-	},
-	{ debounce: 1000 },
-);
 
 onMounted(async () => {
 	await loadRoomSettings();
@@ -399,9 +389,8 @@ async function loadRoomSettings() {
 			`/room/${route.params.roomId ?? store.state.room.name}`,
 		);
 		Object.assign(inputRoomSettings, intoSettings(res.data));
-		setTimeout(() => {
-			dirtySettings.value = [];
-		}, 0);
+		await nextTick();
+		dirtySettings.value = [];
 	} catch (err) {
 		console.error(err);
 		toast.add({
@@ -441,6 +430,9 @@ function getRoomSettingsSubmit(): Partial<RoomSettings> {
 
 /** Take room settings from the UI and submit them to the server. */
 async function submitRoomSettings() {
+	if (isLoadingRoomSettings.value || dirtySettings.value.length === 0) {
+		return;
+	}
 	isLoadingRoomSettings.value = true;
 	try {
 		await API.patch(

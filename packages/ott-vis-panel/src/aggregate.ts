@@ -47,35 +47,6 @@ export function groupMonolithsByRegion(state: SystemState): Record<string, strin
 	return Object.fromEntries(Object.entries(regionMonoliths).map(([k, v]) => [k, Array.from(v)]));
 }
 
-/**
- * Reduces two room states into a single room state.
- * @param rA
- * @param rB
- * @returns
- */
-function reduceRoom(rA: Room, rB: Room): Room {
-	if (rA.name !== rB.name) {
-		throw new Error("Cannot reduce rooms with different names");
-	}
-	// FIXME: (perf) This is a potentially hot path, and we should avoid creating a new object here.
-	return {
-		name: rA.name,
-		clients: [...rA.clients, ...rB.clients],
-	};
-}
-
-function reduceMonolith(mA: Monolith, mB: Monolith): Monolith {
-	if (mA.id !== mB.id) {
-		throw new Error("Cannot reduce monoliths with different ids");
-	}
-	// FIXME: (perf) This is a potentially hot path, and we should avoid creating a new object here.
-	return {
-		id: mA.id,
-		region: mA.region,
-		rooms: dedupeRooms([...mA.rooms, ...mB.rooms]),
-	};
-}
-
 export function dedupeItems<T>(
 	items: T[],
 	getKey: (item: T) => string,
@@ -97,12 +68,48 @@ export function dedupeItems<T>(
 
 /**
  * Takes a list of rooms and produces a new list of rooms such that each room only appears once.
+ * Single-pass accumulation avoids quadratic client-array copying across large batches.
  * @param rooms List of all rooms across all balancers
  */
 export function dedupeRooms(rooms: Room[]): Room[] {
-	return dedupeItems(rooms, room => room.name, reduceRoom);
+	const roomMap = new Map<string, Room>();
+	for (const room of rooms) {
+		let existing = roomMap.get(room.name);
+		if (!existing) {
+			existing = { name: room.name, clients: room.clients.slice() };
+			roomMap.set(room.name, existing);
+		} else {
+			for (const client of room.clients) {
+				existing.clients.push(client);
+			}
+		}
+	}
+	return Array.from(roomMap.values());
 }
 
 export function dedupeMonoliths(monoliths: Monolith[]): Monolith[] {
-	return dedupeItems(monoliths, monolith => monolith.id, reduceMonolith);
+	const monolithMap = new Map<string, { id: string; region: string; rooms: Map<string, Room> }>();
+	for (const monolith of monoliths) {
+		let entry = monolithMap.get(monolith.id);
+		if (!entry) {
+			entry = { id: monolith.id, region: monolith.region, rooms: new Map() };
+			monolithMap.set(monolith.id, entry);
+		}
+		for (const room of monolith.rooms) {
+			let existingRoom = entry.rooms.get(room.name);
+			if (!existingRoom) {
+				existingRoom = { name: room.name, clients: room.clients.slice() };
+				entry.rooms.set(room.name, existingRoom);
+			} else {
+				for (const client of room.clients) {
+					existingRoom.clients.push(client);
+				}
+			}
+		}
+	}
+	return Array.from(monolithMap.values(), entry => ({
+		id: entry.id,
+		region: entry.region,
+		rooms: Array.from(entry.rooms.values()),
+	}));
 }

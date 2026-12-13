@@ -11,12 +11,14 @@
 		:close-on-content-click="false"
 		scroll-strategy="reposition"
 		content-class="danmaku-settings-overlay"
+		:disabled="disabled"
 	>
 		<template #activator="{ props }">
 			<v-btn
 				v-bind="props"
 				variant="text"
 				icon
+				:disabled="disabled"
 				class="media-control"
 				data-cy="danmaku-settings-toggle"
 				:aria-label="$t('room.danmaku.settings')"
@@ -42,6 +44,15 @@ import { useMediaQuery } from "@vueuse/core";
 import { mdiTuneVariant } from "@mdi/js";
 import { usePlayerControlsActivity } from "@/util/player-controls";
 import DanmakuSettingsPanel from "./DanmakuSettingsPanel.vue";
+
+withDefaults(
+	defineProps<{
+		disabled?: boolean;
+	}>(),
+	{
+		disabled: false,
+	},
+);
 
 const isMenuOpen = ref(false);
 const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");

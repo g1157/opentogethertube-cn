@@ -1,85 +1,113 @@
 <template>
-	<v-sheet>
-		<v-tabs v-model="mode">
-			<v-tab key="login">{{ $t("login-form.login") }}</v-tab>
-			<v-tab key="register">{{ $t("login-form.register") }}</v-tab>
-		</v-tabs>
+	<v-sheet class="login-sheet">
+		<div class="login-header">
+			<v-tabs v-model="mode" class="login-tabs">
+				<v-tab key="login">{{ $t("login-form.login") }}</v-tab>
+				<v-tab key="register">{{ $t("login-form.register") }}</v-tab>
+			</v-tabs>
+			<v-btn
+				icon
+				variant="text"
+				size="small"
+				:aria-label="$t('common.close')"
+				data-cy="login-close"
+				@click="$emit('shouldClose')"
+			>
+				<v-icon :icon="mdiClose" />
+			</v-btn>
+		</div>
 		<v-window v-model="mode">
 			<v-window-item>
-				<v-card>
+				<v-card flat>
 					<v-form
 						ref="loginForm"
 						@submit.prevent="login"
 						v-model="loginValid"
 						:lazy-validation="false"
 					>
-						<v-card-title>
+						<v-card-title class="login-card-title">
 							{{ $t("login-form.login") }}
 						</v-card-title>
-						<v-card-text>
-							<v-row>
-								<v-col cols="12" md="6">
-									<v-container>
-										<v-btn
-											size="x-large"
-											block
-											@click="goLoginDiscord"
-											color="#7289DA"
-										>
-											{{ $t("login-form.login-discord") }}
-										</v-btn>
-									</v-container>
+						<v-card-text class="login-card-text">
+							<v-row class="login-row" align="center">
+								<v-col cols="12" md="5" class="login-discord-col">
+									<v-btn
+										size="large"
+										block
+										@click="goLoginDiscord"
+										color="#4752C4"
+										class="discord-login-btn"
+									>
+										{{ $t("login-form.login-discord") }}
+									</v-btn>
 								</v-col>
-								<v-divider vertical />
-								<v-col cols="12" md="6" style="margin-left: -1px">
-									<v-container>
-										<v-row>
-											<v-col>
-												<v-text-field
-													:loading="isLoading"
-													:label="$t('login-form.email-or-username')"
-													required
-													autocomplete="username"
-													v-model="emailOrUsername"
-													:rules="loginUserRules"
-													data-cy="login-user"
-												/>
-												<v-text-field
-													:loading="isLoading"
-													:label="$t('login-form.password')"
-													type="password"
-													required
-													autocomplete="current-password"
-													v-model="password"
-													:rules="loginPasswordRules"
-													data-cy="login-password"
-												/>
-												<ForgotPassword
-													@password-reset="$emit('shouldClose')"
-												/>
-											</v-col>
-										</v-row>
-										<v-row v-if="logInFailureMessage">
-											<v-col>
-												<v-alert
-													type="error"
-													variant="tonal"
-													density="compact"
-													role="alert"
-												>
-													{{ logInFailureMessage }}
-												</v-alert>
-											</v-col>
-										</v-row>
-									</v-container>
+								<v-divider vertical class="d-none d-md-block" />
+								<v-col cols="12" class="d-md-none py-1">
+									<v-divider />
+								</v-col>
+								<v-col cols="12" md="7" class="login-fields-col">
+									<v-text-field
+										:loading="isLoading"
+										:label="$t('login-form.email-or-username')"
+										required
+										autocomplete="username"
+										v-model="emailOrUsername"
+										:rules="loginUserRules"
+										data-cy="login-user"
+									/>
+									<v-text-field
+										:loading="isLoading"
+										:label="$t('login-form.password')"
+										:type="showLoginPassword ? 'text' : 'password'"
+										required
+										autocomplete="current-password"
+										v-model="password"
+										:rules="loginPasswordRules"
+										data-cy="login-password"
+									>
+										<template #append-inner>
+											<v-btn
+												type="button"
+												:icon="
+													showLoginPassword
+														? mdiEyeOffOutline
+														: mdiEyeOutline
+												"
+												variant="text"
+												size="x-small"
+												:aria-label="
+													$t(
+														showLoginPassword
+															? 'room-password.hide'
+															: 'room-password.show',
+													)
+												"
+												:aria-pressed="showLoginPassword"
+												data-cy="login-password-toggle"
+												@click="showLoginPassword = !showLoginPassword"
+											/>
+										</template>
+									</v-text-field>
+									<ForgotPassword @password-reset="$emit('shouldClose')" />
+									<v-alert
+										v-if="logInFailureMessage"
+										type="error"
+										variant="tonal"
+										density="compact"
+										role="alert"
+										class="mt-2"
+									>
+										{{ logInFailureMessage }}
+									</v-alert>
 								</v-col>
 							</v-row>
 						</v-card-text>
-						<v-card-actions>
+						<v-card-actions class="login-card-actions">
 							<v-spacer />
 							<v-btn
 								type="submit"
 								color="primary"
+								variant="flat"
 								:loading="isLoading"
 								@click.prevent="login"
 								:disabled="!loginValid"
@@ -91,98 +119,135 @@
 				</v-card>
 			</v-window-item>
 			<v-window-item>
-				<v-card>
+				<v-card flat>
 					<v-form
 						ref="registerForm"
 						@submit.prevent="register"
 						v-model="registerValid"
 						:lazy-validation="false"
 					>
-						<v-card-title>
+						<v-card-title class="login-card-title">
 							{{ $t("login-form.register") }}
 						</v-card-title>
-						<v-card-text>
-							<v-container>
-								<v-row>
-									<v-col>
-										<v-text-field
-											:loading="isLoading"
-											:label="$t('login-form.email')"
-											type="email"
-											inputmode="email"
-											autocomplete="email"
-											required
-											v-model="email"
-											:error-messages="registerFieldErrors.email"
-											:rules="emailRules"
-											:hint="$t('login-form.email-optional')"
-										/>
-										<v-text-field
-											:loading="isLoading"
-											:label="$t('login-form.username')"
-											autocomplete="username"
-											required
-											v-model="username"
-											:error-messages="registerFieldErrors.username"
-											:rules="usernameRules"
-										/>
-										<v-text-field
-											:loading="isLoading"
-											:label="$t('login-form.password')"
-											type="password"
-											autocomplete="new-password"
-											required
-											v-model="password"
-											:error-messages="registerFieldErrors.password"
-											:rules="passwordRules"
-											:hint="$t('login-form.rules.password-length')"
-											persistent-hint
-											counter
-										/>
-										<v-text-field
-											:loading="isLoading"
-											:label="$t('login-form.retype-password')"
-											type="password"
-											autocomplete="new-password"
-											required
-											v-model="password2"
-											:error-messages="registerFieldErrors.password2"
-											:rules="retypePasswordRules"
-										/>
-									</v-col>
-								</v-row>
-								<v-row v-if="registerFailureMessage">
-									<v-col>
-										<v-alert
-											type="error"
-											variant="tonal"
-											density="compact"
-											role="alert"
-										>
-											{{ registerFailureMessage }}
-										</v-alert>
-									</v-col>
-								</v-row>
-								<v-row v-if="!store.state.production">
+						<v-card-text class="login-card-text">
+							<v-text-field
+								:loading="isLoading"
+								:label="$t('login-form.email')"
+								type="email"
+								inputmode="email"
+								autocomplete="email"
+								required
+								v-model="email"
+								:error-messages="registerFieldErrors.email"
+								:rules="emailRules"
+								:hint="$t('login-form.email-optional')"
+							/>
+							<v-text-field
+								:loading="isLoading"
+								:label="$t('login-form.username')"
+								autocomplete="username"
+								required
+								v-model="username"
+								:error-messages="registerFieldErrors.username"
+								:rules="usernameRules"
+							/>
+							<v-text-field
+								:loading="isLoading"
+								:label="$t('login-form.password')"
+								:type="showRegisterPassword ? 'text' : 'password'"
+								autocomplete="new-password"
+								required
+								v-model="password"
+								:error-messages="registerFieldErrors.password"
+								:rules="passwordRules"
+								:hint="$t('login-form.rules.password-length')"
+								persistent-hint
+								counter
+								data-cy="register-password"
+							>
+								<template #append-inner>
 									<v-btn
-										@click="
-											() => {
-												username = 'alice';
-												password = '12345asdfg';
-												password2 = '12345asdfg';
-											}
+										type="button"
+										:icon="
+											showRegisterPassword ? mdiEyeOffOutline : mdiEyeOutline
 										"
-									>
-										Sample User 1
-									</v-btn>
-								</v-row>
-							</v-container>
+										variant="text"
+										size="x-small"
+										:aria-label="
+											$t(
+												showRegisterPassword
+													? 'room-password.hide'
+													: 'room-password.show',
+											)
+										"
+										:aria-pressed="showRegisterPassword"
+										data-cy="register-password-toggle"
+										@click="showRegisterPassword = !showRegisterPassword"
+									/>
+								</template>
+							</v-text-field>
+							<v-text-field
+								:loading="isLoading"
+								:label="$t('login-form.retype-password')"
+								:type="showRegisterPassword2 ? 'text' : 'password'"
+								autocomplete="new-password"
+								required
+								v-model="password2"
+								:error-messages="registerFieldErrors.password2"
+								:rules="retypePasswordRules"
+								data-cy="register-password-confirm"
+							>
+								<template #append-inner>
+									<v-btn
+										type="button"
+										:icon="
+											showRegisterPassword2 ? mdiEyeOffOutline : mdiEyeOutline
+										"
+										variant="text"
+										size="x-small"
+										:aria-label="
+											$t(
+												showRegisterPassword2
+													? 'room-password.hide'
+													: 'room-password.show',
+											)
+										"
+										:aria-pressed="showRegisterPassword2"
+										data-cy="register-password-confirm-toggle"
+										@click="showRegisterPassword2 = !showRegisterPassword2"
+									/>
+								</template>
+							</v-text-field>
+							<v-alert
+								v-if="registerFailureMessage"
+								type="error"
+								variant="tonal"
+								density="compact"
+								role="alert"
+								class="mt-2"
+							>
+								{{ registerFailureMessage }}
+							</v-alert>
+							<div v-if="!store.state.production" class="mt-2">
+								<v-btn
+									@click="
+										() => {
+											username = 'alice';
+											password = '12345asdfg';
+											password2 = '12345asdfg';
+										}
+									"
+								>
+									Sample User 1
+								</v-btn>
+							</div>
 						</v-card-text>
-						<v-card-actions>
+						<v-card-actions class="login-card-actions">
 							<v-spacer />
 							<v-btn
 								type="submit"
 								color="primary"
+								variant="flat"
 								:loading="isLoading"
 								@click.prevent="register"
 								:disabled="!registerValid"
@@ -199,6 +264,7 @@
 </template>
 
 <script lang="ts" setup>
+import { mdiClose, mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
 import { API } from "@/common-http";
 import isEmail from "validator/es/lib/isEmail";
 import { USERNAME_LENGTH_MAX } from "ott-common/constants";
@@ -222,6 +288,9 @@ const username = ref("");
 const emailOrUsername = ref("");
 const password = ref("");
 const password2 = ref("");
+const showLoginPassword = ref(false);
+const showRegisterPassword = ref(false);
+const showRegisterPassword2 = ref(false);
 
 const mode = ref("");
 const isLoading = ref(false);
@@ -230,7 +299,7 @@ const registerFailureMessage = ref("");
 
 const loginValid = ref(false);
 const registerValid = ref(false);
-let registerFieldErrors = reactive({
+const registerFieldErrors = reactive({
 	email: "",
 	username: "",
 	password: "",
@@ -360,12 +429,12 @@ async function register() {
 
 	isLoading.value = true;
 	registerFailureMessage.value = "";
-	registerFieldErrors = {
+	Object.assign(registerFieldErrors, {
 		email: "",
 		username: "",
 		password: "",
 		password2: "",
-	};
+	});
 	try {
 		const resp = await API.post("/user/register", {
 			email: email.value,
@@ -416,4 +485,47 @@ async function register() {
 }
 </script>
 
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+.login-sheet {
+	display: flex;
+	flex-direction: column;
+	min-height: 100%;
+}
+
+.login-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding-right: 8px;
+	border-bottom: 1px solid var(--line-strong);
+}
+
+.login-tabs {
+	flex: 1 1 auto;
+}
+
+.discord-login-btn {
+	color: #fff !important;
+}
+
+@media (min-width: 960px) {
+	.login-fields-col {
+		margin-left: -1px;
+	}
+}
+
+@media (max-width: 599px) {
+	.login-card-title {
+		padding: 12px 16px 4px;
+		font-size: 1.1rem;
+	}
+
+	.login-card-text {
+		padding: 8px 16px;
+	}
+
+	.login-card-actions {
+		padding: 8px 16px max(12px, env(safe-area-inset-bottom));
+	}
+}
+</style>

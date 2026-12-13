@@ -189,4 +189,24 @@ describe("RoomSettingsForm component", () => {
 		await flush();
 		expect(input.type).toBe("text");
 	});
+
+	it("waits for explicit save instead of auto-saving and avoids invalid role=submit", async () => {
+		vi.useFakeTimers();
+		try {
+			const { wrapper } = mountRoomSettings();
+			await flush();
+			await flush();
+
+			expect(wrapper.find('[role="submit"]').exists()).toBe(false);
+			await wrapper.get('[data-cy="input-title"] input').setValue("Changed title");
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(API.patch).not.toHaveBeenCalled();
+
+			await wrapper.get('[data-cy="save"]').trigger("click");
+			await flush();
+			expect(API.patch).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

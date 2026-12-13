@@ -12,6 +12,8 @@ import { PlayerStatus, type ClientId } from "ott-common/models/types.js";
 import type { QueueItem } from "ott-common/models/video.js";
 
 const NATIVE_ODYSEE_MIME_REGEX = /video\/mp4|application\/(?:vnd\.apple\.mpegurl|x-mpegURL)/;
+const MIN_START_LEAD_MS = 350;
+const START_DISPATCH_MARGIN_MS = 200;
 
 export interface RoomPreparationParticipant {
 	id: ClientId;
@@ -19,7 +21,6 @@ export interface RoomPreparationParticipant {
 
 export interface RoomPreparationHost {
 	getUsers(): readonly RoomPreparationParticipant[];
-	getUser(clientId: ClientId): RoomPreparationParticipant | undefined;
 	canControlPlayback(user: RoomPreparationParticipant): boolean;
 	getCurrentSource(): QueueItem | null;
 	getPlaybackPosition(): number;
@@ -48,7 +49,9 @@ export interface RoomPreparationHost {
  */
 export class RoomPreparationManager {
 	private startTimer: ReturnType<typeof setTimeout> | null = null;
-	private startTimerDue = false;
+	private waitingSince = 0;
+	private scheduledAt: number | null = null;
+	private readonly roundTrips = new Map<ClientId, number>();
 
 	constructor(private readonly host: RoomPreparationHost) {}
 
@@ -83,11 +86,12 @@ export class RoomPreparationManager {
 			clearTimeout(this.startTimer);
 			this.startTimer = null;
 		}
-		this.startTimerDue = false;
+		this.scheduledAt = null;
 	}
 
 	public cancel(): void {
 		this.clearTimer();
+		this.roundTrips.clear();
 		if (this.host.getPreparation()) {
 			this.host.setPreparation(null);
 			this.host.markDirty("playbackPreparation");
@@ -148,8 +152,9 @@ export class RoomPreparationManager {
 		if (eligible.length === 0) {
 			return;
 		}
-		// A fresh round starts clean; an old start timer must not carry its due flag into it.
 		this.clearTimer();
+		this.roundTrips.clear();
+		this.waitingSince = performance.now();
 		const now = Date.now();
 		this.host.setPreparation({
 			id: randomUUID(),
@@ -174,14 +179,14 @@ export class RoomPreparationManager {
 		this.refresh();
 		const preparation = this.host.getPreparation();
 		if (preparation && (preparation.startAt === undefined || preparation.startAt === null)) {
-			const now = Date.now();
+			const elapsed = performance.now() - this.waitingSince;
 			if (this.allEligibleReady(preparation)) {
 				this.scheduleStart(null);
-			} else if (now >= (preparation.deadlineAt ?? Infinity)) {
+			} else if (elapsed >= PLAYBACK_READY_WAIT_MS) {
 				const readyCount = preparation.ready?.length ?? 0;
 				if (readyCount > 0) {
 					this.scheduleStart("partial");
-				} else if (now >= (preparation.hardDeadlineAt ?? Infinity)) {
+				} else if (elapsed >= PLAYBACK_HARD_FALLBACK_MS) {
 					this.scheduleStart("forced");
 				} else if (preparation.fallback !== "none") {
 					preparation.fallback = "none";
@@ -189,12 +194,7 @@ export class RoomPreparationManager {
 				}
 			}
 		}
-		const startAt = this.host.getPreparation()?.startAt;
-		const startDue =
-			startAt !== undefined &&
-			startAt !== null &&
-			(this.startTimerDue || Date.now() >= startAt);
-		if (startDue) {
+		if (this.scheduledAt !== null && performance.now() >= this.scheduledAt) {
 			await this.startPrepared();
 		}
 	}
@@ -206,6 +206,10 @@ export class RoomPreparationManager {
 		}
 		const eligible = preparation.eligible ?? [preparation.clientId];
 		if (!eligible.includes(clientId)) {
+			return;
+		}
+		if (this.playbackEligibleIds(preparation).length > 0) {
+			this.dropParticipant(clientId);
 			return;
 		}
 		// Rebuild the round so a stale acknowledgement cannot be attributed to the
@@ -240,7 +244,6 @@ export class RoomPreparationManager {
 			this.dropParticipant(clientId);
 			return;
 		}
-		this.notePreparedDuration(preparation, prepared);
 		if (
 			status !== PlayerStatus.ready ||
 			prepared.firstFrame === false ||
@@ -250,6 +253,16 @@ export class RoomPreparationManager {
 			!this.readyBufferIsEnough(preparation, prepared)
 		) {
 			return;
+		}
+		this.notePreparedDuration(preparation, prepared);
+		if (
+			prepared.rttMs !== undefined &&
+			Number.isFinite(prepared.rttMs) &&
+			prepared.rttMs >= 0
+		) {
+			this.roundTrips.set(clientId, prepared.rttMs);
+		} else {
+			this.roundTrips.delete(clientId);
 		}
 		preparation.ready = (preparation.ready ?? []).filter(
 			report => report.clientId !== clientId,
@@ -268,10 +281,8 @@ export class RoomPreparationManager {
 
 	private playbackEligibleIds(preparation: PlaybackPreparation): ClientId[] {
 		const eligible = preparation.eligible ?? [preparation.clientId];
-		return eligible.filter(id => {
-			const user = this.host.getUser(id);
-			return !!user && this.host.canControlPlayback(user);
-		});
+		const permitted = new Set(this.eligiblePreparers().map(user => user.id));
+		return eligible.filter(id => permitted.has(id));
 	}
 
 	private allEligibleReady(preparation: PlaybackPreparation): boolean {
@@ -292,7 +303,33 @@ export class RoomPreparationManager {
 			// a mixed-version room; new clients always include the buffer runway.
 			return true;
 		}
-		return prepared.bufferAhead >= playbackReadyBufferSeconds(preparation.video.service);
+		const source = this.host.getCurrentSource();
+		const length = source?.length;
+		const duration =
+			typeof length === "number" && Number.isFinite(length) && length > 0
+				? length
+				: prepared.durationSeconds;
+		return (
+			prepared.bufferAhead >=
+			playbackReadyBufferSeconds(
+				preparation.video.service,
+				preparation.position,
+				duration,
+				source?.endAt,
+			)
+		);
+	}
+
+	private startLead(eligible: ClientId[]): number {
+		let lead = MIN_START_LEAD_MS;
+		for (const clientId of eligible) {
+			const rtt = this.roundTrips.get(clientId);
+			if (rtt === undefined) {
+				return PLAYBACK_START_LEAD_MS;
+			}
+			lead = Math.max(lead, START_DISPATCH_MARGIN_MS + 2 * rtt);
+		}
+		return Math.min(PLAYBACK_START_LEAD_MS, Math.ceil(lead));
 	}
 
 	private scheduleStart(fallback: PlaybackPreparation["fallback"]): void {
@@ -304,20 +341,24 @@ export class RoomPreparationManager {
 		const eligible = this.playbackEligibleIds(preparation);
 		preparation.fallback = fallback;
 		this.clearTimer();
-		if (eligible.length <= 1) {
-			// A single viewer has nobody to wait for; there is no reason to add the lead.
+		const remaining = this.waitingSince + PLAYBACK_HARD_FALLBACK_MS - performance.now();
+		const lead =
+			eligible.length <= 1 ? 0 : Math.min(this.startLead(eligible), Math.floor(remaining));
+		if (lead <= 0) {
 			preparation.startAt = now;
-			this.startTimerDue = true;
 			this.host.markDirty("playbackPreparation");
 			void this.startPrepared();
 			return;
 		}
-		preparation.startAt = now + PLAYBACK_START_LEAD_MS;
+		this.scheduledAt = performance.now() + lead;
+		preparation.startAt = now + lead;
 		this.host.markDirty("playbackPreparation");
 		this.startTimer = setTimeout(() => {
-			this.startTimerDue = true;
-			void this.startPrepared();
-		}, PLAYBACK_START_LEAD_MS);
+			if (this.host.getPreparation() === preparation) {
+				this.refresh();
+				void this.startPrepared();
+			}
+		}, lead);
 		this.startTimer.unref?.();
 	}
 
@@ -326,15 +367,16 @@ export class RoomPreparationManager {
 		if (!preparation || preparation.startAt === undefined || preparation.startAt === null) {
 			return;
 		}
-		if (!this.startTimerDue && Date.now() + 50 < preparation.startAt) {
-			return;
-		}
-		const startAt = preparation.startAt;
+		const startAt =
+			this.scheduledAt === null
+				? preparation.startAt
+				: Date.now() - Math.max(0, Math.round(performance.now() - this.scheduledAt));
 		counterPlaybackStart.inc({
 			result: preparation.fallback ?? "all-ready",
 			service: preparation.video.service,
 		});
 		this.clearTimer();
+		this.roundTrips.clear();
 		this.host.setPreparation(null);
 		this.host.setResumeOnNextJoin(false);
 		// The visitor asked for this item explicitly (playNow, or a prepared dequeue), so
@@ -357,21 +399,11 @@ export class RoomPreparationManager {
 		if (!eligible.includes(clientId)) {
 			return;
 		}
-		preparation.eligible = eligible.filter(id => id !== clientId);
-		preparation.ready = (preparation.ready ?? []).filter(
-			report => report.clientId !== clientId,
+		this.updateEligible(
+			preparation,
+			this.playbackEligibleIds(preparation).filter(id => id !== clientId),
 		);
-		if (preparation.eligible.length === 0) {
-			// Keep the round visible so the room can show an explicit start button and
-			// eventually force playback; cancelling here would leave a paused room with no
-			// explanation and no exit.
-			preparation.fallback = "none";
-			this.host.markDirty("playbackPreparation");
-			return;
-		}
-		preparation.clientId = preparation.eligible[0];
-		this.host.markDirty("playbackPreparation");
-		if (this.allEligibleReady(preparation)) {
+		if (this.host.getPreparation() === preparation && this.allEligibleReady(preparation)) {
 			this.scheduleStart(null);
 		}
 	}
@@ -383,29 +415,39 @@ export class RoomPreparationManager {
 		}
 		const eligible = this.playbackEligibleIds(preparation);
 		const previous = preparation.eligible ?? [preparation.clientId];
-		const changed =
-			eligible.length !== previous.length ||
-			eligible.some((id, index) => id !== previous[index]);
-		if (!changed) {
+		if (eligible.length === previous.length && eligible.length > 0) {
+			return;
+		}
+		this.updateEligible(preparation, eligible);
+	}
+
+	private updateEligible(preparation: PlaybackPreparation, eligible: ClientId[]): void {
+		if (eligible.length === 0 && this.eligiblePreparers().length === 0) {
+			this.cancel();
+			return;
+		}
+		if (preparation.eligible?.length === 0 && eligible.length === 0) {
 			return;
 		}
 		preparation.eligible = eligible;
-		preparation.ready = (preparation.ready ?? []).filter(report =>
-			eligible.includes(report.clientId),
-		);
-		if (eligible.length === 0) {
-			// No eligible viewer and nobody in the room can even start playback: there is
-			// nothing the button could do. If a permitted viewer is still present but was
-			// removed after a failure, keep the round so the button can start the room.
-			if (this.eligiblePreparers().length === 0) {
-				this.cancel();
-				return;
+		const remaining = new Set(eligible);
+		for (const clientId of this.roundTrips.keys()) {
+			if (!remaining.has(clientId)) {
+				this.roundTrips.delete(clientId);
 			}
-			preparation.fallback = "none";
-			this.host.markDirty("playbackPreparation");
-			return;
 		}
-		preparation.clientId = eligible[0];
+		preparation.ready = (preparation.ready ?? []).filter(report =>
+			remaining.has(report.clientId),
+		);
+		if (
+			eligible.length === 0 ||
+			(preparation.fallback === "partial" && !preparation.ready.length)
+		) {
+			this.clearTimer();
+			preparation.startAt = null;
+			preparation.fallback = "none";
+		}
+		preparation.clientId = eligible[0] ?? preparation.clientId;
 		this.host.markDirty("playbackPreparation");
 	}
 
@@ -421,7 +463,11 @@ export class RoomPreparationManager {
 		prepared: PlaybackPrepared,
 	): void {
 		const duration = prepared.durationSeconds;
-		if (duration === undefined || !Number.isFinite(duration) || duration <= 0) {
+		if (
+			duration === undefined ||
+			!Number.isFinite(duration) ||
+			duration <= preparation.position
+		) {
 			return;
 		}
 		const source = this.host.getCurrentSource();

@@ -29,9 +29,9 @@
 </template>
 
 <script lang="ts" setup>
-import { onUnmounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { loadLanguageAsync } from "@/i18n";
+import { loadLanguageAsync, selectedLanguage } from "@/i18n";
 import { useStore } from "@/store";
 
 // English and Simplified Chinese are complete; the other translations only cover a part of
@@ -80,24 +80,16 @@ const menuOpen = ref(false);
 watch([() => store.state.fullscreen, () => route.fullPath], () => {
 	menuOpen.value = false;
 });
-const locale = ref(store.state.settings.locale);
-
-const setLocale = async (locale: string) => {
-	await loadLanguageAsync(locale);
-	store.commit("settings/UPDATE", { locale });
-};
-
-watch(locale, (newLocale: string) => {
-	setLocale(newLocale);
+const locale = computed({
+	get: () => selectedLanguage.value,
+	set: (language: string) => {
+		void loadLanguageAsync(language).then(active => {
+			if (selectedLanguage.value === active) {
+				store.commit("settings/UPDATE", { locale: active });
+			}
+		});
+	},
 });
-
-// HACK: because for some reason, the locale ref is not updated when the store is updated
-const unsubscribe = store.subscribe(mutation => {
-	if (mutation.type === "settings/UPDATE") {
-		locale.value = store.state.settings.locale;
-	}
-});
-onUnmounted(unsubscribe);
 </script>
 
 <style scoped>

@@ -4,6 +4,7 @@
 		variant="text"
 		size="small"
 		class="media-control"
+		:disabled="disabled"
 		:aria-label="muteLabel"
 		@click="toggleMute"
 		data-cy="volume-toggle"
@@ -17,6 +18,7 @@
 		<vue-slider
 			ref="slider"
 			:model-value="volume.volume.value"
+			:disabled="disabled"
 			@update:model-value="changed"
 			:tooltip-placement="'bottom'"
 			:tooltip="'hover'"
@@ -51,6 +53,15 @@ import { useI18n } from "vue-i18n";
 import { useVolume } from "../composables";
 import { useSliderHandleAttrs } from "./slider-a11y";
 import { mdiVolumeHigh, mdiVolumeMedium, mdiVolumeLow, mdiVolumeOff } from "@mdi/js";
+
+withDefaults(
+	defineProps<{
+		disabled?: boolean;
+	}>(),
+	{
+		disabled: false,
+	},
+);
 
 const emit = defineEmits(["update:volume"]);
 

@@ -10,13 +10,28 @@
 				<p class="text-body-2 mb-3">{{ $t("room-password.enter-hint") }}</p>
 				<v-text-field
 					v-model="password"
-					type="password"
+					:type="showPassword ? 'text' : 'password'"
 					:label="$t('room-password.field-label')"
 					autocomplete="current-password"
 					:error-messages="error"
 					@keydown.enter="submit"
 					data-cy="input-join-room-password"
-				/>
+				>
+					<template #append-inner>
+						<v-btn
+							type="button"
+							:icon="showPassword ? mdiEyeOffOutline : mdiEyeOutline"
+							variant="text"
+							size="x-small"
+							:aria-label="
+								$t(showPassword ? 'room-password.hide' : 'room-password.show')
+							"
+							:aria-pressed="showPassword"
+							data-cy="btn-toggle-join-room-password"
+							@click="showPassword = !showPassword"
+						/>
+					</template>
+				</v-text-field>
 			</v-card-text>
 			<v-card-actions>
 				<v-spacer />
@@ -43,6 +58,7 @@
 </template>
 
 <script lang="ts" setup>
+import { mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
 import { ref } from "vue";
 import { API } from "@/common-http";
 import { useI18n } from "vue-i18n";
@@ -53,6 +69,7 @@ const emit = defineEmits(["update:modelValue", "verified"]);
 
 const { t } = useI18n();
 const password = ref("");
+const showPassword = ref(false);
 const error = ref("");
 const submitting = ref(false);
 

@@ -19,16 +19,24 @@
 		>
 			<VideoProgressSlider :current-position="sliderPosition" />
 			<div class="controls-row2">
-				<BasicControls :current-position="truePosition" :compact="compact" />
+				<BasicControls
+					:current-position="truePosition"
+					:compact="compact"
+					:disabled="!hasSource"
+				/>
 				<!-- eslint-disable-next-line vue/no-v-model-argument -->
-				<VolumeControl v-if="!compact" />
-				<TimestampDisplay :current-position="truePosition" data-cy="timestamp-display" />
+				<VolumeControl v-if="!compact" :disabled="!hasSource" />
+				<TimestampDisplay
+					:current-position="truePosition"
+					:disabled="!hasSource"
+					data-cy="timestamp-display"
+				/>
 				<div class="grow"><!-- Spacer --></div>
 				<ClosedCaptionsSwitcher v-if="!compact" />
-				<DanmakuSwitcher />
+				<DanmakuSwitcher :disabled="!hasSource" />
 				<DanmakuSettingsMenu v-if="!compact" />
 				<QualitySwitcher v-if="!compact" />
-				<PlaybackRateSwitcher v-if="!compact" />
+				<PlaybackRateSwitcher v-if="!compact" :disabled="!hasSource" />
 				<VideoSettings
 					:compact="compact"
 					@show-shortcuts="emit('show-shortcuts')"
@@ -72,6 +80,7 @@ const controls = inject(PlayerControlsActivityKey, undefined);
 const store = useStore();
 const mobilePortrait = useMediaQuery(`${COMPACT_CONTROLS_MAX_QUERY} and (orientation: portrait)`);
 const compact = computed(() => mobilePortrait.value && !store.state.fullscreen);
+const hasSource = computed(() => Boolean(store.state.room.currentSource?.id));
 const hoverKey = Symbol("player:hover");
 const dragKey = Symbol("player:drag");
 const focusKey = Symbol("player:focus");
@@ -221,6 +230,32 @@ $media-control-background: var(--v-theme-media-control-background, (0, 0, 0));
 		.video-length,
 		.video-length-separator {
 			display: none;
+		}
+	}
+}
+
+/*
+ * On phones whose browser does not lock orientation into landscape on fullscreen, the
+ * unrotated fullscreen bar is still ~390px wide. Hiding the wide horizontal volume slider
+ * and tightening button spacing keeps the controls to at most two neat rows instead of three.
+ */
+@media (max-width: 600px) and (orientation: portrait) {
+	.player-fullscreen:not(.player-rotated) .video-controls {
+		padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+
+		.controls-row2 {
+			row-gap: 2px;
+			column-gap: 2px;
+		}
+
+		.volume {
+			display: none;
+		}
+
+		.v-btn.media-control {
+			width: 36px;
+			height: 36px;
+			min-width: 36px;
 		}
 	}
 }

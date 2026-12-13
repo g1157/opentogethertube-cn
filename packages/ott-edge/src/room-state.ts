@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { playbackReadyBufferSeconds } from "ott-common/constants.js";
 import { Grants } from "ott-common/permissions.js";
 import {
 	BehaviorOption,
@@ -39,6 +40,7 @@ export interface Snapshot {
 	isPlaying: boolean;
 	position: number;
 	anchorAt: number;
+	seekId?: number;
 	playbackSpeed: number;
 	resumeOnNextJoin: boolean;
 	emptySince: number | null;
@@ -48,7 +50,9 @@ export interface Snapshot {
 		video: VideoId;
 		position: number;
 		expiresAt: number;
+		skipped?: string[];
 	} | null;
+	skippedPreparers?: string[];
 	temporarySpeed: {
 		clientId: string;
 		gestureId: string;
@@ -75,7 +79,7 @@ export function createSnapshot(
 	return {
 		version: 1,
 		name: options.name,
-		title: options.title || options.name,
+		title: options.title ?? "",
 		description: options.description ?? "",
 		isTemporary: options.isTemporary ?? true,
 		visibility: options.visibility ?? Visibility.Unlisted,
@@ -168,9 +172,15 @@ export class RoomState {
 	private playing(value: boolean): void {
 		this.anchor();
 		this.snapshot.isPlaying = value;
+		if (value) {
+			this.snapshot.skippedPreparers = undefined;
+		}
 		this.mark("isPlaying", "playbackPosition");
 	}
-	private clearPreparation(): void {
+	private clearPreparation(resetSkipped = false): void {
+		if (resetSkipped) {
+			this.snapshot.skippedPreparers = undefined;
+		}
 		if (this.snapshot.preparation) {
 			this.snapshot.preparation = null;
 			this.mark("playbackPreparation");
@@ -186,15 +196,26 @@ export class RoomState {
 		this.snapshot.temporarySpeed = null;
 		this.mark("temporaryPlaybackSpeed", "playbackSpeed", "playbackPosition");
 	}
-	private prepare(exclude?: string): void {
+	private prepare(extraSkipped: string[] = []): void {
 		const s = this.snapshot;
 		if (!s.resumeOnNextJoin || s.isPlaying || !s.currentSource || s.preparation) {
 			return;
 		}
+		const skipped = [...new Set([...(s.skippedPreparers ?? []), ...extraSkipped])].filter(id =>
+			this.members.has(id),
+		);
+		s.skippedPreparers = skipped.length > 0 ? skipped : undefined;
 		const member = [...this.members.values()].find(
-			member => member.id !== exclude && this.can(member.session, "playback.play-pause"),
+			member =>
+				!skipped.includes(member.id) && this.can(member.session, "playback.play-pause"),
 		);
 		if (!member) {
+			return;
+		}
+		if (s.currentSource.isLive) {
+			s.resumeOnNextJoin = false;
+			s.skippedPreparers = undefined;
+			this.playing(true);
 			return;
 		}
 		s.preparation = {
@@ -203,8 +224,21 @@ export class RoomState {
 			video: { service: s.currentSource.service, id: s.currentSource.id },
 			position: this.position(),
 			expiresAt: Date.now() + 30_000,
+			skipped,
 		};
 		this.mark("playbackPreparation", "playbackPosition", "isPlaying");
+	}
+
+	private passPreparation(): void {
+		const previous = this.snapshot.preparation;
+		if (!previous) {
+			return;
+		}
+		const skipped = [...new Set([...(previous.skipped ?? []), previous.clientId])].filter(id =>
+			this.members.has(id),
+		);
+		this.clearPreparation();
+		this.prepare(skipped);
 	}
 
 	join(member: Member): void {
@@ -237,13 +271,13 @@ export class RoomState {
 		if (this.snapshot.temporarySpeed?.clientId === id) {
 			this.clearTemporarySpeed();
 		}
-		if (this.snapshot.preparation?.clientId === id) {
-			this.clearPreparation();
-		}
 		if (this.members.size === 0) {
 			this.snapshot.resumeOnNextJoin ||= this.snapshot.isPlaying;
 			this.playing(false);
 			this.snapshot.emptySince = Date.now();
+			this.clearPreparation(true);
+		} else if (this.snapshot.preparation?.clientId === id) {
+			this.passPreparation();
 		} else {
 			this.prepare();
 		}
@@ -257,7 +291,7 @@ export class RoomState {
 			s.isPlaying = false;
 			s.anchorAt = Date.now();
 			s.emptySince ??= Date.now();
-			this.clearPreparation();
+			this.clearPreparation(true);
 			if (s.temporarySpeed) {
 				s.playbackSpeed = s.temporarySpeed.previousSpeed;
 				s.temporarySpeed = null;
@@ -266,40 +300,68 @@ export class RoomState {
 			this.snapshot.preparation &&
 			!this.members.has(this.snapshot.preparation.clientId)
 		) {
-			this.clearPreparation();
-			this.prepare();
+			this.passPreparation();
 		}
 	}
 
 	status(member: Member, status: PlayerStatus, prepared?: PlaybackPrepared): void {
-		member.status = status;
-		this.messages.push({
-			action: "user",
-			update: { kind: "update", value: this.info(member) },
-		});
+		if (member.status !== status) {
+			member.status = status;
+			this.messages.push({
+				action: "user",
+				update: { kind: "update", value: this.info(member) },
+			});
+		}
 		const s = this.snapshot;
 		const preparation = s.preparation;
 		if (
 			!preparation ||
 			preparation.clientId !== member.id ||
 			prepared?.id !== preparation.id ||
-			status !== PlayerStatus.ready ||
-			preparation.expiresAt <= Date.now() ||
-			!Number.isFinite(prepared.position) ||
-			Math.abs(prepared.position - preparation.position) > 1.5 ||
+			!s.currentSource ||
 			!sameVideo(s.currentSource, preparation.video) ||
 			!this.can(member.session, "playback.play-pause")
 		) {
 			return;
 		}
-		this.clearPreparation();
+		if (prepared.failed || prepared.visible === false || preparation.expiresAt <= Date.now()) {
+			this.passPreparation();
+			return;
+		}
+		const required = playbackReadyBufferSeconds(
+			s.currentSource.service,
+			preparation.position,
+			s.currentSource.length && s.currentSource.length > 0
+				? s.currentSource.length
+				: prepared.durationSeconds,
+			s.currentSource.endAt,
+		);
+		if (
+			status !== PlayerStatus.ready ||
+			prepared.firstFrame === false ||
+			!Number.isFinite(prepared.position) ||
+			Math.abs(prepared.position - preparation.position) > 1 ||
+			(prepared.bufferAhead != null && prepared.bufferAhead < required)
+		) {
+			return;
+		}
+		if (
+			!s.currentSource.length &&
+			!s.currentSource.isLive &&
+			prepared.durationSeconds !== undefined &&
+			prepared.durationSeconds > preparation.position
+		) {
+			s.currentSource.length = prepared.durationSeconds;
+			this.mark("currentSource");
+		}
+		this.clearPreparation(true);
 		s.resumeOnNextJoin = false;
 		this.playing(true);
 	}
 
 	private start(video: QueueItem | null): void {
 		this.clearTemporarySpeed();
-		this.clearPreparation();
+		this.clearPreparation(true);
 		const s = this.snapshot;
 		s.currentSource = video;
 		s.playbackSpeed = 1;
@@ -356,7 +418,7 @@ export class RoomState {
 		this.messages.push({
 			action: "event",
 			request,
-			user: { name: member.session.username, isLoggedIn: false },
+			user: { id: member.id, name: member.session.username, isLoggedIn: false },
 			additional,
 		} as ServerMessage);
 	}
@@ -373,7 +435,7 @@ export class RoomState {
 				if (!s.currentSource) {
 					return;
 				}
-				this.clearPreparation();
+				this.clearPreparation(true);
 				s.resumeOnNextJoin = false;
 				this.playing(command.state);
 				break;
@@ -381,15 +443,16 @@ export class RoomState {
 				if (!s.currentSource) {
 					throw new ApiError(400, "当前没有视频。");
 				}
-				const end = s.currentSource.endAt ?? s.currentSource.length;
+				const end = this.playbackEnd();
 				if (end !== undefined && command.value > end) {
 					throw new ApiError(400, "跳转位置超过视频时长。");
 				}
 				additional = { prevPosition: this.position() };
 				this.anchor(command.value);
-				this.mark("playbackPosition");
-				if (s.preparation) {
-					this.clearPreparation();
+				s.seekId = (s.seekId ?? 0) + 1;
+				this.mark("playbackPosition", "seekId");
+				if (s.preparation || s.resumeOnNextJoin) {
+					this.clearPreparation(true);
 					this.prepare();
 				}
 				break;
@@ -575,8 +638,7 @@ export class RoomState {
 					s.preparation?.clientId === target.id &&
 					!this.can(target.session, "playback.play-pause")
 				) {
-					this.clearPreparation();
-					this.prepare();
+					this.passPreparation();
 				}
 				break;
 			}
@@ -649,9 +711,10 @@ export class RoomState {
 			this.mark("grants");
 			const preparer = this.members.get(this.snapshot.preparation?.clientId ?? "");
 			if (preparer && !this.can(preparer.session, "playback.play-pause")) {
-				this.clearPreparation();
+				this.passPreparation();
+			} else {
+				this.prepare();
 			}
-			this.prepare();
 		}
 		this.orderVotes();
 	}
@@ -663,18 +726,25 @@ export class RoomState {
 			this.clearTemporarySpeed();
 		}
 		if (s.preparation && s.preparation.expiresAt <= Date.now()) {
-			const previous = s.preparation.clientId;
-			this.clearPreparation();
-			this.prepare(previous);
+			this.passPreparation();
 		}
-		const end = s.currentSource?.endAt ?? s.currentSource?.length;
-		if (s.currentSource && s.isPlaying && end !== undefined && this.position() >= end) {
+		const end = this.playbackEnd();
+		if (s.isPlaying && end !== undefined && this.position() >= end) {
 			this.next();
 		}
 	}
 
+	private playbackEnd(): number | undefined {
+		const source = this.snapshot.currentSource;
+		const end = source?.endAt ?? source?.length;
+		return !source?.isLive && end !== undefined && Number.isFinite(end) && end > 0
+			? end
+			: undefined;
+	}
+
 	fullSync(): ServerMessageSync {
 		const s = this.snapshot;
+		const serverTime = Date.now();
 		return {
 			action: "sync",
 			name: s.name,
@@ -684,7 +754,9 @@ export class RoomState {
 			visibility: s.visibility,
 			queueMode: s.queueMode,
 			isPlaying: s.isPlaying,
-			playbackPosition: this.position(),
+			playbackPosition: this.position(serverTime),
+			serverTime,
+			seekId: s.seekId,
 			playbackSpeed: s.playbackSpeed,
 			currentSource: s.currentSource,
 			queue: s.queue,
@@ -722,6 +794,9 @@ export class RoomState {
 			for (const key of this.dirty) {
 				sync[key] = full[key];
 			}
+			if (this.dirty.has("playbackPosition")) {
+				sync.serverTime = full.serverTime;
+			}
 			messages.push(sync as unknown as ServerMessageSync);
 		}
 		const kicks = this.kicks;
@@ -748,7 +823,7 @@ export class RoomState {
 		}
 		if (s.isPlaying && this.members.size) {
 			times.push(s.anchorAt + checkpointMs); // Status/chat traffic must not postpone the checkpoint.
-			const end = s.currentSource?.endAt ?? s.currentSource?.length;
+			const end = this.playbackEnd();
 			if (end !== undefined) {
 				times.push(
 					Date.now() + Math.max(1, ((end - this.position()) / s.playbackSpeed) * 1000),

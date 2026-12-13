@@ -9,6 +9,8 @@ export default {
 		"connection-failed": "暂时无法连接，请重试。",
 		"add-label": "视频链接",
 		"add-placeholder": "粘贴 MP4、M3U8、MPD 或自定义媒体 JSON 链接",
+		"invalid-url":
+			"这不是有效的视频链接。预览版仅支持以 http:// 或 https:// 开头的 MP4、M3U8、MPD 或自定义媒体 JSON 直链。",
 		"intro-text3": "目前，你可以和朋友一起观看 MP4、HLS、DASH 直链或自定义媒体清单的视频，",
 		"media-help":
 			"支持 MP4、HLS、DASH 和自定义媒体清单。请使用允许本站播放的 HTTPS 直链，视频由原片源直接加载。",
@@ -546,6 +548,7 @@ export default {
 		title: "分享邀请",
 		text: "复制此链接并分享给你的朋友！",
 		copied: "已复制！",
+		"copy-failed": "自动复制失败，请手动选中并复制链接。",
 	},
 	video: {
 		"add-explanation": "添加到队列。",
@@ -694,6 +697,8 @@ export default {
 			"youtube-channels": "Youtube 频道：{url}",
 		},
 		messages: {
+			"invalid-url-no-search":
+				"这不是有效的视频网址。当前未启用搜索，请粘贴以 http:// 或 https:// 开头的视频链接。",
 			timeout: "读取视频信息超时（45 秒）。链接可能仍可播放，请重试。",
 			"metadata-timeout": "片源的视频信息读取超时。链接可能仍可播放，请重试。",
 			"unknown-status": "添加预览响应的未知状态：{status}。",
@@ -1228,6 +1233,9 @@ export default {
 			buffering: "正在缓冲视频",
 			"waiting-frame": "正在等待画面",
 			"waiting-viewer": "等待首位观众准备好",
+			"round-ready": "就绪 {ready} / {total} 人",
+			"round-starting": "即将同步播放",
+			"wait-group": "正在等大家一起开始。超时后，仍在缓冲的观众会自动跟上。",
 			"wait-together": "大家一起开始：首位观众的画面准备好后房间才开始计时，不会漏掉开头。",
 			"resume-saved": "正在准备画面：等到首帧就绪后房间才开始计时，大家从同一位置同时开始。",
 			"resume-retry": "恢复播放需要重试",

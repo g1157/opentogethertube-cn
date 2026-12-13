@@ -2,17 +2,22 @@
 	<div v-if="visible" class="media-loading-notice" data-cy="media-loading-notice">
 		<div class="media-loading-card">
 			<strong role="status" aria-live="polite">
-				{{ $t(`player.loading.${titleKey}`) }}
+				{{ $t(`player.loading.${titleKey}`, round ?? {}) }}
 			</strong>
 			<v-progress-linear
 				v-if="!preparationFailed"
-				indeterminate
+				:indeterminate="!round || round.ready === 0"
+				:model-value="round ? round.ready : 0"
+				:max="round ? round.total : 100"
 				color="primary"
 				height="3"
 				rounded
-				:aria-label="$t('common.loading')"
+				:aria-label="round ? $t('player.loading.round-ready', round) : $t('common.loading')"
 			/>
 			<p class="loading-timing" aria-live="off">
+				<span v-if="round && titleKey !== 'round-ready'">
+					{{ $t("player.loading.round-ready", round) }} ·
+				</span>
 				{{ $t("player.loading.elapsed", { seconds: elapsedSeconds }) }}
 				<span v-if="bufferedSeconds !== null">
 					· {{ $t("player.loading.buffer-ahead", { seconds: bufferedSeconds }) }}
@@ -49,12 +54,14 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import type { PlaybackPreparation } from "ott-common/models/messages";
 import type { MediaLoadingState } from "@/util/media-loading-state";
 
 const props = defineProps<{
 	state: MediaLoadingState;
 	roomPlaying: boolean;
 	canRetry: boolean;
+	preparation?: PlaybackPreparation | null;
 	preparationFailed?: boolean;
 	resuming?: boolean;
 	waitingForViewer?: boolean;
@@ -67,22 +74,41 @@ let timer: ReturnType<typeof setInterval> | undefined;
 // Do not flash the notice for a brief seek into data that is already available.
 const visible = computed(() => elapsedMs.value >= 300);
 const elapsedSeconds = computed(() => Math.ceil(elapsedMs.value / 1000));
-const takingLonger = computed(() => props.preparationFailed || elapsedMs.value >= 15000);
-const titleKey = computed(() =>
-	props.preparationFailed
-		? "resume-retry"
-		: props.waitingForViewer && props.state.currentTime !== null
-			? "waiting-viewer"
-			: (props.state.phase ?? "preparing"),
+const round = computed(() => {
+	const eligible = props.preparation?.eligible;
+	if (props.roomPlaying || props.preparationFailed || !eligible || eligible.length <= 1) {
+		return null;
+	}
+	const ready = new Set(props.preparation?.ready?.map(report => report.clientId));
+	return { ready: eligible.filter(id => ready.has(id)).length, total: eligible.length };
+});
+const waitingForGroup = computed(
+	() => props.waitingForViewer && props.state.currentTime !== null && round.value !== null,
 );
+const takingLonger = computed(
+	() => props.preparationFailed || (!waitingForGroup.value && elapsedMs.value >= 15000),
+);
+const titleKey = computed(() => {
+	if (props.preparationFailed) {
+		return "resume-retry";
+	}
+	if (waitingForGroup.value) {
+		return props.preparation?.startAt != null ? "round-starting" : "round-ready";
+	}
+	return props.waitingForViewer && props.state.currentTime !== null
+		? "waiting-viewer"
+		: (props.state.phase ?? "preparing");
+});
 const hintKey = computed(() =>
-	props.waitingForViewer
-		? "wait-together"
-		: props.resuming
-			? "resume-saved"
-			: props.roomPlaying
-				? "join-playing"
-				: "join-paused",
+	waitingForGroup.value
+		? "wait-group"
+		: props.waitingForViewer
+			? "wait-together"
+			: props.resuming
+				? "resume-saved"
+				: props.roomPlaying
+					? "join-playing"
+					: "join-paused",
 );
 const bufferedSeconds = computed(() => {
 	const ahead = props.state.bufferAhead;

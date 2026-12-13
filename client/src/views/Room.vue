@@ -12,14 +12,8 @@
 			v-if="!showDisconnectedOverlay"
 		>
 			<div class="room-header" v-if="!store.state.fullscreen">
-				<h1 class="room-title">
-					{{
-						store.state.room.title !== ""
-							? store.state.room.title
-							: store.state.room.isTemporary
-								? $t("room.title-temp")
-								: store.state.room.name
-					}}
+				<h1 class="room-title" :title="roomDisplayTitle">
+					{{ roomDisplayTitle }}
 				</h1>
 				<ClientSettingsDialog />
 				<div class="grow"><!-- Spacer --></div>
@@ -278,6 +272,7 @@
 						</div>
 						<div
 							class="in-video-chat"
+							:class="{ 'in-video-chat--open': chatOpen }"
 							ref="inVideoChatTarget"
 							v-show="chatInside"
 						></div>
@@ -351,18 +346,11 @@
 			<div class="under-video-grid" v-show="!store.state.fullscreen">
 				<div class="under-video-tabs">
 					<v-tabs fixed-tabs v-model="queueTab" color="primary">
-						<v-tab :aria-label="$t('room.tabs.queue')">
+						<v-tab :aria-label="queueTabAriaLabel">
 							<v-icon :icon="mdiFormatListBulleted" />
 							<span class="tab-text">{{ $t("room.tabs.queue") }}</span>
 							<v-chip size="x-small" class="room-tab-count">
-								{{
-									$t("room.tabs.queue-pending", {
-										count:
-											store.state.room.queue.length <= 99
-												? $n(store.state.room.queue.length)
-												: "99+",
-									})
-								}}
+								{{ queuePendingText }}
 							</v-chip>
 						</v-tab>
 						<v-tab :aria-label="$t('common.add')">
@@ -376,7 +364,7 @@
 						<v-tab
 							v-if="showNotesTabButton"
 							data-cy="notes-tab"
-							:aria-label="$t('room.tabs.notes')"
+							:aria-label="`${$t('room.tabs.notes')} ${notesCount}`"
 						>
 							<v-icon :icon="mdiNoteTextOutline" />
 							<span class="tab-text">{{ $t("room.tabs.notes") }}</span>
@@ -393,7 +381,7 @@
 							<VideoQueue @switchtab="queueTab = 1" />
 						</v-window-item>
 						<v-window-item>
-							<AddPreview ref="addpreview" />
+							<AddPreview ref="addpreview" @video-added="onVideoAdded" />
 						</v-window-item>
 						<v-window-item>
 							<RoomSettingsForm ref="settings" />
@@ -466,7 +454,10 @@
 				</div>
 			</div>
 		</v-container>
-		<AppFooter class="room-footer" v-show="!store.state.fullscreen" />
+		<AppFooter
+			class="room-footer"
+			v-show="!store.state.fullscreen && !showDisconnectedOverlay"
+		/>
 		<v-overlay
 			class="overlay-disconnected"
 			:model-value="showDisconnectedOverlay"
@@ -597,10 +588,26 @@ export default defineComponent({
 		const store = useStore();
 		const connection = useConnection();
 		const roomapi = useRoomApi(connection);
-		const { t } = useI18n();
+		const { t, n } = useI18n();
 		const router = useRouter();
 		const route = useRoute();
 		const goTo = useGoTo();
+		const roomDisplayTitle = computed(() =>
+			store.state.room.title !== ""
+				? store.state.room.title
+				: store.state.room.isTemporary
+					? t("room.title-temp")
+					: store.state.room.name,
+		);
+		const queuePendingText = computed(() =>
+			t("room.tabs.queue-pending", {
+				count:
+					store.state.room.queue.length <= 99 ? n(store.state.room.queue.length) : "99+",
+			}),
+		);
+		const queueTabAriaLabel = computed(
+			() => `${t("room.tabs.queue")} ${queuePendingText.value}`,
+		);
 		// The shared store survives navigation. Never start its previous video before
 		// this visit receives the room's current source and playback state.
 		const hasRoomSync = ref(false);
@@ -711,8 +718,12 @@ export default defineComponent({
 		const controlsVisible = controls.visible;
 		const videoControlsHideTimeout = controls.timeout;
 		provide(PlayerControlsActivityKey, controls);
-		const { fullscreen, fullscreenOverlayDefaults, syncFullscreenNoticeHost } =
-			useRoomFullscreen();
+		const {
+			fullscreen,
+			fullscreenContainer,
+			fullscreenOverlayDefaults,
+			syncFullscreenNoticeHost,
+		} = useRoomFullscreen();
 		function setVideoControlsVisibility(visible: boolean) {
 			if (visible) {
 				controls.activity();
@@ -1042,6 +1053,19 @@ export default defineComponent({
 		});
 
 		const addpreview = ref<typeof AddPreview | null>(null);
+		function onVideoAdded() {
+			queueTab.value = 0;
+			const target = fullscreenContainer.value;
+			if (target && typeof target.scrollIntoView === "function") {
+				const reducedMotion =
+					typeof window.matchMedia === "function" &&
+					window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+				target.scrollIntoView({
+					behavior: reducedMotion ? "auto" : "smooth",
+					block: "nearest",
+				});
+			}
+		}
 		async function setAddPreviewText(text: string) {
 			queueTab.value = 1;
 			await nextTick();
@@ -1204,7 +1228,11 @@ export default defineComponent({
 			notesCount,
 			settings: roomSettingsForm,
 			addpreview,
+			onVideoAdded,
 			setAddPreviewText,
+			roomDisplayTitle,
+			queuePendingText,
+			queueTabAriaLabel,
 
 			currentSource,
 			nowPlaying,
@@ -1381,6 +1409,30 @@ $in-video-chat-width-small: 250px;
 		width: $in-video-chat-width-small;
 	}
 	pointer-events: none;
+}
+
+/* On phones, the windowed 16:9 player is ~240px tall; expanding chat inside it squashes
+   the log and composer into a ~140px strip. Use a full-width opaque bottom sheet instead,
+   while keeping fullscreen chat inside the native fullscreen subtree. */
+@media screen and (max-width: variables.$sm-max) {
+	.video-subcontainer:not(.player-fullscreen) .in-video-chat.in-video-chat--open {
+		position: fixed;
+		inset: auto 0 0 0;
+		width: 100%;
+		height: 50vh;
+		height: 50dvh;
+		min-height: 280px;
+		max-height: 70dvh;
+		padding: 0;
+		z-index: 1100;
+		pointer-events: auto;
+	}
+
+	.video-subcontainer.player-fullscreen .in-video-chat.in-video-chat--open {
+		width: min(100%, 360px);
+		height: min(65%, 360px);
+		padding: 0;
+	}
 }
 
 .video-side {
@@ -1766,7 +1818,13 @@ $in-video-chat-width-small: 250px;
 	min-width: 0;
 	padding-left: 16px;
 	font-size: 30px;
+	line-height: 1.3;
 	overflow-wrap: anywhere;
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
 
 	&::before {
 		content: "";
@@ -1842,20 +1900,21 @@ $in-video-chat-width-small: 250px;
 		flex-direction: column;
 	}
 
-	/* One column on narrow screens: the invite link is the first thing a fresh room
-	   needs, so it goes straight under the player instead of below the queue panel. */
+	/* One column on narrow screens: keep the Queue/Add/Settings tabs immediately below
+	   the player so the primary add-video flow stays in the first viewport, followed by
+	   the invite card and viewer list. */
 	@media screen and (max-width: variables.$sm-max) {
 		.user-invite-container {
 			display: contents;
 		}
 
-		.share-invite {
+		.under-video-tabs {
 			order: 1;
-			width: 100%;
 		}
 
-		.under-video-tabs {
+		.share-invite {
 			order: 2;
+			width: 100%;
 		}
 
 		.user-list {
@@ -1921,7 +1980,8 @@ $in-video-chat-width-small: 250px;
 @media (max-width: variables.$xs-max) {
 	.room-title {
 		flex: 1;
-		font-size: 21px;
+		font-size: 18px;
+		line-height: 1.3;
 	}
 	.room-status {
 		width: 100%;

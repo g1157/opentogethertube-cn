@@ -128,7 +128,7 @@ describe("preparing playback after a room was empty", () => {
 		);
 	});
 
-	it("keeps one preparer when viewers join nearly together and rejects another viewer's acknowledgement", async () => {
+	it("waits for both eligible viewers even when the second reports first", async () => {
 		await watchThenLeave();
 		await Promise.all([join("first"), join("second")]);
 		const preparation = room.playbackPreparation!;
@@ -139,7 +139,6 @@ describe("preparing playback after a room was empty", () => {
 		await report("first", { id: preparation.id, position: 125 });
 		// Two viewers use the one-second lead so both clients can apply the same start.
 		expect(room.isPlaying).toBe(false);
-		advanceTime(1);
 		vi.advanceTimersByTime(1000);
 		await room.update();
 		expect(room.isPlaying).toBe(true);
@@ -230,6 +229,35 @@ describe("preparing playback after a room was empty", () => {
 		// another minute for a start it already scheduled.
 		vi.setSystemTime(Date.now() - 60_000);
 		vi.advanceTimersByTime(1000);
+		expect(room.isPlaying).toBe(true);
+		expect(room.realPlaybackPosition).toBe(125);
+	});
+
+	it("does not expire the round early or extend it when the system clock changes", async () => {
+		await watchThenLeave();
+		await join("first");
+		vi.setSystemTime(Date.now() + 120_000);
+		await room.update();
+		expect(room.playbackPreparation?.fallback).toBeNull();
+		vi.setSystemTime(Date.now() - 240_000);
+		vi.advanceTimersByTime(8000);
+		await room.update();
+		expect(room.playbackPreparation?.fallback).toBe("none");
+		vi.advanceTimersByTime(12_000);
+		await room.update();
+		expect(room.isPlaying).toBe(true);
+		expect(room.realPlaybackPosition).toBe(125);
+	});
+
+	it("does not learn the duration from a frame that failed validation", async () => {
+		room.currentSource = { service: "direct", id: "unmeasured.mp4" };
+		await watchThenLeave();
+		await join("first");
+		const id = room.playbackPreparation!.id;
+		await report("first", { id, position: 0, durationSeconds: 130, firstFrame: false });
+		expect(room.currentSource.length).toBeUndefined();
+		await report("first", { id, position: 125, bufferAhead: 1, durationSeconds: 126 });
+		expect(room.currentSource.length).toBe(126);
 		expect(room.isPlaying).toBe(true);
 	});
 
@@ -432,11 +460,11 @@ describe("preparing playback after a room was empty", () => {
 	it("shows a fallback after the ready deadline and forces playback at the hard deadline", async () => {
 		await watchThenLeave();
 		await join("first");
-		advanceTime(8);
+		vi.advanceTimersByTime(8000);
 		await room.update();
 		expect(room.isPlaying).toBe(false);
 		expect(room.playbackPreparation?.fallback).toBe("none");
-		advanceTime(12);
+		vi.advanceTimersByTime(12_000);
 		await room.update();
 		expect(room.isPlaying).toBe(true);
 	});
@@ -515,7 +543,7 @@ describe("preparing playback after a room was empty", () => {
 		await join("preparing");
 		roommanager.rooms.push(room);
 		const expiry = vi.spyOn(redisClient, "expire");
-		advanceTime(conf.get("room.unload_after") + 2);
+		vi.advanceTimersByTime((conf.get("room.unload_after") + 2) * 1000);
 		await updateRooms();
 		expect(roommanager.rooms).toContain(room);
 		expect(room.isStale).toBe(false);
@@ -628,6 +656,87 @@ describe("advancing to the next video", () => {
 		expect(room.isPlaying).toBe(true);
 		advanceTime(3);
 		expect(room.realPlaybackPosition).toBe(3);
+	});
+
+	async function prepareTogether() {
+		await join("first");
+		await join("second");
+		await room.play();
+		room.queue = new VideoQueue([{ ...next, startAt: 0 }]);
+		await room.dequeueNext();
+		return room.playbackPreparation!.id;
+	}
+
+	it.each<[number | undefined, number, number]>([
+		[15, 50, 350],
+		[125, 200, 600],
+		[10, 5000, 1000],
+		[undefined, 10, 1000],
+	])("bounds the shared lead for RTTs %s and %s ms", async (firstRtt, secondRtt, lead) => {
+		const id = await prepareTogether();
+		await confirm("first", { id, position: 0, rttMs: firstRtt });
+		await confirm("second", { id, position: 0, rttMs: secondRtt });
+		expect(room.playbackPreparation!.startAt).toBe(Date.now() + lead);
+		expect(JSON.stringify(room.syncableState())).not.toContain("rttMs");
+		vi.setSystemTime(Date.now() + 60_000);
+		vi.advanceTimersByTime(lead - 1);
+		await room.update();
+		expect(room.isPlaying).toBe(false);
+		vi.advanceTimersByTime(1);
+		expect(room.isPlaying).toBe(true);
+		expect(room.realPlaybackPosition).toBe(0);
+	});
+
+	it("cancels the scheduled start when nobody retains playback control", async () => {
+		const id = await prepareTogether();
+		await confirm("first", { id, position: 0 });
+		await confirm("second", { id, position: 0 });
+		room.grants.setRoleGrants(Role.UnregisteredUser, []);
+		vi.advanceTimersByTime(1000);
+		expect(room.isPlaying).toBe(false);
+		expect(room.playbackPreparation).toBeNull();
+	});
+
+	it("does not add a new lead at the hard deadline", async () => {
+		await prepareTogether();
+		vi.advanceTimersByTime(20_000);
+		await room.update();
+		expect(room.isPlaying).toBe(true);
+		expect(room.realPlaybackPosition).toBe(0);
+	});
+
+	it("drops a partial start when its only ready viewer withdraws before release", async () => {
+		const id = await prepareTogether();
+		await confirm("first", { id, position: 0 });
+		vi.advanceTimersByTime(8000);
+		await room.update();
+		expect(room.playbackPreparation?.fallback).toBe("partial");
+		await confirm("first", { id, position: 0, visible: false });
+		vi.advanceTimersByTime(1000);
+		expect(room.isPlaying).toBe(false);
+		expect(room.playbackPreparation?.startAt).toBeNull();
+		await confirm("second", { id, position: 0 });
+		expect(room.isPlaying).toBe(true);
+	});
+
+	it("keeps the remaining ready viewer when a peer leaves instead of restarting the round", async () => {
+		const id = await prepareTogether();
+		await confirm("second", { id, position: 0 });
+		await room.leaveRoom({ type: RoomRequestType.LeaveRequest }, context("first"));
+		expect(room.isPlaying).toBe(true);
+		expect(room.playbackPreparation).toBeNull();
+	});
+
+	it("does not ask for more than the remaining trimmed video", async () => {
+		await join("viewer");
+		await room.play();
+		room.queue = new VideoQueue([{ ...next, startAt: 53, endAt: 55 }]);
+		await room.dequeueNext();
+		const id = room.playbackPreparation!.id;
+		await confirm("viewer", { id, position: 53, bufferAhead: 1 });
+		expect(room.isPlaying).toBe(false);
+		await confirm("viewer", { id, position: 53, bufferAhead: 2 });
+		expect(room.isPlaying).toBe(true);
 	});
 
 	it("holds a native source with unknown duration until its first decoded frame is confirmed", async () => {

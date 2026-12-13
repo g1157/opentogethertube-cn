@@ -186,7 +186,7 @@
 				<span>{{
 					identityFailed ? $t("edge-preview.connection-failed") : $t("common.loading")
 				}}</span>
-				<v-btn v-if="identityFailed" variant="outlined" @click="loadIdentity">{{
+				<v-btn v-if="identityFailed" variant="outlined" @click="loadIdentity()">{{
 					$t("common.retry")
 				}}</v-btn>
 			</div>
@@ -194,17 +194,39 @@
 		<v-dialog
 			v-model="showCreateRoomForm"
 			persistent
-			max-width="600"
+			:fullscreen="$vuetify.display.xs"
+			:max-width="$vuetify.display.xs ? undefined : 600"
+			scrollable
 			:aria-label="$t('create-room-form.card-title')"
 		>
-			<CreateRoomForm
+			<component
+				v-if="createForm"
+				:is="createForm"
 				@roomCreated="showCreateRoomForm = false"
 				@cancel="showCreateRoomForm = false"
 			/>
+			<div v-else class="room-creation-progress" role="status">
+				<span>{{ $t("common.loading") }}</span>
+				<v-btn variant="outlined" @click="showCreateRoomForm = false">{{
+					$t("common.cancel")
+				}}</v-btn>
+			</div>
 		</v-dialog>
-		<v-dialog v-model="showLogin" max-width="600" :aria-label="$t('nav.login')"
-			><LogInForm @shouldClose="showLogin = false"
-		/></v-dialog>
+		<v-dialog
+			v-model="showLogin"
+			:fullscreen="$vuetify.display.xs"
+			:max-width="$vuetify.display.xs ? undefined : 600"
+			scrollable
+			:aria-label="$t('nav.login')"
+		>
+			<component v-if="loginForm" :is="loginForm" @shouldClose="showLogin = false" />
+			<div v-else class="room-creation-progress" role="status">
+				<span>{{ $t("common.loading") }}</span>
+				<v-btn variant="outlined" @click="showLogin = false">{{
+					$t("common.cancel")
+				}}</v-btn>
+			</div>
+		</v-dialog>
 		<v-overlay
 			class="overlay-loading-create-room"
 			:model-value="store.state.misc.isLoadingCreateRoom"
@@ -235,6 +257,9 @@ import {
 	onMounted,
 	onUnmounted,
 	ref,
+	shallowRef,
+	type Component,
+	type Ref,
 	computed,
 	watch,
 	watchEffect,
@@ -242,13 +267,11 @@ import {
 import { API } from "@/common-http";
 import { sfxInjectKey } from "@/plugins/sfx";
 import ClientUpdateNotice from "@/components/ClientUpdateNotice.vue";
-import CreateRoomForm from "@/components/CreateRoomForm.vue";
-import LogInForm from "@/components/LogInForm.vue";
+import { ToastStyle } from "@/models/toast";
 import NavUser from "@/components/navbar/NavUser.vue";
 import ThemeSwitcher from "@/components/navbar/ThemeSwitcher.vue";
 import NavCreateRoom from "@/components/navbar/NavCreateRoom.vue";
 import Notifier from "@/components/Notifier.vue";
-import { loadLanguageAsync } from "@/i18n";
 import { createRoomHelper } from "@/util/roomcreator";
 import { useRouter } from "vue-router";
 import { useDisplay } from "vuetify";
@@ -278,8 +301,6 @@ const App = defineComponent({
 	name: "app",
 	components: {
 		ClientUpdateNotice,
-		CreateRoomForm,
-		LogInForm,
 		NavUser,
 		ThemeSwitcher,
 		NavCreateRoom,
@@ -298,7 +319,8 @@ const App = defineComponent({
 				// Navigation can precede room sync: never reuse the previous room's title.
 				const roomTitle =
 					store.state.room.name.toLowerCase() === id.toLowerCase()
-						? store.state.room.title.trim()
+						? store.state.room.title.trim() ||
+							(store.state.room.isTemporary ? t("room.title-temp") : "")
 						: "";
 				document.title = `${roomTitle || id || t("page-title.room")} · ${site}`;
 				return;
@@ -335,6 +357,40 @@ const App = defineComponent({
 			set: (value: boolean) => store.commit("misc/SET_CREATE_ROOM_FORM", value),
 		});
 		const showLogin = ref(false);
+		function dialogForm(open: Ref<boolean>, load: () => Promise<{ default: Component }>) {
+			const form = shallowRef<Component>();
+			watch(
+				open,
+				async (visible, _previous, onCleanup) => {
+					if (!visible || form.value) {
+						return;
+					}
+					let active = true;
+					onCleanup(() => {
+						active = false;
+					});
+					try {
+						form.value = (await load()).default;
+					} catch {
+						if (active) {
+							open.value = false;
+							store.commit("toast/ADD_TOAST", {
+								style: ToastStyle.Error,
+								content: t("errors.network"),
+								duration: 6000,
+							});
+						}
+					}
+				},
+				{ immediate: true },
+			);
+			return form;
+		}
+		const createForm = dialogForm(
+			showCreateRoomForm,
+			() => import("@/components/CreateRoomForm.vue"),
+		);
+		const loginForm = dialogForm(showLogin, () => import("@/components/LogInForm.vue"));
 		const drawer = ref(false);
 		const showCreateMenu = ref(false);
 		const showMoreMenu = ref(false);
@@ -374,18 +430,13 @@ const App = defineComponent({
 			}
 		};
 
-		const setLocale = async (locale: string) => {
-			await loadLanguageAsync(locale);
-			store.commit("settings/UPDATE", { locale });
-		};
-
 		const cancelRoom = () => {
 			store.commit("misc/CANCELLED_ROOM_CREATION");
 		};
 
 		const createTempRoom = async () => {
 			drawer.value = false;
-			await createRoomHelper(store);
+			await createRoomHelper(store).catch(() => undefined);
 		};
 		const createPermanentRoom = () => {
 			drawer.value = false;
@@ -410,19 +461,25 @@ const App = defineComponent({
 				}
 			});
 
-			await store.dispatch("settings/load");
 			await loadIdentity();
-			await setLocale(store.state.settings.locale);
-			if (isEdgePreview) {
+			if (isEdgePreview || !identityReady.value) {
 				return;
 			}
 
 			// ask the server if we are logged in or not, and update the client to reflect that status.
-			const resp = await API.get("/user");
-			if (resp.data.loggedIn) {
-				const user = resp.data;
-				delete user.loggedIn;
-				store.commit("LOGIN", user);
+			try {
+				const resp = await API.get("/user");
+				if (resp.data.loggedIn) {
+					const user = { ...resp.data };
+					delete user.loggedIn;
+					store.commit("LOGIN", user);
+				}
+			} catch {
+				store.commit("toast/ADD_TOAST", {
+					style: ToastStyle.Error,
+					content: t("errors.network"),
+					duration: 6000,
+				});
 			}
 		});
 
@@ -435,12 +492,13 @@ const App = defineComponent({
 			loadIdentity,
 			showCreateRoomForm,
 			showLogin,
+			createForm,
+			loginForm,
 			drawer,
 			showCreateMenu,
 			showMoreMenu,
 			fullscreen,
 			logout,
-			setLocale,
 			cancelRoom,
 			createTempRoom,
 			createPermanentRoom,

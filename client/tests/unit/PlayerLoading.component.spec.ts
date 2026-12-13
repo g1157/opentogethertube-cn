@@ -135,6 +135,33 @@ describe("player loading feedback", () => {
 		expect(wrapper.find('[data-cy="retry-loading-media"]').exists()).toBe(false);
 	});
 
+	it("shows server-confirmed group readiness, not a download percentage or a local retry", async () => {
+		const { wrapper, native, store } = await mountPlayer();
+		store.state.room.isPlaying = false;
+		store.state.room.playbackPreparation = {
+			id: "group",
+			video: { service: "direct", id: "https://media.example/current-episode.mp4" },
+			position: 310,
+			clientId: "first",
+			eligible: ["first", "second"],
+			ready: [{ clientId: "second", firstFrame: true, bufferAhead: 4, at: Date.now() }],
+		};
+		await wrapper.setProps({ waitingForPreparedPlayback: true });
+		native.vm.$emit("loading-state", { phase: null, currentTime: 310, bufferAhead: 4 });
+		await vi.advanceTimersByTimeAsync(16000);
+		expect(wrapper.text()).toContain("就绪 1 / 2 人");
+		expect(wrapper.get('[role="progressbar"]').attributes("aria-valuenow")).toBe("1");
+		expect(wrapper.get('[role="progressbar"]').attributes("aria-valuemax")).toBe("2");
+		expect(wrapper.find('[data-cy="retry-loading-media"]').exists()).toBe(false);
+		store.state.room.playbackPreparation.startAt = Date.now() + 500;
+		await flushPromises();
+		expect(wrapper.text()).toContain("即将同步播放");
+		store.state.room.playbackPreparation = null;
+		store.state.room.isPlaying = true;
+		await wrapper.setProps({ waitingForPreparedPlayback: false });
+		expect(wrapper.find('[data-cy="media-loading-notice"]').exists()).toBe(false);
+	});
+
 	it("keeps preparation feedback after a local frame until the first viewer is ready", async () => {
 		const { wrapper, native, store } = await mountPlayer();
 		store.state.room.isPlaying = false;

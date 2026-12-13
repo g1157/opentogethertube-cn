@@ -7,6 +7,7 @@
 			:room-playing="store.state.room.isPlaying"
 			:can-retry="!!player?.retry"
 			:preparation-failed="preparationFailed"
+			:preparation="store.state.room.playbackPreparation"
 			:resuming="preparingPlayback"
 			:waiting-for-viewer="waitingForPreparedPlayback"
 			@retry="retryLocalMedia"

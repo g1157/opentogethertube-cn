@@ -9,7 +9,7 @@
 		:max-height="320"
 		scroll-strategy="reposition"
 		transition="fade-transition"
-		:disabled="!supported || !granted('playback.speed')"
+		:disabled="disabled || !supported || !granted('playback.speed')"
 	>
 		<template #activator="{ props }">
 			<v-btn
@@ -18,7 +18,7 @@
 				class="media-control"
 				data-cy="playback-rate-toggle"
 				:aria-label="$t('room.playback-speed')"
-				:disabled="!supported || !granted('playback.speed')"
+				:disabled="disabled || !supported || !granted('playback.speed')"
 			>
 				{{ formatRate(playbackRate.playbackRate.value) }}
 				<v-tooltip activator="parent" location="top" :disabled="!canHover || menuOpen">
@@ -49,6 +49,15 @@ import { useMediaQuery } from "@vueuse/core";
 import { useStore } from "@/store";
 import { useGrants } from "../composables/grants";
 import { usePlayerControlsActivity } from "@/util/player-controls";
+
+withDefaults(
+	defineProps<{
+		disabled?: boolean;
+	}>(),
+	{
+		disabled: false,
+	},
+);
 
 const connection = useConnection();
 const roomApi = useRoomApi(connection);

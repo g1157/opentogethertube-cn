@@ -35,6 +35,7 @@
 							ref="exportTextBox"
 							:class="copyExportSuccess ? 'text-success' : ''"
 							:messages="copyExportSuccess ? $t('share-invite.copied') : ''"
+							:error-messages="copyExportError ? $t('share-invite.copy-failed') : ''"
 						/>
 					</v-card-text>
 					<v-card-actions>
@@ -97,10 +98,11 @@ const exportedQueue = computed(() => {
 	return exportQueue(queue);
 });
 const exportTextBox = ref();
-const { copy: copyExported, copySuccess: copyExportSuccess } = useCopyFromTextbox(
-	exportedQueue,
-	exportTextBox,
-);
+const {
+	copy: copyExported,
+	copySuccess: copyExportSuccess,
+	copyError: copyExportError,
+} = useCopyFromTextbox(exportedQueue, exportTextBox);
 </script>
 
 <style lang="scss" scoped>

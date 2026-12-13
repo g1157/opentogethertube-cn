@@ -35,10 +35,7 @@
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRefs, watch } from "vue";
 import type { CaptionTrack, VideoTrack } from "@/models/media-tracks";
-import {
-	CustomMediaManifestSchema,
-	type CustomMediaManifest,
-} from "ott-common/models/zod-schemas.js";
+import type { CustomMediaManifest } from "ott-common/models/zod-schemas.js";
 import { getSubtitleFormatFromUrl, type SubtitleFormat } from "ott-common/subtitles.js";
 import { nativeMediaError, probeSourceReachability } from "@/util/media-recovery";
 import type { MediaLoadingState } from "@/util/media-loading-state";
@@ -396,7 +393,10 @@ async function resolveVideoSource(generation: number) {
 				});
 				return;
 			}
-			const data: unknown = await response.json();
+			const [data, { CustomMediaManifestSchema }] = await Promise.all([
+				response.json(),
+				import("ott-common/models/zod-schemas.js"),
+			]);
 			if (generation !== sourceGeneration || request.signal.aborted) {
 				return;
 			}

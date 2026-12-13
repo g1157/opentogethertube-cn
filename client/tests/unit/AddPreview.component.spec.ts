@@ -3,11 +3,15 @@ import AddPreview from "@/components/AddPreview.vue";
 import { flush, mountComponent } from "./component-test-utils";
 import { i18n } from "@/i18n";
 
-const { API } = vi.hoisted(() => ({
+const { API, searchStatus } = vi.hoisted(() => ({
 	API: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+	searchStatus: { enabled: true },
 }));
 
 vi.mock("@/common-http", () => ({ API }));
+vi.mock("@/util/backend-status", () => ({
+	getSearchEnabled: vi.fn(async () => searchStatus.enabled),
+}));
 
 const NEIGHBOURING_EPISODE = /\/(12|13)\.mp4$/;
 const FIVE_NEXT_EPISODES = /\/(12|13|14|15|16)\.mp4$/;
@@ -16,6 +20,7 @@ describe("AddPreview component", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		API.get.mockReset();
+		searchStatus.enabled = true;
 	});
 	afterEach(() => {
 		vi.useRealTimers();
@@ -302,5 +307,54 @@ describe("AddPreview component", () => {
 		expect(wrapper.find('[data-cy="add-preview-loading"]').exists()).toBe(false);
 		await vi.advanceTimersByTimeAsync(45000);
 		expect(wrapper.find('[data-cy="add-preview-error"]').exists()).toBe(false);
+	});
+
+	it("clears the input and notifies the room after adding a preview video", async () => {
+		API.get.mockResolvedValueOnce({
+			data: {
+				success: true,
+				result: [
+					{
+						service: "direct",
+						id: "https://example.com/clip.mp4",
+						title: "Clip",
+						description: "",
+						length: 30,
+					},
+				],
+			},
+		});
+		API.post.mockResolvedValueOnce({ data: { success: true } });
+		const { wrapper, store } = mountComponent(AddPreview);
+		store.state.production = true;
+		store.state.room.name = "demo";
+		await wrapper.vm.$nextTick();
+
+		const input = wrapper.get('[data-cy="add-preview-input"] textarea');
+		await input.setValue("https://example.com/clip.mp4");
+		await new Promise(resolve => setTimeout(resolve, 1100));
+		await flush();
+
+		await wrapper.get('[data-cy="btn-add-to-queue"]').trigger("click");
+		await flush();
+
+		expect(wrapper.emitted("video-added")).toHaveLength(1);
+		expect((input.element as HTMLTextAreaElement).value).toBe("");
+	});
+
+	it("explains invalid URLs instead of repeating the placeholder when search is disabled", async () => {
+		searchStatus.enabled = false;
+		const { wrapper, store } = mountComponent(AddPreview);
+		store.state.production = true;
+		await flush();
+
+		const input = wrapper.get('[data-cy="add-preview-input"] textarea');
+		await input.setValue("not-a-url");
+		await input.trigger("keydown", { keyCode: 13 });
+		await flush();
+
+		const errorText = wrapper.get('[data-cy="add-preview-error"]').text();
+		expect(errorText).toContain(i18n.global.t("add-preview.messages.invalid-url-no-search"));
+		expect(errorText).not.toBe(i18n.global.t("add-preview.placeholder-no-search"));
 	});
 });

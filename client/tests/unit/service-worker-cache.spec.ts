@@ -23,11 +23,12 @@ function worker(scope = "https://example.test/watch/") {
 		clone: vi.fn().mockReturnValue({ cached: true }),
 	};
 	const fetch = vi.fn().mockResolvedValue(response);
+	const claim = vi.fn().mockResolvedValue(undefined);
 	runInNewContext(workerSource, {
 		self: {
 			registration: { scope },
 			location: new URL(scope),
-			clients: { claim: vi.fn().mockResolvedValue(undefined) },
+			clients: { claim },
 			skipWaiting: vi.fn().mockResolvedValue(undefined),
 			addEventListener: (name: string, handler: (event: Record<string, unknown>) => void) =>
 				handlers.set(name, handler),
@@ -37,10 +38,34 @@ function worker(scope = "https://example.test/watch/") {
 		fetch,
 		console,
 	});
-	return { handlers, cache, caches, fetch, response };
+	return { handlers, cache, caches, fetch, response, claim };
 }
 
 describe("service worker cache isolation", () => {
+	it("claims clients even when old caches cannot be listed", async () => {
+		const { handlers, caches, claim } = worker();
+		caches.keys.mockRejectedValue(new Error("Storage unavailable"));
+		let completed: Promise<unknown> | undefined;
+		handlers.get("activate")?.({ waitUntil: (task: Promise<unknown>) => (completed = task) });
+		await completed;
+		expect(claim).toHaveBeenCalledOnce();
+	});
+
+	it.each(["open", "match"])("loads from the network when cache %s fails", async operation => {
+		const { handlers, cache, caches, fetch, response } = worker();
+		const failingRequest = operation === "open" ? caches.open : cache.match;
+		failingRequest.mockRejectedValue(new Error("Storage unavailable"));
+		const request = { method: "GET", url: "https://example.test/watch/assets/language-AbC.js" };
+		let result: Promise<unknown> | undefined;
+		handlers.get("fetch")?.({
+			request,
+			respondWith: (task: Promise<unknown>) => (result = task),
+		});
+		expect(await result).toBe(response);
+		expect(fetch).toHaveBeenCalledExactlyOnceWith(request);
+		expect(cache.put).not.toHaveBeenCalled();
+	});
+
 	it("only removes previous caches belonging to its own application scope", async () => {
 		const { handlers, caches } = worker();
 		caches.keys.mockResolvedValue([

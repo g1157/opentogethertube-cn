@@ -321,7 +321,10 @@ const props = withDefaults(defineProps<VideoQueueItemProps>(), {
 	hideAllButtons: false,
 });
 
-const emit = defineEmits<{ (e: "probe-series", url: string): void }>();
+const emit = defineEmits<{
+	(e: "probe-series", url: string): void;
+	(e: "added"): void;
+}>();
 
 const { item, index } = toRefs(props);
 
@@ -497,12 +500,17 @@ async function addToQueue() {
 	try {
 		const resp = await API.post(`/room/${store.state.room.name}/queue`, getPostData());
 		hasError.value = !resp.data.success;
-		hasBeenAdded.value = true;
-		toast.add({
-			style: ToastStyle.Success,
-			content: t("video-queue-item.messages.video-added").toString(),
-			duration: 5000,
-		});
+		if (resp.data.success) {
+			hasBeenAdded.value = true;
+			toast.add({
+				style: ToastStyle.Success,
+				content: t("video-queue-item.messages.video-added").toString(),
+				duration: 5000,
+			});
+			if (props.isPreview) {
+				emit("added");
+			}
+		}
 	} catch (e) {
 		hasError.value = true;
 		if (axios.isAxiosError(e)) {
@@ -574,6 +582,9 @@ async function vote() {
 
 function playNow() {
 	roomapi.playNow(item.value);
+	if (props.isPreview) {
+		emit("added");
+	}
 }
 
 /**
