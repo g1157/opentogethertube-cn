@@ -4,6 +4,7 @@
 		icon
 		v-if="isBrowserSupported"
 		:disabled="!currentVideo"
+		:aria-pressed="isActive"
 		class="media-control"
 		:aria-label="$t('room.pip')"
 		@click="toggle()"
@@ -13,17 +14,19 @@
 				isActive ? mdiPictureInPictureBottomRight : mdiPictureInPictureBottomRightOutline
 			"
 		/>
-		<v-tooltip activator="parent" location="bottom">
+		<v-tooltip activator="parent" location="top" :disabled="!canHover">
 			{{ $t("room.pip") }}
 		</v-tooltip>
 	</v-btn>
 </template>
 
 <script lang="ts" setup>
-import { onMounted, onUnmounted, ref } from "vue";
+import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { useMediaQuery } from "@vueuse/core";
 import { mdiPictureInPictureBottomRight, mdiPictureInPictureBottomRightOutline } from "@mdi/js";
 import { i18n } from "@/i18n";
 import { ToastStyle } from "@/models/toast";
+import { useStore } from "@/store";
 import { useMediaPlayer } from "@/components/composables";
 import {
 	isPictureInPictureSupported,
@@ -32,7 +35,9 @@ import {
 } from "@/util/picture-in-picture";
 import toast from "@/util/toast";
 
+const store = useStore();
 const controls = useMediaPlayer();
+const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 const isActive = ref(false);
 const currentVideo = ref<HTMLVideoElement | null>(null);
 let observer: MutationObserver | null = null;
@@ -52,7 +57,8 @@ function resolveVideo(): HTMLVideoElement | null {
 	if (owned) {
 		return owned;
 	}
-	return document.querySelector("video");
+	const container = document.querySelector(".player-container");
+	return container?.querySelector("video") ?? document.querySelector("video");
 }
 
 function syncActive() {
@@ -84,16 +90,30 @@ function observeVideo() {
 	}
 }
 
+watch(
+	[() => controls.player.value, () => store.state.room.currentSource?.id],
+	() => {
+		observeVideo();
+		void nextTick(observeVideo);
+	},
+	{ flush: "post" },
+);
+
 onMounted(() => {
 	observeVideo();
-	// A source switch replaces the element; a CORS fallback rebuilds it.
-	observer = new MutationObserver(() => observeVideo());
-	observer.observe(document.body, { childList: true, subtree: true });
+	// Scope the MutationObserver to the player subtree (not document.body) so chat/toast/dialog
+	// updates across the app never wake this observer.
+	const playerHost = document.querySelector(".player-container");
+	if (playerHost && typeof MutationObserver !== "undefined") {
+		observer = new MutationObserver(() => observeVideo());
+		observer.observe(playerHost, { childList: true, subtree: true });
+	}
 });
 
 onUnmounted(() => {
 	attachVideo(null);
 	observer?.disconnect();
+	observer = null;
 });
 
 function failureMessage(failure: PictureInPictureFailure): string {
@@ -124,7 +144,6 @@ async function toggle() {
 }
 </script>
 
-<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
-<style lang="scss">
+<style lang="scss" scoped>
 @use "./media-controls.scss";
 </style>

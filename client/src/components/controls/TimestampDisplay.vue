@@ -1,8 +1,9 @@
 <template>
-	<div class="media-control">
+	<div class="media-control timestamp-display">
 		<ClickToEdit
 			:model-value="currentPosition"
 			:disabled="disabled"
+			:aria-label="$t('player.progress')"
 			@change="seek"
 			:value-formatter="secondsToTimestamp"
 			:value-parser="timestampToSeconds"
@@ -55,7 +56,22 @@ const lengthDisplay = computed(() => {
 });
 </script>
 
-<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
-<style lang="scss">
+<style lang="scss" scoped>
 @use "./media-controls.scss";
+
+.timestamp-display {
+	font-family: var(--font-mono);
+	font-size: 0.82rem;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: 0.01em;
+}
+
+.video-length-separator {
+	opacity: 0.55;
+	margin: 0 3px;
+}
+
+.video-length {
+	opacity: 0.8;
+}
 </style>

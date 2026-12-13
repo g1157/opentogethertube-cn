@@ -36,8 +36,8 @@
 					<v-list v-if="currentMenu === 'main'" key="main" class="menu-content">
 						<v-list-item v-if="compact">
 							<div class="compact-playback-options">
-								<VolumeControl />
-								<PlaybackRateSwitcher />
+								<VolumeControl :disabled="!hasSource" />
+								<PlaybackRateSwitcher :disabled="!hasSource" />
 							</div>
 						</v-list-item>
 						<v-list-item
@@ -251,7 +251,7 @@
 							link
 							class="menu-header"
 							:prepend-icon="mdiChevronLeft"
-							@click="navigateToMenu('main')"
+							@click="navigateToMenu('more')"
 						>
 							{{ $t("client-settings.playback-preferences") }}
 						</v-list-item>
@@ -696,6 +696,8 @@
 		class="media-control"
 		data-cy="player-settings-toggle"
 		:aria-label="$t('room.player-settings')"
+		aria-haspopup="dialog"
+		:aria-expanded="isMenuOpen"
 		@click="isMenuOpen = !isMenuOpen"
 	>
 		<v-icon :icon="mdiCog" />
@@ -732,10 +734,13 @@ import {
 	mdiInformationOutline,
 	mdiCommentMultipleOutline,
 } from "@mdi/js";
-import { getFriendlyResolutionLabel } from "@/util/misc";
+import {
+	formatAutoQualityDisplay,
+	formatCaptionTrack,
+	formatQualityTrack,
+} from "@/util/media-format";
 import { probeAdapter, shortRendererName } from "@/util/upscale/adapter";
 import { isCnnUpscaleTier } from "@/util/upscale/scale";
-import { qualityTierFromHeight } from "@/util/quality-display";
 import { elementAudioRoutingSupported } from "@/util/audio-eq";
 import type { VideoTrack, CaptionTrack } from "@/models/media-tracks";
 import { ToastStyle } from "@/models/toast";
@@ -767,12 +772,10 @@ const props = defineProps<{ compact?: boolean }>();
 const emit = defineEmits(["show-shortcuts", "show-stats"]);
 const store = useStore();
 const { t } = useI18n();
+const hasSource = computed(() => Boolean(store.state.room.currentSource?.id));
 
 /** Hover-open only where a pointer can actually hover; touch taps must toggle on click. */
-const hoverToOpen =
-	typeof window !== "undefined" &&
-	typeof window.matchMedia === "function" &&
-	!window.matchMedia("(pointer: coarse)").matches;
+const hoverToOpen = useMediaQuery("(hover: hover) and (pointer: fine)");
 
 type UpscaleMode = (typeof UPSCALE_MODES)[number];
 // Keep every tier visible; the layer selects a backend and reports GPU failures.
@@ -921,10 +924,10 @@ const menuProps = {
 	location: "top end",
 	origin: "auto",
 	offset: 8,
-	width: 300,
+	width: 344,
 	minWidth: 0,
-	maxWidth: 300,
-	maxHeight: 360,
+	maxWidth: "min(344px, calc(100vw - 24px))",
+	maxHeight: "min(480px, calc(100dvh - 120px))",
 	closeOnContentClick: false,
 	scrollStrategy: "reposition" as const,
 	transition: "fade-transition",
@@ -1018,55 +1021,41 @@ const isQualitySupported = computed(
 );
 
 const isCaptionsSupported = computed(
-	() => captions.isCaptionsSupported.value && captions.captionsTracks.value.length > 0,
+	() =>
+		store.state.room.currentSource?.service === "youtube" ||
+		(captions.isCaptionsSupported.value && captions.captionsTracks.value.length > 0),
 );
 
 const currentSubtitleDisplay = computed(() => {
-	const isEnabled =
-		isCaptionsSupported.value &&
-		captions.isCaptionsEnabled.value &&
-		captions.currentTrack.value !== null;
-	const track = captions.captionsTracks.value[captions.currentTrack.value || 0];
-	return isEnabled ? formatCaption(track) : t("player.settings.disabled");
+	if (!isCaptionsSupported.value || !captions.isCaptionsEnabled.value) {
+		return t("player.settings.disabled");
+	}
+	if (captions.captionsTracks.value.length === 0) {
+		return t("player.settings.enabled");
+	}
+	const track =
+		captions.currentTrack.value !== null
+			? captions.captionsTracks.value[captions.currentTrack.value]
+			: undefined;
+	return track ? formatCaption(track) : t("player.settings.disabled");
 });
 
 function formatCaption(track: CaptionTrack): string {
-	let localizedLabel: string | undefined;
-	if (track.srclang) {
-		try {
-			localizedLabel = new Intl.DisplayNames([track.srclang], {
-				type: "language",
-				fallback: "none",
-			}).of(track.srclang);
-		} catch {
-			localizedLabel = undefined;
-		}
-	}
-	const label = track.label ?? localizedLabel ?? track.srclang ?? t("player.settings.unknown");
-	return label;
+	return formatCaptionTrack(track, t);
 }
 
 function formatQuality(videoTrack: VideoTrack): string {
-	const resolution = videoTrack.label ?? getFriendlyResolutionLabel(videoTrack);
-	const resolutionText = `${resolution}p`;
-	const tier = qualityTierFromHeight(videoTrack.height);
-	if (!tier) {
-		return resolutionText;
-	}
-	return `${t(`player.settings.quality-tiers.${tier}`)} · ${resolutionText}`;
+	return formatQualityTrack(videoTrack, t);
 }
 
-const autoQualityDisplay = computed(() => {
-	const hasActiveQuality =
-		qualities.currentVideoTrack.value === -1 &&
-		qualities.videoTracks.value.length > 0 &&
-		qualities.currentActiveQuality.value !== null;
-
-	const currentQuality = qualities.videoTracks.value[qualities.currentActiveQuality.value!];
-	return hasActiveQuality
-		? t("player.settings.auto-with-value", { value: formatQuality(currentQuality) })
-		: t("player.settings.auto");
-});
+const autoQualityDisplay = computed(() =>
+	formatAutoQualityDisplay(
+		qualities.videoTracks.value,
+		qualities.currentVideoTrack.value,
+		qualities.currentActiveQuality.value,
+		t,
+	),
+);
 
 const currentQualityDisplay = computed(() => {
 	if (!isQualitySupported.value) {
@@ -1112,6 +1101,7 @@ function closeMenu(): void {
 	box-shadow: 0 4px 20px rgba(var(--v-theme-surface), 0.3);
 	overflow-y: auto;
 	overscroll-behavior: contain;
+	scrollbar-width: thin;
 }
 
 /* The phone sheet hugs the bottom edge, so its panel squares off there. */
@@ -1225,6 +1215,7 @@ function closeMenu(): void {
 .menu-content {
 	width: 100%;
 	min-height: fit-content;
+	padding-bottom: 6px;
 	background: transparent;
 
 	/* The menus are the densest surface in the app: rows keep their labels and values on
@@ -1282,34 +1273,26 @@ function closeMenu(): void {
 	font-weight: 500;
 }
 
-/*
- * The tiers share a 3x2 grid: six tiers in one row inside a 300px menu squeezed every
- * label into a vertical column of single characters. A grid keeps each label readable
- * ("AI 超分（质量）" wraps after the tier name) without truncating it.
- */
+/* Two columns keep Chinese tier labels on one clean line inside the menu. */
 .upscale-tiers {
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 4px;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 6px;
 	width: 100%;
-	/* Vuetify's compact density pins the group to a fixed 36px with overflow-y: hidden, while the
-	   buttons below are min-height 40px and their labels wrap, so the row used to clip them. */
 	height: auto !important;
 
 	.v-btn {
 		min-width: 0;
 		height: auto;
-		min-height: 40px;
-		padding: 4px 6px;
+		min-height: 36px;
+		padding: 6px 8px;
 		text-transform: none;
 	}
 
-	/* Vuetify keeps the label on one line inside the content wrapper; letting it
-	   wrap there is what keeps the tiers legible inside the menu. */
 	.v-btn__content {
 		white-space: normal;
 		text-align: center;
-		font-size: 0.72rem;
+		font-size: 0.75rem;
 		line-height: 1.25;
 	}
 }
@@ -1321,37 +1304,25 @@ function closeMenu(): void {
 	padding-bottom: 0;
 }
 
-.danmaku-advanced-label {
-	min-height: 0;
-	padding-top: 4px;
-	padding-bottom: 0;
-}
-
-.danmaku-section-title {
-	font-size: 0.75rem;
-	font-weight: 500;
-	letter-spacing: 0.04em;
-	opacity: 0.6;
-}
-
-.danmaku-unavailable {
-	font-size: 0.8rem;
-	opacity: 0.7;
+.settings-unavailable,
+.settings-note {
+	display: block;
+	-webkit-line-clamp: unset;
+	line-clamp: unset;
+	line-height: 1.5;
+	opacity: 0.72;
 	padding: 4px 0;
+	white-space: normal;
+	overflow: visible;
+	text-overflow: clip;
 }
 
 .settings-unavailable {
 	font-size: 0.8rem;
-	opacity: 0.7;
-	padding: 4px 0;
 }
 
 .settings-note {
 	font-size: 0.75rem;
-	line-height: 1.5;
-	opacity: 0.6;
-	white-space: normal;
-	padding: 4px 0;
 }
 
 .upscale-section-title {

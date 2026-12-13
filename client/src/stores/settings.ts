@@ -99,6 +99,10 @@ export type AudioEqPreset = (typeof AUDIO_EQ_PRESETS)[number];
 export const VIDEO_FILL_MODES = ["contain", "cover"] as const;
 export type VideoFillMode = (typeof VIDEO_FILL_MODES)[number];
 
+/** Desktop companion sidebar width bounds (pixels); null means responsive default. */
+export const MIN_SIDEBAR_WIDTH = 260;
+export const MAX_SIDEBAR_WIDTH = 520;
+
 export interface SettingsState {
 	volume: number;
 	muted: boolean;
@@ -148,6 +152,8 @@ export interface SettingsState {
 	videoMirror: boolean;
 	/** Desktop only: whether the room notes panel is expanded next to the video. */
 	notesPanelOpen: boolean;
+	/** Desktop only: user-resized companion sidebar width in px, or null for auto default. */
+	sidebarWidth: number | null;
 }
 
 export type DefaultRoomSettings = Pick<RoomSettings, "autoSkipSegmentCategories">;
@@ -333,6 +339,15 @@ function normalizeSettings(state: SettingsState) {
 	if (typeof state.notesPanelOpen !== "boolean") {
 		state.notesPanelOpen = true;
 	}
+	if (state.sidebarWidth !== null) {
+		if (typeof state.sidebarWidth !== "number" || !Number.isFinite(state.sidebarWidth)) {
+			state.sidebarWidth = null;
+		} else {
+			state.sidebarWidth = Math.round(
+				Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, state.sidebarWidth)),
+			);
+		}
+	}
 }
 
 function persistSettings(state: SettingsState) {
@@ -417,6 +432,7 @@ export const settingsModule: Module<SettingsState, unknown> = {
 		videoFillMode: "contain",
 		videoMirror: false,
 		notesPanelOpen: true,
+		sidebarWidth: null,
 	}),
 	mutations: {
 		UPDATE(state, settings: Partial<SettingsState>) {

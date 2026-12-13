@@ -26,6 +26,7 @@
 			ref="display"
 			:role="disabled ? undefined : 'button'"
 			:tabindex="disabled ? undefined : 0"
+			:aria-label="ariaLabel"
 			:aria-disabled="disabled ? 'true' : undefined"
 		>
 			{{ typeof modelValue === "number" ? valueFormatter(modelValue) : modelValue }}
@@ -44,11 +45,13 @@ const props = withDefaults(
 		valueFormatter?: (value: number) => string;
 		valueParser?: (value: string) => number;
 		disabled?: boolean;
+		ariaLabel?: string;
 	}>(),
 	{
 		valueFormatter: (value: number): string => value.toString(),
 		valueParser: (value: string): number => parseInt(value, 10),
 		disabled: false,
+		ariaLabel: undefined,
 	},
 );
 
@@ -111,7 +114,13 @@ async function activate() {
 function apply() {
 	let outValue: T;
 	if (typeof model.value === "number") {
-		outValue = valueParser.value(valueDirty.value) as T;
+		const parsed = valueParser.value(valueDirty.value);
+		if (!Number.isFinite(parsed)) {
+			editing.value = false;
+			void restoreDisplayFocus();
+			return;
+		}
+		outValue = parsed as T;
 	} else {
 		outValue = valueDirty.value as T;
 	}
@@ -137,8 +146,7 @@ async function restoreDisplayFocus() {
 }
 </script>
 
-<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
-<style lang="scss">
+<style lang="scss" scoped>
 .editor {
 	width: 10ch;
 }

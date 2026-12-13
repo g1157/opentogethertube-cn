@@ -41,6 +41,7 @@
 		variant="text"
 		icon
 		:disabled="disabled || !supported"
+		:aria-pressed="enabled"
 		class="media-control"
 		data-cy="subtitle-toggle"
 		:aria-label="$t('room.subtitles')"
@@ -54,7 +55,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import { mdiClosedCaption, mdiClosedCaptionOutline } from "@mdi/js";
 import { useCaptions } from "../composables";
@@ -78,6 +79,10 @@ const isMenuOpen = ref(false);
 // The menu counts as player activity, so the control bar does not hide out from under it.
 usePlayerControlsActivity(isMenuOpen);
 
+watch([() => store.state.fullscreen, () => store.state.settings.roomLayout], () => {
+	isMenuOpen.value = false;
+});
+
 const supported = computed(() => {
 	// For YouTube, always enable caption switch, since its api doesn't return tracklist
 	if (store.state.room.currentSource?.service === "youtube") {
@@ -95,14 +100,19 @@ function toggleCaptions() {
 }
 </script>
 
-<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
+<style lang="scss" scoped>
+@use "./media-controls.scss";
+</style>
+
+<!-- biome-ignore lint/suspicious/useScopedStyles: Vuetify menu overlay portals outside component root -->
 <style lang="scss">
 @use "./media-controls.scss";
 
 .subtitle-menu-list {
 	background: media-controls.$menu-background;
-	border: 1px solid rgba(var(--v-theme-on-surface), 0.14);
+	border: 1px solid var(--line-strong);
 	border-radius: media-controls.$menu-radius;
+	backdrop-filter: blur(16px);
 	padding: 4px 0;
 }
 </style>

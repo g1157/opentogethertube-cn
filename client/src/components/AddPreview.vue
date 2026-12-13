@@ -1,7 +1,7 @@
 <template>
 	<div class="video-add">
 		<v-row>
-			<v-sheet rounded width="100%" elevation="10" style="margin: 8px 0; padding: 5px 20px">
+			<v-sheet rounded class="add-input-sheet" width="100%">
 				<v-textarea
 					clearable
 					auto-grow
@@ -45,7 +45,7 @@
 						:prepend-icon="mdiServerNetwork"
 						class="emby-open"
 						data-cy="emby-open"
-						@click="showEmby = true"
+						@click="openEmby"
 					>
 						{{ $t("emby-browser.open") }}
 					</v-btn>
@@ -164,15 +164,15 @@
 			<VideoQueueItem
 				:item="highlightedAddPreviewItem"
 				is-preview
-				style="margin-bottom: 20px"
+				class="highlighted-preview-item"
 				@probe-series="runSeriesProbe"
 				@added="onPreviewVideoAdded"
 			/>
 			<h4>{{ $t("add-preview.playlist") }}</h4>
 		</div>
 		<VideoQueueItem
-			v-for="(itemdata, index) in videos"
-			:key="index"
+			v-for="itemdata in videos"
+			:key="videoKey(itemdata)"
 			:item="itemdata"
 			is-preview
 			@probe-series="runSeriesProbe"
@@ -230,7 +230,7 @@
 				{{ $t("add-preview.same-series-add-selected", { count: seriesSelected.size }) }}
 			</v-btn>
 		</div>
-		<EmbyBrowser v-if="showEmby" v-model="showEmby" />
+		<EmbyBrowser v-if="embyLoaded" v-model="showEmby" @added="onEmbyAdded" />
 	</div>
 </template>
 
@@ -263,7 +263,7 @@ import { ALL_VIDEO_SERVICES } from "ott-common/constants";
 import { isEdgePreview } from "@/edge-preview";
 import { getSearchEnabled } from "@/util/backend-status";
 import { serverErrorMessage } from "@/util/server-error";
-import { probeSameSeries, seriesKey } from "@/util/episode-series";
+import { probeSameSeries } from "@/util/episode-series";
 
 const emit = defineEmits<{ (e: "video-added"): void }>();
 
@@ -319,9 +319,21 @@ onMounted(async () => {
 });
 const isLoadingAddAll = ref(false);
 const showEmby = ref(false);
+const embyLoaded = ref(false);
 const videosLoadFailureText = ref("");
 const selectedTestVideo = ref<string | undefined>(undefined);
 const selectedAdapter = ref<string | null>(null);
+
+function openEmby() {
+	embyLoaded.value = true;
+	showEmby.value = true;
+}
+
+function onEmbyAdded() {
+	emit("video-added");
+}
+
+defineExpose({ openEmby });
 const PREVIEW_TIMEOUT_MS = 45_000;
 const HTTP_URL = /^https?:\/\//i;
 let previewRequest: AbortController | null = null;
@@ -345,7 +357,10 @@ function cancelAddPreview() {
 	isLoadingAddPreview.value = false;
 }
 
-onBeforeUnmount(cancelAddPreview);
+onBeforeUnmount(() => {
+	cancelAddPreview();
+	seriesProbeGeneration++;
+});
 
 /** A cancellation is not a failure: stop waiting, keep the input, and say so. */
 function cancelAddPreviewByUser() {
@@ -462,6 +477,11 @@ watch(inputAddPreview, () => {
 });
 
 const highlightedAddPreviewItem = ref<Video | undefined>(undefined);
+watch(selectedAdapter, () => {
+	if (inputAddPreview.value.trim().length > 0 && isAddPreviewInputUrl.value) {
+		void requestAddPreview();
+	}
+});
 const isAddPreviewInputUrl = computed(() => {
 	try {
 		const parsed = new URL(inputAddPreview.value.trim());
@@ -638,7 +658,7 @@ async function runSeriesProbe(url: string): Promise<void> {
 	if (isEdgePreview || !HTTP_URL.test(url)) {
 		return;
 	}
-	const cached = seriesCache.get(seriesKey(url));
+	const cached = seriesCache.get(url);
 	if (cached) {
 		seriesEpisodes.value = cached;
 		seriesSelected.value = new Set(cached.map(video => videoKey(video)));
@@ -662,7 +682,7 @@ async function runSeriesProbe(url: string): Promise<void> {
 		seriesSelected.value = new Set(found.map(video => videoKey(video)));
 		seriesProbeMissed.value = found.length === 0;
 		if (found.length > 0) {
-			seriesCache.set(seriesKey(url), found);
+			seriesCache.set(url, found);
 		}
 	} finally {
 		if (generation === seriesProbeGeneration) {
@@ -729,8 +749,12 @@ function onInputAddPreviewChange() {
 	highlightedAddPreviewItem.value = undefined;
 	requestAddPreviewDebounced();
 }
-function onInputAddPreviewKeyDown(e) {
-	if (e.keyCode === 13) {
+function onInputAddPreviewKeyDown(e: KeyboardEvent) {
+	if (e.isComposing || e.keyCode === 229) {
+		return;
+	}
+	const isEnter = e.key === "Enter" || e.keyCode === 13;
+	if (isEnter) {
 		e.preventDefault();
 	}
 
@@ -738,8 +762,8 @@ function onInputAddPreviewKeyDown(e) {
 		return;
 	}
 
-	if (e.keyCode === 13 && videos.value.length === 0) {
-		requestAddPreviewExplicit();
+	if (isEnter && videos.value.length === 0) {
+		void requestAddPreviewExplicit();
 	}
 }
 
@@ -753,8 +777,19 @@ function setAddPreviewText(text: string) {
 
 <style lang="scss" scoped>
 .video-add {
-	margin: 20px 30px;
+	margin: 16px 20px;
 	min-height: 500px;
+}
+
+.add-input-sheet {
+	margin: 8px 0;
+	padding: 8px 20px 12px;
+	border: 1px solid var(--line-strong);
+	background: var(--card);
+}
+
+.highlighted-preview-item {
+	margin-bottom: 20px;
 }
 
 .video-list {

@@ -1,65 +1,42 @@
 <template>
-	<v-container>
-		<v-form @submit="submitPasswordReset">
-			<h1>{{ $t("login-form.change-password.title") }}</h1>
-			<v-text-field
-				v-model="password"
-				:label="$t('login-form.password')"
-				:type="showPassword ? 'text' : 'password'"
-				autocomplete="new-password"
-				required
-				:rules="passwordRules"
-				:loading="isLoading"
-			>
-				<template #append-inner>
-					<v-btn
-						type="button"
-						:icon="showPassword ? mdiEyeOffOutline : mdiEyeOutline"
-						variant="text"
-						size="x-small"
-						:aria-label="$t(showPassword ? 'room-password.hide' : 'room-password.show')"
-						:aria-pressed="showPassword"
-						@click="showPassword = !showPassword"
+	<div class="auth-page">
+		<PageHeader :title="$t('login-form.change-password.title')" />
+		<v-card class="auth-card">
+			<v-form ref="form" @submit.prevent="submitPasswordReset">
+				<v-card-text class="auth-fields">
+					<PasswordField
+						v-model="password"
+						:label="$t('login-form.password')"
+						autocomplete="new-password"
+						required
+						:rules="passwordRules"
+						:loading="isLoading"
+						variant="outlined"
+						density="comfortable"
 					/>
-				</template>
-			</v-text-field>
-			<v-text-field
-				v-model="passwordConfirm"
-				:label="$t('login-form.retype-password')"
-				:type="showPasswordConfirm ? 'text' : 'password'"
-				autocomplete="new-password"
-				required
-				:rules="passwordConfirmRules"
-				:loading="isLoading"
-			>
-				<template #append-inner>
-					<v-btn
-						type="button"
-						:icon="showPasswordConfirm ? mdiEyeOffOutline : mdiEyeOutline"
-						variant="text"
-						size="x-small"
-						:aria-label="
-							$t(showPasswordConfirm ? 'room-password.hide' : 'room-password.show')
-						"
-						:aria-pressed="showPasswordConfirm"
-						@click="showPasswordConfirm = !showPasswordConfirm"
+					<PasswordField
+						v-model="passwordConfirm"
+						:label="$t('login-form.retype-password')"
+						autocomplete="new-password"
+						required
+						:rules="passwordConfirmRules"
+						:loading="isLoading"
+						variant="outlined"
+						density="comfortable"
 					/>
-				</template>
-			</v-text-field>
-			<v-btn
-				type="submit"
-				color="primary"
-				@click.prevent="submitPasswordReset"
-				:loading="isLoading"
-			>
-				{{ $t("common.save") }}
-			</v-btn>
-		</v-form>
-	</v-container>
+				</v-card-text>
+				<v-card-actions class="auth-actions">
+					<v-spacer />
+					<v-btn type="submit" color="primary" variant="flat" :loading="isLoading">
+						{{ $t("common.save") }}
+					</v-btn>
+				</v-card-actions>
+			</v-form>
+		</v-card>
+	</div>
 </template>
 
 <script lang="ts" setup>
-import { mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
 import { onMounted, ref } from "vue";
 import { API } from "@/common-http";
 import { useRoute, useRouter } from "vue-router";
@@ -68,26 +45,32 @@ import { useI18n } from "vue-i18n";
 import { useStore } from "@/store";
 import toast from "@/util/toast";
 import { ToastStyle } from "@/models/toast";
+import { meetsPasswordPolicy } from "@/util/password-policy";
+import { serverErrorMessage } from "@/util/server-error";
+import PageHeader from "@/components/PageHeader.vue";
+import PasswordField from "@/components/PasswordField.vue";
 
 const router = useRouter();
 const route = useRoute();
 const i18n = useI18n();
 const store = useStore();
 
+const form = ref<{ validate(): Promise<{ valid: boolean }> } | null>(null);
 const verifyKey = ref(route.query.verifyKey);
 const password = ref("");
 const passwordConfirm = ref("");
-const showPassword = ref(false);
-const showPasswordConfirm = ref(false);
 
-const passwordRules = [v => !!v || i18n.t("login-form.rules.password-required")];
-
-const passwordConfirmRules = [
-	v => !!v || i18n.t("login-form.rules.password-required"),
-	v => (v && v === password.value) || i18n.t("login-form.rules.passwords-match"),
+const passwordRules = [
+	(v: string) => !!v || i18n.t("login-form.rules.password-required"),
+	(v: string) => meetsPasswordPolicy(v || "") || i18n.t("login-form.rules.password-length"),
 ];
 
-onMounted(async () => {
+const passwordConfirmRules = [
+	(v: string) => !!v || i18n.t("login-form.rules.password-required"),
+	(v: string) => (v && v === password.value) || i18n.t("login-form.rules.passwords-match"),
+];
+
+onMounted(() => {
 	if (!verifyKey.value) {
 		console.error("No verify key provided");
 		router.push("/");
@@ -97,8 +80,15 @@ onMounted(async () => {
 const isLoading = ref(false);
 
 async function submitPasswordReset() {
-	if (password.value !== passwordConfirm.value) {
-		console.error("Passwords do not match");
+	if (isLoading.value) {
+		return;
+	}
+	if (
+		!password.value ||
+		!meetsPasswordPolicy(password.value) ||
+		password.value !== passwordConfirm.value
+	) {
+		void form.value?.validate();
 		return;
 	}
 
@@ -129,12 +119,32 @@ async function submitPasswordReset() {
 				console.warn("Didn't get logged in user after password reset.");
 			}
 			router.push("/");
+		} else {
+			toast.add({
+				style: ToastStyle.Error,
+				content: i18n.t("login-form.change-password.failed"),
+				duration: 4000,
+			});
 		}
 	} catch (error) {
 		console.error(error);
-		const msg = error.response?.data?.name
-			? i18n.t(`errors.${error.response.data.name}`)
-			: i18n.t("login-form.change-password.failed");
+		const respData = (
+			error as {
+				response?: {
+					data?: {
+						error?: { name?: unknown; message?: unknown };
+						name?: string;
+					};
+				};
+			}
+		)?.response?.data;
+		const apiError = respData?.error;
+		const legacyName = respData?.name;
+		const msg = apiError
+			? serverErrorMessage(apiError)
+			: legacyName
+				? i18n.t(`errors.${legacyName}`)
+				: i18n.t("login-form.change-password.failed");
 		toast.add({
 			style: ToastStyle.Error,
 			content: msg,
@@ -145,3 +155,26 @@ async function submitPasswordReset() {
 	}
 }
 </script>
+
+<style lang="scss" scoped>
+.auth-page {
+	max-width: 560px;
+	margin: 0 auto;
+	padding: 2.5rem 1.25rem 3.5rem;
+}
+
+.auth-card {
+	background: var(--card);
+}
+
+.auth-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding-top: 20px;
+}
+
+.auth-actions {
+	padding: 0 16px 16px;
+}
+</style>

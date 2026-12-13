@@ -9,12 +9,13 @@
 				<v-text-field
 					readonly
 					variant="outlined"
+					density="compact"
 					:class="copySuccess ? 'text-success' : ''"
 					ref="inviteLinkText"
-					:value="inviteLink"
+					:model-value="inviteLink"
 					:title="inviteLink"
 					:aria-label="$t('share-invite.title')"
-					:append-icon="mdiClipboardOutline"
+					:append-icon="copySuccess ? mdiCheck : mdiClipboardOutline"
 					:messages="copySuccess ? $t('share-invite.copied') : ''"
 					:error-messages="copyError ? $t('share-invite.copy-failed') : ''"
 					@focus="onFocusHighlightText"
@@ -28,8 +29,9 @@
 </template>
 
 <script lang="ts" setup>
-import { mdiClipboardOutline } from "@mdi/js";
+import { mdiCheck, mdiClipboardOutline } from "@mdi/js";
 import { ref, computed } from "vue";
+import { useRoute } from "vue-router";
 import { useStore } from "@/store";
 import { useCopyFromTextbox } from "./composables";
 
@@ -39,24 +41,27 @@ function buildInviteLink(
 	shortUrl: string | undefined,
 ): string {
 	if (shortUrl !== undefined) {
-		return `https://${shortUrl}/${roomName}`;
+		return `https://${shortUrl}/${encodeURIComponent(roomName)}`;
 	}
-	return currentLocation.split("?")[0].toLowerCase();
+	return currentLocation.split("?")[0];
 }
 
 const store = useStore();
+const route = useRoute();
 
 const inviteLinkText = ref();
 
-function getInviteLink() {
+const inviteLink = computed(() => {
+	// Depend on route.fullPath so navigating between rooms refreshes the URL.
+	void route.fullPath;
 	return buildInviteLink(window.location.href, store.state.room.name, store.state.shortUrl);
-}
-const inviteLink = computed(getInviteLink);
+});
 
-function onFocusHighlightText(e) {
+function onFocusHighlightText(e: Event) {
 	// Events can bubble from elements that are not the text input.
-	if (typeof e.target?.select === "function") {
-		e.target.select();
+	const target = e.target as HTMLInputElement | null;
+	if (typeof target?.select === "function") {
+		target.select();
 	}
 }
 
@@ -66,6 +71,3 @@ const {
 	copyError,
 } = useCopyFromTextbox(inviteLink, inviteLinkText);
 </script>
-
-<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
-<style lang="scss"></style>

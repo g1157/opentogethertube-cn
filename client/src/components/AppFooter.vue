@@ -1,8 +1,20 @@
 <template>
 	<footer class="app-footer" :lang="$i18n.locale">
+		<nav class="footer-links" :aria-label="$t('common.nav-menu')">
+			<router-link to="/help">{{ $t("nav.faq") }}</router-link>
+			<span class="footer-sep" aria-hidden="true">·</span>
+			<router-link to="/attribution">{{ $t("footer.attribution") }}</router-link>
+			<span class="footer-sep" aria-hidden="true">·</span>
+			<router-link to="/privacypolicy">{{ $t("footer.privacy-policy") }}</router-link>
+		</nav>
 		<p class="footer-upstream">
 			{{ $t("footer.upstream") }}:
-			<a href="https://github.com/dyc3/opentogethertube">OpenTogetherTube</a>
+			<a
+				href="https://github.com/dyc3/opentogethertube"
+				target="_blank"
+				rel="noopener noreferrer"
+				>OpenTogetherTube</a
+			>
 		</p>
 	</footer>
 </template>
@@ -16,6 +28,19 @@
 	font-size: 0.75rem;
 	line-height: 1.9;
 	text-align: center;
+}
+
+.footer-links {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 0.5rem 0.75rem;
+	margin-bottom: 0.75rem;
+}
+
+.footer-sep {
+	color: var(--line-strong);
 }
 
 .footer-upstream {

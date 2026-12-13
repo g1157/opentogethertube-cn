@@ -76,7 +76,6 @@ export const EMOJI_GROUPS: EmojiGroup[] = [
 			"🤭",
 			"😵",
 			"😲",
-			"😴",
 			"🤠",
 			"😎",
 			"🤓",
@@ -306,12 +305,17 @@ export function insertEmoji(
 	value: string,
 	emoji: string,
 	selection: EmojiSelection | null,
+	maxLength?: number,
 ): { value: string; caret: number } {
 	const clamp = (position: number) => Math.min(Math.max(position, 0), value.length);
 	const start = selection ? clamp(selection.start) : value.length;
 	const end = selection ? Math.max(clamp(selection.end), start) : start;
+	const next = value.slice(0, start) + emoji + value.slice(end);
+	if (typeof maxLength === "number" && next.length > maxLength) {
+		return { value, caret: end };
+	}
 	return {
-		value: value.slice(0, start) + emoji + value.slice(end),
+		value: next,
 		caret: start + emoji.length,
 	};
 }

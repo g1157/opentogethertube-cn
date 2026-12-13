@@ -4,6 +4,7 @@
 			lines="one"
 			density="compact"
 			class="vote-skip"
+			role="status"
 			v-if="store.state.room.enableVoteSkip && currentVotes > 0"
 		>
 			<v-banner-text>
@@ -23,7 +24,7 @@ const store = useStore();
 const votesRemaining = computed(() => {
 	const users = Array.from(store.state.users.users.values());
 	const eligibleVoters = countEligibleVoters(users, store.state.room.grants);
-	return voteSkipThreshold(eligibleVoters) - store.state.room.votesToSkip.size;
+	return Math.max(0, voteSkipThreshold(eligibleVoters) - store.state.room.votesToSkip.size);
 });
 
 const currentVotes = computed(() => {
@@ -31,7 +32,6 @@ const currentVotes = computed(() => {
 });
 </script>
 
-<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
-<style lang="scss">
+<style lang="scss" scoped>
 @use "./banner-transitions.scss";
 </style>

@@ -24,6 +24,7 @@
 					variant="text"
 					icon
 					color="primary"
+					:aria-label="$t('common.close')"
 					@click="showBufferWarning = false"
 				>
 					<v-icon :icon="mdiClose" />
@@ -32,12 +33,12 @@
 		</div>
 		<v-alert prominent variant="tonal" class="playback-error" v-if="showPlaybackError">
 			<div class="playback-error-text">
-				<h1>
+				<h2 class="player-state-heading">
 					<v-icon :icon="mdiAlertCircle" />
 					{{
 						$t(`player.playback-error-title.${currentPlaybackError?.type ?? "unknown"}`)
 					}}
-				</h1>
+				</h2>
 				<span>{{ $t(`player.playback-error-message.${playbackErrorMessageKey}`) }}</span>
 				<span v-if="currentPlaybackError?.message">
 					<br /><br />
@@ -69,6 +70,7 @@
 				@buffering="onBuffering"
 				@error="onError"
 				@buffer-progress="onBufferProgress"
+				@ended="onEnd"
 			/>
 			<VimeoPlayer
 				v-else-if="!!source && source.service === 'vimeo'"
@@ -171,12 +173,13 @@
 				:video-id="source.id"
 				class="player"
 				@apiready="onApiReady"
+				@ready="onReady"
 				@playing="onPlaying"
 				@paused="onPaused"
 				@buffering="onBuffering"
 			/>
 			<div v-else class="no-video">
-				<h1>{{ $t("video.no-video") }}</h1>
+				<h2 class="player-state-heading">{{ $t("video.no-video") }}</h2>
 				<span>{{ $t("video.no-video-text") }}</span>
 			</div>
 			<template #fallback>
@@ -635,12 +638,28 @@ onBeforeUnmount(() => {
 	align-items: center;
 	flex-direction: column;
 	justify-content: center;
+	gap: 8px;
 
-	padding: 16px;
-	background: var(--card);
+	padding: 24px;
+	background:
+		radial-gradient(
+			60% 55% at 50% 45%,
+			color-mix(in srgb, var(--primary) 8%, transparent),
+			transparent 70%
+		),
+		var(--card);
 	color: var(--muted-foreground);
 	text-align: center;
 	border-radius: inherit;
+}
+
+.player-state-heading {
+	margin: 0 0 6px;
+	color: var(--foreground);
+	font-size: clamp(1.25rem, 2.5vw, 1.75rem);
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
 }
 
 .player {
@@ -657,8 +676,8 @@ onBeforeUnmount(() => {
 .pip-placeholder {
 	position: absolute;
 	inset: 0;
-	/* Above the player and its enhancement canvas, below the playback-error alert (1). */
-	z-index: 0;
+	/* Above the gesture surface (2) so the Exit PiP button stays clickable, below error alerts (4). */
+	z-index: var(--z-player-pip, 3);
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -682,7 +701,8 @@ onBeforeUnmount(() => {
 	top: 0;
 	left: 0;
 	font-size: 12px;
-	z-index: 500;
+	/* Keep below controls (100), chat (110) and gesture HUD (120) while clearing top overlays. */
+	z-index: var(--z-player-banner, 6);
 }
 
 /* Wears the theme instead of a fixed amber: surface glass, accent underline. */
@@ -710,7 +730,8 @@ onBeforeUnmount(() => {
 	align-items: center;
 	justify-content: center;
 	background-color: rgba(var(--v-theme-background), 1);
-	z-index: 1;
+	/* Above .player-dimmer (1) and .pip-placeholder (3) so dimmed brightness never hides error text. */
+	z-index: var(--z-player-error, 4);
 	padding: 24px;
 	text-align: center;
 }

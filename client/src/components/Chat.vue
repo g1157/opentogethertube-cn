@@ -3,13 +3,15 @@
 		:class="{
 			'chat': true,
 			'activated': activated,
+			'docked': docked,
 			'controls-hidden': !controlsVisible,
 		}"
 	>
-		<div class="chat-header" v-if="activated">
+		<div class="chat-header" v-if="activated && !docked">
 			<v-btn
 				icon
 				size="x-small"
+				variant="text"
 				@click="setActivated(false)"
 				data-cy="chat-deactivate"
 				:aria-label="$t('chat.close')"
@@ -45,8 +47,18 @@
 			</transition-group>
 		</div>
 		<div v-if="!stickToBottom" class="to-bottom">
-			<v-btn size="x-small" icon :aria-label="$t('chat.to-bottom')" @click="forceToBottom">
+			<v-btn
+				size="x-small"
+				icon
+				color="surface"
+				variant="elevated"
+				:aria-label="$t('chat.to-bottom')"
+				@click="forceToBottom"
+			>
 				<v-icon :icon="mdiChevronDoubleDown" />
+				<span v-if="unreadCount > 0" class="unread-badge">{{
+					unreadCount > 99 ? "99+" : unreadCount
+				}}</span>
 			</v-btn>
 		</div>
 		<Transition name="input" @after-enter="enforceStickToBottom">
@@ -105,17 +117,20 @@
 				</v-btn>
 			</form>
 		</Transition>
-		<div class="manual-activate" v-if="!activated">
+		<div class="manual-activate" v-if="!activated && !docked">
 			<v-btn
-				variant="text"
+				variant="flat"
 				icon
 				size="x-small"
+				class="manual-activate-btn"
 				@click="setActivated(true)"
-				color="white"
 				data-cy="chat-activate"
 				:aria-label="$t('chat.open')"
 			>
 				<v-icon :icon="mdiCommentOutline" />
+				<span v-if="unreadCount > 0" class="unread-badge" data-cy="chat-unread">{{
+					unreadCount > 99 ? "99+" : unreadCount
+				}}</span>
 			</v-btn>
 		</div>
 	</div>
@@ -129,7 +144,7 @@ import {
 	mdiEmoticonHappyOutline,
 	mdiSend,
 } from "@mdi/js";
-import { computed, onUpdated, ref, type Ref, nextTick, onMounted, onUnmounted, watch } from "vue";
+import { computed, ref, type Ref, nextTick, onMounted, onUnmounted, watch } from "vue";
 import type { ChatMessage } from "ott-common/models/types";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
@@ -141,9 +156,13 @@ import ChatEmojiPanel from "./ChatEmojiPanel.vue";
 import ChatMsg from "./ChatMsg.vue";
 import { MAX_CHAT_MESSAGE_LENGTH } from "ott-common/constants";
 
-const props = withDefaults(defineProps<{ controlsVisible?: boolean; draft?: string }>(), {
-	controlsVisible: true,
-});
+const props = withDefaults(
+	defineProps<{ controlsVisible?: boolean; draft?: string; docked?: boolean }>(),
+	{
+		controlsVisible: true,
+		docked: false,
+	},
+);
 const emit = defineEmits(["link-click", "activation-change", "update:draft"]);
 
 const connection = useConnection();
@@ -169,7 +188,8 @@ const stickToBottom = ref(true);
  * When chat is NOT activated, when messages are received,
  * they appear for the configured duration, measured from receipt.
  */
-const activated = ref(false);
+const activated = ref(props.docked);
+const unreadCount = ref(0);
 interface ReceivedChatMessage {
 	id: number;
 	message: ChatMessage;
@@ -201,10 +221,14 @@ function setActivated(value: boolean): void {
 	if (disposed) {
 		return;
 	}
+	if (props.docked && !value) {
+		return;
+	}
 	focusRequest++;
 	activated.value = value;
 	emit("activation-change", value);
 	if (value) {
+		unreadCount.value = 0;
 		// Opening chat to read must not raise the mobile keyboard.
 		void nextTick(enforceStickToBottom);
 	} else {
@@ -213,6 +237,15 @@ function setActivated(value: boolean): void {
 		forceToBottom();
 	}
 }
+
+watch(
+	() => props.docked,
+	docked => {
+		if (docked && !activated.value) {
+			setActivated(true);
+		}
+	},
+);
 
 function activateAndFocus(): void {
 	setActivated(true);
@@ -234,6 +267,9 @@ function onChatReceived(msg: ServerMessageChat): void {
 	chatMessages.value.push({ id: nextMessageId++, message: msg, receivedAt: Date.now() });
 	if (chatMessages.value.length > MAX_CHAT_MESSAGES) {
 		chatMessages.value.splice(0, chatMessages.value.length - MAX_CHAT_MESSAGES);
+	}
+	if (!activated.value || !stickToBottom.value) {
+		unreadCount.value++;
 	}
 	updateMessageVisibility();
 	nextTick(enforceStickToBottom);
@@ -316,6 +352,7 @@ function insertEmojiText(emoji: string): void {
 		input && input.selectionStart !== null && input.selectionEnd !== null
 			? { start: input.selectionStart, end: input.selectionEnd }
 			: null,
+		MAX_CHAT_MESSAGE_LENGTH,
 	);
 	inputValue.value = result.value;
 	void nextTick().then(() => {
@@ -333,7 +370,8 @@ function sendMessage(): void {
 	}
 	inputValue.value = "";
 	stickToBottom.value = true;
-	if (isTouchPrimaryDevice()) {
+	unreadCount.value = 0;
+	if (props.docked || isTouchPrimaryDevice()) {
 		composing.value = false;
 		void nextTick().then(() => {
 			if (!disposed && activated.value) {
@@ -391,34 +429,58 @@ function onScroll() {
 		return;
 	}
 	const distToBottom = div.scrollHeight - div.clientHeight - div.scrollTop;
-	stickToBottom.value = distToBottom === 0;
+	stickToBottom.value = distToBottom <= 4;
+	if (stickToBottom.value && activated.value) {
+		unreadCount.value = 0;
+	}
 }
 
 function forceToBottom() {
 	stickToBottom.value = true;
+	unreadCount.value = 0;
 	enforceStickToBottom();
 }
 
-onUpdated(enforceStickToBottom);
+watch(
+	[() => chatMessages.value.length, activated],
+	() => {
+		if (stickToBottom.value) {
+			void nextTick(enforceStickToBottom);
+		}
+	},
+	{ flush: "post" },
+);
 </script>
 
 <style lang="scss" scoped>
 .chat {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	margin: 2px;
 	padding: 2px;
-	transition: all 0.2 ease;
+	transition: background-color 0.2s ease;
 	pointer-events: none;
 	height: 100%;
 
 	&.activated {
-		background: rgba(var(--v-theme-background), $alpha: 0.8);
+		background: rgba(var(--v-theme-background), $alpha: 0.86);
+		backdrop-filter: blur(8px);
+		border-radius: 8px;
+		pointer-events: auto;
+	}
+
+	&.docked {
+		margin: 0;
+		padding: 8px 10px 10px;
+		background: transparent;
+		backdrop-filter: none;
+		border-radius: 0;
 		pointer-events: auto;
 	}
 
 	@media screen and (max-width: 959px) {
-		&.activated {
+		&.activated:not(.docked) {
 			margin: 0;
 			padding: 8px 12px max(8px, env(safe-area-inset-bottom));
 			background: var(--card);
@@ -508,6 +570,31 @@ onUpdated(enforceStickToBottom);
 	pointer-events: auto;
 }
 
+.manual-activate-btn {
+	position: relative;
+	background: rgb(12 10 8 / 68%) !important;
+	color: #fff !important;
+	border: 1px solid rgb(255 255 255 / 14%);
+}
+
+.unread-badge {
+	position: absolute;
+	top: -5px;
+	right: -5px;
+	min-width: 16px;
+	height: 16px;
+	padding: 0 4px;
+	border-radius: 999px;
+	background: var(--primary);
+	color: var(--primary-foreground);
+	font-family: var(--font-mono);
+	font-size: 0.62rem;
+	font-weight: 700;
+	line-height: 16px;
+	text-align: center;
+	pointer-events: none;
+}
+
 .chat-empty {
 	align-self: center;
 	margin: 0 auto 12px;
@@ -531,35 +618,55 @@ onUpdated(enforceStickToBottom);
 	display: flex;
 	justify-content: start;
 	width: 100%;
-	pointer-events: auto;
+	pointer-events: none;
 	margin: 6px 0;
 	position: absolute;
-	bottom: 42px;
-	z-index: 100;
+	bottom: 44px;
+	left: 8px;
+	z-index: 4;
+
+	.v-btn {
+		pointer-events: auto;
+		position: relative;
+	}
 }
 
 // Transition animation
 .message-enter-active,
 .message-leave-active {
-	transition: all 0.2s;
+	transition:
+		opacity 0.2s ease,
+		transform 0.2s ease;
 }
-.message-enter,
-.message.leave-to {
+.message-enter-from,
+.message-leave-to {
 	opacity: 0;
-	transform: translateX(-30px) scaleY(0);
+	transform: translateX(-16px);
 }
 .message-move {
-	transition: transform 0.2s;
+	transition: transform 0.2s ease;
 }
 
 .input-enter-active,
 .input-leave-active {
-	transition: all 0.2s ease;
+	transition:
+		opacity 0.2s ease,
+		transform 0.2s ease;
 }
-.input-enter,
+.input-enter-from,
 .input-leave-to {
 	opacity: 0;
-	transform: translateY(-30px) scaleY(0);
-	height: 0;
+	transform: translateY(8px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.chat,
+	.message-enter-active,
+	.message-leave-active,
+	.message-move,
+	.input-enter-active,
+	.input-leave-active {
+		transition: none;
+	}
 }
 </style>

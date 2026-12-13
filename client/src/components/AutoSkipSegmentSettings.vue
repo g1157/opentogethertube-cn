@@ -6,8 +6,14 @@
 		item-value="value"
 		:loading="loading"
 		:disabled="disabled"
-		:label="$t('room-settings.auto-skip-text')"
+		:label="showLabel ? $t('room-settings.auto-skip-text') : undefined"
+		:aria-label="$t('room-settings.auto-skip-text')"
+		:placeholder="showLabel ? undefined : $t('room-settings.auto-skip-placeholder')"
+		variant="outlined"
+		density="compact"
+		hide-details="auto"
 		chips
+		closable-chips
 		multiple
 		data-cy="input-auto-skip"
 	/>
@@ -24,6 +30,7 @@ const model = defineModel<Category[]>();
 defineProps<{
 	loading?: boolean;
 	disabled?: boolean;
+	showLabel?: boolean;
 }>();
 
 const items = computed(() =>

@@ -1,5 +1,10 @@
 <template>
-	<v-dialog v-model="isOpen" max-width="1200" scrollable>
+	<v-dialog
+		v-model="isOpen"
+		:fullscreen="$vuetify.display.xs"
+		:max-width="$vuetify.display.xs ? undefined : 1200"
+		scrollable
+	>
 		<v-card class="emby-card" data-cy="emby-dialog">
 			<v-card-title class="emby-header">
 				<v-icon :icon="mdiServerNetwork" class="emby-header-icon" />
@@ -144,10 +149,12 @@
 						>
 							<template #append-inner>
 								<v-btn
+									type="button"
 									icon
 									variant="text"
-									size="x-small"
-									tabindex="-1"
+									size="small"
+									density="compact"
+									:aria-pressed="showPassword"
 									:aria-label="
 										t(
 											showPassword
@@ -198,23 +205,36 @@
 							hide-details
 							:disabled="views.length === 0"
 							data-cy="emby-library"
-							@update:model-value="reload"
+							@update:model-value="onLibraryChange"
 						/>
-						<v-text-field
-							v-model="search"
-							:label="t('emby-browser.search')"
-							:placeholder="t('emby-browser.search-placeholder')"
-							density="comfortable"
-							variant="outlined"
-							hide-details
-							clearable
-							data-cy="emby-search"
-							@keydown.enter.prevent="reload"
-						>
-							<template #prepend-inner>
-								<v-icon :icon="mdiMagnify" size="20" />
-							</template>
-						</v-text-field>
+						<div class="emby-search-group">
+							<v-text-field
+								v-model="search"
+								:label="t('emby-browser.search')"
+								:placeholder="t('emby-browser.search-placeholder')"
+								density="comfortable"
+								variant="outlined"
+								hide-details
+								clearable
+								data-cy="emby-search"
+								@keydown.enter.prevent="reload"
+								@click:clear="clearSearch"
+							>
+								<template #prepend-inner>
+									<v-icon :icon="mdiMagnify" size="20" />
+								</template>
+							</v-text-field>
+							<v-btn
+								variant="tonal"
+								color="primary"
+								class="emby-search-btn"
+								:loading="loading"
+								data-cy="emby-search-submit"
+								@click="reload"
+							>
+								{{ t("common.search") }}
+							</v-btn>
+						</div>
 					</div>
 
 					<div class="emby-toolbar-meta">
@@ -223,7 +243,7 @@
 						</span>
 						<v-spacer />
 						<v-btn
-							v-if="search !== ''"
+							v-if="searchText !== ''"
 							size="small"
 							variant="text"
 							data-cy="emby-clear-search"
@@ -298,10 +318,19 @@
 							>
 								<template #append-inner>
 									<v-btn
+										type="button"
 										icon
 										variant="text"
-										size="x-small"
-										tabindex="-1"
+										size="small"
+										density="compact"
+										:aria-pressed="showTranscoderToken"
+										:aria-label="
+											t(
+												showTranscoderToken
+													? 'emby-browser.hide-password'
+													: 'emby-browser.show-password',
+											)
+										"
 										@click="showTranscoderToken = !showTranscoderToken"
 									>
 										<v-icon
@@ -380,6 +409,80 @@
 									{{ t("emby-browser.back-to-library") }}
 								</v-btn>
 								<span class="emby-series-name">{{ seriesContext.name }}</span>
+								<v-spacer />
+								<v-btn
+									v-if="visibleItems.length > 1"
+									size="small"
+									:variant="batchMode ? 'flat' : 'outlined'"
+									:color="batchMode ? 'primary' : undefined"
+									data-cy="emby-batch-toggle"
+									@click="toggleBatchMode"
+								>
+									{{
+										batchMode
+											? t("emby-browser.batch-done")
+											: t("emby-browser.batch-select")
+									}}
+								</v-btn>
+							</div>
+
+							<div
+								v-if="seriesContext && availableSeasons.length > 1"
+								class="emby-season-bar"
+								role="group"
+								:aria-label="t('emby-browser.season-filter')"
+							>
+								<v-chip
+									size="small"
+									:variant="selectedSeason === null ? 'flat' : 'tonal'"
+									:color="selectedSeason === null ? 'primary' : undefined"
+									@click="selectedSeason = null"
+								>
+									{{ t("emby-browser.season-all") }}
+								</v-chip>
+								<v-chip
+									v-for="season in availableSeasons"
+									:key="season"
+									size="small"
+									:variant="selectedSeason === season ? 'flat' : 'tonal'"
+									:color="selectedSeason === season ? 'primary' : undefined"
+									@click="selectedSeason = season"
+								>
+									{{ t("emby-browser.season-label", { season }) }}
+								</v-chip>
+							</div>
+
+							<div v-if="batchMode && seriesContext" class="emby-batch-bar">
+								<span class="emby-count">
+									{{
+										t("emby-browser.batch-count", {
+											count: batchSelectedIds.size,
+										})
+									}}
+								</span>
+								<v-btn size="x-small" variant="text" @click="selectAllBatch(true)">
+									{{ t("add-preview.same-series-select-all") }}
+								</v-btn>
+								<v-btn size="x-small" variant="text" @click="selectAllBatch(false)">
+									{{ t("add-preview.same-series-select-none") }}
+								</v-btn>
+								<v-spacer />
+								<v-btn
+									size="small"
+									color="primary"
+									variant="flat"
+									:prepend-icon="mdiPlaylistPlus"
+									:loading="batchAdding"
+									:disabled="batchSelectedIds.size === 0 || batchAdding"
+									data-cy="emby-batch-add"
+									@click="addBatchSelected"
+								>
+									{{
+										t("emby-browser.batch-add", {
+											count: batchSelectedIds.size,
+										})
+									}}
+								</v-btn>
 							</div>
 
 							<div
@@ -390,7 +493,7 @@
 								<div v-for="n in 8" :key="n" class="emby-skeleton"></div>
 							</div>
 							<div
-								v-else-if="items.length === 0"
+								v-else-if="visibleItems.length === 0"
 								class="emby-status"
 								data-cy="emby-empty"
 							>
@@ -407,17 +510,25 @@
 							</div>
 							<div v-else class="emby-grid" data-cy="emby-grid">
 								<button
-									v-for="item in items"
+									v-for="item in visibleItems"
 									:key="item.Id"
 									type="button"
 									class="emby-tile"
 									:class="[
 										tileStatusClass(item),
-										{ 'emby-tile-selected': selected?.Id === item.Id },
+										{
+											'emby-tile-selected': batchMode
+												? batchSelectedIds.has(item.Id)
+												: selected?.Id === item.Id,
+										},
 									]"
-									:aria-pressed="selected?.Id === item.Id"
+									:aria-pressed="
+										batchMode
+											? batchSelectedIds.has(item.Id)
+											: selected?.Id === item.Id
+									"
 									:data-cy="`emby-item-${item.Id}`"
-									@click="select(item)"
+									@click="batchMode ? toggleBatchItem(item) : select(item)"
 								>
 									<div class="emby-poster-wrap">
 										<v-img
@@ -429,6 +540,20 @@
 										<div v-else class="emby-poster-empty">
 											<v-icon :icon="mdiMovieOpenOutline" size="32" />
 										</div>
+										<span
+											v-if="batchMode && item.Type !== 'Series'"
+											class="emby-batch-check"
+											:class="{
+												'is-checked': batchSelectedIds.has(item.Id),
+											}"
+											aria-hidden="true"
+										>
+											<v-icon
+												v-if="batchSelectedIds.has(item.Id)"
+												:icon="mdiCheckCircleOutline"
+												size="18"
+											/>
+										</span>
 										<v-chip
 											v-if="badgeLabel(item) !== ''"
 											size="small"
@@ -495,6 +620,17 @@
 									>
 										{{ t("emby-browser.playability-estimated") }}
 									</v-chip>
+									<v-spacer />
+									<v-btn
+										icon
+										variant="text"
+										size="x-small"
+										class="emby-panel-dismiss"
+										:aria-label="t('common.close')"
+										@click="clearSelection"
+									>
+										<v-icon :icon="mdiClose" size="16" />
+									</v-btn>
 								</div>
 
 								<div class="emby-panel-body">
@@ -840,11 +976,16 @@ const error = ref("");
 
 const views = ref<EmbyView[]>([]);
 const selectedView = ref("");
-const search = ref("");
+const search = ref<string | null>("");
+const searchText = computed(() => (search.value ?? "").trim());
 const items = ref<EmbyItem[]>([]);
 const total = ref(0);
 const loading = ref(false);
 const loadingMore = ref(false);
+const selectedSeason = ref<number | null>(null);
+const batchMode = ref(false);
+const batchSelectedIds = ref<Set<string>>(new Set());
+const batchAdding = ref(false);
 
 const selected = ref<EmbyItem>();
 const selectedSource = ref<PlayableEmbySource>();
@@ -998,16 +1139,61 @@ function describeError(value: unknown): string {
 	return t("emby-browser.errors.unknown");
 }
 
+const availableSeasons = computed(() => {
+	if (!seriesContext.value) {
+		return [];
+	}
+	const seasons = new Set<number>();
+	for (const item of items.value) {
+		if (typeof item.ParentIndexNumber === "number") {
+			seasons.add(item.ParentIndexNumber);
+		}
+	}
+	return [...seasons].sort((a, b) => a - b);
+});
+
+const visibleItems = computed(() => {
+	if (selectedSeason.value === null) {
+		return items.value;
+	}
+	return items.value.filter(item => item.ParentIndexNumber === selectedSeason.value);
+});
+
 const resultsLabel = computed(() => {
 	if (total.value === 0) {
 		return "";
 	}
-	return t("emby-browser.results-count", { shown: items.value.length, total: total.value });
+	return t("emby-browser.results-count", {
+		shown: visibleItems.value.length,
+		total: total.value,
+	});
+});
+
+/** Memoized per-item summaries & posters so rendering tiles doesn't recompute 6x per row. */
+const itemSummaryMap = computed(() => {
+	const map = new Map<string, EmbyMediaSummary | undefined>();
+	for (const item of items.value) {
+		map.set(item.Id, summarizeEmbyItemMedia(item));
+	}
+	return map;
+});
+
+const itemPosterMap = computed(() => {
+	const map = new Map<string, string | undefined>();
+	if (!connected.value) {
+		return map;
+	}
+	for (const item of items.value) {
+		map.set(item.Id, embyItemImageUrl(server.value, token.value, item));
+	}
+	return map;
 });
 
 /** List-level guess from the container alone; PlaybackInfo replaces it once selected. */
 function summaryFor(item: EmbyItem): EmbyMediaSummary | undefined {
-	return summarizeEmbyItemMedia(item);
+	return itemSummaryMap.value.has(item.Id)
+		? itemSummaryMap.value.get(item.Id)
+		: summarizeEmbyItemMedia(item);
 }
 
 function specsFor(item: EmbyItem): string {
@@ -1192,12 +1378,9 @@ const subtitleSelectItems = computed(() =>
 	subtitleTracksToOptions(availableSubtitles.value, t("emby-browser.subtitle-none")),
 );
 
-function resetLibrary(): void {
-	listGeneration++;
+function clearSelection(): void {
 	prepareGeneration++;
 	preparing.value = false;
-	items.value = [];
-	total.value = 0;
 	selected.value = undefined;
 	selectedSource.value = undefined;
 	selectedMediaSource.value = undefined;
@@ -1207,6 +1390,118 @@ function resetLibrary(): void {
 	selectedSubtitleUrl.value = "";
 	useTranscoder.value = false;
 	playbackSummary.value = undefined;
+}
+
+function resetLibrary(): void {
+	listGeneration++;
+	items.value = [];
+	total.value = 0;
+	selectedSeason.value = null;
+	batchMode.value = false;
+	batchSelectedIds.value = new Set();
+	clearSelection();
+}
+
+function onLibraryChange(): void {
+	seriesContext.value = undefined;
+	reload();
+}
+
+function toggleBatchMode(): void {
+	batchMode.value = !batchMode.value;
+	batchSelectedIds.value = new Set();
+	if (batchMode.value) {
+		clearSelection();
+	}
+}
+
+function toggleBatchItem(item: EmbyItem): void {
+	if (item.Type === "Series") {
+		void openSeries(item);
+		return;
+	}
+	const next = new Set(batchSelectedIds.value);
+	if (next.has(item.Id)) {
+		next.delete(item.Id);
+	} else {
+		next.add(item.Id);
+	}
+	batchSelectedIds.value = next;
+}
+
+function selectAllBatch(selectAll: boolean): void {
+	if (!selectAll) {
+		batchSelectedIds.value = new Set();
+		return;
+	}
+	batchSelectedIds.value = new Set(
+		visibleItems.value.filter(item => item.Type !== "Series").map(item => item.Id),
+	);
+}
+
+async function addBatchSelected(): Promise<void> {
+	if (batchAdding.value || batchSelectedIds.value.size === 0) {
+		return;
+	}
+	const chosen = visibleItems.value.filter(item => batchSelectedIds.value.has(item.Id));
+	if (chosen.length === 0) {
+		return;
+	}
+	batchAdding.value = true;
+	error.value = "";
+	let addedCount = 0;
+	try {
+		const videosToQueue: VideoAdd[] = [];
+		for (const item of chosen) {
+			const playback = await getEmbyPlaybackInfo(
+				server.value,
+				token.value,
+				userId.value,
+				item.Id,
+			);
+			const result = pickPlayableEmbySource(server.value, playback, item, {
+				token: token.value,
+			});
+			if (!result.source) {
+				continue;
+			}
+			const mediaSource =
+				result.source.source ?? playback.MediaSources?.[0] ?? item.MediaSources?.[0];
+			const tracks = mediaSource
+				? extractEmbySubtitles(server.value, token.value, item, mediaSource)
+				: [];
+			const defaultSub = pickDefaultEmbySubtitle(tracks, String(locale.value))?.url;
+			videosToQueue.push(
+				embyItemToVideoAdd({
+					server: server.value,
+					serverName: serverName.value,
+					token: token.value,
+					item,
+					source: result.source,
+					subtitleUrl: defaultSub,
+				}),
+			);
+		}
+		if (videosToQueue.length > 0) {
+			await API.post(`/room/${store.state.room.name}/queue`, { videos: videosToQueue });
+			addedCount = videosToQueue.length;
+			emit("added", videosToQueue[0]);
+			toast.add({
+				style: ToastStyle.Success,
+				content: t("emby-browser.batch-added", { count: addedCount }),
+				duration: 4000,
+			});
+			batchMode.value = false;
+			batchSelectedIds.value = new Set();
+		} else {
+			error.value = t("emby-browser.batch-none-playable");
+		}
+	} catch (value) {
+		console.error("Emby batch queue failed:", value);
+		error.value = describeError(value);
+	} finally {
+		batchAdding.value = false;
+	}
 }
 
 async function load(append: boolean): Promise<void> {
@@ -1223,18 +1518,16 @@ async function load(append: boolean): Promise<void> {
 	try {
 		const result = await listEmbyItems(server.value, token.value, userId.value, {
 			parentId: seriesContext.value?.id ?? (selectedView.value || undefined),
-			search: search.value,
+			search: searchText.value,
 			startIndex: append ? items.value.length : 0,
 			// Inside a series only episodes make sense; a global search keeps everything so
 			// the show itself can be found and opened.
 			itemTypes:
-				seriesContext.value && search.value.trim() === ""
-					? "Episode"
-					: "Movie,Series,Episode",
+				seriesContext.value && searchText.value === "" ? "Episode" : "Movie,Series,Episode",
 			// SortName orders episodes alphabetically by title, which reads as a puzzle when
 			// the grid is one show's episodes.
 			sortBy:
-				seriesContext.value && search.value.trim() === ""
+				seriesContext.value && searchText.value === ""
 					? "ParentIndexNumber,IndexNumber"
 					: undefined,
 		});
@@ -1334,6 +1627,9 @@ function disconnect(): void {
 function poster(item: EmbyItem): string | undefined {
 	if (!connected.value) {
 		return undefined;
+	}
+	if (itemPosterMap.value.has(item.Id)) {
+		return itemPosterMap.value.get(item.Id);
 	}
 	return embyItemImageUrl(server.value, token.value, item);
 }
@@ -1667,8 +1963,61 @@ watch(
 
 .emby-toolbar {
 	display: grid;
-	grid-template-columns: minmax(160px, 0.75fr) minmax(200px, 1.25fr);
+	grid-template-columns: minmax(160px, 0.75fr) minmax(220px, 1.25fr);
 	gap: 12px;
+	align-items: center;
+}
+
+.emby-search-group {
+	display: flex;
+	align-items: stretch;
+	gap: 8px;
+}
+
+.emby-search-btn {
+	height: auto;
+	flex-shrink: 0;
+}
+
+.emby-season-bar,
+.emby-batch-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+
+.emby-batch-bar {
+	padding: 8px 12px;
+	border: 1px solid var(--line-strong);
+	border-radius: 8px;
+	background: rgba(var(--v-theme-primary), 0.06);
+}
+
+.emby-batch-check {
+	position: absolute;
+	top: 6px;
+	left: 6px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	border: 2px solid rgb(255 255 255 / 0.85);
+	border-radius: 50%;
+	background: rgb(0 0 0 / 0.45);
+	color: #fff;
+}
+
+.emby-batch-check.is-checked {
+	border-color: rgb(var(--v-theme-primary));
+	background: rgb(var(--v-theme-primary));
+	color: var(--primary-foreground, #1a1206);
+}
+
+.emby-panel-dismiss {
+	margin-left: auto;
 }
 
 .emby-toolbar-meta {
@@ -2162,6 +2511,20 @@ watch(
 
 	.emby-action {
 		width: 100%;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.emby-skeleton {
+		animation: none;
+	}
+
+	.emby-tile {
+		transition: none;
+	}
+
+	.emby-tile:hover {
+		transform: none;
 	}
 }
 </style>

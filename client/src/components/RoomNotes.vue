@@ -15,14 +15,21 @@
 				persistent-hint
 				:disabled="isFull"
 				data-cy="note-input"
+				@keydown="onKeyDown"
 			/>
 			<div class="notes-compose-actions">
 				<span class="notes-count">{{
 					$t("room-notes.counter", { count: notes.length, max: maxNotes })
 				}}</span>
-				<v-btn color="primary" :disabled="!canSubmit" data-cy="note-add" @click="submit">{{
-					$t("room-notes.add")
-				}}</v-btn>
+				<v-btn
+					color="primary"
+					variant="flat"
+					size="small"
+					:disabled="!canSubmit"
+					data-cy="note-add"
+					@click="submit"
+					>{{ $t("room-notes.add") }}</v-btn
+				>
 			</div>
 		</div>
 
@@ -37,13 +44,16 @@
 					<span class="note-time">{{ noteTime(note.createdAt) }}</span>
 					<v-btn
 						icon
-						size="x-small"
+						size="small"
+						density="comfortable"
 						variant="text"
-						:aria-label="$t('room-notes.delete-label')"
+						:aria-label="
+							$t('room-notes.delete-item-label', { author: note.authorName })
+						"
 						:data-cy="`note-delete-${note.id}`"
 						@click="remove(note.id)"
 					>
-						<v-icon :icon="mdiTrashCanOutline" />
+						<v-icon :icon="mdiTrashCanOutline" size="16" />
 					</v-btn>
 				</div>
 			</li>
@@ -52,7 +62,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { mdiTrashCanOutline } from "@mdi/js";
 import { useStore } from "@/store";
@@ -60,10 +70,10 @@ import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 
 const store = useStore();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const roomapi = useRoomApi(useConnection());
 
-const draft = ref("");
+const draft = defineModel<string>("draft", { default: "" });
 const notes = computed(() => store.state.notes.notes);
 const maxNotes = computed(() => store.state.notes.maxNotes);
 const maxLength = computed(() => store.state.notes.maxLength);
@@ -72,6 +82,13 @@ const canSubmit = computed(() => !isFull.value && draft.value.trim().length > 0)
 const composeHint = computed(() =>
 	isFull.value ? t("room-notes.full") : t("room-notes.input-hint"),
 );
+
+function onKeyDown(e: KeyboardEvent) {
+	if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.isComposing) {
+		e.preventDefault();
+		submit();
+	}
+}
 
 function submit() {
 	if (!canSubmit.value) {
@@ -90,7 +107,7 @@ function noteTime(createdAt: string): string {
 	if (Number.isNaN(date.getTime())) {
 		return "";
 	}
-	return date.toLocaleString(document.documentElement.lang || undefined, {
+	return date.toLocaleString(locale.value || undefined, {
 		year: "numeric",
 		month: "2-digit",
 		day: "2-digit",

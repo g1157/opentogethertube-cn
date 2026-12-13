@@ -34,7 +34,7 @@ withDefaults(defineProps<{ variant?: "card" | "row" }>(), { variant: "card" });
 	flex: none;
 	aspect-ratio: 1.8;
 	border-bottom: 1px solid var(--line);
-	background: var(--surface-2);
+	background: var(--surface-3, var(--muted));
 }
 
 .skeleton-body {
@@ -52,7 +52,7 @@ withDefaults(defineProps<{ variant?: "card" | "row" }>(), { variant: "card" });
 .skeleton-line {
 	height: 0.9em;
 	border-radius: 0.3em;
-	background: var(--surface-2);
+	background: var(--surface-3, var(--muted));
 }
 
 .skeleton-line.strong {
@@ -62,6 +62,26 @@ withDefaults(defineProps<{ variant?: "card" | "row" }>(), { variant: "card" });
 .skeleton-thumb,
 .skeleton-line {
 	animation: skeleton-pulse 1.6s ease-in-out infinite;
+}
+
+@media (max-width: 600px) {
+	.skeleton.card {
+		flex-direction: row;
+		align-items: stretch;
+	}
+
+	.skeleton.card .skeleton-thumb {
+		width: 112px;
+		min-width: 112px;
+		aspect-ratio: auto;
+		border-right: 1px solid var(--line);
+		border-bottom: 0;
+	}
+
+	.skeleton.card .skeleton-body {
+		gap: 0.45rem;
+		padding: 0.65rem 0.75rem;
+	}
 }
 
 @keyframes skeleton-pulse {

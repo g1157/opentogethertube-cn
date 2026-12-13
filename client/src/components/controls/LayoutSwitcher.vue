@@ -5,7 +5,8 @@
 		v-if="!isMobile && !store.state.fullscreen"
 		@click="rotateRoomLayout"
 		class="media-control"
-		:aria-label="$t('room.theater-mode')"
+		:aria-label="layoutLabel"
+		:aria-pressed="store.state.settings.roomLayout === 'theater'"
 	>
 		<v-icon
 			v-if="store.state.settings.roomLayout === 'theater'"
@@ -14,13 +15,7 @@
 		/>
 		<v-icon v-else style="transform: scaleX(130%)" :icon="mdiSquareOutline" />
 		<v-tooltip activator="parent" location="top" v-model="layoutTooltip" :disabled="!canHover">
-			<span>{{
-				$t(
-					store.state.settings.roomLayout === "theater"
-						? "room.default-layout"
-						: "room.theater-mode",
-				)
-			}}</span>
+			<span>{{ layoutLabel }}</span>
 		</v-tooltip>
 	</v-btn>
 	<v-btn
@@ -29,6 +24,7 @@
 		@click="toggleFullscreen()"
 		class="media-control"
 		:aria-label="$t('room.toggle-fullscreen')"
+		:aria-pressed="store.state.fullscreen"
 	>
 		<v-icon :icon="store.state.fullscreen ? mdiFullscreenExit : mdiFullscreen" />
 		<v-tooltip
@@ -38,13 +34,15 @@
 			:disabled="!canHover"
 		>
 			<span>{{ $t("room.toggle-fullscreen") }}</span>
+			<kbd class="ott-kbd-hint">F</kbd>
 		</v-tooltip>
 	</v-btn>
 </template>
 
 <script lang="ts" setup>
 import { mdiSquareOutline, mdiFullscreen, mdiFullscreenExit } from "@mdi/js";
-import { inject, shallowRef, watch } from "vue";
+import { computed, inject, shallowRef, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useMediaQuery } from "@vueuse/core";
 import { useStore } from "@/store";
 import { RoomLayoutMode } from "@/stores/settings";
@@ -52,11 +50,15 @@ import { PlayerFullscreenKey } from "@/util/player-fullscreen";
 import { PHONE_MAX_QUERY } from "@/util/breakpoints";
 
 const store = useStore();
+const { t } = useI18n();
 const fullscreen = inject(PlayerFullscreenKey);
 const layoutTooltip = shallowRef(false);
 const fullscreenTooltip = shallowRef(false);
 const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 const isMobile = useMediaQuery(PHONE_MAX_QUERY);
+const layoutLabel = computed(() =>
+	t(store.state.settings.roomLayout === "theater" ? "room.default-layout" : "room.theater-mode"),
+);
 
 watch([isMobile, () => store.state.fullscreen], () => {
 	layoutTooltip.value = false;
@@ -77,7 +79,6 @@ function rotateRoomLayout() {
 }
 </script>
 
-<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
-<style lang="scss">
+<style lang="scss" scoped>
 @use "./media-controls.scss";
 </style>

@@ -2,13 +2,19 @@
 	<div class="video-queue">
 		<div class="empty-queue" v-if="store.state.room.queue.length === 0">
 			<v-container style="height: 100%">
-				<v-row class="center-shit" style="height: 100%">
+				<v-row class="center-fill" style="height: 100%">
 					<div>
 						<div class="msg">
 							{{ $t("video-queue.no-videos") }}
 						</div>
-						<v-btn size="x-large" block @click="$emit('switchtab')">
-							<v-icon style="margin-right: 8px" :icon="mdiPlus" />
+						<v-btn
+							color="primary"
+							variant="flat"
+							size="large"
+							block
+							@click="$emit('switchtab')"
+						>
+							<v-icon class="mr-2" :icon="mdiPlus" />
 							{{ $t("video-queue.add-video") }}
 						</v-btn>
 					</div>
@@ -16,12 +22,19 @@
 			</v-container>
 		</div>
 		<div class="queue-controls" v-if="store.state.room.queue.length > 0">
-			<v-btn icon :aria-label="$t('video-queue.shuffle')" @click="roomapi.shuffle()">
+			<v-btn
+				icon
+				variant="tonal"
+				size="small"
+				:disabled="!granted('manage-queue.order') || store.state.room.queue.length < 2"
+				:aria-label="$t('video-queue.shuffle')"
+				@click="roomapi.shuffle()"
+			>
 				<v-icon :icon="mdiShuffleVariant" />
 			</v-btn>
-			<v-dialog v-model="exportDialog" width="600">
+			<v-dialog v-model="exportDialog" max-width="600">
 				<template v-slot:activator="{ props }">
-					<v-btn v-bind="props">
+					<v-btn variant="tonal" size="small" v-bind="props">
 						{{ $t("video-queue.export") }}
 					</v-btn>
 				</template>
@@ -39,11 +52,12 @@
 						/>
 					</v-card-text>
 					<v-card-actions>
-						<v-btn color="primary" @click="copyExported">
-							{{ $t("common.copy") }}
-						</v-btn>
-						<v-btn @click="exportDialog = false">
+						<v-spacer />
+						<v-btn variant="text" @click="exportDialog = false">
 							{{ $t("common.close") }}
+						</v-btn>
+						<v-btn color="primary" variant="flat" @click="copyExported">
+							{{ $t("common.copy") }}
 						</v-btn>
 					</v-card-actions>
 				</v-card>
@@ -56,12 +70,17 @@
 			@move.capture="() => granted('manage-queue.order')"
 			@end="onQueueDragDrop"
 			:options="{ animation: 200, handle: '.drag-handle' }"
-			item-key="id"
+			:item-key="item => `${item.service}:${item.id}`"
 			role="list"
 			:aria-label="$t('video-queue.label')"
 		>
 			<template #item="{ element, index }">
-				<VideoQueueItem :key="element.id" :item="element" :index="index" role="listitem" />
+				<VideoQueueItem
+					:key="`${element.service}:${element.id}`"
+					:item="element"
+					:index="index"
+					role="listitem"
+				/>
 			</template>
 		</Sortable>
 	</div>
@@ -86,6 +105,14 @@ const roomapi = useRoomApi(useConnection());
 const granted = useGrants();
 
 function onQueueDragDrop(e: { oldIndex: number; newIndex: number }) {
+	if (
+		!granted("manage-queue.order") ||
+		e.oldIndex === e.newIndex ||
+		e.oldIndex < 0 ||
+		e.newIndex < 0
+	) {
+		return;
+	}
 	roomapi.queueMove(e.oldIndex, e.newIndex);
 }
 
@@ -128,19 +155,5 @@ const {
 	align-items: center;
 	gap: 8px;
 	margin: 10px 0;
-}
-
-// Transition animation
-.video-queue-enter-active,
-.video-queue-leave-active {
-	transition: all 0.2s;
-}
-.video-queue-enter-from,
-.video-queue-leave-to {
-	opacity: 0;
-	transform: translateX(-30px) scaleY(0);
-}
-.video-queue-move {
-	transition: transform 0.2s;
 }
 </style>

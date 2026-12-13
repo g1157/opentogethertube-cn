@@ -15,6 +15,7 @@
 			</div>
 			<button
 				v-if="!expanded && hiddenCount > 0"
+				key="toast-more"
 				type="button"
 				class="toast-more"
 				data-cy="toast-more-toggle"
@@ -26,6 +27,7 @@
 			</button>
 			<button
 				v-else-if="expanded"
+				key="toast-collapse"
 				type="button"
 				class="toast-more toast-collapse"
 				data-cy="toast-collapse"
@@ -119,11 +121,12 @@ function closeAll() {
 	flex-direction: column;
 	align-items: flex-end;
 	position: fixed;
-	padding: 0;
+	padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
 	bottom: 0;
 	right: 0;
 	pointer-events: none;
-	z-index: 1000;
+	/* Sit above Vuetify dialogs/overlays (2400) so modal errors remain visible and interactive. */
+	z-index: var(--z-toast, 2600);
 
 	.toast,
 	button {
@@ -134,29 +137,36 @@ function closeAll() {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.35rem;
-		margin-top: 4px;
-		padding: 3px 10px;
-		border: 0;
+		margin: 4px 8px 4px 0;
+		padding: 4px 10px;
+		border: 1px solid var(--line-strong);
 		border-radius: 999px;
-		background: rgb(0 0 0 / 55%);
-		color: white;
+		background: color-mix(in srgb, var(--popover) 90%, transparent);
+		color: var(--popover-foreground);
+		backdrop-filter: blur(10px);
 		font: inherit;
+		font-family: var(--font-mono);
 		font-size: 0.72rem;
-		min-height: 24px;
-		opacity: 0.9;
+		min-height: 26px;
+		opacity: 0.92;
 		cursor: pointer;
 	}
 
 	.toast-more:hover,
 	.toast-more:focus-visible {
-		background: rgb(0 0 0 / 72%);
+		border-color: var(--primary);
 		opacity: 1;
+	}
+
+	.toast-more:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
 	}
 }
 
 // define the animations for individual toasts
 .toast-list-move {
-	transition: all 0.25s ease;
+	transition: transform 0.22s ease;
 }
 
 /* Inside the player container: quiet, small, and clear of the controls. */
@@ -213,13 +223,22 @@ function closeAll() {
 
 .toast-list-enter-active,
 .toast-list-leave-active {
-	transition: all 0.25s;
+	transition:
+		opacity 0.22s ease,
+		transform 0.22s ease;
 }
-.toast-list-enter,
+.toast-list-enter-from,
 .toast-list-leave-to {
 	opacity: 0;
-	transform: translateY(50px);
-	// bottom: -50px;
+	transform: translateY(20px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.toast-list-move,
+	.toast-list-enter-active,
+	.toast-list-leave-active {
+		transition: none;
+	}
 }
 
 // Phones: this is a full-width material button by default, which costs a whole toast's

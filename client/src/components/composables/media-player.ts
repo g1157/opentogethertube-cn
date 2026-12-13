@@ -1,4 +1,4 @@
-import { computed, effectScope, inject, onMounted, type Ref, ref, shallowRef, watch } from "vue";
+import { computed, effectScope, inject, type Ref, ref, shallowRef, watch } from "vue";
 import type { CaptionTrack, VideoTrack } from "@/models/media-tracks";
 import type { AudioEqPreset } from "@/stores/settings";
 import { useStore } from "@/store";
@@ -24,15 +24,40 @@ const preparationFactor = ref(1);
 // first: a watcher created inside a component's setup is stopped when that component
 // unmounts, which silently stopped persisting the volume after leaving one room.
 // A detached scope keeps them alive for the lifetime of the page.
-let volumeWatchersBound = false;
-const volumeWatchersScope = effectScope(true);
-function bindVolumeWatchers(store: ReturnType<typeof useStore>) {
-	if (volumeWatchersBound) {
+let boundStore: ReturnType<typeof useStore> | null = null;
+let volumeWatchersScope = effectScope(true);
+let syncingFromStore = false;
+
+function hydrateVolumeFromStore(store: ReturnType<typeof useStore>) {
+	syncingFromStore = true;
+	try {
+		const savedVolume = store.state.settings.volume;
+		const savedMuted = store.state.settings.muted;
+		prevVolume.value = savedVolume > 0 ? savedVolume : prevVolume.value || 100;
+		isMuted.value = savedMuted;
+		volume.value = savedMuted ? 0 : savedVolume;
+	} finally {
+		syncingFromStore = false;
+	}
+}
+
+function bindVolumeWatchers(store: ReturnType<typeof useStore> | undefined) {
+	if (!store || boundStore === store) {
 		return;
 	}
-	volumeWatchersBound = true;
+	if (boundStore !== null) {
+		volumeWatchersScope.stop();
+		volumeWatchersScope = effectScope(true);
+	}
+	boundStore = store;
+	// Hydrate once per store BEFORE registering watchers so remounting controls or opening
+	// compact settings never writes savedVolume over a muted session and accidentally unmutes it.
+	hydrateVolumeFromStore(store);
 	volumeWatchersScope.run(() => {
 		watch(volume, () => {
+			if (syncingFromStore) {
+				return;
+			}
 			// If user drags the volume slider while muted, automatically unmute
 			if (isMuted.value && volume.value > 0) {
 				isMuted.value = false;
@@ -40,10 +65,16 @@ function bindVolumeWatchers(store: ReturnType<typeof useStore>) {
 			// Save volume to settings only when not muted and volume is greater than 0
 			// This prevents saving volume = 0 when the user is muted
 			if (!isMuted.value && volume.value > 0) {
-				store.commit("settings/UPDATE", { volume: volume.value });
+				prevVolume.value = volume.value;
+				if (store.state.settings.volume !== volume.value) {
+					store.commit("settings/UPDATE", { volume: volume.value });
+				}
 			}
 		});
 		watch(isMuted, () => {
+			if (syncingFromStore) {
+				return;
+			}
 			if (isMuted.value) {
 				// When muting: save current volume if it's > 0, otherwise keep the previous saved volume
 				// This prevents losing the previous non-zero volume if user had manually set volume to 0
@@ -52,19 +83,40 @@ function bindVolumeWatchers(store: ReturnType<typeof useStore>) {
 			} else {
 				volume.value = prevVolume.value;
 			}
-			store.commit("settings/UPDATE", { muted: isMuted.value });
+			if (store.state.settings.muted !== isMuted.value) {
+				store.commit("settings/UPDATE", { muted: isMuted.value });
+			}
 		});
+		// Keep the singleton aligned when external paths (e.g. ClientSettingsDialog or swipe)
+		// update settings directly in the store.
+		watch(
+			() => [store.state.settings.volume, store.state.settings.muted] as const,
+			([nextVolume, nextMuted]) => {
+				if (syncingFromStore) {
+					return;
+				}
+				syncingFromStore = true;
+				try {
+					if (nextVolume > 0) {
+						prevVolume.value = nextVolume;
+					}
+					if (isMuted.value !== nextMuted) {
+						isMuted.value = nextMuted;
+					}
+					const effective = nextMuted ? 0 : nextVolume;
+					if (volume.value !== effective) {
+						volume.value = effective;
+					}
+				} finally {
+					syncingFromStore = false;
+				}
+			},
+		);
 	});
 }
 
 export function useVolume() {
 	const store = useStore();
-
-	onMounted(() => {
-		volume.value = store.state.settings.volume;
-		isMuted.value = store.state.settings.muted;
-	});
-
 	bindVolumeWatchers(store);
 
 	return { volume, prevVolume, isMuted, duckFactor, preparationFactor };

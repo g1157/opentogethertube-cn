@@ -65,6 +65,15 @@
 			data-cy="rooms-no-match"
 		>
 			<p>{{ $t("room-list.no-match") }}</p>
+			<v-btn
+				v-if="search.trim()"
+				color="primary"
+				variant="outlined"
+				size="small"
+				@click="search = ''"
+			>
+				{{ $t("common.clear") }}
+			</v-btn>
 		</div>
 		<ul v-else class="room-grid">
 			<li v-for="room in displayRooms" :key="room.name">
@@ -188,7 +197,7 @@ import { createRoomHelper } from "@/util/roomcreator";
 import placeholderUrl from "@/assets/placeholder.svg";
 
 const isLoading = ref(false);
-const isCreating = ref(false);
+const isCreating = computed(() => store.state.misc.isLoadingCreateRoom);
 const loadFailed = ref(false);
 const isLoadingMore = ref(false);
 const loadMoreFailed = ref(false);
@@ -199,6 +208,9 @@ const sortOrder = ref("default");
 const PAGE_SIZE = 24;
 const rooms = ref<RoomListItem[]>([]);
 const store = useStore();
+function displayedRoomTitle(room: RoomListItem) {
+	return room.title?.trim() || room.name;
+}
 const displayRooms = computed(() => {
 	const query = search.value.trim().toLocaleLowerCase();
 	const filtered = rooms.value.filter(
@@ -210,7 +222,7 @@ const displayRooms = computed(() => {
 	if (sortOrder.value !== "default") {
 		filtered.sort((left, right) => {
 			const byUsers = sortOrder.value === "users" ? right.users - left.users : 0;
-			return byUsers || left.name.localeCompare(right.name);
+			return byUsers || displayedRoomTitle(left).localeCompare(displayedRoomTitle(right));
 		});
 	}
 	return filtered.map(toRoomCard);
@@ -274,16 +286,13 @@ async function loadMoreRooms() {
 }
 
 async function createRoom() {
-	if (isCreating.value) {
+	if (store.state.misc.isLoadingCreateRoom) {
 		return;
 	}
-	isCreating.value = true;
 	try {
 		await createRoomHelper(store);
 	} catch {
 		// The shared helper reports creation failures through the application's toast.
-	} finally {
-		isCreating.value = false;
 	}
 }
 </script>
@@ -322,6 +331,11 @@ async function createRoom() {
 	padding: 0.6rem 0.75rem;
 	background: var(--card);
 	color: var(--foreground);
+	color-scheme: inherit;
+}
+.room-controls select option {
+	background: var(--card);
+	color: var(--foreground);
 }
 .room-controls input:focus-visible,
 .room-controls select:focus-visible {
@@ -352,6 +366,11 @@ async function createRoom() {
 	color: var(--foreground);
 	font-family: var(--font-display);
 	font-size: clamp(1.5rem, 4vw, 2rem);
+	font-weight: 400;
+}
+.list-state h2:lang(zh) {
+	font-family: var(--font-body);
+	font-weight: 700;
 }
 .state-eyebrow {
 	color: var(--signal);
@@ -454,12 +473,16 @@ async function createRoom() {
 	overflow: hidden;
 	font-family: var(--font-display);
 	font-size: 1.3rem;
-	font-weight: 600;
+	font-weight: 400;
 	line-height: 1.35;
 	overflow-wrap: anywhere;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 2;
 	line-clamp: 2;
+}
+.room-title:lang(zh) {
+	font-family: var(--font-body);
+	font-weight: 600;
 }
 .room-description {
 	display: -webkit-box;
@@ -471,6 +494,7 @@ async function createRoom() {
 	overflow-wrap: anywhere;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 2;
+	line-clamp: 2;
 }
 .room-video {
 	display: flex;

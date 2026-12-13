@@ -23,6 +23,7 @@
 import { useI18n } from "vue-i18n";
 import { useCaptions } from "../composables";
 import type { CaptionTrack } from "@/models/media-tracks";
+import { formatCaptionTrack } from "@/util/media-format";
 
 const emit = defineEmits<{ select: [] }>();
 
@@ -30,16 +31,7 @@ const { t } = useI18n();
 const captions = useCaptions();
 
 function formatCaption(track: CaptionTrack | undefined): string {
-	if (!track) {
-		return t("player.settings.unknown");
-	}
-	const localizedLabel =
-		track.srclang &&
-		new Intl.DisplayNames([track.srclang], { type: "language", fallback: "none" }).of(
-			track.srclang,
-		);
-	const label = track.label ?? localizedLabel ?? track.srclang ?? t("player.settings.unknown");
-	return label;
+	return formatCaptionTrack(track, t);
 }
 
 function isTrackActive(idx: number): boolean {

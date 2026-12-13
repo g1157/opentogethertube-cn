@@ -3,6 +3,7 @@
 		variant="text"
 		icon
 		:disabled="disabled || !available"
+		:aria-pressed="enabled"
 		class="media-control"
 		data-cy="danmaku-toggle"
 		:aria-label="$t('room.danmaku.title')"
@@ -13,7 +14,8 @@
 			>弹</span
 		>
 		<v-tooltip activator="parent" location="top" :disabled="!canHover">
-			{{ $t("room.danmaku.title") }}
+			<span>{{ $t("room.danmaku.title") }}</span>
+			<kbd class="ott-kbd-hint">D</kbd>
 		</v-tooltip>
 	</v-btn>
 </template>
@@ -44,8 +46,7 @@ function toggleDanmaku() {
 }
 </script>
 
-<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
-<style lang="scss">
+<style lang="scss" scoped>
 @use "./media-controls.scss";
 
 .danmaku-toggle-glyph {

@@ -1,20 +1,25 @@
 <template>
-	<div class="disconnected">
-		<h1>{{ $t("connect-overlay.title") }}</h1>
-		<span class="dc-reason">{{ reasonText() }}</span>
-		<div class="disconnected-actions">
-			<v-btn
-				v-if="needsPassword"
-				color="primary"
-				data-cy="btn-reenter-room-password"
-				@click="emit('enter-password')"
-			>
-				{{ $t("room-password.enter-action") }}
-			</v-btn>
-			<v-btn v-if="canReconnect" color="primary" @click="reconnect">{{
-				$t("connect-overlay.reconnect")
-			}}</v-btn>
-			<v-btn to="/rooms">{{ $t("connect-overlay.find-another") }}</v-btn>
+	<div class="disconnected" role="alert">
+		<div class="disconnected-card">
+			<h1>{{ $t("connect-overlay.title") }}</h1>
+			<p class="dc-reason">{{ reasonText }}</p>
+			<div class="disconnected-actions">
+				<v-btn
+					v-if="needsPassword"
+					color="primary"
+					variant="flat"
+					data-cy="btn-reenter-room-password"
+					@click="emit('enter-password')"
+				>
+					{{ $t("room-password.enter-action") }}
+				</v-btn>
+				<v-btn v-if="canReconnect" color="primary" variant="flat" @click="reconnect">{{
+					$t("connect-overlay.reconnect")
+				}}</v-btn>
+				<v-btn variant="outlined" to="/rooms">{{
+					$t("connect-overlay.find-another")
+				}}</v-btn>
+			</div>
 		</div>
 	</div>
 </template>
@@ -40,47 +45,61 @@ const needsPassword = computed(
 	() => connection.kickReason.value === OttWebsocketError.ROOM_PASSWORD_REQUIRED,
 );
 
+const reasonText = computed(() => {
+	if (connection.kickReason.value) {
+		return t(`connect-overlay.dc-reasons.${connection.kickReason.value}`);
+	}
+	return t("connect-overlay.dc-reasons.unknown");
+});
+
 function reconnect() {
 	const roomId = route.params.roomId;
 	if (typeof roomId === "string" && roomId.length > 0) {
 		connection.connect(roomId);
 	}
 }
-
-function reasonText() {
-	if (connection.kickReason.value) {
-		const reason = connection.kickReason.value;
-		return t(`connect-overlay.dc-reasons.${reason}`);
-	} else {
-		return t("connect-overlay.dc-reasons.unknown");
-	}
-}
 </script>
 
-<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
-<style lang="scss">
+<style lang="scss" scoped>
 .disconnected {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 55vh;
+	width: 100%;
+	padding: 2rem 1rem;
+}
+
+.disconnected-card {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	justify-content: center;
-	height: 100%;
-	width: 100%;
+	width: min(100%, 34rem);
+	padding: 2rem 1.75rem;
+	border: 1px solid var(--line-strong);
+	border-radius: 0.75rem;
+	background: var(--card);
+	text-align: center;
+	box-shadow: var(--shadow-panel);
 
 	h1 {
-		font-size: 2rem;
-		margin-bottom: 1rem;
+		margin: 0 0 0.75rem;
+		font-size: clamp(1.4rem, 3vw, 1.85rem);
+		color: var(--foreground);
 	}
 
 	.dc-reason {
-		margin-bottom: 1rem;
-		text-align: center;
+		margin: 0 0 1.5rem;
 		max-width: 480px;
+		color: var(--muted-foreground);
+		line-height: 1.6;
 	}
 
 	.disconnected-actions {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
+		justify-content: center;
 		gap: 12px;
 	}
 }

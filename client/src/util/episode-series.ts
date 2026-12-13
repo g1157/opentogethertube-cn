@@ -52,15 +52,18 @@ export function findNumberTokens(url: string): NumberToken[] {
 
 const RESOLUTION_LIKE = new Set([360, 480, 540, 576, 720, 1080, 1440, 2160, 4320]);
 
-/** A year, a resolution, or the leading part of a long id is not an episode number. */
+/** A year, an 8-digit date, a resolution, or the leading part of a long id is not an episode number. */
 export function isEpisodeLike(token: NumberToken): boolean {
 	if (token.digits.length >= 4 && token.value >= 1900 && token.value <= 2099) {
+		return false;
+	}
+	if (token.digits.length === 8 && token.value >= 19000101 && token.value <= 20991231) {
 		return false;
 	}
 	if (RESOLUTION_LIKE.has(token.value)) {
 		return false;
 	}
-	return token.value > 0;
+	return token.value > 0 || (token.value === 0 && token.digits.length >= 2);
 }
 
 /**

@@ -2,8 +2,8 @@
 	<v-sheet class="login-sheet">
 		<div class="login-header">
 			<v-tabs v-model="mode" class="login-tabs">
-				<v-tab key="login">{{ $t("login-form.login") }}</v-tab>
-				<v-tab key="register">{{ $t("login-form.register") }}</v-tab>
+				<v-tab value="login">{{ $t("login-form.login") }}</v-tab>
+				<v-tab value="register">{{ $t("login-form.register") }}</v-tab>
 			</v-tabs>
 			<v-btn
 				icon
@@ -17,14 +17,9 @@
 			</v-btn>
 		</div>
 		<v-window v-model="mode">
-			<v-window-item>
+			<v-window-item value="login">
 				<v-card flat>
-					<v-form
-						ref="loginForm"
-						@submit.prevent="login"
-						v-model="loginValid"
-						:lazy-validation="false"
-					>
+					<v-form ref="loginForm" @submit.prevent="login" v-model="loginValid">
 						<v-card-title class="login-card-title">
 							{{ $t("login-form.login") }}
 						</v-card-title>
@@ -55,39 +50,17 @@
 										:rules="loginUserRules"
 										data-cy="login-user"
 									/>
-									<v-text-field
+									<PasswordField
+										ref="loginPasswordField"
+										v-model="loginPassword"
 										:loading="isLoading"
 										:label="$t('login-form.password')"
-										:type="showLoginPassword ? 'text' : 'password'"
 										required
 										autocomplete="current-password"
-										v-model="password"
 										:rules="loginPasswordRules"
 										data-cy="login-password"
-									>
-										<template #append-inner>
-											<v-btn
-												type="button"
-												:icon="
-													showLoginPassword
-														? mdiEyeOffOutline
-														: mdiEyeOutline
-												"
-												variant="text"
-												size="x-small"
-												:aria-label="
-													$t(
-														showLoginPassword
-															? 'room-password.hide'
-															: 'room-password.show',
-													)
-												"
-												:aria-pressed="showLoginPassword"
-												data-cy="login-password-toggle"
-												@click="showLoginPassword = !showLoginPassword"
-											/>
-										</template>
-									</v-text-field>
+										toggle-data-cy="login-password-toggle"
+									/>
 									<ForgotPassword @password-reset="$emit('shouldClose')" />
 									<v-alert
 										v-if="logInFailureMessage"
@@ -109,8 +82,7 @@
 								color="primary"
 								variant="flat"
 								:loading="isLoading"
-								@click.prevent="login"
-								:disabled="!loginValid"
+								:disabled="isLoading || !emailOrUsername.trim() || !loginPassword"
 								data-cy="login-button"
 								>{{ $t("login-form.login") }}</v-btn
 							>
@@ -118,14 +90,9 @@
 					</v-form>
 				</v-card>
 			</v-window-item>
-			<v-window-item>
+			<v-window-item value="register">
 				<v-card flat>
-					<v-form
-						ref="registerForm"
-						@submit.prevent="register"
-						v-model="registerValid"
-						:lazy-validation="false"
-					>
+					<v-form ref="registerForm" @submit.prevent="register" v-model="registerValid">
 						<v-card-title class="login-card-title">
 							{{ $t("login-form.register") }}
 						</v-card-title>
@@ -136,7 +103,6 @@
 								type="email"
 								inputmode="email"
 								autocomplete="email"
-								required
 								v-model="email"
 								:error-messages="registerFieldErrors.email"
 								:rules="emailRules"
@@ -151,73 +117,33 @@
 								:error-messages="registerFieldErrors.username"
 								:rules="usernameRules"
 							/>
-							<v-text-field
+							<PasswordField
+								ref="registerPasswordField"
+								v-model="registerPassword"
 								:loading="isLoading"
 								:label="$t('login-form.password')"
-								:type="showRegisterPassword ? 'text' : 'password'"
 								autocomplete="new-password"
 								required
-								v-model="password"
 								:error-messages="registerFieldErrors.password"
 								:rules="passwordRules"
 								:hint="$t('login-form.rules.password-length')"
 								persistent-hint
 								counter
 								data-cy="register-password"
-							>
-								<template #append-inner>
-									<v-btn
-										type="button"
-										:icon="
-											showRegisterPassword ? mdiEyeOffOutline : mdiEyeOutline
-										"
-										variant="text"
-										size="x-small"
-										:aria-label="
-											$t(
-												showRegisterPassword
-													? 'room-password.hide'
-													: 'room-password.show',
-											)
-										"
-										:aria-pressed="showRegisterPassword"
-										data-cy="register-password-toggle"
-										@click="showRegisterPassword = !showRegisterPassword"
-									/>
-								</template>
-							</v-text-field>
-							<v-text-field
+								toggle-data-cy="register-password-toggle"
+							/>
+							<PasswordField
+								ref="registerPasswordConfirmField"
+								v-model="registerPassword2"
 								:loading="isLoading"
 								:label="$t('login-form.retype-password')"
-								:type="showRegisterPassword2 ? 'text' : 'password'"
 								autocomplete="new-password"
 								required
-								v-model="password2"
 								:error-messages="registerFieldErrors.password2"
 								:rules="retypePasswordRules"
 								data-cy="register-password-confirm"
-							>
-								<template #append-inner>
-									<v-btn
-										type="button"
-										:icon="
-											showRegisterPassword2 ? mdiEyeOffOutline : mdiEyeOutline
-										"
-										variant="text"
-										size="x-small"
-										:aria-label="
-											$t(
-												showRegisterPassword2
-													? 'room-password.hide'
-													: 'room-password.show',
-											)
-										"
-										:aria-pressed="showRegisterPassword2"
-										data-cy="register-password-confirm-toggle"
-										@click="showRegisterPassword2 = !showRegisterPassword2"
-									/>
-								</template>
-							</v-text-field>
+								toggle-data-cy="register-password-confirm-toggle"
+							/>
 							<v-alert
 								v-if="registerFailureMessage"
 								type="error"
@@ -230,11 +156,14 @@
 							</v-alert>
 							<div v-if="!store.state.production" class="mt-2">
 								<v-btn
+									type="button"
+									variant="tonal"
+									size="small"
 									@click="
 										() => {
 											username = 'alice';
-											password = '12345asdfg';
-											password2 = '12345asdfg';
+											registerPassword = '12345asdfg';
+											registerPassword2 = '12345asdfg';
 										}
 									"
 								>
@@ -249,8 +178,7 @@
 								color="primary"
 								variant="flat"
 								:loading="isLoading"
-								@click.prevent="register"
-								:disabled="!registerValid"
+								:disabled="isLoading || !registerValid"
 								data-cy="register-button"
 							>
 								{{ $t("login-form.register") }}
@@ -264,7 +192,8 @@
 </template>
 
 <script lang="ts" setup>
-import { mdiClose, mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
+import { mdiClose } from "@mdi/js";
+import axios from "axios";
 import { API } from "@/common-http";
 import isEmail from "validator/es/lib/isEmail";
 import { USERNAME_LENGTH_MAX } from "ott-common/constants";
@@ -273,7 +202,9 @@ import { useStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import type { VForm } from "vuetify/lib/components/VForm/VForm.mjs";
 import { goLoginDiscord } from "@/util/discord";
+import { meetsPasswordPolicy } from "@/util/password-policy";
 import ForgotPassword from "./ForgotPassword.vue";
+import PasswordField from "./PasswordField.vue";
 import { serverErrorMessage } from "@/util/server-error";
 import { useConnection } from "@/plugins/connection";
 
@@ -286,13 +217,15 @@ const connection = useConnection();
 const email = ref("");
 const username = ref("");
 const emailOrUsername = ref("");
-const password = ref("");
-const password2 = ref("");
-const showLoginPassword = ref(false);
-const showRegisterPassword = ref(false);
-const showRegisterPassword2 = ref(false);
+const loginPassword = ref("");
+const registerPassword = ref("");
+const registerPassword2 = ref("");
 
-const mode = ref("");
+const loginPasswordField = ref<InstanceType<typeof PasswordField> | null>(null);
+const registerPasswordField = ref<InstanceType<typeof PasswordField> | null>(null);
+const registerPasswordConfirmField = ref<InstanceType<typeof PasswordField> | null>(null);
+
+const mode = ref<"login" | "register">("login");
 const isLoading = ref(false);
 const logInFailureMessage = ref("");
 const registerFailureMessage = ref("");
@@ -306,14 +239,13 @@ const registerFieldErrors = reactive({
 	password2: "",
 });
 
-// magic line that grabs a static ref to the DOM element/component with ref="loginForm"
-const loginForm = ref<VForm | undefined>(null);
-const registerForm = ref<VForm | undefined>(null);
+const loginForm = ref<VForm | null>(null);
+const registerForm = ref<VForm | null>(null);
 
-const emailRules = [v => (v && isEmail(v)) || !v || t("login-form.rules.valid-email")];
+const emailRules = [(v: string) => (v && isEmail(v)) || !v || t("login-form.rules.valid-email")];
 const usernameRules = [
-	v => !!v || t("login-form.rules.username-required"),
-	v =>
+	(v: string) => !!v || t("login-form.rules.username-required"),
+	(v: string) =>
 		(!!v && v.length > 0 && v.length <= USERNAME_LENGTH_MAX) ||
 		t("login-form.rules.username-length", { length: USERNAME_LENGTH_MAX }),
 ];
@@ -323,51 +255,32 @@ const loginUserRules = [
 ];
 const loginPasswordRules = [(v: string) => !!v || t("login-form.rules.password-required")];
 
-const PASSWORD_LOWER_RE = /[a-z]/;
-const PASSWORD_UPPER_RE = /[A-Z]/;
-const PASSWORD_DIGIT_RE = /\d/;
-const PASSWORD_SYMBOL_RE = /[^a-zA-Z0-9]/;
-
-function meetsPasswordPolicy(v: string): boolean {
-	if (!v || v.length < 8) {
-		return false;
-	}
-	const classes =
-		Number(PASSWORD_LOWER_RE.test(v)) +
-		Number(PASSWORD_UPPER_RE.test(v)) +
-		Number(PASSWORD_DIGIT_RE.test(v)) +
-		Number(PASSWORD_SYMBOL_RE.test(v));
-	return classes >= 2;
-}
-
 const passwordRules = [
-	v => !!v || t("login-form.rules.password-required"),
-	v =>
-		meetsPasswordPolicy(v) ||
-		(import.meta.env.DEV && v === "1") ||
-		t("login-form.rules.password-length"),
+	(v: string) => !!v || t("login-form.rules.password-required"),
+	(v: string) => meetsPasswordPolicy(v) || t("login-form.rules.password-length"),
 ];
 const retypePasswordRules = [
-	v => !!v || t("login-form.rules.retype-password"),
-	v => comparePassword(v) || t("login-form.rules.passwords-match"),
+	(v: string) => !!v || t("login-form.rules.retype-password"),
+	(v: string) => registerPassword.value === v || t("login-form.rules.passwords-match"),
 ];
 
-function comparePassword(v: string) {
-	// HACK: required because otherwise this.password is undefined for some reason in the validation rule's context
-	return password.value === v;
-}
-
 watch(emailOrUsername, () => {
+	logInFailureMessage.value = "";
+});
+watch(loginPassword, () => {
 	logInFailureMessage.value = "";
 });
 watch(email, () => {
 	registerFailureMessage.value = "";
 	registerFieldErrors.email = "";
 });
-watch(password, () => {
-	logInFailureMessage.value = "";
+watch(registerPassword, () => {
 	registerFailureMessage.value = "";
 	registerFieldErrors.password = "";
+});
+watch(registerPassword2, () => {
+	registerFailureMessage.value = "";
+	registerFieldErrors.password2 = "";
 });
 watch(username, () => {
 	registerFailureMessage.value = "";
@@ -375,8 +288,11 @@ watch(username, () => {
 });
 
 async function login() {
-	loginForm.value.validate();
-	if (!loginValid.value) {
+	if (isLoading.value) {
+		return;
+	}
+	const result = await loginForm.value?.validate();
+	if (result && !result.valid) {
 		return;
 	}
 
@@ -385,7 +301,7 @@ async function login() {
 	try {
 		const resp = await API.post("/user/login", {
 			user: emailOrUsername.value,
-			password: password.value,
+			password: loginPassword.value,
 		});
 		if (resp.data.success) {
 			store.commit("LOGIN", resp.data.user);
@@ -399,14 +315,14 @@ async function login() {
 			connection.reauthenticate();
 			emit("shouldClose");
 			emailOrUsername.value = "";
-			password.value = "";
+			loginPassword.value = "";
+			loginPasswordField.value?.resetVisibility();
 		} else {
-			console.log("Log in failed");
 			logInFailureMessage.value = t("login-form.errors.something-weird-happened") as string;
 		}
 	} catch (err) {
-		if (err.response && !err.response.data.success) {
-			if (err.response.data.error?.name) {
+		if (axios.isAxiosError(err) && err.response && !err.response.data?.success) {
+			if (err.response.data?.error?.name) {
 				logInFailureMessage.value = serverErrorMessage(err.response.data.error);
 			} else if (err.response.status === 401) {
 				logInFailureMessage.value = t("login-form.errors.invalid-credentials") as string;
@@ -414,16 +330,19 @@ async function login() {
 				logInFailureMessage.value = t("login-form.errors.login-failed-noserver") as string;
 			}
 		} else {
-			console.log("could not log in", err, err.response);
 			logInFailureMessage.value = t("login-form.errors.login-failed") as string;
 		}
+	} finally {
+		isLoading.value = false;
 	}
-	isLoading.value = false;
 }
 
 async function register() {
-	registerForm.value.validate();
-	if (!registerValid.value) {
+	if (isLoading.value) {
+		return;
+	}
+	const result = await registerForm.value?.validate();
+	if (result && !result.valid) {
 		return;
 	}
 
@@ -439,7 +358,7 @@ async function register() {
 		const resp = await API.post("/user/register", {
 			email: email.value,
 			username: username.value,
-			password: password.value,
+			password: registerPassword.value,
 		});
 		if (resp.data.success) {
 			store.commit("LOGIN", resp.data.user);
@@ -451,37 +370,39 @@ async function register() {
 			emit("shouldClose");
 			email.value = "";
 			username.value = "";
-			password.value = "";
-			password2.value = "";
+			registerPassword.value = "";
+			registerPassword2.value = "";
+			registerPasswordField.value?.resetVisibility();
+			registerPasswordConfirmField.value?.resetVisibility();
 		} else {
-			console.log("Registration failed");
 			registerFailureMessage.value = t(
 				"login-form.errors.something-weird-happened",
 			) as string;
 		}
 	} catch (err) {
-		if (err.response && !err.response.data.success) {
-			if (err.response.data.error) {
-				if (err.response.data.error.name === "AlreadyInUse") {
-					if (err.response.data.error.fields.includes("email")) {
+		if (axios.isAxiosError(err) && err.response && !err.response.data?.success) {
+			const apiError = err.response.data?.error;
+			if (apiError) {
+				if (apiError.name === "AlreadyInUse" && Array.isArray(apiError.fields)) {
+					if (apiError.fields.includes("email")) {
 						registerFieldErrors.email = t("login-form.errors.in-use") as string;
 					}
-					if (err.response.data.error.fields.includes("username")) {
+					if (apiError.fields.includes("username")) {
 						registerFieldErrors.username = t("login-form.errors.in-use") as string;
 					}
 				}
-				registerFailureMessage.value = serverErrorMessage(err.response.data.error);
+				registerFailureMessage.value = serverErrorMessage(apiError);
 			} else {
 				registerFailureMessage.value = t(
 					"login-form.errors.register-failed-noserver",
 				) as string;
 			}
 		} else {
-			console.log("could not register", err);
 			registerFailureMessage.value = t("login-form.errors.register-failed") as string;
 		}
+	} finally {
+		isLoading.value = false;
 	}
-	isLoading.value = false;
 }
 </script>
 

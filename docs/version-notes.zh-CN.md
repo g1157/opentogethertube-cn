@@ -1,5 +1,17 @@
 # 版本记录（简体中文分支）
 
+-   **v1.5.5**：全面 UI/交互架构升级、产品化首页重塑、原地可见性切换与独立房间设置弹窗、命令面板与可调节侧边栏（无数据库迁移）。
+    -   **产品化首页重构（`client/src/views/Home.vue`）**：
+        -   重塑首屏为左右分栏影院预览布局（内置主题自适应影院舞台、实时弹幕/聊天/连麦视觉展示、快速建房与「输入房间号/粘贴链接直达房间」入口）。
+        -   以片源兼容条、三步引导、6 卡片非对称 Bento 功能网格、收尾行动卡与精简开源致谢条取代旧版分支说明/重复赞助区块，保持 AGPL-3.0 源码与上游署名合规。
+    -   **原地可见性切换与现代化房间设置（`RoomVisibilityMenu.vue`、`RoomSettingsDialog.vue`、`RoomSettingsForm.vue`、`Room.vue`）**：
+        -   顶栏「公开 / 不公开 / 私密」徽章改为原地弹出菜单，一键即刻 `PATCH` 生效（无权限时展示只读说明），不再跳转并滚动至底部标签页。
+        -   将「房间设置」从底部高频标签栏移出为顶栏按需懒加载的双栏设置弹窗（左侧分区导航 + 右侧紧凑 Setting Row / `v-switch` / 底部放弃与保存条），底部标签栏聚焦「队列 / 添加」（移动端保留「便签」）；首屏 `home + room` CSS 同时瘦身 2.5 kB。
+    -   **观影体验、布局与快捷操作升级（`Room.vue`、`RoomCommandPalette.vue`、`VideoSettings.vue`、`PlayerShortcutsDialog.vue`、`Chat.vue`、`EmbyBrowser.vue` 等）**：
+        -   新增 `Ctrl K` 命令面板（支持绝对/相对时间戳跳转、倍速、音量、多词检索、核心播放快捷键常驻展示、Emby/偏好/房间设置、队列直播与 10 套主题/语言切换）与 `[ / ]`、`Shift + , / .`、`C`、`W`、`N`、`P`、`V`、`I` 全局快捷键。
+        -   桌面端播放器重构为真 16:9 舞台并支持右侧伴随栏（聊天/便签）拖拽调节宽度（持久化、双击或 `Home` 重置）；修复画质增强菜单中文换行截断，补充 2×3 档位布局、音频均衡/字幕/清晰度微交互、语音徽章、密码显隐组件（`PasswordField.vue`）与媒体格式化边界守卫。
+    -   **验证**：`yarn lint-ci`（Biome / Prettier / TypeScript / ESLint / 10 主题 130 对比度对）全过；标准版与 Edge 预览版 `yarn build` 与 JS/CSS 体积门禁全过；客户端 1,396 项单元测试与 `ott-common` / `ott-edge` / tooling 回归测试全绿。
+
 -   **v1.5.4**：多人同步起播与房间增量持久化重构、前端首屏拆包优化、全面 UX（P1/P2）修复，以及 Cloudflare Edge / Rust 采集器 / Grafana 面板可靠性修复（无数据库迁移）。
     -   **多人同步起播与缓冲准备（`common/`、`server/`、`client/`）**：
         -   客户端播放准备状态机（`client/src/util/playback-preparation.ts`）改为按本人、轮次、片源与播放器实例精确核对回执，避免多人换片时第二位观众无法回执或后台退出本轮后重复上报；等待界面（`MediaLoadingNotice.vue`）多人模式下显示服务端确认的就绪人数（单人不显示 `0 / 1`）。

@@ -94,7 +94,7 @@ describe("room tab names", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("names the queue, add and settings tabs", () => {
+	it("names the queue and add tabs and the header room-settings trigger", () => {
 		const page = mountComponent(Room, {
 			global: {
 				stubs: {
@@ -102,7 +102,6 @@ describe("room tab names", () => {
 					VideoQueue: true,
 					AddPreview: true,
 					UserList: true,
-					RoomSettingsForm: true,
 					ShareInvite: true,
 					ClientSettingsDialog: true,
 					RoomDisconnected: true,
@@ -115,7 +114,12 @@ describe("room tab names", () => {
 		const names = tabs.map(tab => tab.attributes("aria-label"));
 		expect(names.some(name => name?.includes("队列") && name?.includes("待播"))).toBe(true);
 		expect(names).toContain("添加");
-		expect(names).toContain("设置");
+		expect(page.wrapper.get('[data-cy="room-settings-trigger"]').attributes("aria-label")).toBe(
+			"房间设置",
+		);
+		expect(page.wrapper.get('[data-cy="room-visibility"]').attributes("aria-label")).toContain(
+			"房间可见性",
+		);
 	});
 });
 

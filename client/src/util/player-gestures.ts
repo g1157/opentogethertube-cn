@@ -35,6 +35,7 @@ interface Gesture {
 	id: number;
 	pointerType: string;
 	element: HTMLElement;
+	rotated: boolean;
 	x: number;
 	y: number;
 	position: number;
@@ -42,10 +43,27 @@ interface Gesture {
 	doubleTap: boolean;
 	moved: boolean;
 	phase: "pending" | "swiping" | "holding" | "levels" | "cancelled";
-	/** Levels phase only: the last reported Y and how tall the surface is. */
+	/** Levels phase only: the last reported player-vertical coordinate and how tall the surface is. */
 	levelLastY?: number;
 	levelHeight?: number;
 	levelSide?: LevelSide;
+}
+
+/**
+ * Under iOS's 90deg clockwise `.player-rotated` fallback, visual right runs down viewport Y
+ * and visual down runs left along viewport -X. Map raw viewport coordinates into the player's
+ * own visual axes so horizontal seek and vertical brightness/volume keep matching what the user sees.
+ */
+function isRotatedSurface(element: HTMLElement): boolean {
+	return element.closest(".player-rotated") !== null;
+}
+
+function toVisualDelta(rawDx: number, rawDy: number, rotated: boolean): { dx: number; dy: number } {
+	return rotated ? { dx: rawDy, dy: -rawDx } : { dx: rawDx, dy: rawDy };
+}
+
+function toVisualAxisY(clientX: number, clientY: number, rotated: boolean): number {
+	return rotated ? -clientX : clientY;
 }
 
 /** A single pointer owns a gesture. Only pointer-up commits a horizontal seek. */
@@ -78,10 +96,11 @@ export function createPlayerGestures(options: PlayerGestureOptions) {
 	}
 
 	/** Drag since the last report, in player-heights; up is positive. */
-	function levelDelta(current: Gesture, clientY: number): number {
-		const from = current.levelLastY ?? clientY;
-		current.levelLastY = clientY;
-		return (from - clientY) / Math.max(1, current.levelHeight ?? 1);
+	function levelDelta(current: Gesture, clientX: number, clientY: number): number {
+		const axisY = toVisualAxisY(clientX, clientY, current.rotated);
+		const from = current.levelLastY ?? axisY;
+		current.levelLastY = axisY;
+		return (from - axisY) / Math.max(1, current.levelHeight ?? 1);
 	}
 
 	function cancel() {
@@ -132,6 +151,7 @@ export function createPlayerGestures(options: PlayerGestureOptions) {
 			id: event.pointerId,
 			pointerType: event.pointerType,
 			element: event.currentTarget,
+			rotated: isRotatedSurface(event.currentTarget),
 			x: event.clientX,
 			y: event.clientY,
 			position: options.getPosition(),
@@ -178,28 +198,48 @@ export function createPlayerGestures(options: PlayerGestureOptions) {
 		}
 		if (current.phase === "levels") {
 			event.preventDefault();
-			options.onLevelMove?.(current.levelSide ?? "left", levelDelta(current, event.clientY));
+			options.onLevelMove?.(
+				current.levelSide ?? "left",
+				levelDelta(current, event.clientX, event.clientY),
+			);
 			return;
 		}
-		const dx = event.clientX - current.x;
-		const dy = event.clientY - current.y;
+		const { dx, dy } = toVisualDelta(
+			event.clientX - current.x,
+			event.clientY - current.y,
+			current.rotated,
+		);
 		if (Math.hypot(dx, dy) > 10) {
 			current.moved = true;
 			clearHoldTimer();
 			clearClickTimer();
 		}
-		if (current.phase === "pending" && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
-			// Fullscreen has nothing to scroll, so a vertical drag there belongs to the
+		if (
+			current.phase === "pending" &&
+			current.pointerType !== "mouse" &&
+			Math.abs(dy) > 10 &&
+			Math.abs(dy) > Math.abs(dx)
+		) {
+			// Fullscreen has nothing to scroll, so a vertical touch drag there belongs to the
 			// levels; anywhere else it stands down and lets the page move instead.
 			if (options.canAdjustLevels?.()) {
 				const bounds = current.element.getBoundingClientRect();
 				current.phase = "levels";
-				current.levelLastY = current.y;
-				current.levelHeight = Math.max(1, bounds.height);
-				current.levelSide = current.x < bounds.left + bounds.width / 2 ? "left" : "right";
+				current.levelLastY = toVisualAxisY(current.x, current.y, current.rotated);
+				current.levelHeight = Math.max(1, current.rotated ? bounds.width : bounds.height);
+				current.levelSide = current.rotated
+					? current.y < bounds.top + bounds.height / 2
+						? "left"
+						: "right"
+					: current.x < bounds.left + bounds.width / 2
+						? "left"
+						: "right";
 				event.preventDefault();
 				options.onLevelStart?.(current.levelSide);
-				options.onLevelMove?.(current.levelSide, levelDelta(current, event.clientY));
+				options.onLevelMove?.(
+					current.levelSide,
+					levelDelta(current, event.clientX, event.clientY),
+				);
 				return;
 			}
 			current.phase = "cancelled";

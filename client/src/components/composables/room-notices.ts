@@ -19,6 +19,11 @@ export interface RoomNoticesOptions {
 	setVolume(percent: number): void;
 }
 
+export interface LevelIndicator {
+	kind: "brightness" | "volume";
+	percent: number;
+}
+
 /**
  * The gesture read-outs: one-off interaction messages for actions the room or the browser
  * refused, and the fullscreen swipe levels (left dims the picture, right moves the volume,
@@ -27,8 +32,11 @@ export interface RoomNoticesOptions {
 export function useRoomNotices(options: RoomNoticesOptions) {
 	const interactionNotice = ref("");
 	const levelNotice = ref("");
+	const levelIndicator = ref<LevelIndicator | null>(null);
 	let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 	let levelTimer: ReturnType<typeof setTimeout> | null = null;
+	// Float accumulator keeps sub-1% deltas alive across slow high-refresh-rate touch drags.
+	let volumeFloat: number | null = null;
 
 	function showInteractionNotice(key: string) {
 		interactionNotice.value = options.t(`player.interactions.${key}`);
@@ -40,11 +48,31 @@ export function useRoomNotices(options: RoomNoticesOptions) {
 		}, INTERACTION_NOTICE_MS);
 	}
 
+	function showLevelSnapshot(kind: "brightness" | "volume", percent: number) {
+		const rounded = Math.round(Math.min(100, Math.max(0, percent)));
+		levelNotice.value = options.t(
+			kind === "brightness"
+				? "player.interactions.level-brightness"
+				: "player.interactions.level-volume",
+			{ value: rounded },
+		);
+		levelIndicator.value = { kind, percent: rounded };
+		if (levelTimer !== null) {
+			clearTimeout(levelTimer);
+		}
+		levelTimer = setTimeout(() => {
+			levelTimer = null;
+			levelNotice.value = "";
+			levelIndicator.value = null;
+		}, LEVEL_NOTICE_MS);
+	}
+
 	function onLevelStart() {
 		if (levelTimer !== null) {
 			clearTimeout(levelTimer);
 			levelTimer = null;
 		}
+		volumeFloat = options.getVolume();
 	}
 
 	function onLevelMove(side: LevelSide, delta: number) {
@@ -52,25 +80,36 @@ export function useRoomNotices(options: RoomNoticesOptions) {
 		// any overshoot instead of making the user undo it before the value comes back.
 		if (side === "left") {
 			options.brightness.setBrightness(options.brightness.brightness.value + delta);
+			const pct = Math.round(options.brightness.brightness.value * 100);
 			levelNotice.value = options.t("player.interactions.level-brightness", {
-				value: Math.round(options.brightness.brightness.value * 100),
+				value: pct,
 			});
+			levelIndicator.value = { kind: "brightness", percent: pct };
 		} else {
-			const next = options.getVolume() / 100 + delta;
-			options.setVolume(Math.round(Math.min(1, Math.max(0, next)) * 100));
+			const base = volumeFloat ?? options.getVolume();
+			const clamped = Math.min(100, Math.max(0, base + delta * 100));
+			volumeFloat = clamped;
+			const rounded = Math.round(clamped);
+			if (rounded !== Math.round(options.getVolume())) {
+				options.setVolume(rounded);
+			}
+			const reported = Math.round(options.getVolume());
 			levelNotice.value = options.t("player.interactions.level-volume", {
-				value: Math.round(options.getVolume()),
+				value: reported,
 			});
+			levelIndicator.value = { kind: "volume", percent: reported };
 		}
 	}
 
 	function onLevelEnd() {
+		volumeFloat = null;
 		if (levelTimer !== null) {
 			clearTimeout(levelTimer);
 		}
 		levelTimer = setTimeout(() => {
 			levelTimer = null;
 			levelNotice.value = "";
+			levelIndicator.value = null;
 		}, LEVEL_NOTICE_MS);
 	}
 
@@ -88,7 +127,9 @@ export function useRoomNotices(options: RoomNoticesOptions) {
 	return {
 		interactionNotice,
 		levelNotice,
+		levelIndicator,
 		showInteractionNotice,
+		showLevelSnapshot,
 		onLevelStart,
 		onLevelMove,
 		onLevelEnd,

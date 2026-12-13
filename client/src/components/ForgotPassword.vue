@@ -2,46 +2,71 @@
 	<v-btn variant="text" size="small" color="primary" class="px-0">
 		{{ $t("login-form.change-password.forgot") }}
 
-		<v-dialog activator="parent" v-model="showForgotPassword" width="400">
-			<v-container>
-				<v-card>
-					<v-card-title>
-						{{ $t("login-form.change-password.forgot") }}
-					</v-card-title>
-					<v-form @submit="startPasswordReset">
-						<v-card-text>
-							{{ $t("login-form.change-password.prompt") }}
-							<v-text-field
-								:loading="isLoading"
-								:label="$t('login-form.email')"
-								v-model="email"
-							/>
-							<v-text-field
-								:loading="isLoading"
-								:label="$t('login-form.username')"
-								v-model="username"
-							/>
-						</v-card-text>
-						<v-card-actions>
-							<v-spacer />
-							<v-btn
-								type="submit"
-								color="primary"
-								@click.prevent="startPasswordReset"
-								:loading="isLoading"
-							>
-								{{ $t("login-form.change-password.reset") }}
-							</v-btn>
-						</v-card-actions>
-					</v-form>
-				</v-card>
-			</v-container>
+		<v-dialog
+			activator="parent"
+			v-model="showForgotPassword"
+			max-width="420"
+			:aria-label="$t('login-form.change-password.forgot')"
+		>
+			<v-card>
+				<v-card-title class="forgot-header">
+					<span>{{ $t("login-form.change-password.forgot") }}</span>
+					<v-btn
+						icon
+						variant="text"
+						size="small"
+						:aria-label="$t('common.close')"
+						@click="showForgotPassword = false"
+					>
+						<v-icon :icon="mdiClose" />
+					</v-btn>
+				</v-card-title>
+				<v-form @submit.prevent="startPasswordReset">
+					<v-card-text class="forgot-body">
+						<p class="forgot-prompt">{{ $t("login-form.change-password.prompt") }}</p>
+						<v-text-field
+							:loading="isLoading"
+							:label="$t('login-form.email')"
+							type="email"
+							inputmode="email"
+							autocomplete="email"
+							variant="outlined"
+							density="comfortable"
+							v-model="email"
+						/>
+						<v-text-field
+							:loading="isLoading"
+							:label="$t('login-form.username')"
+							autocomplete="username"
+							variant="outlined"
+							density="comfortable"
+							v-model="username"
+						/>
+					</v-card-text>
+					<v-card-actions>
+						<v-spacer />
+						<v-btn variant="text" @click="showForgotPassword = false">
+							{{ $t("common.cancel") }}
+						</v-btn>
+						<v-btn
+							type="submit"
+							color="primary"
+							variant="flat"
+							:disabled="!canSubmit"
+							:loading="isLoading"
+						>
+							{{ $t("login-form.change-password.reset") }}
+						</v-btn>
+					</v-card-actions>
+				</v-form>
+			</v-card>
 		</v-dialog>
 	</v-btn>
 </template>
 
 <script lang="ts" setup>
-import { ref } from "vue";
+import { mdiClose } from "@mdi/js";
+import { computed, ref } from "vue";
 import type { OttResponseBody } from "ott-common/models/rest-api";
 import toast from "@/util/toast";
 import { ToastStyle } from "@/models/toast";
@@ -56,14 +81,20 @@ const username = ref("");
 const showForgotPassword = ref(false);
 const isLoading = ref(false);
 
-const emit = defineEmits(["password-reset"]);
+const emit = defineEmits<{ "password-reset": [] }>();
+const canSubmit = computed(() => Boolean(email.value.trim() || username.value.trim()));
 
 async function startPasswordReset() {
+	if (isLoading.value || !canSubmit.value) {
+		return;
+	}
 	isLoading.value = true;
 	try {
+		const trimmedEmail = email.value.trim();
+		const trimmedUsername = username.value.trim();
 		const resp = await API.post<OttResponseBody>("/user/recover/start", {
-			email: email.value ? email.value : undefined,
-			username: username.value ? username.value : undefined,
+			email: trimmedEmail || undefined,
+			username: trimmedUsername || undefined,
 		});
 
 		if (resp.data.success) {
@@ -84,15 +115,36 @@ async function startPasswordReset() {
 				duration: 5000,
 			});
 		}
-		// biome-ignore lint/correctness/noUnusedVariables: biome migration
-	} catch (e) {
+	} catch {
 		toast.add({
 			style: ToastStyle.Error,
 			content: i18n.t("login-form.change-password.failed"),
+			duration: 5000,
 		});
-		return;
 	} finally {
 		isLoading.value = false;
 	}
 }
 </script>
+
+<style lang="scss" scoped>
+.forgot-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.forgot-body {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.forgot-prompt {
+	margin: 0 0 8px;
+	color: var(--muted-foreground);
+	font-size: 0.9rem;
+	line-height: 1.5;
+}
+</style>

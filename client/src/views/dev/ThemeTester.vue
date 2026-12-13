@@ -3,7 +3,7 @@
 		<v-container>
 			<h1>Themes</h1>
 		</v-container>
-		<div v-for="theme in Theme" :key="theme">
+		<div v-for="theme in Theme" :key="theme" :data-theme="theme">
 			<v-theme-provider :theme="theme">
 				<v-app class="theme-app" style="height: fit-content">
 					<v-container>
@@ -61,7 +61,7 @@
 </template>
 
 <script lang="ts" setup>
-import { onMounted } from "vue";
+import { onMounted, onUnmounted } from "vue";
 import { Theme } from "@/stores/settings";
 import VideoControls from "@/components/controls/VideoControls.vue";
 import { useStore } from "@/store";
@@ -141,11 +141,14 @@ onMounted(() => {
 	store.dispatch("sync", dummyRoomSync);
 	store.commit("PLAYBACK_BUFFER_SPANS", dummyBufferSpans);
 });
+
+onUnmounted(() => {
+	store.commit("PLAYBACK_BUFFER_SPANS", null);
+});
 </script>
 
-<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
-<style lang="scss">
-.theme-app > * {
+<style lang="scss" scoped>
+.theme-app :deep(> *) {
 	min-height: inherit;
 }
 

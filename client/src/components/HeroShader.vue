@@ -25,7 +25,7 @@ withDefaults(defineProps<{ active?: boolean; light?: boolean }>(), {
 	overflow: hidden;
 	contain: paint;
 	pointer-events: none;
-	background: var(--hero-base, var(--ink));
+	background: var(--ink);
 }
 
 .plasma-field {
@@ -51,35 +51,36 @@ withDefaults(defineProps<{ active?: boolean; light?: boolean }>(), {
 		),
 		radial-gradient(
 			ellipse 54% 32% at 58% 78%,
-			color-mix(in srgb, var(--primary) 34%, transparent),
+			color-mix(in srgb, var(--hero-core-b, var(--primary)) 36%, transparent),
 			transparent 75%
 		),
 		conic-gradient(
 			from 145deg at 68% 48%,
 			transparent 0deg,
-			color-mix(in srgb, var(--primary) 25%, transparent) 60deg,
+			color-mix(in srgb, var(--hero-core-a, var(--primary)) 25%, transparent) 60deg,
 			transparent 115deg,
-			color-mix(in srgb, var(--primary) 20%, transparent) 165deg,
+			color-mix(in srgb, var(--hero-core-b, var(--primary)) 20%, transparent) 165deg,
 			transparent 245deg
 		);
 	filter: blur(22px);
-	opacity: 0.9;
+	opacity: var(--hero-core-opacity, 0.9);
 }
 
 .plasma-accent {
 	background:
 		radial-gradient(
 			ellipse 36% 12% at 68% 38%,
-			color-mix(in srgb, var(--signal) 28%, transparent),
+			color-mix(in srgb, var(--hero-accent-a, var(--signal)) 28%, transparent),
 			transparent 75%
 		),
 		radial-gradient(
 			ellipse 16% 38% at 81% 62%,
-			color-mix(in srgb, var(--signal) 24%, transparent),
+			color-mix(in srgb, var(--hero-accent-b, var(--signal)) 24%, transparent),
 			transparent 74%
 		);
 	filter: blur(15px);
-	mix-blend-mode: screen;
+	mix-blend-mode: var(--hero-accent-blend, screen);
+	opacity: var(--hero-accent-opacity, 1);
 	animation-name: accent-drift;
 	animation-duration: 38s;
 }
@@ -110,12 +111,12 @@ withDefaults(defineProps<{ active?: boolean; light?: boolean }>(), {
 }
 
 .is-light .plasma-core {
-	opacity: 0.7;
+	opacity: var(--hero-core-opacity, 0.72);
 }
 
 .is-light .plasma-accent {
-	mix-blend-mode: multiply;
-	opacity: 0.7;
+	mix-blend-mode: var(--hero-accent-blend, multiply);
+	opacity: var(--hero-accent-opacity, 0.6);
 }
 
 @keyframes plasma-drift {

@@ -1,8 +1,8 @@
 <template>
 	<v-card>
-		<v-form ref="form" @submit="submit">
+		<v-form ref="form" @submit.prevent="submit">
 			<v-card-title>{{ $t("create-room-form.card-title") }}</v-card-title>
-			<v-card-text>
+			<v-card-text class="create-room-body">
 				<v-alert v-if="isEdgePreview" type="info" variant="tonal" class="mb-4">
 					{{ $t("edge-preview.ownership") }}
 				</v-alert>
@@ -16,14 +16,19 @@
 					@keydown="() => (isRoomNameTaken = false)"
 					persistent-hint
 				/>
-				<v-checkbox
-					v-model="showSettings"
-					:label="$t('room.tabs.settings')"
-					:false-icon="mdiChevronUp"
-					:true-icon="mdiChevronDown"
-				/>
+				<v-btn
+					type="button"
+					variant="text"
+					size="small"
+					class="disclosure-toggle"
+					:aria-expanded="showSettings"
+					:prepend-icon="showSettings ? mdiChevronUp : mdiChevronDown"
+					@click="showSettings = !showSettings"
+				>
+					{{ $t("room.tabs.settings") }}
+				</v-btn>
 				<v-expand-transition>
-					<div v-if="showSettings">
+					<div v-if="showSettings" class="advanced-fields">
 						<v-text-field
 							:label="$t('create-room-form.title')"
 							:hint="$t('create-room-form.title-hint')"
@@ -47,33 +52,14 @@
 							:rules="rules.visibility"
 							persistent-hint
 						/>
-						<v-text-field
+						<PasswordField
 							:label="$t('room-password.create-label')"
 							:hint="$t('room-password.create-hint')"
 							v-model="options.password"
-							:type="showPassword ? 'text' : 'password'"
 							autocomplete="new-password"
 							:rules="rules.password"
 							persistent-hint
-						>
-							<template #append-inner>
-								<v-btn
-									type="button"
-									:icon="showPassword ? mdiEyeOffOutline : mdiEyeOutline"
-									variant="text"
-									size="x-small"
-									:aria-label="
-										$t(
-											showPassword
-												? 'room-password.hide'
-												: 'room-password.show',
-										)
-									"
-									:aria-pressed="showPassword"
-									@click="showPassword = !showPassword"
-								/>
-							</template>
-						</v-text-field>
+						/>
 						<v-select
 							:label="$t('create-room-form.queue-mode')"
 							:items="[
@@ -86,7 +72,6 @@
 							]"
 							v-model="options.queueMode"
 							:rules="rules.queueMode"
-							persistent-hint
 						/>
 					</div>
 				</v-expand-transition>
@@ -96,22 +81,24 @@
 			</v-card-text>
 			<v-card-actions>
 				<v-spacer />
+				<v-btn variant="text" @click="$emit('cancel')">{{ $t("common.cancel") }}</v-btn>
 				<v-btn
 					type="submit"
-					variant="text"
+					variant="flat"
 					:loading="isSubmitting"
 					:disabled="!isFormValid"
 					color="primary"
-					>{{ $t("create-room-form.create-room") }}</v-btn
 				>
-				<v-btn variant="text" @click="$emit('cancel')">{{ $t("common.cancel") }}</v-btn>
+					{{ $t("create-room-form.create-room") }}
+				</v-btn>
 			</v-card-actions>
 		</v-form>
 	</v-card>
 </template>
 
 <script lang="ts" setup>
-import { mdiChevronUp, mdiChevronDown, mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
+import axios from "axios";
+import { mdiChevronUp, mdiChevronDown } from "@mdi/js";
 import { computed, reactive, type Ref, ref, watch } from "vue";
 import { createRoomHelper } from "@/util/roomcreator";
 import { ROOM_NAME_REGEX } from "ott-common/constants";
@@ -120,8 +107,12 @@ import { useI18n } from "vue-i18n";
 import { useStore } from "@/store";
 import { isEdgePreview } from "@/edge-preview";
 import { serverErrorMessage } from "@/util/server-error";
+import PasswordField from "@/components/PasswordField.vue";
 
-const emit = defineEmits(["roomCreated", "cancel"]);
+const emit = defineEmits<{
+	roomCreated: [room: unknown];
+	cancel: [];
+}>();
 
 const store = useStore();
 const { t } = useI18n();
@@ -145,16 +136,12 @@ const rules = {
 			(v && ROOM_NAME_REGEX.test(v)) || t("create-room-form.rules.name.alphanumeric"),
 		(v: string) => (v && !isRoomNameTaken.value) || t("create-room-form.rules.name.taken"),
 	],
-	// eslint-disable-next-line array-bracket-newline
 	visibility: [
-		// eslint-disable-next-line array-bracket-newline
 		(v: string) =>
 			(v && [Visibility.Public, Visibility.Unlisted].includes(v as Visibility)) ||
 			t("create-room-form.rules.invalid-visibility"),
 	],
-	// eslint-disable-next-line array-bracket-newline
 	queueMode: [
-		// eslint-disable-next-line array-bracket-newline
 		(v: string) =>
 			(v &&
 				[QueueMode.Manual, QueueMode.Vote, QueueMode.Loop, QueueMode.Dj].includes(
@@ -162,9 +149,7 @@ const rules = {
 				)) ||
 			t("create-room-form.rules.invalid-queue"),
 	],
-	// eslint-disable-next-line array-bracket-newline
 	password: [
-		// eslint-disable-next-line array-bracket-newline
 		(v: string) => !v || v.length >= 4 || t("room-password.too-short"),
 		(v: string) => !v || v.length <= 64 || t("room-password.too-long"),
 	],
@@ -181,12 +166,11 @@ const isFormValid = computed(
 const isSubmitting = computed(() => store.state.misc.isLoadingCreateRoom);
 const isRoomNameTaken = ref(false);
 const error = ref("");
-const form: Ref<{ validate(): Promise<{ valid: boolean }> } | undefined> = ref();
+const form: Ref<{ validate(): Promise<{ valid: boolean }>; resetValidation?(): void } | undefined> =
+	ref();
 const showSettings = ref(false);
-const showPassword = ref(false);
 
-async function submit(e): Promise<void> {
-	e.preventDefault();
+async function submit(): Promise<void> {
 	if (isSubmitting.value) {
 		return;
 	}
@@ -217,13 +201,18 @@ async function submit(e): Promise<void> {
 		options.visibility = Visibility.Public;
 		options.queueMode = QueueMode.Manual;
 		options.password = "";
+		showSettings.value = false;
+		form.value.resetValidation?.();
 	} catch (err) {
-		if (err.response) {
+		if (axios.isAxiosError(err) && err.response) {
+			const apiError = err.response.data?.error;
 			if (err.response.status === 400) {
-				if (err.response.data.error.name === "RoomNameTakenException") {
+				if (apiError?.name === "RoomNameTakenException") {
 					isRoomNameTaken.value = true;
 				}
-				error.value = serverErrorMessage(err.response.data.error);
+				error.value = apiError
+					? serverErrorMessage(apiError)
+					: t("create-room-form.unknown-error");
 			} else {
 				error.value = t("create-room-form.unknown-error");
 			}
@@ -241,4 +230,21 @@ watch(options, () => {
 });
 </script>
 
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+.create-room-body {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.disclosure-toggle {
+	align-self: flex-start;
+	margin: 4px 0;
+}
+
+.advanced-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+</style>
