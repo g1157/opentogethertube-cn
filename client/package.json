@@ -59,7 +59,7 @@
 		"jsdom": "^26.1.0",
 		"sass": "^1.109.0",
 		"vite": "^8.4.2",
-		"vite-plugin-vuetify": "2.1.3",
+		"vite-plugin-vuetify": "patch:vite-plugin-vuetify@npm%3A2.1.3#~/.yarn/patches/vite-plugin-vuetify-npm-2.1.3-64eafa793d.patch",
 		"vitest": "^5.1.2"
 	}
 }

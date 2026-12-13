@@ -16878,7 +16878,7 @@ __metadata:
     typescript: "npm:5.9.3"
     validator: "npm:^13.15.20"
     vite: "npm:^8.4.2"
-    vite-plugin-vuetify: "npm:2.1.3"
+    vite-plugin-vuetify: "patch:vite-plugin-vuetify@npm%3A2.1.3#~/.yarn/patches/vite-plugin-vuetify-npm-2.1.3-64eafa793d.patch"
     vitest: "npm:^5.1.2"
     vue: "npm:^3.5.47"
     vue-axios: "npm:^2.1.5"
@@ -22118,6 +22118,21 @@ __metadata:
     vue: ^3.0.0
     vuetify: ">=3"
   checksum: 10c0/fcb37919a1cdb553c98cf3f43c68760337ea02dca02664c04cc9db0eda8b568c3efba057bd043b8e132ecff95c914baa5bb76fe7486b4eee9772282d62499af6
+  languageName: node
+  linkType: hard
+
+"vite-plugin-vuetify@patch:vite-plugin-vuetify@npm%3A2.1.3#~/.yarn/patches/vite-plugin-vuetify-npm-2.1.3-64eafa793d.patch":
+  version: 2.1.3
+  resolution: "vite-plugin-vuetify@patch:vite-plugin-vuetify@npm%3A2.1.3#~/.yarn/patches/vite-plugin-vuetify-npm-2.1.3-64eafa793d.patch::version=2.1.3&hash=16fb26"
+  dependencies:
+    "@vuetify/loader-shared": "npm:^2.1.2"
+    debug: "npm:^4.3.3"
+    upath: "npm:^2.0.1"
+  peerDependencies:
+    vite: ">=5"
+    vue: ^3.0.0
+    vuetify: ">=3"
+  checksum: 10c0/7ca62ce37e664163c55cbce77fbb2dbc601c7c259d7c709819f09c1c905badf33dccf125012b421c09d005b331eb79cb5fc41854dd5bb6f5a43a13f7b3341690
   languageName: node
   linkType: hard
 
