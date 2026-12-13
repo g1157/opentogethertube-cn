@@ -142,6 +142,41 @@ describe("public room list and create input boundaries", () => {
 		expect(second.body.map((room: RoomListItem) => room.name)).toEqual(["open-loaded"]);
 	});
 
+	it.each([9992, 10000, 10008])(
+		"reads a bounded saved window for merged page %i",
+		async offset => {
+			const active = loaded("zzz", false);
+			vi.spyOn(active, "users", "get").mockReturnValue(
+				new Array<(typeof active.users)[number]>(1),
+			);
+			roommanager.rooms = [active];
+			const read = vi
+				.mocked(storage.getPermanentRoomList)
+				.mockImplementation(async (_, limit = 200, start = 0) =>
+					Array.from({ length: limit }, (_, i) => ({
+						name: `a${String(start + i).padStart(6, "0")}`,
+						users: 0,
+						currentSource: null,
+						visibility: Visibility.Public,
+						queueMode: active.queueMode,
+						title: "",
+						description: "",
+						isTemporary: false,
+					})),
+				);
+			const response = await request(app)
+				.get(`/api/room/list?offset=${offset}&limit=24`)
+				.expect(200);
+			expect(response.body.map((r: RoomListItem) => r.name)).toEqual(
+				Array.from(
+					{ length: 24 },
+					(_, i) => `a${String(offset + i - 1).padStart(6, "0")}`,
+				).sort(),
+			);
+			expect(read).toHaveBeenCalledTimes(1);
+		},
+	);
+
 	it("defaults to 200 and clamps pagination inputs for saved-only pages", async () => {
 		roommanager.rooms = [];
 		await request(app).get("/api/room/list").expect(200);

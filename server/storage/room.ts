@@ -65,12 +65,15 @@ export async function getPermanentRoomList(
 	includeUnlisted = false,
 	limit = ROOM_LIST_DEFAULT_LIMIT,
 	offset = 0,
+	excludedNames: readonly string[] = [],
 ): Promise<RoomListItem[]> {
 	({ limit, offset } = normalizeRoomListPagination(limit, offset));
 	const cache = getRoomListCache();
 	const key = `${!!includeUnlisted}:${limit}:${offset}`;
 	const now = Date.now();
-	const cached = cache.entries.get(key);
+	// A live-room exclusion set is specific to this request, not a reusable saved page.
+	const cacheable = excludedNames.length === 0;
+	const cached = cacheable && cache.entries.get(key);
 	if (cached && cached.expiresAt > now) {
 		// Callers merge live rooms into this array; never let them mutate the cache.
 		return structuredClone(cached.rooms);
@@ -101,7 +104,17 @@ export async function getPermanentRoomList(
 				? Sequelize.literal("BINARY `name`")
 				: "name";
 	const rooms = await DbRoomModel.findAll({
-		where: includeUnlisted ? {} : { visibility: Visibility.Public },
+		where: {
+			...(includeUnlisted ? {} : { visibility: Visibility.Public }),
+			...(excludedNames.length
+				? {
+						[Sequelize.Op.and]: Sequelize.where(
+							Sequelize.fn("lower", Sequelize.col("name")),
+							{ [Sequelize.Op.notIn]: [...excludedNames] },
+						),
+					}
+				: {}),
+		},
 		attributes: [
 			"name",
 			"title",
@@ -135,7 +148,7 @@ export async function getPermanentRoomList(
 		} satisfies RoomListItem;
 	});
 	// A write racing this read must not resurrect a stale public/privileged entry.
-	if (cache.generation === generation) {
+	if (cacheable && cache.generation === generation) {
 		if (cache.entries.size >= ROOM_LIST_CACHE_MAX_ENTRIES) {
 			cache.entries.delete(cache.entries.keys().next().value);
 		}

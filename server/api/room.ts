@@ -168,38 +168,6 @@ router.get("/list", async (req, res, next) => {
 	const { limit, offset } = normalizeRoomListPagination(requestedLimit, requestedOffset);
 	let rooms: RoomListItem[] = [];
 	const loadedNames = new Set(roommanager.rooms.map(room => room.name.toLowerCase()));
-	try {
-		if (loadedNames.size === 0) {
-			rooms = await storage.getPermanentRoomList(isAuthorized, limit, offset);
-		} else {
-			// Saved rooms have zero viewers. Read only the prefix needed for the final
-			// users-desc/name-asc page, skipping saved copies of live rooms.
-			const activeCount = roommanager.rooms.filter(
-				room =>
-					(room.visibility === Visibility.Public || isAuthorized) &&
-					room.users.length > 0,
-			).length;
-			const cappedOffset = Math.min(offset, 10_000);
-			const needed = Math.max(0, cappedOffset + limit - activeCount);
-			let savedOffset = 0;
-			while (rooms.length < needed) {
-				const batchLimit = Math.min(ROOM_LIST_MAX_LIMIT, needed - rooms.length);
-				const batch = await storage.getPermanentRoomList(
-					isAuthorized,
-					batchLimit,
-					savedOffset,
-				);
-				rooms.push(...batch.filter(room => !loadedNames.has(room.name.toLowerCase())));
-				savedOffset += batch.length;
-				if (batch.length < batchLimit) {
-					break;
-				}
-			}
-		}
-	} catch (error) {
-		next(error);
-		return;
-	}
 	for (const room of roommanager.rooms) {
 		if (room.visibility !== Visibility.Public && !isAuthorized) {
 			continue;
@@ -219,6 +187,37 @@ router.get("/list", async (req, res, next) => {
 		};
 		rooms.push(obj);
 	}
+	// At most rooms.length live entries can sort before a saved row. Skip only
+	// rows guaranteed to precede this page; exclude live duplicates *before* SQL OFFSET.
+	const savedStart = Math.max(0, offset - rooms.length);
+	const pageStart = offset - savedStart;
+	const activeCount = rooms.filter(room => room.users > 0).length;
+	const excluded = savedStart > 0 && loadedNames.size > 0 ? [...loadedNames] : undefined;
+	try {
+		let savedOffset = savedStart;
+		let remaining = pageStart + limit - activeCount;
+		while (remaining > 0) {
+			const batchLimit = Math.min(ROOM_LIST_MAX_LIMIT, remaining);
+			const batch = excluded
+				? await storage.getPermanentRoomList(
+						isAuthorized,
+						batchLimit,
+						savedOffset,
+						excluded,
+					)
+				: await storage.getPermanentRoomList(isAuthorized, batchLimit, savedOffset);
+			const saved = batch.filter(room => !loadedNames.has(room.name.toLowerCase()));
+			rooms.push(...saved);
+			remaining -= saved.length;
+			if (batch.length < batchLimit) {
+				break;
+			}
+			savedOffset += batch.length;
+		}
+	} catch (error) {
+		next(error);
+		return;
+	}
 	// A public directory does not grant access to a password-protected media source,
 	// and must never leak embedded credentials (like Emby api_key) in public room metadata.
 	if (!isAuthorized) {
@@ -228,7 +227,7 @@ router.get("/list", async (req, res, next) => {
 		}));
 	}
 	rooms = _.orderBy(rooms, ["users", "name"], ["desc", "asc"]);
-	res.json(loadedNames.size === 0 ? rooms : rooms.slice(offset, offset + limit));
+	res.json(rooms.slice(pageStart, pageStart + limit));
 });
 
 const generateRoom: RequestHandler<unknown, OttResponseBody<OttApiResponseRoomGenerate>> = async (

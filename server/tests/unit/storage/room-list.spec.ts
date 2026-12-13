@@ -131,6 +131,26 @@ describe("permanent room list projection, pagination and cache", () => {
 		expect(JSON.stringify(management.body)).not.toContain("secret-hash");
 	});
 
+	it("excludes saved copies of live rooms before applying deep offsets", async () => {
+		for (const name of ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf"]) {
+			await DbRoom.create(attributes(name));
+		}
+		vi.spyOn(rateLimit, "consumeRateLimitPoints").mockResolvedValue(true);
+		const { Room } = await import("../../../room.js");
+		const active = new Room({ name: "bravo", visibility: Visibility.Public });
+		vi.spyOn(active, "users", "get").mockReturnValue(
+			new Array<(typeof active.users)[number]>(1),
+		);
+		const idle = new Room({ name: "dingo", isTemporary: true, visibility: Visibility.Public });
+		roommanager.rooms = [active, idle];
+		const page = await request(app).get("/api/room/list?offset=4&limit=3").expect(200);
+		expect(page.body.map((row: { name: string }) => row.name)).toEqual([
+			"dingo",
+			"echo",
+			"foxtrot",
+		]);
+	});
+
 	it("orders names deterministically and applies limit/offset before returning rows", async () => {
 		for (const name of ["charlie-room", "alpha-room", "bravo-room"]) {
 			await DbRoom.create(attributes(name));
