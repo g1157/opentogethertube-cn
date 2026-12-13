@@ -418,6 +418,7 @@ export class Room implements RoomState {
 	private readonly syncLock = new Mutex();
 	private syncScheduled = false;
 	private retryRedisSave = false;
+	private playbackSavePending = false;
 	private readonly bufferGateManager: RoomBufferGate;
 	private readonly preparationManager: RoomPreparationManager;
 	private readonly sponsorBlock: RoomSponsorBlockTracker;
@@ -1327,22 +1328,37 @@ export class Room implements RoomState {
 	 * room unload still persist synchronously.
 	 */
 	savePrevQueueToStorageDebounced = _.debounce(
-		async () => {
-			if (this.isTemporary) {
-				return;
-			}
-			try {
-				await storage.updateRoom({
-					name: this.name,
-					prevQueue: this.queueSnapshot(),
-				});
-			} catch (error) {
-				this.log.error(`Background prevQueue checkpoint failed: ${error}`);
-			}
+		async (): Promise<void> => {
+			// Take the snapshot inside the same lock as queue edits and the final unload save.
+			await this.syncLock.protect(async () => {
+				if (!this.playbackSavePending || this.isTemporary) {
+					return;
+				}
+				try {
+					const saved = await storage.updateRoom({
+						name: this.name,
+						prevQueue: this.queueSnapshot(),
+					});
+					if (!saved) {
+						throw new Error("Failed to persist playback position");
+					}
+					this.playbackSavePending = false;
+				} catch (error) {
+					this.log.error(`Background prevQueue checkpoint failed: ${error}`);
+					if (this.playbackSavePending) {
+						this.savePrevQueueToStorageDebounced();
+					}
+				}
+			});
 		},
 		PREV_QUEUE_SAVE_DELAY_MS,
 		{ maxWait: PREV_QUEUE_SAVE_DELAY_MS },
 	);
+
+	private cancelPlaybackSave(): void {
+		this.playbackSavePending = false;
+		this.savePrevQueueToStorageDebounced.cancel();
+	}
 
 	private syncChanges(
 		dirty: Set<RoomDirtyProp>,
@@ -1410,9 +1426,15 @@ export class Room implements RoomState {
 					throw new Error("Failed to persist permanent room state");
 				}
 				if ("prevQueue" in settings) {
-					this.savePrevQueueToStorageDebounced.cancel();
+					this.cancelPlaybackSave();
 				}
-			} else if (!this.isTemporary && playbackCheckpointProps.some(prop => dirty.has(prop))) {
+			}
+			if (
+				!this.isTemporary &&
+				!("prevQueue" in settings) &&
+				playbackCheckpointProps.some(prop => dirty.has(prop))
+			) {
+				this.playbackSavePending = true;
 				this.savePrevQueueToStorageDebounced();
 			}
 			if (msg) {
@@ -1431,7 +1453,7 @@ export class Room implements RoomState {
 		this.syncScheduled = false;
 		this.throttledSync.cancel();
 		this.saveStateToRedisDebounced.cancel();
-		this.savePrevQueueToStorageDebounced.cancel();
+		this.cancelPlaybackSave();
 	}
 
 	public async syncUser(info: RoomUserInfo): Promise<void> {
@@ -1461,7 +1483,7 @@ export class Room implements RoomState {
 			this.markDirty("currentSource");
 		}
 		this.throttledSync.cancel();
-		this.savePrevQueueToStorageDebounced.cancel();
+		this.cancelPlaybackSave();
 		try {
 			await this.sync();
 			if (this.retryRedisSave) {

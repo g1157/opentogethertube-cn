@@ -110,6 +110,51 @@ describe("incremental room synchronization", () => {
 		expect(room._dirty.has("queue")).toBe(true);
 	});
 
+	it("serializes a slow playback checkpoint before a newer queue snapshot", async () => {
+		room.isTemporary = false;
+		room.currentSource = { service: "direct", id: "first", length: 300 };
+		await room.sync();
+		room.playbackPosition = 42;
+		await room.sync();
+		let release!: () => void;
+		const gate = new Promise<void>(resolve => {
+			release = resolve;
+		});
+		const commits: string[][] = [];
+		vi.mocked(storage.updateRoom).mockImplementation(async update => {
+			const ids = update.prevQueue?.map(item => item.id) ?? [];
+			if (ids.length === 1) {
+				await gate;
+			}
+			commits.push(ids);
+			return true;
+		});
+		const early = room.savePrevQueueToStorageDebounced.flush();
+		await vi.advanceTimersByTimeAsync(0);
+		await room.queue.enqueue({ service: "direct", id: "second" });
+		const later = room.sync();
+		await vi.advanceTimersByTimeAsync(0);
+		release();
+		await Promise.all([early, later]);
+		expect(commits).toEqual([["first"], ["first", "second"]]);
+	});
+
+	it("checkpoints playback alongside settings and retries a failed background write", async () => {
+		room.isTemporary = false;
+		room.currentSource = { service: "direct", id: "first", length: 300 };
+		await room.sync();
+		room.title = "New title";
+		room.playbackPosition = 42;
+		await room.sync();
+		vi.mocked(storage.updateRoom).mockClear().mockResolvedValueOnce(false);
+		await room.savePrevQueueToStorageDebounced.flush();
+		await room.savePrevQueueToStorageDebounced.flush();
+		expect(storage.updateRoom).toHaveBeenCalledTimes(2);
+		expect(storage.updateRoom).toHaveBeenLastCalledWith(
+			expect.objectContaining({ prevQueue: [expect.objectContaining({ startAt: 42 })] }),
+		);
+	});
+
 	it("reschedules throttledSync on subsequent edits after a failed sync", async () => {
 		room.isTemporary = false;
 		vi.mocked(storage.updateRoom).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
