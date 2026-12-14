@@ -1,5 +1,7 @@
 # AI 工作手册（opentogethertube-next）
 
+**共看分支预览十二** 滚动弹幕看 `DanmakuLayer.vue`、`util/danmaku/clock.ts` 和[逐帧对照](windows-preview12.zh-CN.md)。不要从片源帧率推定 `currentTime` 的更新频率。改动后检查缓存位图 `drawImage` 的小数横坐标，不能只测 `strokeText` 或数绘制次数。房间跳转时 `pause` 可能已读到目标时间；定位中等待 `seeked` 再重排。
+
 **共看分支预览十一** 先看 [Windows 交接清单](windows-handoff.zh-CN.md) 和[本机验收记录](windows-preview11.zh-CN.md)。`server/room.ts` 的 `notesLock` 保护单房间便签变更与快照；`note-submission.ts` 只根据对应广播清草稿，`submissionId` 不持久化、不去重。首页和「我的房间」共用 `recent-rooms.ts`，不额外请求房间内容。日历提示使用 `screening-clock.ts` 的共享定时器，不要用播放帧回调计时。
 
 **播放器维护** `jassub-subtitles.ts` 按下载、就绪与补绘分别计时。升级 JASSUB 时检查 `destroy()` 是否仍等待 `ready` 和工作线程应答，确认 `_worker` 兜底只影响废弃实例。`webgl-context.ts` 记录真正取得的上下文，卸载时不要直接调 `getContext()`。WebGL 驱动需在成功绘制后更新增强尺寸，尤其要测暂停时缩放和原地换档。
