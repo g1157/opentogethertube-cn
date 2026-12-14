@@ -50,6 +50,134 @@ describe("media error recovery", () => {
 		expect(onError).not.toHaveBeenCalled();
 	});
 
+	async function stallAtFrame(allowed = true) {
+		recovery.dispose();
+		recovery = createMediaRecovery({
+			media: () => media,
+			restart,
+			onError,
+			onRecovering,
+			allowRefillSeek: () => allowed,
+		});
+		vi.mocked(media.pause).mockClear();
+		media.currentTime = 22;
+		let ahead = 0.5;
+		Object.defineProperties(media, {
+			paused: { configurable: true, value: false },
+			buffered: {
+				configurable: true,
+				value: { length: 1, start: () => 0, end: () => 22 + ahead },
+			},
+		});
+		await recovery.play();
+		recovery.canPlay();
+		Object.defineProperty(media, "readyState", { configurable: true, value: 2 });
+		const seekTo = vi.spyOn(media, "currentTime", "set");
+		await vi.advanceTimersByTimeAsync(1000);
+		return {
+			seekTo,
+			refill: (seconds: number) => {
+				ahead = seconds;
+			},
+		};
+	}
+
+	it("reselects a refilled progressive frame just once without pausing or skipping", async () => {
+		const { seekTo, refill } = await stallAtFrame();
+		refill(2.49);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(seekTo).not.toHaveBeenCalled();
+		refill(2.5);
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(seekTo).toHaveBeenCalledExactlyOnceWith(22);
+		expect(media.pause).not.toHaveBeenCalled();
+		expect(restart).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(restart).toHaveBeenCalledOnce();
+	});
+
+	it("reserves wall time at two times room speed before trying the recovered frame", async () => {
+		const { seekTo, refill } = await stallAtFrame();
+		media.playbackRate = 2;
+		refill(4.9);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(seekTo).not.toHaveBeenCalled();
+		refill(5);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(seekTo).toHaveBeenCalledExactlyOnceWith(22);
+	});
+
+	it.each([
+		["paused", () => recovery.pause()],
+		["seeking", () => Object.defineProperty(media, "seeking", { value: true })],
+		["segmented", () => undefined],
+		["live", () => Object.defineProperty(media, "duration", { value: Infinity })],
+		["background", () => vi.spyOn(document, "hidden", "get").mockReturnValue(true)],
+		[
+			"moving",
+			() => {
+				media.currentTime = 22.5;
+			},
+		],
+		["disposed", () => recovery.dispose()],
+	] as const)("avoids a refill seek when %s", async (condition, change) => {
+		const { seekTo, refill } = await stallAtFrame(condition !== "segmented");
+		change();
+		seekTo.mockClear();
+		refill(6);
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(seekTo).not.toHaveBeenCalled();
+	});
+
+	it("does not re-arm the same frame after transient readiness or a seek event", async () => {
+		const { seekTo, refill } = await stallAtFrame();
+		refill(3);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(seekTo).toHaveBeenCalledExactlyOnceWith(22);
+		Object.defineProperty(media, "seeking", { configurable: true, value: true });
+		await vi.advanceTimersByTimeAsync(1000);
+		Object.defineProperties(media, {
+			seeking: { value: false },
+			readyState: { configurable: true, value: 3 },
+		});
+		await vi.advanceTimersByTimeAsync(1000);
+		Object.defineProperty(media, "readyState", { value: 2 });
+		refill(0.3);
+		await vi.advanceTimersByTimeAsync(1000);
+		refill(3);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(seekTo).toHaveBeenCalledOnce();
+
+		// A later stall at a different position gets its own attempt.
+		media.currentTime = 23;
+		seekTo.mockClear();
+		refill(1.3);
+		await vi.advanceTimersByTimeAsync(1000);
+		refill(4);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(seekTo).toHaveBeenCalledExactlyOnceWith(23);
+	});
+
+	it("keeps the recovery deadline when a late refill seek is ignored", async () => {
+		const { seekTo, refill } = await stallAtFrame();
+		await vi.advanceTimersByTimeAsync(6000);
+		refill(3);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(seekTo).toHaveBeenCalledExactlyOnceWith(22);
+		expect(restart).toHaveBeenCalledOnce();
+	});
+
+	it("keeps the original recovery deadline if the browser rejects a refill seek", async () => {
+		const { seekTo, refill } = await stallAtFrame();
+		seekTo.mockImplementation(() => {
+			throw new DOMException("not seekable");
+		});
+		refill(3);
+		await vi.advanceTimersByTimeAsync(7000);
+		expect(seekTo).toHaveBeenCalledOnce();
+		expect(restart).toHaveBeenCalledOnce();
+	});
+
 	it("waits out the first stall, then nudges inside the sync dead band and skips", async () => {
 		const onStallSkip = vi.fn();
 		recovery.dispose();

@@ -1,4 +1,5 @@
 import type { MediaPlayerError } from "@/components/composables/media-player";
+import { mediaBufferWindow } from "./media-buffer";
 import { createMediaSeek } from "./media-seek";
 
 const NETWORK_RETRY_DELAYS_MS = [1000, 3000, 6000];
@@ -10,6 +11,9 @@ const RECOVERY_TIMEOUT_MS = 30000;
  */
 const STALL_TRIGGER_MS = 8000;
 const STALL_CHECK_INTERVAL_MS = 1000;
+const REFILL_LOW_SECONDS = 1;
+const REFILL_RESUME_SECONDS = 2.5;
+const REFILL_STALL_MS = 2000;
 /** Inside the room sync's 0.3s dead band, so a nudge is invisible and never fought over. */
 const STALL_NUDGE_SECONDS = 0.3;
 /** Last resort for a source genuinely missing this region; the viewer is told about it. */
@@ -41,6 +45,8 @@ interface MediaRecoveryOptions {
 	 * restart(), which is what a source with no engine-level retry needs.
 	 */
 	stallFirstResponse?: () => "wait" | "reload";
+	/** Progressive VOD only. Segmented engines and live edges own their recovery. */
+	allowRefillSeek?: () => boolean;
 	/** Called after the ladder had to move the playhead; the UI reports the jump. */
 	onStallSkip?: (skippedSeconds: number) => void;
 }
@@ -57,6 +63,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let lastError: MediaPlayerError = { type: "network" };
 	let stallWatch: ReturnType<typeof setInterval> | undefined;
+	let refill: "idle" | "depleted" | "tried" = "idle";
 	let lastStallPosition = -1;
 	let lastStallProgressAt = 0;
 	let stallAnchor: number | null = null;
@@ -85,6 +92,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 		seek.reset();
 		clearTimer();
 		stopStallWatch();
+		refill = "idle";
 		stallAnchor = null;
 		stallAttemptsAtAnchor = 0;
 		networkAttempts = 0;
@@ -172,7 +180,55 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 		}
 	}
 
+	/**
+	 * A progressive download can refill while the element keeps waiting for a much
+	 * deeper buffer. Re-select the same frame once, only after observing a real
+	 * depletion and refill. Keep the regular stall deadline if the seek is ignored.
+	 */
+	function tryRefilledFrame(media: HTMLVideoElement) {
+		if (
+			!desiredPlaying ||
+			refill === "tried" ||
+			media.readyState !== 2 ||
+			media.error ||
+			media.ended ||
+			media.playbackRate <= 0 ||
+			seek.pending() ||
+			!Number.isFinite(media.duration) ||
+			media.currentTime <= 0 ||
+			!options.allowRefillSeek?.()
+		) {
+			return false;
+		}
+		const ahead = mediaBufferWindow(media).ahead;
+		if (ahead === null) {
+			return false;
+		}
+		if (ahead < REFILL_LOW_SECONDS) {
+			refill = "depleted";
+		}
+		if (
+			refill !== "depleted" ||
+			ahead < REFILL_RESUME_SECONDS * Math.max(1, media.playbackRate) ||
+			Date.now() - lastStallProgressAt < REFILL_STALL_MS
+		) {
+			return false;
+		}
+		refill = "tried";
+		try {
+			const position = media.currentTime;
+			media.currentTime = position;
+			return media.seeking;
+		} catch {
+			return false;
+		}
+	}
+
 	function noteStallProgress(media: HTMLVideoElement) {
+		// Seeking or transient HAVE_FUTURE_DATA can occur without a single new frame.
+		if (refill !== "tried" || Math.abs(media.currentTime - lastStallPosition) > 0.05) {
+			refill = "idle";
+		}
 		lastStallPosition = media.currentTime;
 		lastStallProgressAt = Date.now();
 	}
@@ -205,6 +261,8 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 			}
 			if (Math.abs(current.currentTime - lastStallPosition) > 0.05) {
 				noteStallProgress(current);
+			}
+			if (tryRefilledFrame(current)) {
 				return;
 			}
 			if (Date.now() - lastStallProgressAt < STALL_TRIGGER_MS) {
@@ -315,6 +373,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 	}
 
 	function pause() {
+		refill = "idle";
 		desiredPlaying = false;
 		options.media()?.pause();
 	}
@@ -324,6 +383,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 	}
 
 	function setPosition(position: number) {
+		refill = "idle";
 		if (!Number.isFinite(position) || position < 0) {
 			return;
 		}
@@ -342,6 +402,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 	 * clearing any pending load snapshot so a subsequent `canplay` cannot snap back.
 	 */
 	function seekNow(position: number) {
+		refill = "idle";
 		if (!Number.isFinite(position) || position < 0) {
 			return;
 		}

@@ -1388,9 +1388,6 @@ export default {
 			available: "可用",
 			unavailable: "不可用",
 		},
-		"buffer-warn": {
-			spans: "你还没有缓冲足够的视频内容。当前已缓冲的时间范围：{ranges}",
-		},
 		"playback-error-title": {
 			unknown: "播放错误",
 			network: "视频网络连接异常",
@@ -1430,6 +1427,9 @@ export default {
 			"resume-failed": "暂时无法恢复保存的进度，请重载本机视频后重试。",
 			elapsed: "已等待 {seconds} 秒",
 			"buffer-ahead": "本机当前位置已缓存 {seconds} 秒",
+			"slow-short": "加载时间较长",
+			"retry-short": "重试",
+			"buffer-short": "已缓存 {seconds} 秒",
 			"join-playing": "房间正在播放，画面准备好后会自动跟上。",
 			"join-paused": "视频画面准备好后会自动显示。",
 			slow: "加载时间较长。片源和网络速度会影响等待时间，可以继续等待或重试。",

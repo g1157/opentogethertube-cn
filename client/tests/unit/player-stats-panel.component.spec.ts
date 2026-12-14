@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { defineComponent, h, ref } from "vue";
 import PlayerStatsPanel from "@/components/PlayerStatsPanel.vue";
 import { mountComponent } from "./component-test-utils";
 
@@ -60,6 +61,41 @@ describe("playback details panel", () => {
 		expect(store.state.settings.rateBendEnabled).toBe(true);
 		await wrapper.find(".player-stats-bend-toggle").trigger("click");
 		expect(store.state.settings.rateBendEnabled).toBe(false);
+	});
+
+	it("focuses docked details, puts playback above metadata and returns keyboard focus", async () => {
+		const opener = document.createElement("button");
+		document.body.appendChild(opener);
+		opener.focus();
+		const open = ref(true);
+		const videoElement = fakeVideo();
+		const { wrapper } = mountComponent(
+			defineComponent({
+				setup: () => () =>
+					open.value
+						? h(PlayerStatsPanel, {
+								videoElement,
+								docked: true,
+								onClose: () => {
+									open.value = false;
+								},
+							})
+						: null,
+			}),
+		);
+		try {
+			await Promise.resolve();
+			const panel = wrapper.get(".player-stats-docked");
+			expect(document.activeElement).toBe(panel.element);
+			expect(wrapper.get(".player-stats-section-title").text()).toBe("播放");
+			expect(wrapper.text().indexOf("与房间偏差")).toBeLessThan(
+				wrapper.text().indexOf("分辨率"),
+			);
+			await panel.trigger("keydown", { key: "Escape" });
+			expect(document.activeElement).toBe(opener);
+		} finally {
+			opener.remove();
+		}
 	});
 
 	it("allows keyboard scrolling and dismissal without driving the player", async () => {

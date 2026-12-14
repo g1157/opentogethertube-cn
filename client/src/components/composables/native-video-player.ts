@@ -28,6 +28,7 @@ export interface UseNativeVideoPlayerOptions {
 	isAudioOnly: () => boolean;
 	restart: (error: MediaPlayerError, manual: boolean) => void | Promise<void>;
 	stallFirstResponse?: () => "wait" | "reload";
+	allowRefillSeek?: () => boolean;
 	/** Invoked when a fatal recovery error fires, before emitting `error`. */
 	onFatalError?: (error: MediaPlayerError) => void;
 	/** Invoked when `recovery.canPlay()` accepts readiness, before emitting `ready`. */
@@ -67,6 +68,7 @@ export function useNativeVideoPlayer(options: UseNativeVideoPlayerOptions) {
 			events.onBuffering();
 		},
 		stallFirstResponse: options.stallFirstResponse,
+		allowRefillSeek: options.allowRefillSeek,
 		onStallSkip: seconds => {
 			toast.add({
 				style: ToastStyle.Neutral,

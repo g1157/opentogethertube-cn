@@ -159,7 +159,41 @@ describe("room connection lifecycle", () => {
 		await nextTick();
 		const container = wrapper.get(".video-subcontainer").element as HTMLElement;
 		expect(container.style.getPropertyValue("--player-controls-height")).toBe("76px");
+		expect(container.classList.contains("with-details")).toBe(true);
 		expect(wrapper.find('[data-cy="now-playing"]').exists()).toBe(false);
+	});
+
+	it("docks portrait details below the video and moves them into native fullscreen", async () => {
+		vi.useFakeTimers({
+			toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+		});
+		vi.stubGlobal("matchMedia", (query: string) => ({
+			matches: query === "(max-width: 519px) and (orientation: portrait)",
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
+			addListener: vi.fn(),
+			removeListener: vi.fn(),
+		}));
+		localStorage.setItem("token", "available-token");
+		const { wrapper, store, connection } = await mountRoom();
+		await flushPromises();
+		connection.connected.value = true;
+		connection.mockReceive({
+			action: "sync",
+			name: "lifecycle-room",
+			currentSource: { service: "direct", id: "https://example.com/video.mp4", length: 60 },
+			isPlaying: false,
+			playbackPosition: 0,
+		});
+		await flushPromises();
+		wrapper.getComponent({ name: "OmniPlayer" }).vm.$emit("show-stats");
+		await nextTick();
+		expect(wrapper.get(".video-subcontainer").classes()).not.toContain("with-details");
+		expect(wrapper.find('[data-cy="now-playing"]').exists()).toBe(false);
+		store.commit("SET_FULLSCREEN", true);
+		await nextTick();
+		expect(wrapper.get(".video-subcontainer").classes()).toContain("with-details");
+		expect(wrapper.get(".video-subcontainer").classes()).toContain("player-fullscreen");
 	});
 
 	it("clears a previous playback error when the fresh room snapshot is empty", async () => {

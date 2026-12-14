@@ -160,6 +160,7 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
   `playback-sync.ts` 有 8 秒初始冷却、“缓冲不足不硬跳”和 live 源跳过 VOD 硬跳。
   预览六的点播在卡顿后最多保护 12 秒，前向硬跳要检查落点后的余量。`media-buffer.ts` 按当前进度读连续缓存。
   DASH 弱网下还需测零速停表、等待中修改倍速和切片。改阈值时同步更新 [同步说明](playback-sync.zh-CN.md)。
+- **直接点播恢复** 见 `util/media-recovery.ts` 的 `tryRefilledFrame`。前台先耗尽又补足、仍卡在同一帧时才尝试原位定位。只在 `DirectPlayer.vue` 启用。回归要覆盖同帧反复就绪、倍速、后台、超时和浏览器拒绝定位。
 - **播放器**：接口 `components/composables/media-player.ts`；实现 `components/players/*`；
   分发 `OmniPlayer.vue`；只有 Direct/HLS/DASH 支持速率微调（`supportsRateBend()`）。
 - **原生播放器共用逻辑** 见 `NativeVideoShell.vue`。`video-captions.ts` 监听 cue 事件及画中画切换，`jassub-subtitles.ts` 管理 ASS 工作线程。修改字幕时要覆盖关闭、慢切轨、换片和超分。HLS 与 DASH 的点播预算在 `util/hls-buffer.ts`，网络吞吐量只用于自适应选档。
@@ -172,7 +173,7 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
   WebGPU 首帧等待 4s 可取消，旧 generation 不覆盖新实例；WebGL CNN 闲置 15s 释放中间目标。
   片源能力由 `MediaPlayer.isVideoEnhancementSupported` 提供，Direct CORS 回退响应式禁用菜单，偏好保留。
   `frame-assist.ts` 在持续漏回调时用呈现计数补绘。用编号片对照两条调度路径，测前确认输出尺寸与实际后端。
-- **播放诊断** 见 `components/composables/player-stats.ts`。呈现、页面刷新、绘制请求、显卡跳过和媒体丢帧分开统计。按当前缓存段计算可回看和前方时长。测横屏要把详情滚到底，并检查关闭键和控制栏。
+- **播放诊断** 见 `components/composables/player-stats.ts`。呈现、页面刷新、绘制请求、显卡跳过和媒体丢帧分开统计。按当前缓存段计算可回看和前方时长。改面板尺寸时同步检查 `Room.vue` 的 `--details-clearance`、WebVTT 和 `MediaLoadingNotice.vue`。测横屏要滚到底，检查关闭键、控制栏、每行字幕与 15 秒后的重试键。窄竖屏分别测普通和全屏。
 - **i18n**：默认 `zh-CN`、回退 `en`；两者立即加载，其余按需 import；新增文案两边都要加。
 
 ### 4.3 共享层（`common/`）

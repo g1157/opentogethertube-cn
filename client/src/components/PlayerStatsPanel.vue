@@ -1,12 +1,14 @@
 <template>
 	<div
+		ref="panel"
 		class="player-stats"
+		:class="{ 'player-stats-docked': docked }"
 		data-cy="player-stats-panel"
 		data-player-shortcuts="off"
 		tabindex="0"
 		role="region"
 		:aria-label="$t('player.stats.title')"
-		@keydown.esc.stop="emit('close')"
+		@keydown.esc.prevent.stop="emit('close')"
 	>
 		<div class="player-stats-header">
 			<span>{{ $t("player.stats.title") }}</span>
@@ -41,16 +43,28 @@
 </template>
 
 <script lang="ts" setup>
-import { computed } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useStore } from "@/store";
 import { usePlayerStats } from "./composables/player-stats";
 
 const props = defineProps<{
 	/** The live media element, when the current player owns one. */
 	videoElement?: HTMLVideoElement;
+	docked?: boolean;
 }>();
 const emit = defineEmits(["close"]);
 const store = useStore();
+const panel = ref<HTMLElement>();
+let opener: HTMLElement | null = null;
+onMounted(() => {
+	opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+	panel.value?.focus({ preventScroll: true });
+});
+onBeforeUnmount(() => {
+	if (opener?.isConnected && panel.value?.contains(document.activeElement)) {
+		opener.focus({ preventScroll: true });
+	}
+});
 const rateBendEnabled = computed(() => store.state.settings.rateBendEnabled);
 
 function toggleRateBend() {
@@ -69,17 +83,20 @@ const { sections } = usePlayerStats(
 	--top: max(0.5rem, env(safe-area-inset-top));
 	position: absolute;
 	top: var(--top);
-	left: max(0.5rem, env(safe-area-inset-left));
+	left: var(--details-left, 8px);
 	z-index: 5;
-	width: min(17rem, calc(100% - 1.25rem));
-	max-height: calc(100% - var(--top) - var(--player-controls-height, 90px) - 0.5rem);
+	width: min(var(--details-width, 17rem), calc(100% - 1rem));
+	max-height: min(
+		var(--details-height, 100%),
+		calc(100% - var(--top) - var(--player-controls-height, 90px) - 0.5rem)
+	);
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	touch-action: pan-y;
 	scrollbar-width: thin;
 	scroll-padding-top: 44px;
 	border-radius: 10px;
-	background: rgb(5 10 16 / 62%);
+	background: rgb(5 10 16 / 74%);
 	box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
 	color: #fff;
 	text-shadow: 0 1px 3px #000;
@@ -147,8 +164,16 @@ const { sections } = usePlayerStats(
 }
 @media (max-width: 600px) {
 	.player-stats {
-		width: min(14.5rem, calc(100% - 1rem));
 		font-size: 0.75rem;
 	}
+}
+.player-stats-docked {
+	position: relative;
+	top: auto;
+	left: auto;
+	width: 100%;
+	max-height: clamp(9rem, 36dvh, 22rem);
+	margin-block: 8px;
+	background: #10161e;
 }
 </style>

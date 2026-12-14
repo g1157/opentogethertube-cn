@@ -204,6 +204,7 @@ const native = useNativeVideoPlayer({
 			videoMime.value;
 		return contentType.startsWith("audio/");
 	},
+	allowRefillSeek: () => !store.state.room.currentSource?.isLive,
 	restart: async () => {
 		native.loadingState.reset();
 		if (activeMediaUrl && videoElem.value) {

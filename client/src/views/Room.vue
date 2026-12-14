@@ -81,6 +81,7 @@
 						'player-fullscreen': store.state.fullscreen,
 						'cursor-hidden': store.state.fullscreen && !controlsVisible,
 						'with-transport': controlsVisible && controlsMode === 'in-video',
+						'with-details': statsOpen && !statsBelow,
 					}"
 					ref="fullscreenContainer"
 					:style="{ '--player-controls-height': `${controlsHeight}px` }"
@@ -88,7 +89,7 @@
 				>
 					<div class="player-container" data-cy="player-container">
 						<PlayerStatsPanel
-							v-if="statsOpen"
+							v-if="statsOpen && !statsBelow"
 							:video-element="statsVideoElement"
 							@close="closeStats"
 						/>
@@ -201,6 +202,8 @@
 							@paused="onPlaybackChange(false)"
 							@ready="onPlayerReady"
 							@loading-state="onMediaLoadingState"
+							:details-open="statsOpen"
+							@show-stats="openStats"
 							@retry="onPlayerRetry"
 							@end="onMediaEnded"
 							@quick-add="setAddPreviewText"
@@ -339,6 +342,12 @@
 						<PlayerShortcutsDialog v-model="shortcutHelp" />
 					</v-defaults-provider>
 				</div>
+				<PlayerStatsPanel
+					v-if="statsOpen && statsBelow"
+					docked
+					:video-element="statsVideoElement"
+					@close="closeStats"
+				/>
 				<div class="video-side" ref="videoSideEl">
 					<div
 						v-if="showNotesSidebar"
@@ -978,6 +987,8 @@ export default defineComponent({
 		const chatDraft = ref("");
 		const shortcutHelp = ref(false);
 		const statsOpen = ref(false);
+		const narrowPortrait = useMediaQuery("(max-width: 519px) and (orientation: portrait)");
+		const statsBelow = computed(() => narrowPortrait.value && !store.state.fullscreen);
 		const statsVideoElement = computed(() => player.player.value?.getVideoElement?.());
 		function toggleStats() {
 			statsOpen.value = !statsOpen.value;
@@ -1349,6 +1360,10 @@ export default defineComponent({
 		});
 
 		function onVideoTap() {
+			if (statsOpen.value) {
+				closeStats();
+				return;
+			}
 			if (floatingChatOpen.value) {
 				chat.value?.setActivated(false);
 				controls.hide();
@@ -1762,6 +1777,7 @@ export default defineComponent({
 			chatTarget,
 			shortcutHelp,
 			statsOpen,
+			statsBelow,
 			statsVideoElement,
 			toggleStats,
 			closeStats,
@@ -2834,6 +2850,23 @@ $in-video-chat-width-small: 250px;
 
 .video-subcontainer {
 	--caption-clearance: max(5%, env(safe-area-inset-bottom, 0px));
+
+	&.with-details {
+		--details-width: clamp(12rem, 36%, 17rem);
+		--details-left: max(8px, env(safe-area-inset-left, 0px));
+		--details-clearance: calc(var(--details-left) + var(--details-width) + 12px);
+	}
+
+	// Portrait fullscreen cannot put the panel under the player. Leave the
+	// bottom of the picture for captions and the center for loading feedback.
+	@media (max-width: 519px) and (orientation: portrait) {
+		&.with-details.player-fullscreen:not(.player-rotated) {
+			--details-width: calc(100% - 16px);
+			--details-clearance: 0px;
+			--details-height: 38%;
+			--details-top-clearance: calc(38% + 12px);
+		}
+	}
 
 	&.with-transport {
 		--caption-clearance: calc(var(--player-controls-height, 90px) + 4px);

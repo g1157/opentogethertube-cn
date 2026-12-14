@@ -1,11 +1,19 @@
 <template>
 	<div v-if="visible" class="media-loading-notice" data-cy="media-loading-notice">
-		<div class="media-loading-card">
+		<div class="media-loading-card" :class="{ 'is-refilling': refilling }">
+			<v-progress-circular
+				v-if="refilling"
+				indeterminate
+				aria-hidden="true"
+				size="20"
+				width="2"
+				color="#92efe1"
+			/>
 			<strong role="status" aria-live="polite">
 				{{ $t(`player.loading.${titleKey}`, round ?? {}) }}
 			</strong>
 			<v-progress-linear
-				v-if="!preparationFailed"
+				v-if="!preparationFailed && !refilling"
 				:indeterminate="!round || round.ready === 0"
 				:model-value="round ? round.ready : 0"
 				:max="round ? round.total : 100"
@@ -20,14 +28,35 @@
 				</span>
 				{{ $t("player.loading.elapsed", { seconds: elapsedSeconds }) }}
 				<span v-if="bufferedSeconds !== null">
-					· {{ $t("player.loading.buffer-ahead", { seconds: bufferedSeconds }) }}
+					·
+					{{
+						$t(
+							refilling
+								? "player.loading.buffer-short"
+								: "player.loading.buffer-ahead",
+							{ seconds: bufferedSeconds },
+						)
+					}}
 				</span>
 			</p>
-			<p>
+			<v-btn
+				v-if="refilling && !(takingLonger && canRetry) && !detailsOpen"
+				class="loading-details"
+				data-cy="loading-details"
+				:aria-label="$t('player.stats.title')"
+				:title="$t('player.stats.title')"
+				:icon="mdiChartLine"
+				variant="text"
+				size="44"
+				@pointerdown.stop
+				@pointerup.stop
+				@click.stop="emit('show-stats')"
+			/>
+			<p v-if="!refilling" class="loading-hint">
 				{{ $t(`player.loading.${hintKey}`) }}
 			</p>
 			<template v-if="takingLonger">
-				<p role="status" class="loading-slow">
+				<p v-if="!refilling" role="status" class="loading-slow">
 					{{
 						$t(
 							preparationFailed
@@ -40,12 +69,15 @@
 					v-if="canRetry"
 					size="small"
 					color="primary"
+					class="retry-loading"
+					:aria-label="$t('player.retry-local')"
+					:title="$t('player.retry-local-hint')"
 					data-cy="retry-loading-media"
 					@pointerdown.stop
 					@pointerup.stop
 					@click.stop="emit('retry')"
 				>
-					{{ $t("player.retry-local") }}
+					{{ $t(refilling ? "player.loading.retry-short" : "player.retry-local") }}
 				</v-btn>
 			</template>
 		</div>
@@ -53,6 +85,7 @@
 </template>
 
 <script setup lang="ts">
+import { mdiChartLine } from "@mdi/js";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type { PlaybackPreparation } from "ott-common/models/messages";
 import type { MediaLoadingState } from "@/util/media-loading-state";
@@ -61,12 +94,13 @@ const props = defineProps<{
 	state: MediaLoadingState;
 	roomPlaying: boolean;
 	canRetry: boolean;
+	detailsOpen?: boolean;
 	preparation?: PlaybackPreparation | null;
 	preparationFailed?: boolean;
 	resuming?: boolean;
 	waitingForViewer?: boolean;
 }>();
-const emit = defineEmits<{ retry: [] }>();
+const emit = defineEmits<{ "retry": []; "show-stats": [] }>();
 const elapsedMs = ref(0);
 const startedAt = performance.now();
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -88,7 +122,19 @@ const waitingForGroup = computed(
 const takingLonger = computed(
 	() => props.preparationFailed || (!waitingForGroup.value && elapsedMs.value >= 15000),
 );
+const refilling = computed(
+	() =>
+		props.roomPlaying &&
+		!props.resuming &&
+		!props.waitingForViewer &&
+		props.state.phase === "buffering" &&
+		props.state.currentTime !== null &&
+		!props.preparationFailed,
+);
 const titleKey = computed(() => {
+	if (refilling.value && takingLonger.value) {
+		return "slow-short";
+	}
 	if (props.preparationFailed) {
 		return "resume-retry";
 	}
@@ -128,7 +174,8 @@ onBeforeUnmount(() => clearInterval(timer));
 <style scoped lang="scss">
 .media-loading-notice {
 	position: absolute;
-	inset: 0;
+	inset: var(--details-top-clearance, 0px) 0 0 var(--details-clearance, 0px);
+	container-type: size;
 	z-index: 4;
 	display: flex;
 	align-items: center;
@@ -170,6 +217,7 @@ onBeforeUnmount(() => clearInterval(timer));
 	}
 
 	.v-btn {
+		min-height: 44px;
 		pointer-events: auto;
 	}
 }
@@ -181,11 +229,9 @@ onBeforeUnmount(() => clearInterval(timer));
 	}
 }
 
-/* A phone portrait player is small: keep the notice a compact chip above the controls
-   instead of letting the card fill most of the picture. */
+/* On phones keep the notice within the space above the controls. */
 @media (max-width: 600px) {
 	.media-loading-notice {
-		align-items: flex-end;
 		padding: 8px 8px max(8px, var(--player-controls-height, 0px));
 	}
 
@@ -213,8 +259,60 @@ onBeforeUnmount(() => clearInterval(timer));
 	}
 
 	.media-loading-card .v-btn {
-		min-height: 32px;
 		font-size: 0.75rem;
+	}
+}
+.media-loading-card.is-refilling {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	column-gap: 10px;
+	row-gap: 0;
+	width: fit-content;
+	max-width: 100%;
+	padding: 8px 6px 8px 14px;
+	border-radius: 16px;
+	border: 1px solid rgb(255 255 255 / 18%);
+	background: rgb(6 13 21 / 73%);
+	text-shadow: 0 1px 3px #000;
+	color: white;
+	text-align: left;
+
+	.v-progress-circular {
+		grid-row: 1 / 3;
+	}
+	strong {
+		grid-column: 2;
+		font-size: 0.875rem;
+	}
+	.loading-timing {
+		grid-column: 2;
+		color: #d9e7ee;
+		font-size: 0.75rem;
+	}
+	.loading-details,
+	.retry-loading {
+		grid-row: 1 / 3;
+		grid-column: 3;
+	}
+	.loading-details {
+		color: #92efe1;
+	}
+	.retry-loading {
+		padding-inline: 10px;
+		min-width: 44px;
+		font-size: 0.8rem;
+	}
+}
+
+@container (max-height: 210px) {
+	.media-loading-card:not(.is-refilling) {
+		gap: 4px;
+		padding: 8px 12px;
+		font-size: 0.75rem;
+
+		.loading-hint {
+			display: none;
+		}
 	}
 }
 </style>

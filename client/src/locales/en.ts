@@ -1443,9 +1443,6 @@ export default {
 			available: "Available",
 			unavailable: "Unavailable",
 		},
-		"buffer-warn": {
-			spans: "You haven't buffered enough of the video yet. Current time ranges buffered: {ranges}",
-		},
 		"playback-error-title": {
 			unknown: "Playback Error",
 			network: "Video network error",
@@ -1492,6 +1489,9 @@ export default {
 				"The saved position could not be restored. Retry your video to try again.",
 			elapsed: "Waiting {seconds}s",
 			"buffer-ahead": "{seconds}s buffered ahead on this device",
+			"slow-short": "Still buffering",
+			"retry-short": "Retry",
+			"buffer-short": "{seconds}s buffered",
 			"join-playing": "The room is playing. Your video will catch up when it is ready.",
 			"join-paused": "The video will appear when it is ready.",
 			slow: "This is taking longer. Loading depends on the source and your connection. You can keep waiting or retry.",

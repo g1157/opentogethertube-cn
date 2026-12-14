@@ -10,6 +10,8 @@
 			:preparation="store.state.room.playbackPreparation"
 			:resuming="preparingPlayback"
 			:waiting-for-viewer="waitingForPreparedPlayback"
+			:details-open="detailsOpen"
+			@show-stats="emit('show-stats')"
 			@retry="retryLocalMedia"
 		/>
 		<!--
@@ -36,24 +38,6 @@
 					@click.stop="emit('unblock-playback')"
 				>
 					{{ $t("player.blocked.action") }}
-				</v-btn>
-			</div>
-		</div>
-		<div class="in-player-notifs">
-			<div v-if="showBufferWarning" class="buffer-warning" role="status">
-				<v-progress-circular indeterminate size="16" width="2" color="primary" />
-				<span class="buffer-warning-text">
-					{{ $t("player.buffer-warn.spans", { ranges: renderedSpans }) }}
-				</span>
-				<v-spacer />
-				<v-btn
-					size="x-small"
-					variant="text"
-					icon
-					color="primary"
-					@click="showBufferWarning = false"
-				>
-					<v-icon :icon="mdiClose" />
 				</v-btn>
 			</div>
 		</div>
@@ -302,7 +286,6 @@
 import {
 	mdiAlertCircle,
 	mdiCheck,
-	mdiClose,
 	mdiLinkVariant,
 	mdiPlayCircleOutline,
 	mdiMovieOpenPlayOutline,
@@ -312,7 +295,6 @@ import {
 import { ALL_VIDEO_SERVICES } from "ott-common";
 import { PlayerStatus } from "ott-common/models/types";
 import type { QueueItem } from "ott-common/models/video";
-import { calculateCurrentPosition } from "ott-common/timestamp";
 import {
 	computed,
 	defineAsyncComponent,
@@ -329,7 +311,6 @@ import { isEdgePreview } from "@/edge-preview";
 import { getSearchEnabled } from "@/util/backend-status";
 import { useGrants } from "../composables/grants";
 import type { MediaLoadingState } from "@/util/media-loading-state";
-import { isInTimeRanges, secondsToTimestamp } from "@/util/timestamp";
 import {
 	type MediaPlayer,
 	type MediaPlayerError,
@@ -353,6 +334,7 @@ const props = defineProps({
 			return !source || ALL_VIDEO_SERVICES.includes(source.service);
 		},
 	},
+	detailsOpen: { type: Boolean, default: false },
 	playbackBlocked: { type: Boolean, default: false },
 	seekingPlayback: { type: Boolean, default: false },
 	preparationFailed: { type: Boolean, default: false },
@@ -374,6 +356,7 @@ const emit = defineEmits([
 	"open-emby",
 	"copy-invite",
 	"unblock-playback",
+	"show-stats",
 ]);
 
 const YoutubePlayer = defineAsyncComponent(() => import("./YoutubePlayer.vue"));
@@ -604,7 +587,6 @@ watch(
 			store.commit("PLAYBACK_STATUS", PlayerStatus.none);
 		}
 		currentPlaybackError.value = null;
-		showBufferWarning.value = false;
 		onLoadingState({ phase: "preparing", currentTime: null, bufferAhead: null });
 		store.commit("PLAYBACK_BUFFER_RESET");
 	},
@@ -646,7 +628,6 @@ async function onApiReady() {
 function onReady() {
 	embeddedPlayerReady();
 	currentPlaybackError.value = null;
-	showBufferWarning.value = false;
 	store.commit("PLAYBACK_STATUS", PlayerStatus.ready);
 	emit("ready");
 }
@@ -661,7 +642,6 @@ function hackReadyEdgeCase() {
 function onPlaying() {
 	embeddedPlayerReady();
 	currentPlaybackError.value = null;
-	showBufferWarning.value = false;
 	store.commit("PLAYBACK_STATUS", PlayerStatus.ready);
 	controls.playing.value = true;
 	emit("playing");
@@ -711,7 +691,6 @@ const playbackErrorMessageKey = computed(() => {
 });
 
 function onError(errorType?: MediaPlayerError) {
-	showBufferWarning.value = false;
 	currentPlaybackError.value = errorType ?? { type: "unknown" };
 	store.commit("PLAYBACK_STATUS", PlayerStatus.error);
 	emit("error");
@@ -726,7 +705,6 @@ async function retryLocalMedia() {
 	onLoadingState({ phase: "preparing", currentTime: null, bufferAhead: null });
 	emit("retry");
 	store.commit("PLAYBACK_BUFFER_RESET");
-	showBufferWarning.value = false;
 	onBuffering();
 	try {
 		await currentPlayer.retry();
@@ -745,37 +723,9 @@ function onDuration(duration: number) {
 	store.commit("PLAYBACK_DURATION", duration);
 }
 
-async function onBufferSpans(spans: TimeRanges) {
+function onBufferSpans(spans: TimeRanges) {
 	store.commit("PLAYBACK_BUFFER_SPANS", spans);
-
-	const position = store.state.room.isPlaying
-		? calculateCurrentPosition(
-				store.state.room.playbackStartTime,
-				new Date(),
-				store.state.room.playbackPosition,
-				store.state.room.playbackSpeed,
-			)
-		: store.state.room.playbackPosition;
-	const isInSpans = isInTimeRanges(spans, position);
-	showBufferWarning.value =
-		store.state.playerStatus === PlayerStatus.buffering && spans.length > 0 && !isInSpans;
 }
-
-const showBufferWarning = ref(false);
-const renderedSpans = computed(() => {
-	const spans = store.state.playerBufferSpans;
-	if (!spans) {
-		return [];
-	}
-	let result: string = "";
-	for (let i = 0; i < spans.length; i++) {
-		result += `${secondsToTimestamp(spans.start(i))} - ${secondsToTimestamp(spans.end(i))}`;
-		if (i < spans.length - 1) {
-			result += ", ";
-		}
-	}
-	return result;
-});
 
 onBeforeUnmount(() => {
 	if (controls.player.value === player.value) {
@@ -873,33 +823,6 @@ onBeforeUnmount(() => {
 	}
 }
 
-.in-player-notifs {
-	display: block;
-	width: 100%;
-	padding: 0;
-	position: absolute;
-	top: 0;
-	left: 0;
-	font-size: 12px;
-	z-index: 500;
-}
-
-/* Wears the theme instead of a fixed amber: surface glass, accent underline. */
-.buffer-warning {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	padding: 4px 4px 4px 10px;
-	background: color-mix(in srgb, var(--card) 88%, transparent);
-	color: var(--card-foreground);
-	border-bottom: 1px solid color-mix(in srgb, var(--signal) 45%, transparent);
-}
-
-.buffer-warning-text {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
 .playback-error {
 	color: var(--foreground);
 	position: absolute;

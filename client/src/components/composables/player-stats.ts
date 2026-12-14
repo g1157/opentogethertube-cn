@@ -223,6 +223,7 @@ export function collectPlayerStats(input: PlayerStatsInput): PlayerStatsSection[
 				]
 			: []),
 		secondsRow("player.stats.buffer-ahead", ahead),
+		secondsRow("player.stats.drift", drift, s => `${s >= 0 ? "+" : ""}${s.toFixed(2)}`),
 		...(drift !== null && drift > 1 && ahead !== null
 			? [secondsRow("player.stats.after-catchup", Math.max(0, ahead - drift))]
 			: []),
@@ -252,7 +253,6 @@ export function collectPlayerStats(input: PlayerStatsInput): PlayerStatsSection[
 			labelKey: "player.stats.source-fps",
 			value: input.sourceFps === null ? "—" : `${input.sourceFps.toFixed(2)} fps`,
 		},
-		secondsRow("player.stats.drift", drift, s => `${s >= 0 ? "+" : ""}${s.toFixed(2)}`),
 		{
 			labelKey: "player.stats.rate-writes",
 			valueKey: "player.stats.value-count",
@@ -350,8 +350,8 @@ export function collectPlayerStats(input: PlayerStatsInput): PlayerStatsSection[
 	];
 
 	return [
-		{ titleKey: "player.stats.section-video", rows: videoRows },
 		{ titleKey: "player.stats.section-playback", rows: playbackRows },
+		{ titleKey: "player.stats.section-video", rows: videoRows },
 		{ titleKey: "player.stats.section-enhancement", rows: enhancementRows },
 		{ titleKey: "player.stats.section-device", rows: deviceRows },
 	];

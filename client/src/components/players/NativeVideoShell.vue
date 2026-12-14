@@ -162,7 +162,8 @@ defineExpose({
 .video-captions {
 	position: absolute;
 	bottom: var(--caption-clearance, 5%);
-	inset-inline: 5%;
+	left: max(5%, var(--details-clearance, 0px));
+	right: 5%;
 	z-index: 1;
 	pointer-events: none;
 	user-select: none;

@@ -101,6 +101,39 @@ describe("player loading feedback", () => {
 		expect(wrapper.find(".playback-error").exists()).toBe(true);
 	});
 
+	it("opens details from a single compact wait indicator and keeps the local retry clock", async () => {
+		const { wrapper, native, store, connection } = await mountPlayer();
+		const send = vi.spyOn(connection, "send");
+		native.vm.$emit("buffering");
+		native.vm.$emit("loading-state", { phase: "buffering", currentTime: 6, bufferAhead: 0.28 });
+		await vi.advanceTimersByTimeAsync(1000);
+		const card = wrapper.get(".media-loading-card.is-refilling");
+		expect(card.text()).toContain("已缓存 0.2 秒");
+		expect(wrapper.find(".buffer-warning").exists()).toBe(false);
+		const button = card.get('[data-cy="loading-details"]');
+		expect(button.attributes("aria-label")).toBe("视频详情");
+		await button.trigger("click");
+		expect(wrapper.emitted("show-stats")).toHaveLength(1);
+		await wrapper.setProps({ detailsOpen: true });
+		expect(wrapper.find('[data-cy="loading-details"]').exists()).toBe(false);
+		await vi.advanceTimersByTimeAsync(14000);
+		expect(wrapper.find('[data-cy="retry-loading-media"]').exists()).toBe(true);
+		expect(wrapper.text()).toContain("已等待 15 秒");
+		expect(send).not.toHaveBeenCalled();
+		expect(store.state.room.isPlaying).toBe(true);
+	});
+
+	it("keeps details available on a slow player without local retry", async () => {
+		delete api.retry;
+		const { wrapper, native } = await mountPlayer();
+		native.vm.$emit("buffering");
+		native.vm.$emit("loading-state", { phase: "buffering", currentTime: 6, bufferAhead: 0 });
+		await vi.advanceTimersByTimeAsync(16000);
+		expect(wrapper.find('[data-cy="retry-loading-media"]').exists()).toBe(false);
+		await wrapper.get('[data-cy="loading-details"]').trigger("click");
+		expect(wrapper.emitted("show-stats")).toHaveLength(1);
+	});
+
 	it("offers retry after a long wait without sending any room command or changing room playback", async () => {
 		const { wrapper, store, connection } = await mountPlayer();
 		const send = vi.spyOn(connection, "send");
