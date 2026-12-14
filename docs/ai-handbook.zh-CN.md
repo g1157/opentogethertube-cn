@@ -1,5 +1,7 @@
 # AI 工作手册（opentogethertube-next）
 
+**共看分支预览十三** 弹幕开启后视频也不流畅时，先做[覆盖层对照](windows-preview13.zh-CN.md)。`DanmakuLayer.vue` 按完整画面排道，`canvas-size.ts` 只裁剪显示画布，不改排道高度。字形缓存跟随画面 DPR，不跟随显示画布换档。固定弹幕仍要推进引擎以处理过期和新条目。复测要看视频丢帧、页面帧率和实际文字位移，尤其要测分批涌入，不能只测固定条数。
+
 **共看分支预览十二** 滚动弹幕看 `DanmakuLayer.vue`、`util/danmaku/clock.ts` 和[逐帧对照](windows-preview12.zh-CN.md)。不要从片源帧率推定 `currentTime` 的更新频率。改动后检查缓存位图 `drawImage` 的小数横坐标，不能只测 `strokeText` 或数绘制次数。房间跳转时 `pause` 可能已读到目标时间；定位中等待 `seeked` 再重排。
 
 **共看分支预览十一** 先看 [Windows 交接清单](windows-handoff.zh-CN.md) 和[本机验收记录](windows-preview11.zh-CN.md)。`server/room.ts` 的 `notesLock` 保护单房间便签变更与快照；`note-submission.ts` 只根据对应广播清草稿，`submissionId` 不持久化、不去重。首页和「我的房间」共用 `recent-rooms.ts`，不额外请求房间内容。日历提示使用 `screening-clock.ts` 的共享定时器，不要用播放帧回调计时。

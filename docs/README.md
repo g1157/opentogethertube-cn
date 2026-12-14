@@ -7,7 +7,7 @@
 
 - [架构总览](architecture.zh-CN.md) — 进程、数据流、同步引擎、服务端与客户端结构
 - [AI 工作手册](ai-handbook.zh-CN.md) — 改哪里、怎么跑、有哪些坑
-- [Windows 交接清单](windows-handoff.zh-CN.md) — 分支、备份、迁移、启动、测试、[预览十一综合验收](windows-preview11.zh-CN.md)与[预览十二弹幕逐帧对照](windows-preview12.zh-CN.md)
+- [Windows 交接清单](windows-handoff.zh-CN.md) — 分支、备份、迁移、启动、测试、[预览十一综合验收](windows-preview11.zh-CN.md)、[预览十二弹幕逐帧对照](windows-preview12.zh-CN.md)与[预览十三视频丢帧对照](windows-preview13.zh-CN.md)
 - [播放器与房间使用说明](player-interactions.zh-CN.md) — 续播、换片、同步与常见困惑
 - [播放同步与测量记录](playback-sync.zh-CN.md) — 时钟、纠偏、换片就绪与实测数据
 - [缓冲时一起暂停](buffer-gate.zh-CN.md) — 单人/多人缓冲门控与超时
