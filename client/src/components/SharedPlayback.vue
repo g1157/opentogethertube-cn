@@ -120,7 +120,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useNow } from "@vueuse/core";
+import { useScreeningClock } from "./composables/screening-clock";
 import { mdiBookmark, mdiBookmarkPlusOutline, mdiCalendarClock, mdiCalendarPlus } from "@mdi/js";
 import { useStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
@@ -143,8 +143,8 @@ const { locale } = useI18n();
 const granted = useGrants();
 const room = computed(() => store.state.room);
 const notes = computed(() => store.state.notes.notes);
-const now = useNow({ interval: 30_000 });
-const upcoming = computed(() => nextScreening(notes.value, now.value.getTime()));
+const now = useScreeningClock();
+const upcoming = computed(() => nextScreening(notes.value, now.value));
 // Position updates at 4 Hz; the localized appointment time usually does not change.
 const upcomingTime = computed(() => {
 	const start = upcoming.value?.moment?.startsAt;
@@ -180,7 +180,7 @@ const planning = ref(false);
 const draft = ref("");
 const localTime = ref("");
 const includePosition = ref(false);
-const start = computed(() => parseScreeningTime(localTime.value, now.value.getTime()));
+const start = computed(() => parseScreeningTime(localTime.value, now.value));
 
 const { pending, unconfirmed, send, cancel } = useNoteSubmission(sent => {
 	if (sent.moment?.startsAt) {

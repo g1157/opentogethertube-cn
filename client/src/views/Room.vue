@@ -772,6 +772,7 @@ import RestoreQueue from "@/components/RestoreQueue.vue";
 import KeepRoomBanner from "@/components/KeepRoomBanner.vue";
 import { rememberRoom } from "@/util/recent-rooms";
 import { NoteComposerKey, useNoteComposer } from "@/components/composables/note-submission";
+import { useScreeningClock } from "@/components/composables/screening-clock";
 import { latestBookmark, nextScreening } from "@/util/room-moments";
 import VoteSkip from "@/components/VoteSkip.vue";
 import { waitForToken } from "@/util/token";
@@ -1152,6 +1153,7 @@ export default defineComponent({
 			{ immediate: true, flush: "sync" },
 		);
 
+		const screeningClock = useScreeningClock();
 		// Only the visible summary matters. A plain note broadcast must not bump this
 		// visit, rewrite localStorage or undo a dismissal in a different tab.
 		watch(
@@ -1164,7 +1166,8 @@ export default defineComponent({
 				() =>
 					latestBookmark(store.state.notes.notes, store.state.room.bookmarkSource)
 						?.position,
-				() => nextScreening(store.state.notes.notes, Date.now())?.moment?.startsAt,
+				() =>
+					nextScreening(store.state.notes.notes, screeningClock.value)?.moment?.startsAt,
 				hasRoomSync,
 			] as const,
 			([name, title, isTemporary, visibility, hasPassword, position, startsAt, joined]) => {

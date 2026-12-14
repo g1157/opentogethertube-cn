@@ -1,6 +1,7 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { useEventListener, useNow } from "@vueuse/core";
+import { useEventListener } from "@vueuse/core";
+import { useScreeningClock } from "./screening-clock";
 import { listRecentRooms, RECENT_ROOMS_KEY } from "@/util/recent-rooms";
 import { screeningTime } from "@/util/room-moments";
 import { secondsToTimestamp } from "@/util/timestamp";
@@ -8,7 +9,7 @@ import { secondsToTimestamp } from "@/util/timestamp";
 /** Last seen on this browser, not a live room query or a command to seek. */
 export function useRecentRooms(onExternalChange?: () => void) {
 	const { t, locale } = useI18n();
-	const now = useNow({ interval: 30_000 });
+	const now = useScreeningClock();
 	const rooms = ref(listRecentRooms());
 	function refresh() {
 		rooms.value = listRecentRooms();
@@ -21,7 +22,7 @@ export function useRecentRooms(onExternalChange?: () => void) {
 	});
 
 	function seenLabel(timestamp: number) {
-		const minutes = Math.floor((now.value.getTime() - timestamp) / 60_000);
+		const minutes = Math.floor((now.value - timestamp) / 60_000);
 		if (minutes < 1) {
 			return t("landing.recent.just-now");
 		}
@@ -41,7 +42,7 @@ export function useRecentRooms(onExternalChange?: () => void) {
 			if (room.position !== undefined) {
 				points.push(t("room-notes.saved", { time: secondsToTimestamp(room.position) }));
 			}
-			if (room.startsAt && room.startsAt > now.value.getTime()) {
+			if (room.startsAt && room.startsAt > now.value) {
 				points.push(
 					t("room-notes.next", { time: screeningTime(room.startsAt, locale.value) }),
 				);

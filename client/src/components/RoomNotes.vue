@@ -92,7 +92,7 @@ import { useStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 import type { RoomNote } from "ott-common/models/messages";
-import { useNow } from "@vueuse/core";
+import { useScreeningClock } from "./composables/screening-clock";
 import { canBookmark, nextScreening, screeningTime } from "@/util/room-moments";
 import { secondsToTimestamp } from "@/util/timestamp";
 import { useGrants } from "./composables/grants";
@@ -106,9 +106,9 @@ const roomapi = useRoomApi(useConnection());
 
 const { draft, send, pending, unconfirmed } = inject(NoteComposerKey, useNoteComposer, true);
 const notes = computed(() => store.state.notes.notes);
-const now = useNow({ interval: 30_000 });
+const now = useScreeningClock();
 const orderedNotes = computed(() => {
-	const next = nextScreening(notes.value, now.value.getTime());
+	const next = nextScreening(notes.value, now.value);
 	return next ? [next, ...notes.value.filter(note => note !== next)] : notes.value;
 });
 const maxNotes = computed(() => store.state.notes.maxNotes);

@@ -880,15 +880,16 @@ const upscaleMode = computed({
  * integrated one — hiding tiers is what broke this menu in v1.2.x — but the panel says so, and
  * offers the tier that fits, instead of letting a viewer find out frame by frame.
  */
-const adapter = probeAdapter();
+// A throwaway WebGL context should not be part of entering every room.
+const adapter = computed(() => probeAdapter());
 const touchDevice = useMediaQuery("(pointer: coarse)");
 const heavyTierOnIntegratedGpu = computed(
 	() =>
 		enhancementSupported.value &&
-		adapter.class === "integrated" &&
-		isCnnUpscaleTier(upscaleMode.value),
+		isCnnUpscaleTier(upscaleMode.value) &&
+		adapter.value.class === "integrated",
 );
-const integratedGpuName = shortRendererName(adapter.renderer);
+const integratedGpuName = computed(() => shortRendererName(adapter.value.renderer));
 const upscaleStrength = computed({
 	get: () => store.state.settings.upscaleStrength,
 	set: value => store.commit("settings/UPDATE", { upscaleStrength: value }),

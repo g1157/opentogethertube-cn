@@ -5,6 +5,7 @@ import VideoSettings from "@/components/controls/VideoSettings.vue";
 import { useMediaPlayer, type MediaPlayer } from "@/components/composables";
 import { UPSCALE_MODES } from "@/stores/settings";
 import { reportEnhancementTarget } from "@/util/upscale/status";
+import { probeAdapter } from "@/util/upscale/adapter";
 import { mountComponent } from "./component-test-utils";
 
 const adapterState = vi.hoisted(() => ({
@@ -15,7 +16,7 @@ const adapterState = vi.hoisted(() => ({
 }));
 vi.mock("@/util/upscale/adapter", async importOriginal => {
 	const actual = await importOriginal<typeof import("@/util/upscale/adapter")>();
-	return { ...actual, probeAdapter: () => adapterState.current };
+	return { ...actual, probeAdapter: vi.fn(() => adapterState.current) };
 });
 
 const Harness = defineComponent({
@@ -31,6 +32,7 @@ describe("video enhancement source support", () => {
 	let saved: Map<string, string>;
 
 	beforeEach(() => {
+		vi.mocked(probeAdapter).mockClear();
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		saved = new Map();
 		vi.stubGlobal("localStorage", {
@@ -177,6 +179,16 @@ describe("video enhancement source support", () => {
 		output.click();
 		await settle();
 		expect(menu.emitted("show-stats")).toHaveLength(1);
+	});
+
+	it("does not open a WebGL probe for the main settings menu or light tiers", async () => {
+		const { store } = await mountSettings(true);
+		expect(probeAdapter).not.toHaveBeenCalled();
+		await openEnhancement();
+		expect(probeAdapter).not.toHaveBeenCalled();
+		store.commit("settings/UPDATE", { upscaleMode: "anime4k-quality" });
+		await settle();
+		expect(probeAdapter).toHaveBeenCalledOnce();
 	});
 
 	it("warns that a heavy tier runs on the integrated GPU and offers the tier that fits", async () => {
