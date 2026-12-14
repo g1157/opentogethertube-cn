@@ -61,11 +61,12 @@ export function createPlaybackQuality(options: PlaybackQualityOptions) {
 	let service: string | null = null;
 	let loadedAt: number | null = null;
 	let startup: number | null = null;
-	let hasPlayed = false;
 	let playing = false;
 	let playingSince: number | null = null;
 	let bufferingSince: number | null = null;
 	let playSeconds = 0;
+	let previousWaits = 0;
+	let previousWaitSeconds = 0;
 	let rebufferSeconds = 0;
 	let rebuffers = 0;
 	let seeks = 0;
@@ -105,9 +106,10 @@ export function createPlaybackQuality(options: PlaybackQualityOptions) {
 	}
 
 	function resetSource() {
+		previousWaits = 0;
+		previousWaitSeconds = 0;
 		loadedAt = now();
 		startup = null;
-		hasPlayed = false;
 		playing = false;
 		playingSince = null;
 		bufferingSince = null;
@@ -171,6 +173,8 @@ export function createPlaybackQuality(options: PlaybackQualityOptions) {
 		if (frames) {
 			lastFrameCounters = { total: frames.total, dropped: frames.dropped };
 		}
+		previousWaits += rebuffers;
+		previousWaitSeconds += rebufferSeconds;
 		resetReport();
 		if (playing && bufferingSince === null) {
 			playingSince = now();
@@ -189,8 +193,31 @@ export function createPlaybackQuality(options: PlaybackQualityOptions) {
 		};
 	}
 
+	function finishWait() {
+		if (bufferingSince === null) {
+			return;
+		}
+		rebuffers++;
+		rebufferSeconds += Math.max(0, now() - bufferingSince) / 1000;
+		bufferingSince = null;
+		if (playing) {
+			playingSince = now();
+		}
+	}
+
 	return {
 		snapshot,
+		/** Local totals include the wait in progress and survive mid-source report flushes. */
+		getWaits() {
+			const ongoing = bufferingSince !== null;
+			return {
+				count: previousWaits + rebuffers + (ongoing ? 1 : 0),
+				seconds:
+					previousWaitSeconds +
+					rebufferSeconds +
+					(bufferingSince === null ? 0 : Math.max(0, now() - bufferingSince) / 1000),
+			};
+		},
 		noteSourceChanged(nextService: string | null) {
 			if (service !== null) {
 				flush();
@@ -204,7 +231,6 @@ export function createPlaybackQuality(options: PlaybackQualityOptions) {
 			}
 			playing = nextPlaying;
 			if (nextPlaying) {
-				hasPlayed = true;
 				if (startup === null && loadedAt !== null) {
 					startup = (now() - loadedAt) / 1000;
 				}
@@ -214,10 +240,11 @@ export function createPlaybackQuality(options: PlaybackQualityOptions) {
 				return;
 			}
 			collectPlayTime();
+			finishWait();
 		},
 		noteBuffering(nextBuffering: boolean) {
 			if (nextBuffering) {
-				if (bufferingSince !== null || !hasPlayed) {
+				if (bufferingSince !== null || !playing) {
 					// The first load is startup, not a rebuffer.
 					return;
 				}
@@ -225,15 +252,7 @@ export function createPlaybackQuality(options: PlaybackQualityOptions) {
 				collectPlayTime();
 				return;
 			}
-			if (bufferingSince === null) {
-				return;
-			}
-			rebuffers++;
-			rebufferSeconds += (now() - bufferingSince) / 1000;
-			bufferingSince = null;
-			if (playing) {
-				playingSince = now();
-			}
+			finishWait();
 		},
 		noteSeek() {
 			seeks++;

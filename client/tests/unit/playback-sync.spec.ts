@@ -486,6 +486,89 @@ describe("native playback rate correction", () => {
 		expect(setPosition).toHaveBeenCalledOnce();
 	});
 
+	async function rebuffer(drift: number, ahead: number) {
+		vi.advanceTimersByTime(16_000);
+		state.buffering = true;
+		state.bufferAhead = 0;
+		await sync.tick();
+		state.buffering = false;
+		state.bufferAhead = ahead;
+		getPosition.mockReturnValue(state.position - drift);
+	}
+
+	it("waits for continuous data beyond a catch-up target on both sync paths", async () => {
+		await rebuffer(4, 2);
+		await sync.tick();
+		state.bufferAhead = 5.49;
+		await sync.requestSeek("room-sync", { tolerateSmallDrift: true });
+		expect(setPosition).not.toHaveBeenCalled();
+		expect(setLocalRate).not.toHaveBeenCalled();
+		state.bufferAhead = 5.5;
+		await sync.tick();
+		// No learned network lead on a target we know is already in the buffer.
+		expect(setPosition).toHaveBeenCalledExactlyOnceWith(100);
+	});
+
+	it("respects room speed when reserving playback time after a stall", async () => {
+		base = 2;
+		await rebuffer(4, 6.99);
+		await sync.tick();
+		expect(setPosition).not.toHaveBeenCalled();
+		state.bufferAhead = 7;
+		await sync.requestSeek("room-sync", { tolerateSmallDrift: true });
+		expect(setPosition).toHaveBeenCalledExactlyOnceWith(100);
+	});
+
+	it("does not burn the first second of recovered playback on a bend", async () => {
+		await rebuffer(0.7, 1.2);
+		await sync.tick();
+		expect(setLocalRate).not.toHaveBeenCalled();
+		state.bufferAhead = 2;
+		await sync.tick();
+		expect(setLocalRate).toHaveBeenLastCalledWith(1.08);
+		state.bufferAhead = 0.9;
+		await sync.tick();
+		expect(setLocalRate).toHaveBeenLastCalledWith(1);
+		expect(setPosition).not.toHaveBeenCalled();
+	});
+
+	it("bounds a recovery window even when download never reaches the room", async () => {
+		await rebuffer(5, 2);
+		vi.advanceTimersByTime(11999);
+		await sync.tick();
+		expect(setPosition).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(1);
+		await sync.tick();
+		expect(setPosition).toHaveBeenCalledOnce();
+	});
+
+	it("keeps an explicit room seek immediate and clears the recovery for a new source", async () => {
+		await rebuffer(6, 0.1);
+		await sync.requestSeek("room-seek");
+		expect(setPosition).toHaveBeenCalledExactlyOnceWith(100);
+		await rebuffer(6, 0.1);
+		state.source = {};
+		await sync.tick();
+		expect(setPosition).toHaveBeenCalledTimes(2);
+	});
+
+	it("still rewinds a viewer ahead of the room and aligns a paused frame", async () => {
+		await rebuffer(-4, 2);
+		await sync.tick();
+		expect(setPosition).toHaveBeenCalledOnce();
+		await rebuffer(4, 2);
+		state.playing = false;
+		await sync.tick();
+		expect(setPosition).toHaveBeenCalledTimes(2);
+	});
+
+	it("ignores passive room updates during a wait, including stale positive buffer reads", async () => {
+		await rebuffer(6, 20);
+		state.buffering = true;
+		await sync.requestSeek("room-sync", { tolerateSmallDrift: true });
+		expect(setPosition).not.toHaveBeenCalled();
+	});
+
 	it("pauses the bend while the element is buffering and resumes it on recovery", async () => {
 		getPosition.mockReturnValue(99.6);
 		state.buffering = true;
@@ -904,6 +987,22 @@ describe("hard-seek latency lead", () => {
 		expect(setPosition).toHaveBeenLastCalledWith(expect.closeTo(101, 6));
 		await sync.requestSeek("room-sync");
 		expect(setPosition).toHaveBeenLastCalledWith(expect.closeTo(100.3, 6));
+	});
+
+	it("leaves network latency estimates out of a buffered recovery jump", async () => {
+		await sync.tick();
+		vi.advanceTimersByTime(10_000);
+		await sync.tick();
+		state.buffering = true;
+		await sync.tick();
+		state.buffering = false;
+		state.bufferAhead = 5.5;
+		state.position = 104;
+		await sync.tick();
+		expect(setPosition).toHaveBeenLastCalledWith(104);
+		playerPosition = 104;
+		await sync.tick();
+		expect(sync.getMetrics().seekLeadSeconds).toBe(0.3);
 	});
 
 	it("multiplies the lead by the room speed", async () => {

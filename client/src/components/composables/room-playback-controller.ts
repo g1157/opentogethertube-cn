@@ -9,6 +9,7 @@ import type { Store } from "vuex";
 import type { OttRoomConnection } from "@/plugins/connection";
 import type { FullOTTStoreState } from "@/store";
 import type { RoomApi } from "@/util/roomapi";
+import { mediaBufferWindow } from "@/util/media-buffer";
 import type { MediaLoadingState } from "@/util/media-loading-state";
 import {
 	createPlaybackPreparation,
@@ -24,7 +25,7 @@ import {
 	isServerClockUncertain,
 } from "@/util/connection-latency";
 import { canStartPreparedLocally, preparedStartDelayMs } from "@/util/prepared-start";
-import { syncMetrics } from "@/util/playback-sync-diagnostics";
+import { PlaybackWaitsKey, syncMetrics } from "@/util/playback-sync-diagnostics";
 import { installMediaSession } from "@/util/media-session";
 import { createNextMediaPrefetch } from "@/util/next-media-prefetch";
 import { PlayerActionsKey } from "@/util/player-actions";
@@ -397,6 +398,13 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		{ flush: "post" },
 	);
 
+	function localBufferAhead() {
+		const video = statsVideoElement.value;
+		return video
+			? mediaBufferWindow(video).ahead
+			: (localMediaState.value?.bufferAhead ?? null);
+	}
+
 	const playbackSync = createPlaybackSync({
 		getState: () => ({
 			source: currentSource.value?.id ? currentSource.value : null,
@@ -410,7 +418,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 			seeking: player.isSeeking(),
 			recovering: player.isRecovering(),
 			buffering: store.state.playerStatus === PlayerStatus.buffering,
-			bufferAhead: localMediaState.value?.bufferAhead ?? null,
+			bufferAhead: localBufferAhead(),
 			live: currentSource.value?.isLive === true,
 			playing: store.state.room.isPlaying,
 			temporarySpeed: store.state.room.temporaryPlaybackSpeed != null,
@@ -468,6 +476,8 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		},
 	});
 
+	provide(PlaybackWaitsKey, playbackQuality.getWaits);
+
 	const flushPlaybackQuality = () => playbackQuality.flush();
 	const onVisibilityFlush = () => {
 		void playbackPreparation.tick();
@@ -522,7 +532,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		const levelIndex = qualityPlayer.getCurrentActiveQuality?.() ?? -1;
 		const tracks = qualityPlayer.getVideoTracks?.() ?? [];
 		const level = levelIndex >= 0 ? tracks[levelIndex] : undefined;
-		const bufferAhead = localMediaState.value?.bufferAhead ?? null;
+		const bufferAhead = localBufferAhead();
 		const diagnostics = collectPlaybackDiagnostics({
 			video,
 			source,
@@ -597,11 +607,15 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		},
 		getNext: () => store.state.room.queue[0],
 		canWarm: () => {
-			const ahead = localMediaState.value?.bufferAhead;
-			return (
-				store.state.playerStatus !== PlayerStatus.buffering &&
-				(ahead === undefined || ahead === null || ahead >= 5)
-			);
+			if (
+				store.state.playerStatus === PlayerStatus.buffering ||
+				player.isSeeking() ||
+				player.isRecovering()
+			) {
+				return false;
+			}
+			const ahead = localBufferAhead();
+			return ahead === null || ahead >= 5 * Math.max(1, store.state.room.playbackSpeed);
 		},
 	});
 	const nextQueueKey = computed(() => {

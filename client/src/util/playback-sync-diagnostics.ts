@@ -1,5 +1,12 @@
-import { reactive } from "vue";
+import { reactive, type InjectionKey } from "vue";
 import type { PlaybackSyncMetrics } from "./playback-sync";
+
+export interface PlaybackWaits {
+	count: number;
+	seconds: number;
+}
+
+export const PlaybackWaitsKey: InjectionKey<() => PlaybackWaits> = Symbol("playback-waits");
 
 /**
  * The live sync engine's counters, mirrored into a module ref by the room for the playback

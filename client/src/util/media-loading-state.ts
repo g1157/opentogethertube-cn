@@ -1,3 +1,5 @@
+import { mediaBufferWindow, readBufferWindow } from "./media-buffer";
+
 export interface MediaLoadingState {
 	phase: "preparing" | "seeking" | "buffering" | "waiting-frame" | null;
 	currentTime: number | null;
@@ -23,38 +25,7 @@ function hasDimensions(width: number | undefined, height: number | undefined) {
 
 /** Seconds in the continuous buffered range at position, not total downloaded coverage. */
 export function getBufferAhead(buffered: TimeRanges, position: number): number | null {
-	if (!Number.isFinite(position) || position < 0) {
-		return null;
-	}
-	try {
-		let end: number | undefined;
-		for (let i = 0; i < buffered.length; i++) {
-			const start = buffered.start(i);
-			const rangeEnd = buffered.end(i);
-			if (!Number.isFinite(start) || !Number.isFinite(rangeEnd) || rangeEnd < start) {
-				return null;
-			}
-			if (end === undefined) {
-				if (start <= position && rangeEnd >= position) {
-					end = rangeEnd;
-				}
-			} else if (start <= end) {
-				end = Math.max(end, rangeEnd);
-			} else {
-				break;
-			}
-		}
-		if (end === undefined) {
-			// An empty TimeRanges means the browser did not expose a buffer (some native
-			// HLS/embedded implementations). Treat it as unknown instead of "zero runway";
-			// a real range that does not cover the position still returns 0.
-			return buffered.length === 0 ? null : 0;
-		}
-		return Math.max(0, end - position);
-	} catch {
-		// A detached/changing media source can invalidate a TimeRanges read.
-		return null;
-	}
+	return readBufferWindow(buffered, position).ahead;
 }
 
 /** Tracks this browser's current media data independently of the room's playback clock. */
@@ -91,8 +62,7 @@ export function createMediaLoadingState(options: MediaLoadingOptions) {
 		const state: MediaLoadingState = {
 			phase,
 			currentTime,
-			bufferAhead:
-				media && currentTime !== null ? getBufferAhead(media.buffered, currentTime) : null,
+			bufferAhead: media && currentTime !== null ? mediaBufferWindow(media).ahead : null,
 		};
 		if (
 			lastState?.phase !== state.phase ||
@@ -201,6 +171,13 @@ export function createMediaLoadingState(options: MediaLoadingOptions) {
 		}
 		metadataReady ||= media.readyState >= 1;
 		const seeking = media.seeking || awaitingSeek;
+		// An adaptive player can hold the clock for a missing track even when the
+		// browser still reports HAVE_ENOUGH_DATA for the other one.
+		if (!seeking && !media.paused && media.playbackRate === 0) {
+			cancelFrame();
+			publish("buffering");
+			return;
+		}
 		const audioOnly = isAudioOnly(media);
 		const hasCurrentData = media.readyState >= 2 && !seeking;
 		// HAVE_CURRENT_DATA is enough to display the current position. A paused video may

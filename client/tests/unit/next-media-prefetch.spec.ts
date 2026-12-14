@@ -108,6 +108,35 @@ describe("next media prefetch", () => {
 		expect(fetchImpl).toHaveBeenCalledOnce();
 	});
 
+	it("cancels an in-flight request on buffer pressure without a retry loop", () => {
+		let healthy = true;
+		prefetch = createNextMediaPrefetch({
+			getRemainingSeconds: () => remaining,
+			getNext: () => next,
+			canWarm: () => healthy,
+			fetchImpl: fetchImpl as unknown as typeof fetch,
+		});
+		prefetch.tick();
+		const signal = fetchImpl.mock.calls[0][1].signal;
+		expect(signal.aborted).toBe(false);
+		healthy = false;
+		prefetch.tick();
+		expect(signal.aborted).toBe(true);
+		healthy = true;
+		prefetch.tick();
+		expect(fetchImpl).toHaveBeenCalledOnce();
+	});
+
+	it("honours the data saver preference before requesting a manifest", () => {
+		vi.stubGlobal("navigator", { connection: { saveData: true } });
+		try {
+			prefetch.tick();
+			expect(fetchImpl).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("does not warm the same item twice, but does warm the next one", () => {
 		prefetch.tick();
 		next = item({ id: "https://cdn/other.m3u8" });

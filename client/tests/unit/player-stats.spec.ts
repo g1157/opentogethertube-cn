@@ -174,6 +174,23 @@ describe("playback details", () => {
 		expect(bufferWindow(video)).toEqual({ ahead: 1, behind: 33.875, gap: null });
 	});
 
+	it("reports the current source's waits and the continuous buffer left at room time", () => {
+		const input = baseInput({ waits: { count: 2, seconds: 3.56 } });
+		input.room.playbackPosition = 4;
+		Object.defineProperty(input.video, "playbackRate", { value: 0 });
+		const sections = collectPlayerStats(input);
+		expect(rowOf(sections, "player.stats.waits")).toMatchObject({
+			valueKey: "player.stats.wait-total",
+			params: { count: 2, seconds: "3.6" },
+		});
+		expect(rowOf(sections, "player.stats.after-catchup").params).toEqual({ value: "16.0" });
+		expect(rowOf(sections, "player.stats.state").valueKey).toBe("player.stats.state-buffering");
+		input.room.playbackPosition = 21;
+		expect(rowOf(collectPlayerStats(input), "player.stats.after-catchup").params).toEqual({
+			value: "0.0",
+		});
+	});
+
 	it("shows assisted draw requests separately from GPU skips and presented fps", () => {
 		const rows = collectPlayerStats(
 			baseInput({

@@ -1,9 +1,14 @@
-import { onBeforeUnmount, ref, watch, type Ref } from "vue";
+import { inject, onBeforeUnmount, ref, watch, type Ref } from "vue";
 import { calculateCurrentPosition } from "ott-common/timestamp";
+import { mediaBufferWindow } from "@/util/media-buffer";
 import { useStore } from "@/store";
 import type { UpscaleMode } from "@/stores/settings";
 /** The live sync engine's counters, mirrored into a module ref by the room. */
-import { syncMetrics } from "@/util/playback-sync-diagnostics";
+import {
+	PlaybackWaitsKey,
+	type PlaybackWaits,
+	syncMetrics,
+} from "@/util/playback-sync-diagnostics";
 import { medianFrameInterval } from "@/util/upscale/pacing";
 import { probeAdapter, shortRendererName, type AdapterClass } from "@/util/upscale/adapter";
 import { computeCanvasSize, MAX_DPR, MAX_SCALE, usesCnnSupersampling } from "@/util/upscale/scale";
@@ -39,6 +44,7 @@ export interface PlayerStatsInput {
 	pageFps: number | null;
 	/** Sync-engine counters for the slow-device diagnosis (rate writes, deadline seeks). */
 	sync: { rateWrites: number; deadlineSeeks: number };
+	waits?: PlaybackWaits;
 	now: number;
 	room: {
 		isPlaying: boolean;
@@ -86,31 +92,9 @@ export function secondsToTimestamp(seconds: number): string {
 
 /** Only the range containing the playhead is continuous. Never count data beyond a hole. */
 export function bufferWindow(video?: HTMLVideoElement) {
-	const unknown = { ahead: null, behind: null, gap: null };
-	if (!video) {
-		return unknown;
-	}
-	try {
-		const ranges = video.buffered;
-		const time = video.currentTime;
-		for (let i = 0; i < ranges.length; i++) {
-			const start = ranges.start(i);
-			if (time < start) {
-				return { ...unknown, gap: start - time };
-			}
-			const end = ranges.end(i);
-			if (time <= end) {
-				return {
-					ahead: end - time,
-					behind: time - start,
-					gap: i + 1 < ranges.length ? Math.max(0, ranges.start(i + 1) - end) : null,
-				};
-			}
-		}
-	} catch {
-		// A media element can disappear during a source change.
-	}
-	return unknown;
+	const window = mediaBufferWindow(video);
+	// No range at the playhead: keep the panel's dash for both ends of the range.
+	return window.behind === null ? { ...window, ahead: null } : window;
 }
 
 export function bufferAhead(video: HTMLVideoElement): number | null {
@@ -124,7 +108,9 @@ function playStateKey(video: HTMLVideoElement | undefined): string {
 	if (video.paused) {
 		return "player.stats.state-paused";
 	}
-	return video.readyState < 3 ? "player.stats.state-buffering" : "player.stats.state-playing";
+	return video.readyState < 3 || video.playbackRate === 0
+		? "player.stats.state-buffering"
+		: "player.stats.state-playing";
 }
 
 /** A row whose value is a number of seconds, formatted with the app's unit. */
@@ -224,7 +210,22 @@ export function collectPlayerStats(input: PlayerStatsInput): PlayerStatsSection[
 			labelKey: "player.stats.rate",
 			value: `${(video?.playbackRate ?? input.room.playbackSpeed ?? 1).toFixed(2)}×`,
 		},
+		...(input.waits
+			? [
+					{
+						labelKey: "player.stats.waits",
+						valueKey: "player.stats.wait-total",
+						params: {
+							count: input.waits.count,
+							seconds: input.waits.seconds.toFixed(1),
+						},
+					},
+				]
+			: []),
 		secondsRow("player.stats.buffer-ahead", ahead),
+		...(drift !== null && drift > 1 && ahead !== null
+			? [secondsRow("player.stats.after-catchup", Math.max(0, ahead - drift))]
+			: []),
 		secondsRow("player.stats.buffer-behind", behind),
 		...(gap !== null && gap > 0
 			? [secondsRow("player.stats.buffer-gap", gap, s => s.toFixed(2))]
@@ -397,6 +398,7 @@ export function usePlayerStats(
 ): { sections: Ref<PlayerStatsSection[]> } {
 	const store = useStore();
 	const sections = ref<PlayerStatsSection[]>([]);
+	const getWaits = inject(PlaybackWaitsKey, undefined);
 
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let fpsFrame: number | undefined;
@@ -429,6 +431,7 @@ export function usePlayerStats(
 		const room = store.state.room;
 		return {
 			video: getVideo(),
+			waits: getWaits?.(),
 			measuredFps,
 			sourceFps,
 			pageFps,

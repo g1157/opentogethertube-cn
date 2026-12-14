@@ -60,6 +60,40 @@ describe("playback quality measurement", () => {
 		expect(sent[0]).toMatchObject({ rebuffers: 1, rebufferSeconds: 4, playSeconds: 20 });
 	});
 
+	it("includes an ongoing wait once across repeated events and report windows", () => {
+		playFromFirstFrame();
+		now += 6000;
+		quality.noteBuffering(true);
+		now += 1250;
+		quality.noteBuffering(true);
+		expect(quality.getWaits()).toEqual({ count: 1, seconds: 1.25 });
+		quality.flush();
+		now += 750;
+		quality.noteBuffering(false);
+		quality.noteBuffering(false);
+		expect(quality.getWaits()).toEqual({ count: 1, seconds: 2 });
+		now += 6000;
+		quality.flush();
+		expect(sent[1]).toMatchObject({ rebuffers: 1, rebufferSeconds: 2 });
+		expect(quality.getWaits()).toEqual({ count: 1, seconds: 2 });
+		quality.noteBuffering(true);
+		now += 500;
+		expect(quality.getWaits()).toEqual({ count: 2, seconds: 2.5 });
+		quality.noteSourceChanged("dash");
+		expect(quality.getWaits()).toEqual({ count: 0, seconds: 0 });
+	});
+
+	it("stops the wait clock at pause and ignores paused loading", () => {
+		playFromFirstFrame();
+		quality.noteBuffering(true);
+		now += 500;
+		quality.notePlaying(false);
+		quality.noteBuffering(true);
+		now += 10_000;
+		quality.noteBuffering(false);
+		expect(quality.getWaits()).toEqual({ count: 1, seconds: 0.5 });
+	});
+
 	it("excludes stalled time from played time", () => {
 		playFromFirstFrame();
 		now += 10_000;

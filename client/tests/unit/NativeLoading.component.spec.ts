@@ -333,7 +333,63 @@ describe("native player loading-state integration", () => {
 		});
 		await target.wrapper.setProps({ videoUrl: "https://media.example/live.mpd" });
 		// The room clock cannot describe a sliding live window, so no start time is imposed.
-		expect(dashMock.instances.at(-1)!.initialize.mock.calls.at(-1)?.[3]).toBeUndefined();
+		const live = dashMock.instances.at(-1)!;
+		expect(live.initialize.mock.calls.at(-1)?.[3]).toBeUndefined();
+		expect(
+			live.updateSettings.mock.calls[0][0].streaming.buffer.syntheticStallEvents.enabled,
+		).toBe(false);
+		// The room Vuex module shares its state across mounts in this suite.
+		target.store.commit("room/SYNC", { currentSource: null, playbackPosition: 0 });
+	});
+
+	it("holds both tracks on a DASH stall and restores a speed changed while waiting", async () => {
+		const { api, video, wrapper } = mountPlayer(players[2]);
+		const engine = dashMock.instances.at(-1)!;
+		expect(
+			engine.updateSettings.mock.calls[0][0].streaming.buffer.syntheticStallEvents.enabled,
+		).toBe(true);
+		const rate = api as MediaPlayerWithPlaybackRate;
+		await rate.setPlaybackRate(1.15);
+		Object.assign(state(video), {
+			paused: false,
+			readyState: 4,
+			videoWidth: 1280,
+			videoHeight: 720,
+		});
+		video.playbackRate = 0;
+		video.dispatchEvent(new Event("waiting"));
+		engine.listeners.get(DashSdk.events.BUFFER_EMPTY)!();
+		const previous = wrapper.emitted("ready")?.length ?? 0;
+		await rate.setPlaybackRate(1.5);
+		engine.listeners.get(DashSdk.events.BUFFER_LOADED)!();
+		expect(video.playbackRate).toBe(0);
+		expect(wrapper.emitted("ready")?.length ?? 0).toBe(previous);
+		expect(wrapper.emitted("loading-state")?.at(-1)?.[0]).toMatchObject({ phase: "buffering" });
+		video.playbackRate = 1.15;
+		video.dispatchEvent(new Event("playing"));
+		expect(video.playbackRate).toBe(1.5);
+		expect(wrapper.emitted("loading-state")?.at(-1)?.[0]).toMatchObject({ phase: null });
+	});
+
+	it("does not inherit a zero rate on the next DASH source", async () => {
+		const { api, video, wrapper } = mountPlayer(players[2]);
+		await (api as MediaPlayerWithPlaybackRate).setPlaybackRate(1.25);
+		video.playbackRate = 0;
+		await wrapper.setProps({ videoUrl: "https://media.example/other.mpd" });
+		expect(video.playbackRate).toBe(1.25);
+	});
+
+	it("keeps native waiting when zero rate is rejected", () => {
+		vi.spyOn(HTMLMediaElement.prototype, "playbackRate", "set").mockImplementation(rate => {
+			if (rate === 0) {
+				throw new DOMException("Unsupported rate");
+			}
+		});
+		mountPlayer(players[2]);
+		const engine = dashMock.instances.at(-1)!;
+		expect(
+			engine.updateSettings.mock.calls[0][0].streaming.buffer.syntheticStallEvents.enabled,
+		).toBe(false);
 	});
 
 	it("applies a changed DASH buffer target without replacing the playing engine", async () => {

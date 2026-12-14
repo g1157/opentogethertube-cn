@@ -117,6 +117,8 @@ const RATE_WRITE_THRESHOLD = 0.002;
 const NO_BEND_SEEK_DRIFT = 1;
 /** Longer passive cooldown when hard seeks are the only correction, preventing seek loops. */
 const NO_BEND_SEEK_COOLDOWN_MS = 8000;
+/** After a stall, let the download reach the room before jumping, but bound the delay. */
+const REBUFFER_RECOVERY_MS = 12000;
 /**
  * A paused native element has no audio pipeline running, so placing it on the room's exact
  * frame costs nothing. Without this, every viewer froze wherever its own element was (up to
@@ -219,6 +221,7 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 	let generation = 0;
 	let lastSeekAt = -Infinity;
 	let bufferedSinceLastSeek = false;
+	let recoveryUntil = 0;
 	let initialSyncUntil = 0;
 	let pendingSeek = false;
 	let pendingSeekToleratesDrift = false;
@@ -520,6 +523,7 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		pitchUnsupported = false;
 		lastSeekAt = -Infinity;
 		bufferedSinceLastSeek = false;
+		recoveryUntil = 0;
 		pausedSeekTarget = null;
 		// A new source is a cold load again: the next seek pays for the fetch, not a jump.
 		coldSeekPending = true;
@@ -591,6 +595,29 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		);
 	}
 
+	/**
+	 * During recovery, a passive jump must leave enough continuous data *after* landing.
+	 * The same guard applies to ordinary room updates and the clock. No extra seek lead
+	 * is needed for a frame already in the local buffer. A paused room, a backward jump,
+	 * an opaque buffer or a new explicit seek uses the normal sync path.
+	 */
+	function catchUpPolicy(state: PlaybackSyncState, drift: number) {
+		if (
+			!state.playing ||
+			state.bufferAhead == null ||
+			Date.now() >= recoveryUntil ||
+			!Number.isFinite(drift) ||
+			drift <= 0
+		) {
+			return "normal";
+		}
+		const reserve = PLAYBACK_MIN_SEEK_BUFFER_SECONDS * Math.max(1, roomSpeed() ?? 1);
+		if (state.bufferAhead < reserve) {
+			return "hold";
+		}
+		return state.bufferAhead - drift >= reserve ? "buffered" : "bend-only";
+	}
+
 	function canSeekNow(state: PlaybackSyncState, canBend: boolean) {
 		const cooldownMs = bufferedSinceLastSeek || !canBend ? NO_BEND_SEEK_COOLDOWN_MS : 2000;
 		return (
@@ -640,11 +667,12 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		return target;
 	}
 
-	async function seek(state: PlaybackSyncState, reason = "drift") {
+	async function seek(state: PlaybackSyncState, reason: string, bufferedTarget = false) {
 		// A newer seek replaces the guess the previous one was going to learn from.
 		pendingSeekLead = null;
 		cancelCorrections();
-		const target = seekTarget(state);
+		const target = bufferedTarget ? state.position : seekTarget(state);
+		recoveryUntil = 0;
 		console.debug("playback-sync: hard seek", { reason, position: target });
 		if (reason === "bend-deadline") {
 			// The catch-up a rate bend could not converge is the "8-second fallback" the
@@ -679,7 +707,9 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		) {
 			return;
 		}
-		const drift = Math.abs(latest.position - position);
+		const delta = latest.position - position;
+		const drift = Math.abs(delta);
+		const policy = catchUpPolicy(latest, delta);
 		maxAbsDrift = Math.max(maxAbsDrift, drift);
 		const canBend = latest.playing && !latest.temporarySpeed && getBendBase() !== null;
 		const pausedNative = isPausedNative(latest);
@@ -688,10 +718,12 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		const limit = passiveSeekLimit(canBend, false, pausedNative);
 		if (
 			(!Number.isFinite(position) || drift > limit) &&
+			!latest.buffering &&
+			(policy === "normal" || policy === "buffered") &&
 			hasSeekBuffer(latest) &&
 			(!pausedNative || claimPausedSeek(latest.position))
 		) {
-			await seek(latest, reason);
+			await seek(latest, reason, policy === "buffered");
 		}
 	}
 
@@ -715,6 +747,18 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		if (state.playing) {
 			// Playback resumed: the next pause is a new frame every viewer has to land on.
 			pausedSeekTarget = null;
+		}
+		if (!state.playing) {
+			recoveryUntil = 0;
+		} else if (
+			state.buffering &&
+			state.ready &&
+			!state.seeking &&
+			!state.recovering &&
+			!state.blocked &&
+			!(options.seekIsExpensive?.() ?? false)
+		) {
+			recoveryUntil = Date.now() + REBUFFER_RECOVERY_MS;
 		}
 		bufferedSinceLastSeek ||= state.buffering;
 		if (!canObserve(state) || !state.playing || state.temporarySpeed) {
@@ -802,10 +846,22 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 			// dead band is 1s, and a paused native element aligns to the frame without waiting
 			// out the cooldown it does not pay for.
 			const seekLimit = passiveSeekLimit(canBend, initialSync, pausedNative);
+			const policy = catchUpPolicy(latest, drift);
+			if (policy === "hold" || (policy === "bend-only" && magnitude > HARD_SEEK_DRIFT)) {
+				// Accelerating toward an unbuffered jump would burn through the newly arrived data.
+				cancelCorrections();
+				return;
+			}
 			const maySeek = () =>
-				pausedNative ? claimPausedSeek(latest.position) : canSeekNow(latest, canBend);
-			if (magnitude > seekLimit && hasSeekBuffer(latest) && maySeek()) {
-				await seek(latest, pausedNative ? "paused-frame" : "drift-large");
+				policy !== "bend-only" &&
+				hasSeekBuffer(latest) &&
+				(pausedNative ? claimPausedSeek(latest.position) : canSeekNow(latest, canBend));
+			if (magnitude > seekLimit && maySeek()) {
+				await seek(
+					latest,
+					pausedNative ? "paused-frame" : "drift-large",
+					policy === "buffered",
+				);
 				return;
 			}
 			if (!canBend) {
@@ -839,8 +895,8 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 			const ceiling = bendCeiling(magnitude);
 			if (bendStartedAt !== null && Date.now() >= bendDeadlineAt) {
 				cancelBend();
-				if (canSeekNow(latest, canBend) && hasSeekBuffer(latest)) {
-					await seek(latest, "bend-deadline");
+				if (maySeek()) {
+					await seek(latest, "bend-deadline", policy === "buffered");
 				}
 				return;
 			}

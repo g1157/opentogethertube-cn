@@ -158,7 +158,8 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
   “首帧 + 缓冲跑道”后上报 ready，多人全体 ready 走 +1 秒定时开始，8 秒未齐则 partial，
   20 秒无人 ready 则 forced。客户端 `playback-preparation.ts` 负责上报与失败/后台标签页回执；
   `playback-sync.ts` 有 8 秒初始冷却、“缓冲不足不硬跳”和 live 源跳过 VOD 硬跳。
-  改阈值时同步更新 `docs/playback-sync.zh-CN.md`。
+  预览六的点播在卡顿后最多保护 12 秒，前向硬跳要检查落点后的余量。`media-buffer.ts` 按当前进度读连续缓存。
+  DASH 弱网下还需测零速停表、等待中修改倍速和切片。改阈值时同步更新 [同步说明](playback-sync.zh-CN.md)。
 - **播放器**：接口 `components/composables/media-player.ts`；实现 `components/players/*`；
   分发 `OmniPlayer.vue`；只有 Direct/HLS/DASH 支持速率微调（`supportsRateBend()`）。
 - **原生播放器共用逻辑** 见 `NativeVideoShell.vue`。`video-captions.ts` 监听 cue 事件及画中画切换，`jassub-subtitles.ts` 管理 ASS 工作线程。修改字幕时要覆盖关闭、慢切轨、换片和超分。HLS 与 DASH 的点播预算在 `util/hls-buffer.ts`，网络吞吐量只用于自适应选档。

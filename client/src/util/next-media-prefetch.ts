@@ -132,12 +132,20 @@ export function createNextMediaPrefetch(options: NextMediaPrefetchOptions) {
 	return {
 		tick() {
 			const remaining = options.getRemainingSeconds();
+			const connection =
+				typeof navigator === "undefined"
+					? undefined
+					: (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
 			if (
 				remaining === null ||
 				remaining < 0 ||
 				remaining > PREFETCH_LEAD_SECONDS ||
+				connection?.saveData ||
 				(options.canWarm && !options.canWarm())
 			) {
+				// Keep the attempted key: fluctuating throughput must not restart this download.
+				inFlight?.abort();
+				inFlight = null;
 				return;
 			}
 			const candidate = resolveMediaCandidate(options.getNext());

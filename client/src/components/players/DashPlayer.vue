@@ -85,6 +85,45 @@ let sourceGeneration = 0;
 let audioOnly = false;
 let streamReady = false;
 let pendingPosition: number | null = null;
+let syntheticStalls = false;
+let requestedRate = 1;
+
+// dash.js freezes the clock when either audio or video runs dry. Some browsers
+// reject a zero playbackRate, in which case the native waiting path must stay in charge.
+function supportsStallHold() {
+	try {
+		const probe = document.createElement("video");
+		probe.playbackRate = 0;
+		return probe.playbackRate === 0;
+	} catch {
+		return false;
+	}
+}
+
+function holdingClock() {
+	return syntheticStalls && videoElem.value?.playbackRate === 0;
+}
+
+async function setPlaybackRate(rate: number) {
+	requestedRate = rate;
+	if (!holdingClock()) {
+		await native.setPlaybackRate(rate);
+	}
+}
+
+// The SDK restores its saved rate when both tracks refill. The room can
+// change speed or cancel a bend during that wait.
+function reconcileRate() {
+	const video = videoElem.value;
+	if (
+		syntheticStalls &&
+		video &&
+		!holdingClock() &&
+		Math.abs(video.playbackRate - requestedRate) > 0.0001
+	) {
+		void native.setPlaybackRate(requestedRate);
+	}
+}
 
 const externalSubtitle = computed(() => {
 	if (!subtitleUrl.value) {
@@ -158,8 +197,17 @@ function describeDashError(event: ErrorEvent): MediaPlayerError {
 const native = useNativeVideoPlayer({
 	videoElem,
 	events: {
-		onReady: () => emit("ready"),
-		onPlaying: () => emit("playing"),
+		onReady: () => {
+			if (!holdingClock()) {
+				emit("ready");
+			}
+		},
+		onPlaying: () => {
+			if (!holdingClock()) {
+				reconcileRate();
+				emit("playing");
+			}
+		},
 		onPaused: () => emit("paused"),
 		onBuffering: () => emit("buffering"),
 		onError: error => emit("error", error),
@@ -424,6 +472,10 @@ function forwardBufferSettings() {
 }
 
 function loadVideoSource(resumePosition: number | null = null, resetRecovery = true) {
+	if (holdingClock()) {
+		// A stopped SDK clock must never become the next source's playback rate.
+		void native.setPlaybackRate(requestedRate);
+	}
 	if (resetRecovery) {
 		native.recovery.reset();
 	}
@@ -441,6 +493,7 @@ function loadVideoSource(resumePosition: number | null = null, resetRecovery = t
 	dash.value?.destroy();
 	dash.value = undefined;
 
+	syntheticStalls = !store.state.room.currentSource?.isLive && supportsStallHold();
 	dash.value = MediaPlayer().create();
 	const startTime =
 		resumePosition ?? roomStartPosition(store.state.room, native.recovery.getPosition());
@@ -458,6 +511,7 @@ function loadVideoSource(resumePosition: number | null = null, resetRecovery = t
 		streaming: {
 			buffer: {
 				fastSwitchEnabled: true,
+				syntheticStallEvents: { enabled: syntheticStalls, ignoreReadyState: false },
 				...forwardBufferSettings(),
 				bufferToKeep: 180,
 			},
@@ -534,7 +588,10 @@ function loadVideoSource(resumePosition: number | null = null, resetRecovery = t
 		}
 		applyPendingPosition();
 		native.loadingState.refresh();
-		emit("ready");
+		if (!holdingClock()) {
+			reconcileRate();
+			emit("ready");
+		}
 	});
 	dash.value.on(MediaPlayer.events.QUALITY_CHANGE_RENDERED, () => {
 		if (generation !== sourceGeneration) {
@@ -557,11 +614,13 @@ onMounted(() => {
 		return;
 	}
 	document.addEventListener("visibilitychange", applyVisibleBufferTarget);
+	videoElem.value.addEventListener("ratechange", reconcileRate);
 	native.loadingState.attach();
 	loadVideoSource();
 });
 
 onBeforeUnmount(() => {
+	videoElem.value?.removeEventListener("ratechange", reconcileRate);
 	document.removeEventListener("visibilitychange", applyVisibleBufferTarget);
 	sourceGeneration++;
 	streamReady = false;
@@ -606,7 +665,7 @@ defineExpose({
 	getCurrentActiveQuality,
 	getAvailablePlaybackRates: native.getAvailablePlaybackRates,
 	getPlaybackRate: native.getPlaybackRate,
-	setPlaybackRate: native.setPlaybackRate,
+	setPlaybackRate,
 	setPreservesPitch: native.setPreservesPitch,
 	setAudioBoost: native.setAudioBoost,
 	setAudioEq: native.setAudioEq,
