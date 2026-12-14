@@ -542,12 +542,7 @@
 							<v-chip size="x-small" class="room-tab-count">{{ notesCount }}</v-chip>
 						</v-tab>
 					</v-tabs>
-					<v-window
-						v-model="queueTab"
-						class="queue-tab-content"
-						transition="tab-slide"
-						reverse-transition="tab-slide-back"
-					>
+					<v-window v-model="queueTab" class="queue-tab-content">
 						<v-window-item>
 							<VideoQueue @switchtab="queueTab = 1" />
 						</v-window-item>
@@ -2495,47 +2490,9 @@ $in-video-chat-width-small: 250px;
 }
 
 .queue-tab-content {
-	// HACK: the save button in room settings is not sticky if overflow is not "visible"
-	overflow: visible;
-
-	// Upstream-style tab panel swap: opacity + 48px horizontal shift, 250ms ease-out.
-	.tab-slide-enter-active,
-	.tab-slide-back-enter-active,
-	.tab-slide-leave-active,
-	.tab-slide-back-leave-active {
-		transition:
-			opacity 250ms ease-out,
-			transform 250ms ease-out;
-	}
-
-	.tab-slide-enter-from {
-		opacity: 0;
-		transform: translateX(48px);
-	}
-
-	.tab-slide-leave-to {
-		opacity: 0;
-		transform: translateX(-48px);
-	}
-
-	.tab-slide-back-enter-from {
-		opacity: 0;
-		transform: translateX(-48px);
-	}
-
-	.tab-slide-back-leave-to {
-		opacity: 0;
-		transform: translateX(48px);
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.tab-slide-enter-active,
-		.tab-slide-back-enter-active,
-		.tab-slide-leave-active,
-		.tab-slide-back-leave-active {
-			transition: none;
-		}
-	}
+	// Clip the entering/leaving panel without creating a scroll container: the settings
+	// action bar still needs to stick to the viewport, not the window component.
+	overflow: clip visible;
 }
 
 .room-tab-count {
