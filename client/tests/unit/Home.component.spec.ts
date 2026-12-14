@@ -33,6 +33,14 @@ describe("home", () => {
 		});
 	});
 
+	it("keeps a same-origin playlist intact when starting a room from home", async () => {
+		const { wrapper } = mountComponent(Home);
+		const firstVideoUrl = window.location.origin + "/media/index.m3u8?clip=2";
+		await wrapper.get(".quickstart-field input").setValue(firstVideoUrl);
+		await wrapper.get("form").trigger("submit");
+		expect(createRoomHelperMock.mock.calls[0][2]).toEqual({ firstVideoUrl });
+	});
+
 	it("starts with an empty room only on the explicit button", async () => {
 		const { wrapper } = mountComponent(Home);
 		await wrapper.get('[data-cy="home-create"]').trigger("click");

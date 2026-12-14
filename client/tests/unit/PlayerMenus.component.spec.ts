@@ -498,6 +498,22 @@ describe("player menu placement", () => {
 		expect(wrapper.get(selectors.rate).attributes("aria-expanded")).toBe("false");
 	});
 
+	it("offers the invitation dialog in fullscreen and closes settings before opening it", async () => {
+		const { wrapper, store } = await mountMenu("settings");
+		await wrapper.get(selectors.settings).trigger("click");
+		await settle();
+		expect(document.querySelector('[data-cy="player-invite"]')).toBeNull();
+		store.commit("SET_FULLSCREEN", true);
+		await settle();
+		await wrapper.get(selectors.settings).trigger("click");
+		await settle();
+		const invite = wrapper.get('[data-cy="player-invite"]');
+		await invite.trigger("click");
+		await settle();
+		expect(wrapper.getComponent(VideoSettings).emitted("show-invite")).toHaveLength(1);
+		expect(wrapper.get(selectors.settings).attributes("aria-expanded")).toBe("false");
+	});
+
 	it("changes viewing preferences immediately from the fullscreen player menu", async () => {
 		const { wrapper, store } = await mountMenu("settings");
 		store.commit("SET_FULLSCREEN", true);

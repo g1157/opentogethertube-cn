@@ -12,13 +12,19 @@
 				variant="tonal"
 				size="small"
 				class="prefs-trigger-btn"
+				:aria-label="$t('client-settings.activator')"
+				:title="$t('client-settings.activator')"
 				:prepend-icon="mdiTune"
 				data-cy="open-preferences"
 			>
 				{{ $t("client-settings.activator") }}
 			</v-btn>
 		</template>
-		<v-card class="prefs-card">
+		<v-card
+			class="prefs-card"
+			:class="{ 'prefs-compact': compact }"
+			data-player-shortcuts="off"
+		>
 			<div class="prefs-header">
 				<div class="prefs-header-copy">
 					<h2 class="prefs-title">{{ $t("client-settings.title") }}</h2>
@@ -26,7 +32,7 @@
 				</div>
 				<v-btn
 					icon
-					size="small"
+					size="44"
 					variant="text"
 					:aria-label="$t('common.close')"
 					@click="show = false"
@@ -38,12 +44,22 @@
 			<v-divider />
 
 			<div class="prefs-body">
-				<nav class="prefs-nav" role="tablist" :aria-label="$t('client-settings.title')">
+				<nav
+					class="prefs-nav"
+					role="tablist"
+					:aria-label="$t('client-settings.title')"
+					:aria-orientation="compact ? 'horizontal' : 'vertical'"
+					@keydown="onTabKey"
+				>
 					<button
 						v-for="section in sections"
 						:key="section.id"
 						type="button"
 						role="tab"
+						:id="`${sectionId}-${section.id}`"
+						:aria-controls="sectionId"
+						:aria-label="section.label"
+						:tabindex="activeSection === section.id ? 0 : -1"
 						class="prefs-nav-item"
 						:class="{ 'is-active': activeSection === section.id }"
 						:aria-selected="activeSection === section.id"
@@ -51,13 +67,25 @@
 						@click="activeSection = section.id"
 					>
 						<v-icon :icon="section.icon" size="18" aria-hidden="true" />
-						<span>{{ section.label }}</span>
+						<span>{{
+							compact
+								? $t(`client-settings.compact-sections.${section.id}`)
+								: section.label
+						}}</span>
 					</button>
 				</nav>
 
-				<div class="prefs-panel">
+				<div
+					class="prefs-panel"
+					ref="sectionPanel"
+					role="tabpanel"
+					:id="sectionId"
+					:aria-labelledby="`${sectionId}-${activeSection}`"
+					tabindex="0"
+				>
 					<template v-if="activeSection === 'appearance'">
 						<v-select
+							:menu-props="menuProps"
 							:label="$t('client-settings.room-layout')"
 							:items="layouts"
 							item-title="title"
@@ -68,6 +96,7 @@
 							@update:model-value="updateSetting('roomLayout', $event)"
 						/>
 						<v-select
+							:menu-props="menuProps"
 							:label="$t('client-settings.theme')"
 							:items="themes"
 							item-title="title"
@@ -84,6 +113,7 @@
 							</template>
 						</v-select>
 						<v-select
+							:menu-props="menuProps"
 							:model-value="store.state.settings.chatOverlaySeconds"
 							:label="$t('client-settings.chat-overlay-duration')"
 							:hint="$t('client-settings.chat-overlay-hint')"
@@ -98,6 +128,7 @@
 
 					<template v-else-if="activeSection === 'playback'">
 						<v-select
+							:menu-props="menuProps"
 							:model-value="store.state.settings.controlsHideSeconds"
 							:label="$t('client-settings.controls-hide-delay')"
 							:hint="$t('client-settings.controls-hide-hint')"
@@ -109,6 +140,7 @@
 							@update:model-value="updateSetting('controlsHideSeconds', $event)"
 						/>
 						<v-select
+							:menu-props="menuProps"
 							:model-value="store.state.settings.hlsBufferSeconds"
 							:label="$t('client-settings.hls-buffer-duration')"
 							:hint="$t('client-settings.hls-buffer-hint')"
@@ -120,6 +152,7 @@
 							@update:model-value="updateSetting('hlsBufferSeconds', $event)"
 						/>
 						<v-select
+							:menu-props="menuProps"
 							:model-value="store.state.settings.seriesProbeLimit"
 							:label="$t('client-settings.series-probe-limit')"
 							:hint="$t('client-settings.series-probe-limit-hint')"
@@ -180,6 +213,7 @@
 						</div>
 
 						<v-select
+							:menu-props="menuProps"
 							:model-value="store.state.settings.presenceNoticeSeconds"
 							:label="$t('client-settings.presence-notice-duration')"
 							:hint="$t('client-settings.room-notice-hint')"
@@ -191,6 +225,7 @@
 							@update:model-value="updateSetting('presenceNoticeSeconds', $event)"
 						/>
 						<v-select
+							:menu-props="menuProps"
 							:model-value="store.state.settings.seekNoticeSeconds"
 							:label="$t('client-settings.seek-notice-duration')"
 							:hint="$t('client-settings.room-notice-hint')"
@@ -208,7 +243,10 @@
 							<h3 class="prefs-subcard-title">
 								{{ $t("client-settings.room-settings") }}
 							</h3>
-							<AutoSkipSegmentSettings v-model="autoSkipCategories" />
+							<AutoSkipSegmentSettings
+								v-model="autoSkipCategories"
+								:menu-props="menuProps"
+							/>
 						</div>
 
 						<v-switch
@@ -248,10 +286,13 @@ import {
 } from "@mdi/js";
 import { ALL_SKIP_CATEGORIES } from "ott-common";
 import type { Category } from "sponsorblock-api";
-import { computed, ref, watch } from "vue";
+import { useMediaQuery } from "@vueuse/core";
+import { computed, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { MediaPlayer, MediaPlayerWithAudioBoost } from "@/components/composables";
 import { useMediaPlayer } from "@/components/composables";
+import { usePlayerMenuProps } from "@/components/composables/room-fullscreen";
+import { usePlayerControlsActivity } from "@/util/player-controls";
 import { useSfx } from "@/plugins/sfx";
 import { useStore } from "@/store";
 import {
@@ -271,6 +312,11 @@ import AutoSkipSegmentSettings from "./AutoSkipSegmentSettings.vue";
 type SectionId = "appearance" | "playback" | "audio" | "advanced";
 
 const show = ref(false);
+const menuProps = usePlayerMenuProps();
+usePlayerControlsActivity(show);
+const compact = useMediaQuery("(max-width: 759px), (max-height: 480px)");
+const sectionId = useId();
+const sectionPanel = useTemplateRef<HTMLElement>("sectionPanel");
 const activeSection = ref<SectionId>("appearance");
 const store = useStore();
 const controls = useMediaPlayer();
@@ -311,6 +357,42 @@ const sections = computed(() => [
 		icon: mdiCogOutline,
 	},
 ]);
+
+watch(activeSection, () => {
+	if (sectionPanel.value) {
+		sectionPanel.value.scrollTop = 0;
+	}
+});
+
+function onTabKey(event: KeyboardEvent) {
+	if (event.altKey || event.ctrlKey || event.metaKey) {
+		return;
+	}
+	const items = sections.value;
+	const index = items.findIndex(section => section.id === activeSection.value);
+	let next: number;
+	switch (event.key) {
+		case "Home":
+			next = 0;
+			break;
+		case "End":
+			next = items.length - 1;
+			break;
+		case compact.value ? "ArrowLeft" : "ArrowUp":
+			next = (index + items.length - 1) % items.length;
+			break;
+		case compact.value ? "ArrowRight" : "ArrowDown":
+			next = (index + 1) % items.length;
+			break;
+		default:
+			return;
+	}
+	event.preventDefault();
+	event.stopPropagation();
+	activeSection.value = items[next].id;
+	const nav = event.currentTarget as HTMLElement;
+	nav.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+}
 
 function updateSetting<K extends keyof SettingsState>(key: K, value: SettingsState[K]) {
 	store.commit("settings/UPDATE", { [key]: value });
@@ -415,7 +497,9 @@ const audioBoostHint = computed(() =>
 	font-weight: 500;
 }
 
-.prefs-card {
+.preferences-dialog .prefs-card {
+	min-height: 0;
+	max-height: calc(100dvh - 48px);
 	border: 1px solid var(--line-strong);
 	border-radius: 14px;
 	background: var(--card);
@@ -445,9 +529,11 @@ const audioBoostHint = computed(() =>
 
 .prefs-body {
 	display: grid;
-	grid-template-columns: 200px minmax(0, 1fr);
-	min-height: 360px;
-	max-height: min(68vh, 520px);
+	flex: 1 1 420px;
+	min-height: 0;
+	grid-template-columns: 216px minmax(0, 1fr);
+	grid-template-rows: minmax(0, 1fr);
+	max-height: min(68dvh, 520px);
 }
 
 .prefs-nav {
@@ -455,11 +541,13 @@ const audioBoostHint = computed(() =>
 	flex-direction: column;
 	gap: 4px;
 	padding: 12px;
+	overflow-y: auto;
 	border-right: 1px solid var(--line);
 	background: color-mix(in srgb, var(--surface) 60%, transparent);
 }
 
 .prefs-nav-item {
+	min-height: 44px;
 	display: flex;
 	align-items: center;
 	gap: 10px;
@@ -493,8 +581,15 @@ const audioBoostHint = computed(() =>
 	display: flex;
 	flex-direction: column;
 	gap: 18px;
+	min-width: 0;
+	min-height: 0;
 	padding: 18px 20px;
 	overflow-y: auto;
+	overscroll-behavior: contain;
+
+	> * {
+		flex-shrink: 0;
+	}
 }
 
 .prefs-slider-group {
@@ -526,24 +621,54 @@ const audioBoostHint = computed(() =>
 	padding: 10px 16px;
 }
 
-@media (max-width: 640px) {
+.prefs-compact {
 	.prefs-body {
 		grid-template-columns: minmax(0, 1fr);
-		max-height: 70vh;
+		grid-template-rows: auto minmax(0, 1fr);
+		max-height: none;
 	}
-
+	.prefs-header {
+		padding: 10px 14px;
+		align-items: center;
+	}
 	.prefs-nav {
-		flex-direction: row;
-		overflow-x: auto;
-		border-right: 0;
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 4px;
+		border: 0;
 		border-bottom: 1px solid var(--line);
-		padding: 8px 12px;
+		padding: 4px 8px;
 	}
-
 	.prefs-nav-item {
-		flex-shrink: 0;
-		padding: 7px 10px;
-		font-size: 0.82rem;
+		min-width: 0;
+		justify-content: center;
+		gap: 6px;
+		padding: 4px;
+		font-size: 0.8125rem;
 	}
+	.prefs-panel {
+		padding: 16px 12px;
+		gap: 14px;
+	}
+}
+
+@media (max-width: 465px) {
+	.prefs-nav-item .v-icon {
+		display: none;
+	}
+}
+
+@media (max-height: 480px) {
+	.prefs-compact .prefs-header {
+		padding-block: 0;
+	}
+	.prefs-subtitle,
+	.prefs-footer {
+		display: none;
+	}
+}
+
+:global(.player-fullscreen .preferences-dialog .prefs-card) {
+	background: color-mix(in srgb, var(--card) 88%, transparent);
 }
 </style>

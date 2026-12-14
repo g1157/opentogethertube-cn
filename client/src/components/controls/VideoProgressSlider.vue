@@ -66,7 +66,8 @@
 			ref="previewEl"
 			class="seek-preview"
 			:class="{ hide: !seekPreviewVisible }"
-			:style="{ left: `${seekPreviewLeftPx}px` }"
+			:style="{ left: seekPreviewVisible ? `${seekPreviewLeftPx}px` : '50%' }"
+			aria-hidden="true"
 		>
 			<span>{{ seekPreviewTimestamp }}</span>
 		</div>
@@ -81,6 +82,7 @@ import { secondsToTimestamp } from "@/util/timestamp";
 import { resolveVideoLength } from "@/util/video-length";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
+import { playerCoordinates } from "@/util/player-coordinates";
 import { PlayerActionsKey } from "@/util/player-actions";
 import { useGrants } from "../composables/grants";
 
@@ -142,7 +144,11 @@ const hoverPercent = ref<number | null>(null);
 const seekPreviewLeftPx = ref(0);
 
 // Cached track geometry refreshed on pointerenter & ResizeObserver — zero reflows during pointermove.
-let cachedRect: { left: number; width: number } | null = null;
+let cachedRect: {
+	left: number;
+	width: number;
+	axes: ReturnType<typeof playerCoordinates>;
+} | null = null;
 let cachedPreviewHalfWidth = 28;
 let activePointerId: number | null = null;
 let resizeObserver: ResizeObserver | null = null;
@@ -154,11 +160,11 @@ function refreshRect() {
 		return;
 	}
 	const rect = el.getBoundingClientRect();
-	if (rect.width > 0) {
-		cachedRect = { left: rect.left, width: rect.width };
-	}
+	const axes = playerCoordinates(el);
+	const width = axes.width(rect);
+	cachedRect = width > 0 ? { left: axes.left(rect), width, axes } : null;
 	const pillWidth = previewEl.value?.offsetWidth ?? 0;
-	if (pillWidth > 0) {
+	if (pillWidth > 0 && seekPreviewVisible.value) {
 		cachedPreviewHalfWidth = pillWidth / 2;
 	}
 }
@@ -167,14 +173,14 @@ function clamp01(v: number): number {
 	return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-function fractionFromClientX(clientX: number): number | null {
+function fractionFromPointer(event: PointerEvent): number | null {
 	if (!cachedRect || cachedRect.width <= 0) {
 		refreshRect();
 	}
 	if (!cachedRect || cachedRect.width <= 0) {
 		return null;
 	}
-	return clamp01((clientX - cachedRect.left) / cachedRect.width);
+	return clamp01((cachedRect.axes.x(event) - cachedRect.left) / cachedRect.width);
 }
 
 function positionFromFraction(fraction: number): number {
@@ -261,15 +267,22 @@ const seekPreviewTimestamp = computed(() => {
 	return secondsToTimestamp(hoverPercent.value * effectiveLength.value);
 });
 
+function placePreview(fraction: number) {
+	if (!cachedRect) {
+		return;
+	}
+	const { width } = cachedRect;
+	const pad = Math.min(cachedPreviewHalfWidth + 4, width / 2);
+	seekPreviewLeftPx.value = Math.min(Math.max(fraction * width, pad), width - pad);
+}
+
 function updatePreviewFromEvent(e: PointerEvent) {
-	const fraction = fractionFromClientX(e.clientX);
-	if (fraction === null || !cachedRect) {
+	const fraction = fractionFromPointer(e);
+	if (fraction === null) {
 		return;
 	}
 	hoverPercent.value = fraction;
-	const rawX = fraction * cachedRect.width;
-	const pad = Math.min(cachedPreviewHalfWidth + 4, cachedRect.width / 2);
-	seekPreviewLeftPx.value = Math.min(Math.max(rawX, pad), Math.max(pad, cachedRect.width - pad));
+	placePreview(fraction);
 	if (isDragging.value) {
 		dragPosition.value = positionFromFraction(fraction);
 	}
@@ -413,9 +426,24 @@ onMounted(() => {
 	refreshRect();
 	if (typeof ResizeObserver === "function" && trackEl.value) {
 		resizeObserver = new ResizeObserver(() => {
-			cachedRect = null;
+			// Keep the current preview inside the rail after rotation, a sidebar
+			// resize, or a change from MM:SS to HH:MM:SS.
+			if (hoverPercent.value === null) {
+				cachedRect = null;
+				return;
+			}
+			const rotated = cachedRect?.axes.rotated;
+			refreshRect();
+			if (rotated !== cachedRect?.axes.rotated) {
+				cancelPreview();
+				return;
+			}
+			placePreview(hoverPercent.value);
 		});
 		resizeObserver.observe(trackEl.value);
+		if (previewEl.value) {
+			resizeObserver.observe(previewEl.value);
+		}
 	}
 });
 

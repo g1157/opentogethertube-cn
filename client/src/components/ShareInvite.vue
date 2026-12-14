@@ -1,14 +1,15 @@
 <template>
 	<div class="share-invite">
-		<v-card>
+		<v-card class="invite-card">
 			<v-card-title>
 				{{ $t("share-invite.title") }}
 			</v-card-title>
 			<v-card-text>
-				{{ $t("share-invite.text") }}
+				<span v-if="!store.state.fullscreen">{{ $t("share-invite.text") }}</span>
 				<v-text-field
 					readonly
 					variant="outlined"
+					hide-details="auto"
 					:class="copySuccess ? 'text-success' : ''"
 					ref="inviteLinkText"
 					:autofocus="autofocus"
@@ -41,6 +42,13 @@ const store = useStore();
 
 const inviteLinkText = ref();
 
+function selectLink() {
+	const input = inviteLinkText.value?.$el?.querySelector("input");
+	input?.focus({ preventScroll: true });
+	input?.select();
+}
+defineExpose({ selectLink });
+
 function getInviteLink() {
 	return buildInviteLink(window.location.href, store.state.room.name, store.state.shortUrl);
 }
@@ -60,5 +68,30 @@ const {
 } = useCopyFromTextbox(inviteLink, inviteLinkText);
 </script>
 
-<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
-<style lang="scss"></style>
+<style scoped lang="scss">
+.invite-card {
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-lg);
+
+	:deep(.v-input__append [role="button"]) {
+		width: 44px;
+		height: 44px;
+		padding: 10px;
+	}
+}
+
+:global(.player-fullscreen .room-invite-dialog .invite-card) {
+	background: color-mix(in srgb, var(--card) 85%, transparent);
+}
+
+@media (max-height: 400px), (max-width: 400px) {
+	.invite-card {
+		.v-card-text {
+			padding: 4px 14px;
+		}
+		.v-card-title {
+			font-size: 1rem;
+		}
+	}
+}
+</style>

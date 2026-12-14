@@ -1,7 +1,8 @@
-import type { InjectionKey } from "vue";
+import { type InjectionKey, shallowRef } from "vue";
 import { PHONE_MAX_QUERY } from "@/util/breakpoints";
 
 export interface PlayerFullscreen {
+	readonly rotated: boolean;
 	/** Resolves true when native fullscreen is active (or was already); false when only the
 	 * in-page fallback applies. */
 	enter(): Promise<boolean>;
@@ -60,7 +61,8 @@ export function createPlayerFullscreen(
 	let generation = 0;
 	let restoreScroll: (() => void) | undefined;
 	let landscapeLocked = false;
-	let rotated = false;
+	// Vue also binds the full class list on every controls/overlay change.
+	const rotated = shallowRef(false);
 
 	/** Tapping fullscreen on a phone should fill the screen the way it is watched: wide. */
 	async function lockLandscape() {
@@ -94,10 +96,10 @@ export function createPlayerFullscreen(
 			shouldLockLandscape() &&
 			!supportsOrientationLock() &&
 			portraitViewport();
-		if (rotate === rotated) {
+		if (rotate === rotated.value) {
 			return;
 		}
-		rotated = rotate;
+		rotated.value = rotate;
 		activeTarget?.classList.toggle("player-rotated", rotate);
 	}
 
@@ -122,7 +124,7 @@ export function createPlayerFullscreen(
 			return;
 		}
 		activeTarget?.classList.remove("player-fullscreen", "player-rotated");
-		rotated = false;
+		rotated.value = false;
 		if (!activeTarget && target) {
 			const x = window.scrollX;
 			const y = window.scrollY;
@@ -260,6 +262,9 @@ export function createPlayerFullscreen(
 	window.addEventListener("orientationchange", syncRotation);
 	window.addEventListener("resize", syncRotation);
 	return {
+		get rotated() {
+			return rotated.value;
+		},
 		enter,
 		exit,
 		toggle: async () => {

@@ -152,6 +152,31 @@ describe("video progress slider length and pointer interactions", () => {
 		expect(connection.sent[0]).toMatchObject({ request: { value: 80 } });
 	});
 
+	it("uses the vertical screen axis for the rotated track and recenters hidden previews", async () => {
+		const { wrapper, store, connection } = mountSlider();
+		store.commit("room/SYNC", {
+			currentSource: { service: "direct", id: "film.mp4", length: 58 },
+		});
+		await nextTick();
+		const track = wrapper.get("#videoSlider");
+		track.element.parentElement!.classList.add("player-rotated");
+		vi.spyOn(track.element, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(48, 8, 28, 828),
+		);
+		const point = { clientX: 62, button: 0, pointerId: 1 };
+		await track.trigger("pointerenter", { ...point, clientY: 215 });
+		expect(wrapper.get("#seek-preview").text()).toBe("00:14");
+		await track.trigger("pointerdown", { ...point, clientY: 215 });
+		await track.trigger("pointermove", { ...point, clientY: 629 });
+		expect(wrapper.get("#seek-preview").text()).toBe("00:43");
+		expect(track.attributes("aria-valuenow")).toBe("43.5");
+		await track.trigger("pointerup", { ...point, clientY: 629 });
+		expect(connection.sent).toHaveLength(1);
+		expect(connection.sent[0]).toMatchObject({ request: { value: 43.5 } });
+		await track.trigger("pointerleave", point);
+		expect(wrapper.get("#seek-preview").attributes("style")).toContain("left: 50%");
+	});
+
 	it("seeks on pointer drag release and clamps the hover preview pill inside the track", async () => {
 		const { wrapper, store, connection } = mountSlider();
 		store.commit("room/SYNC", {

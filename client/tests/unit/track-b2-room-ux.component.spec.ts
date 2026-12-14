@@ -1,11 +1,13 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { defineComponent, nextTick } from "vue";
 import { flushPromises } from "@vue/test-utils";
+import { VSelect } from "vuetify/components";
 import OmniPlayer from "@/components/players/OmniPlayer.vue";
 import ClientSettingsDialog from "@/components/ClientSettingsDialog.vue";
 import VideoSettings from "@/components/controls/VideoSettings.vue";
 import { useMediaPlayer, type MediaPlayerWithAudioBoost } from "@/components/composables";
 import Room from "@/views/Room.vue";
+import { PlayerFullscreenKey } from "@/util/player-fullscreen";
 import { OttSfx } from "@/plugins/sfx";
 import { PlayerStatus, Role } from "ott-common/models/types";
 import { Grants } from "ott-common/permissions";
@@ -113,6 +115,81 @@ describe("Track B-2 room UX overhaul", () => {
 		await flushPromises();
 		expect(store.state.settings.sfxEnabled).toBe(!initialSfx);
 		wrapper.unmount();
+	});
+
+	it.each([
+		{ compact: true, orientation: "horizontal", forward: "ArrowRight", back: "ArrowLeft" },
+		{ compact: false, orientation: "vertical", forward: "ArrowDown", back: "ArrowUp" },
+	])(
+		"navigates $orientation preference tabs without retaining scroll from another section",
+		async ({ compact, orientation, forward, back }) => {
+			const query = "(max-width: 759px), (max-height: 480px)";
+			vi.stubGlobal("matchMedia", (media: string) => ({
+				matches: media === query && compact,
+				addEventListener: vi.fn(),
+				removeEventListener: vi.fn(),
+			}));
+			const { wrapper } = mountComponent(ClientSettingsDialog);
+			await wrapper.get('[data-cy="open-preferences"]').trigger("click");
+			await flushPromises();
+			const list = document.querySelector<HTMLElement>(".prefs-nav")!;
+			const panel = document.querySelector<HTMLElement>(".prefs-panel")!;
+			const tab = (name: string) =>
+				list.querySelector<HTMLButtonElement>(`[data-cy=prefs-tab-${name}]`)!;
+			expect(list.getAttribute("aria-orientation")).toBe(orientation);
+			expect(tab("playback").getAttribute("aria-label")).toBe("播放与缓冲");
+			expect(tab("playback").textContent).toContain(compact ? "播放" : "播放与缓冲");
+			expect(tab("playback").tabIndex).toBe(-1);
+			tab("appearance").focus();
+			for (const [key, expected] of [
+				[back, "advanced"],
+				[forward, "appearance"],
+				["End", "advanced"],
+				["Home", "appearance"],
+				[forward, "playback"],
+			]) {
+				panel.scrollTop = 107;
+				document.activeElement!.dispatchEvent(
+					new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+				);
+				await nextTick();
+				const selected = tab(expected);
+				expect(document.activeElement).toBe(selected);
+				expect(selected.tabIndex).toBe(0);
+				expect(selected.getAttribute("aria-selected")).toBe("true");
+				expect(selected.getAttribute("aria-controls")).toBe(panel.id);
+				expect(panel.getAttribute("aria-labelledby")).toBe(selected.id);
+				expect(panel.scrollTop).toBe(0);
+			}
+		},
+	);
+
+	it("attaches every nested preferences list to the rotated fullscreen player", async () => {
+		const { wrapper, store } = mountComponent(ClientSettingsDialog, {
+			global: { provide: { [PlayerFullscreenKey as symbol]: { rotated: true } } },
+		});
+		const player = document.createElement("div");
+		player.classList.add("player-fullscreen", "player-rotated");
+		document.body.appendChild(player);
+		store.commit("SET_FULLSCREEN", true);
+		(wrapper.vm as unknown as { open: () => void }).open();
+		await flushPromises();
+		document.querySelector<HTMLElement>('[data-cy="prefs-tab-playback"]')!.click();
+		await nextTick();
+		const selects = wrapper.findAllComponents(VSelect);
+		expect(selects).toHaveLength(3);
+		for (const select of selects) {
+			expect(select.props("menuProps")).toMatchObject({
+				attach: ".player-fullscreen",
+				locationStrategy: "static",
+			});
+		}
+		store.commit("SET_FULLSCREEN", false);
+		await nextTick();
+		expect(selects[0].props("menuProps")).toMatchObject({
+			attach: false,
+			locationStrategy: "connected",
+		});
 	});
 
 	it("exposes audioBoost inside VideoSettings audio submenu", async () => {

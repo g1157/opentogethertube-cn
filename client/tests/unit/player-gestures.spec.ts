@@ -60,6 +60,28 @@ describe("player touch and mouse gestures", () => {
 		vi.useRealTimers();
 	});
 
+	it("maps swipes and both level controls into the same rotated player axes", () => {
+		target.classList.add("player-rotated");
+		target.getBoundingClientRect = () => new DOMRect(0, 0, 390, 844);
+		options.canAdjustLevels = () => true;
+		const onLevelMove = vi.fn();
+		options.onLevelMove = onLevelMove;
+		pointer("pointerdown", 150, 215);
+		pointer("pointermove", 150, 300);
+		pointer("pointerup", 150, 300);
+		expect(options.onSeek).toHaveBeenCalledExactlyOnceWith(110);
+
+		pointer("pointerdown", 150, 215);
+		pointer("pointermove", 189, 215);
+		pointer("pointerup", 189, 215);
+		expect(options.onLevelMove).toHaveBeenCalledWith("left", 0.1);
+		pointer("pointerdown", 150, 629);
+		pointer("pointermove", 72, 629);
+		pointer("pointerup", 72, 629);
+		expect(options.onLevelMove).toHaveBeenLastCalledWith("right", -0.2);
+		expect(options.onSeek).toHaveBeenCalledOnce();
+	});
+
 	it("toggles controls immediately on a single tap", () => {
 		pointer("pointerdown");
 		pointer("pointerup");

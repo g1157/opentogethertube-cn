@@ -44,6 +44,7 @@
 					:sheet="mobilePortrait && !store.state.fullscreen"
 					@show-shortcuts="emit('show-shortcuts')"
 					@show-stats="emit('show-stats')"
+					@show-invite="emit('show-invite')"
 				/>
 				<PictureInPictureButton v-if="!condensed" />
 				<LayoutSwitcher />
@@ -71,7 +72,7 @@ import { PlayerControlsActivityKey } from "@/util/player-controls";
 import { COMPACT_CONTROLS_MAX_QUERY } from "@/util/breakpoints";
 import { useStore } from "@/store";
 
-const emit = defineEmits(["show-shortcuts", "show-stats", "resize"]);
+const emit = defineEmits(["show-shortcuts", "show-stats", "show-invite", "resize"]);
 const controlsBar = ref<HTMLElement | null>(null);
 const barWidth = ref(0);
 const barHeight = ref(90);

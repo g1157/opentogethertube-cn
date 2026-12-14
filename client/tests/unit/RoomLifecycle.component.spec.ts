@@ -59,7 +59,9 @@ describe("room connection lifecycle", () => {
 		vi.useRealTimers();
 	});
 
-	async function mountRoom(options: { component?: Component; realPlayer?: boolean } = {}) {
+	async function mountRoom(
+		options: { component?: Component; realPlayer?: boolean; realInvite?: boolean } = {},
+	) {
 		const mounted = mountComponent(options.component ?? Room, {
 			global: {
 				stubs: {
@@ -70,7 +72,7 @@ describe("room connection lifecycle", () => {
 					AddPreview: true,
 					UserList: true,
 					RoomSettingsForm: true,
-					ShareInvite: true,
+					ShareInvite: !options.realInvite,
 					ClientSettingsDialog: true,
 					RoomDisconnected: true,
 					RestoreQueue: true,
@@ -194,6 +196,78 @@ describe("room connection lifecycle", () => {
 		await nextTick();
 		expect(wrapper.get(".video-subcontainer").classes()).toContain("with-details");
 		expect(wrapper.get(".video-subcontainer").classes()).toContain("player-fullscreen");
+	});
+
+	async function joinForInvite() {
+		vi.useFakeTimers({
+			toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+		});
+		localStorage.setItem("token", "available-token");
+		const mounted = await mountRoom({ realInvite: true });
+		await flushPromises();
+		const { wrapper, store, connection } = mounted;
+		store.state.shortUrl = "watch.example";
+		expect(wrapper.get('[data-cy="room-header-invite"]').attributes("disabled")).toBeDefined();
+		connection.connected.value = true;
+		connection.mockReceive({
+			action: "sync",
+			name: "lifecycle-room",
+			currentSource: null,
+			isPlaying: false,
+			playbackPosition: 0,
+		});
+		await flushPromises();
+		return mounted;
+	}
+
+	it("keeps the manual invitation and preferences mounted when native fullscreen hides the header", async () => {
+		const { wrapper, store } = await joinForInvite();
+		store.commit("SET_FULLSCREEN", true);
+		await nextTick();
+		expect(wrapper.get(".room-header").isVisible()).toBe(false);
+		expect(wrapper.findComponent({ name: "ClientSettingsDialog" }).exists()).toBe(true);
+		wrapper.getComponent({ name: "VideoControls" }).vm.$emit("show-invite");
+		await flushPromises();
+		expect(wrapper.find(".video-subcontainer .room-invite-dialog").exists()).toBe(true);
+		await wrapper.get('[data-cy="invite-close"]').trigger("click");
+		await flushPromises();
+		expect(store.state.fullscreen).toBe(true);
+	});
+
+	it("ignores a stale failed copy after the synchronized room changes", async () => {
+		let fail!: () => void;
+		const writeText = vi.fn(
+			() =>
+				new Promise<void>((_, reject) => {
+					fail = () => reject(new Error("denied"));
+				}),
+		);
+		vi.stubGlobal("navigator", { clipboard: { writeText }, userAgent: "", platform: "" });
+		const { wrapper, store } = await joinForInvite();
+		await wrapper.get('[data-cy="room-header-invite"]').trigger("click");
+		expect(writeText).toHaveBeenCalledExactlyOnceWith("https://watch.example/lifecycle-room");
+		store.state.room.name = "second-room";
+		fail();
+		await flushPromises();
+		expect(document.querySelector(".room-invite-dialog")).toBeNull();
+	});
+
+	it("honors a cancelled system share and shows the manual link on a real failure", async () => {
+		const share = vi
+			.fn()
+			.mockRejectedValueOnce(new DOMException("cancelled", "AbortError"))
+			.mockRejectedValueOnce(new Error("unavailable"));
+		vi.stubGlobal("navigator", { share, userAgent: "", platform: "" });
+		const { wrapper } = await joinForInvite();
+		await wrapper.get('[data-cy="room-share"]').trigger("click");
+		await flushPromises();
+		expect(share).toHaveBeenCalledExactlyOnceWith({
+			url: "https://watch.example/lifecycle-room",
+		});
+		expect(document.querySelector(".room-invite-dialog")).toBeNull();
+		await wrapper.get('[data-cy="room-share"]').trigger("click");
+		await flushPromises();
+		expect(document.querySelector(".room-invite-dialog")).not.toBeNull();
 	});
 
 	it("clears a previous playback error when the fresh room snapshot is empty", async () => {

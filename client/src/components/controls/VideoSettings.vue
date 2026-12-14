@@ -135,6 +135,16 @@
 						</v-list-item>
 						<v-divider class="menu-divider" />
 						<v-list-item
+							v-if="store.state.fullscreen"
+							link
+							class="menu-item"
+							:prepend-icon="mdiLinkVariant"
+							data-cy="player-invite"
+							@click="showInvite"
+						>
+							{{ $t("share-invite.title") }}
+						</v-list-item>
+						<v-list-item
 							link
 							class="menu-item"
 							:append-icon="mdiChevronRight"
@@ -202,7 +212,7 @@
 											$t("player.stats.rate-bend")
 										}}</v-list-item-title>
 										<v-menu
-											:attach="preferenceMenuProps.attach"
+											v-bind="preferenceMenuProps"
 											:open-on-hover="hoverToOpen"
 											:open-delay="120"
 											:close-delay="150"
@@ -559,7 +569,7 @@
 								     synthetic mouseenter (open) and then the click (close), which
 								     left it looking dead. -->
 								<v-menu
-									:attach="preferenceMenuProps.attach"
+									v-bind="preferenceMenuProps"
 									:open-on-hover="hoverToOpen"
 									:open-delay="120"
 									:close-delay="150"
@@ -779,6 +789,7 @@ import {
 	mdiAspectRatio,
 	mdiClosedCaptionOutline,
 	mdiDotsHorizontal,
+	mdiLinkVariant,
 	mdiMusicNote,
 	mdiTune,
 	mdiChevronLeft,
@@ -796,6 +807,7 @@ import { elementAudioRoutingSupported } from "@/util/audio-eq";
 import { type VideoTrack, captionLabel } from "@/models/media-tracks";
 import { ToastStyle } from "@/models/toast";
 import toast from "@/util/toast";
+import { usePlayerMenuProps } from "@/components/composables/room-fullscreen";
 import { usePlayerControlsActivity } from "@/util/player-controls";
 import { useStore } from "@/store";
 import {
@@ -827,7 +839,7 @@ const props = withDefaults(
 		sheet: undefined,
 	},
 );
-const emit = defineEmits(["show-shortcuts", "show-stats"]);
+const emit = defineEmits(["show-shortcuts", "show-stats", "show-invite"]);
 const store = useStore();
 const { t } = useI18n();
 
@@ -1010,10 +1022,7 @@ const sheetProps = {
 	scrollable: true,
 	maxHeight: "56vh",
 };
-// VMenu resets inherited defaults inside its content, including nested select menus.
-const preferenceMenuProps = computed(() => ({
-	attach: store.state.fullscreen ? ".player-fullscreen" : false,
-}));
+const preferenceMenuProps = usePlayerMenuProps();
 const seekSeconds = computed({
 	get: () => store.state.settings.seekSeconds,
 	set: value => store.commit("settings/UPDATE", { seekSeconds: value }),
@@ -1083,6 +1092,11 @@ watch(() => [store.state.fullscreen, store.state.settings.roomLayout], closeMenu
 function showShortcuts() {
 	closeMenu();
 	emit("show-shortcuts");
+}
+
+function showInvite() {
+	closeMenu();
+	emit("show-invite");
 }
 
 function showStats() {

@@ -795,6 +795,26 @@ describe("room player interactions", () => {
 		},
 	);
 
+	it("keeps the portrait fallback rotation through Vue class changes and drops it on exit", async () => {
+		vi.stubGlobal("screen", {});
+		vi.stubGlobal("matchMedia", (query: string) => ({
+			matches: query === "(max-width: 800px)" || query === "(orientation: portrait)",
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
+		}));
+		const container = page.wrapper.get(".video-subcontainer");
+		const button = page.wrapper.findComponent(LayoutSwitcher).findAll("button").at(-1)!;
+		await button.trigger("click");
+		await nextTick();
+		expect(container.classes()).toContain("player-rotated");
+		await vi.advanceTimersByTimeAsync(3500);
+		expect(container.classes()).toContain("cursor-hidden");
+		expect(container.classes()).toContain("player-rotated");
+		await button.trigger("click");
+		await nextTick();
+		expect(container.classes()).not.toContain("player-rotated");
+	});
+
 	it("keeps the fullscreen cursor and controls while paused or using a menu", async () => {
 		key("KeyF");
 		await nextTick();

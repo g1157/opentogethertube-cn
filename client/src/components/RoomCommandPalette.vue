@@ -1005,7 +1005,8 @@ function onKeyDown(e: KeyboardEvent) {
 }
 
 .cmd-list {
-	max-height: min(460px, 64vh);
+	min-height: 0;
+	max-height: min(460px, 64dvh);
 	overflow-y: auto;
 	padding: 6px;
 	scrollbar-width: thin;
@@ -1036,6 +1037,7 @@ function onKeyDown(e: KeyboardEvent) {
 }
 
 .cmd-item {
+	min-height: 44px;
 	display: flex;
 	align-items: center;
 	gap: 10px;
@@ -1118,5 +1120,16 @@ function onKeyDown(e: KeyboardEvent) {
 .cmd-count {
 	font-variant-numeric: tabular-nums;
 	opacity: 0.8;
+}
+@media (max-height: 480px) {
+	.cmd-footer {
+		display: none;
+	}
+	.cmd-search-row {
+		padding-block: 8px;
+	}
+}
+:global(.player-fullscreen .ott-cmd-dialog .cmd-card) {
+	background: color-mix(in srgb, var(--card) 88%, transparent);
 }
 </style>

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { inviteLink, parseStartLink } from "@/util/room-invite";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { canShareInvite, inviteLink, parseStartLink } from "@/util/room-invite";
 
 const origin = "https://cinema.example";
 const short = "watch.example";
@@ -8,6 +8,7 @@ const url = origin + "/room/Friday-Night?from=friend#transcript";
 describe("room invitations", () => {
 	it("preserves room case and excludes query strings and page fragments on every copy path", () => {
 		expect(inviteLink(url, "Friday-Night")).toBe(origin + "/room/Friday-Night");
+		expect(inviteLink(origin + "/r/old?from=home", "NewRoom")).toBe(origin + "/room/NewRoom");
 		expect(inviteLink(url, "Friday-Night", short)).toBe("https://watch.example/Friday-Night");
 	});
 
@@ -31,6 +32,24 @@ describe("room invitations", () => {
 		}
 	});
 
+	it("supports local media URLs without forwarding an invalid room route as a video", () => {
+		for (const file of ["video.mp4", "hd/stream.M3U8", "manifest.mpd", "song.ogg"]) {
+			const video = origin + "/media/" + file + "?id=a%2Fb#t=3";
+			expect(parseStartLink(video, origin, short)).toEqual({ video });
+		}
+		for (const path of [
+			"/room/file.mp4",
+			"/R/file.mpd",
+			"/rooms/bad/movie.m3u8",
+			"/api/private.mp4",
+			"/rooms",
+			"/help",
+		]) {
+			expect(parseStartLink(origin + path + "?id=abc", origin, short)).toBeNull();
+		}
+		expect(parseStartLink("https://watch.example/film.mp4", origin, short)).toBeNull();
+	});
+
 	it("rejects unrouteable and malformed values", () => {
 		for (const value of [
 			"file:///video",
@@ -43,5 +62,27 @@ describe("room invitations", () => {
 		]) {
 			expect(parseStartLink(value, origin, short)).toBeNull();
 		}
+	});
+});
+
+describe("system sharing support", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("checks the actual URL when possible and still supports older share sheets", () => {
+		const share = vi.fn();
+		const canShare = vi.fn().mockReturnValue(false);
+		vi.stubGlobal("navigator", { share, canShare });
+		expect(canShareInvite(url)).toBe(false);
+		expect(canShare).toHaveBeenCalledExactlyOnceWith({ url });
+		canShare.mockImplementation(() => {
+			throw new Error("unavailable");
+		});
+		expect(canShareInvite(url)).toBe(false);
+		vi.stubGlobal("navigator", { share });
+		expect(canShareInvite(url)).toBe(true);
+		expect(canShareInvite("")).toBe(false);
+		vi.stubGlobal("navigator", {});
+		expect(canShareInvite(url)).toBe(false);
+		expect(share).not.toHaveBeenCalled();
 	});
 });

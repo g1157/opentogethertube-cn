@@ -1,5 +1,6 @@
 <template>
 	<v-menu
+		v-bind="menuProps"
 		v-model="menuOpen"
 		location="top end"
 		origin="auto"
@@ -48,6 +49,7 @@ import { ref, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import { useStore } from "@/store";
 import { useGrants } from "../composables/grants";
+import { usePlayerMenuProps } from "../composables/room-fullscreen";
 import { usePlayerControlsActivity } from "@/util/player-controls";
 
 withDefaults(
@@ -64,6 +66,7 @@ const roomApi = useRoomApi(connection);
 const playbackRate = usePlaybackRate();
 const granted = useGrants();
 const menuOpen = ref(false);
+const menuProps = usePlayerMenuProps();
 const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 const store = useStore();
 usePlayerControlsActivity(menuOpen);

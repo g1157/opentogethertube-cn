@@ -23,6 +23,19 @@ describe("ShareInvite component", () => {
 		).toBe("https://ottr.cc/foobar");
 	});
 
+	it("selects the entire current URL on dialog entry after the focus trap opens", async () => {
+		const { wrapper, store } = mountComponent(ShareInvite, { attachTo: document.body });
+		store.state.room.name = "Friday";
+		store.state.shortUrl = "ott.example";
+		await wrapper.vm.$nextTick();
+		(wrapper.vm as unknown as { selectLink: () => void }).selectLink();
+		const input = wrapper.get("input").element as HTMLInputElement;
+		expect(document.activeElement).toBe(input);
+		expect(input.selectionStart).toBe(0);
+		expect(input.selectionEnd).toBe("https://ott.example/Friday".length);
+		wrapper.unmount();
+	});
+
 	it("copies the link to the clipboard when the copy button is clicked", async () => {
 		const writeText = vi.fn();
 		Object.defineProperty(navigator, "clipboard", {

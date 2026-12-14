@@ -1,4 +1,4 @@
-import { computed, onUnmounted, provide, useTemplateRef, watch } from "vue";
+import { computed, inject, onUnmounted, provide, useTemplateRef, watch } from "vue";
 import { useStore } from "@/store";
 import { createPlayerFullscreen, PlayerFullscreenKey } from "@/util/player-fullscreen";
 import { fullscreenNoticeHost } from "@/util/toast";
@@ -22,7 +22,14 @@ export function useRoomFullscreen() {
 	onUnmounted(() => fullscreen.dispose());
 	const fullscreenOverlayDefaults = computed(() => {
 		const attach = store.state.fullscreen ? fullscreenContainer.value : false;
-		return { VMenu: { attach }, VTooltip: { attach }, VDialog: { attach } };
+		return {
+			VMenu: {
+				attach,
+				...(attach && fullscreen.rotated ? { locationStrategy: "static" } : {}),
+			},
+			VTooltip: { attach },
+			VDialog: { attach, ...(attach ? { scrim: false } : {}) },
+		};
 	});
 
 	// A native fullscreen element only renders its own subtree: notices and the
@@ -43,4 +50,17 @@ export function useRoomFullscreen() {
 		/** Must run once on mount so an already-fullscreen player gets the notice host. */
 		syncFullscreenNoticeHost,
 	};
+}
+
+/** VDialog and VMenu reset Vuetify defaults. Nested menus still need the video host. */
+export function usePlayerMenuProps() {
+	const store = useStore();
+	const fullscreen = inject(PlayerFullscreenKey, null);
+	return computed(() => ({
+		attach: store.state.fullscreen ? ".player-fullscreen" : false,
+		locationStrategy:
+			store.state.fullscreen && fullscreen?.rotated
+				? ("static" as const)
+				: ("connected" as const),
+	}));
 }

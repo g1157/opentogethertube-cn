@@ -1,4 +1,5 @@
 import { ref } from "vue";
+import { playerCoordinates } from "./player-coordinates";
 
 interface PlayerGestureOptions {
 	getPosition(): number;
@@ -35,6 +36,7 @@ interface Gesture {
 	id: number;
 	pointerType: string;
 	element: HTMLElement;
+	axes: ReturnType<typeof playerCoordinates>;
 	x: number;
 	y: number;
 	position: number;
@@ -128,12 +130,14 @@ export function createPlayerGestures(options: PlayerGestureOptions) {
 				options.onTap();
 			}
 		}
+		const axes = playerCoordinates(event.currentTarget);
 		gesture = {
 			id: event.pointerId,
 			pointerType: event.pointerType,
 			element: event.currentTarget,
-			x: event.clientX,
-			y: event.clientY,
+			axes,
+			x: axes.x(event),
+			y: axes.y(event),
 			position: options.getPosition(),
 			startedAt: Date.now(),
 			doubleTap,
@@ -176,13 +180,15 @@ export function createPlayerGestures(options: PlayerGestureOptions) {
 		if (current.phase === "holding" || current.phase === "cancelled") {
 			return;
 		}
+		const { axes } = current;
+		const y = axes.y(event);
 		if (current.phase === "levels") {
 			event.preventDefault();
-			options.onLevelMove?.(current.levelSide ?? "left", levelDelta(current, event.clientY));
+			options.onLevelMove?.(current.levelSide ?? "left", levelDelta(current, y));
 			return;
 		}
-		const dx = event.clientX - current.x;
-		const dy = event.clientY - current.y;
+		const dx = axes.x(event) - current.x;
+		const dy = y - current.y;
 		if (Math.hypot(dx, dy) > 10) {
 			current.moved = true;
 			clearHoldTimer();
@@ -195,11 +201,12 @@ export function createPlayerGestures(options: PlayerGestureOptions) {
 				const bounds = current.element.getBoundingClientRect();
 				current.phase = "levels";
 				current.levelLastY = current.y;
-				current.levelHeight = Math.max(1, bounds.height);
-				current.levelSide = current.x < bounds.left + bounds.width / 2 ? "left" : "right";
+				current.levelHeight = Math.max(1, axes.height(bounds));
+				current.levelSide =
+					current.x < axes.left(bounds) + axes.width(bounds) / 2 ? "left" : "right";
 				event.preventDefault();
 				options.onLevelStart?.(current.levelSide);
-				options.onLevelMove?.(current.levelSide, levelDelta(current, event.clientY));
+				options.onLevelMove?.(current.levelSide, levelDelta(current, y));
 				return;
 			}
 			current.phase = "cancelled";

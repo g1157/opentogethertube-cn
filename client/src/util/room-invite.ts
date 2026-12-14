@@ -1,16 +1,34 @@
 import { ROOM_NAME_REGEX } from "ott-common/constants";
 
+const ROOM_PATH = /^\/(?:room|rooms|r)\/([^/]+)\/?$/i;
+const RESERVED_ROUTE = /^\/(?:room|rooms|r|api|auth|account|passwordreset)(?:\/|$)/i;
+const MEDIA_FILE = /\.(?:mp4|m4v|webm|mkv|mov|ogv|mp3|oga|ogg|m3u8|mpd)$/i;
+const SHORT_PATH = /^\/([^/]+)\/?$/;
+
 export function inviteLink(href: string, name: string, shortHost?: string): string {
 	if (shortHost && name) {
 		return `https://${shortHost}/${encodeURIComponent(name)}`;
 	}
 	const url = new URL(href);
+	// The first sync can correct the room name before the router updates the address bar.
+	if (name && ROOM_PATH.test(url.pathname)) {
+		return `${url.origin}/room/${encodeURIComponent(name)}`;
+	}
 	return url.origin + url.pathname;
 }
 
+export function canShareInvite(url: string): boolean {
+	if (!url || typeof navigator === "undefined" || typeof navigator.share !== "function") {
+		return false;
+	}
+	try {
+		return navigator.canShare?.({ url }) ?? true;
+	} catch {
+		return false;
+	}
+}
+
 export type StartLink = { room: string } | { video: string } | null;
-const ROOM_PATH = /^\/(?:room|rooms|r)\/([^/]+)\/?$/i;
-const SHORT_PATH = /^\/([^/]+)\/?$/;
 
 /** Only locally routable invites are room links. Never send their query parameters to the queue. */
 export function parseStartLink(input: string, origin: string, shortHost?: string): StartLink {
@@ -21,6 +39,13 @@ export function parseStartLink(input: string, origin: string, shortHost?: string
 			return null;
 		}
 		if (url.origin !== origin && url.host !== shortHost?.toLowerCase()) {
+			return { video: value };
+		}
+		if (
+			url.origin === origin &&
+			MEDIA_FILE.test(url.pathname) &&
+			!RESERVED_ROUTE.test(url.pathname)
+		) {
 			return { video: value };
 		}
 		const match = (url.origin === origin ? ROOM_PATH : SHORT_PATH).exec(url.pathname);

@@ -1115,6 +1115,12 @@ export default {
 		title: "偏好设置",
 		description: "保存在本地浏览器，所有更改立即生效。",
 		activator: "@:client-settings.title",
+		"compact-sections": {
+			appearance: "外观",
+			playback: "播放",
+			audio: "声音",
+			advanced: "高级",
+		},
 		sections: {
 			appearance: "外观与布局",
 			playback: "播放与缓冲",

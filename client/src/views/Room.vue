@@ -16,60 +16,58 @@
 			@pointerup="blurPointerActivatedControl"
 			v-if="!showDisconnectedOverlay"
 		>
-			<div class="room-header" v-if="!store.state.fullscreen">
-				<h1 class="room-title" :title="roomDisplayTitle">
-					{{ roomDisplayTitle }}
-				</h1>
-				<v-btn
-					v-if="mdAndUp"
-					variant="outlined"
-					size="small"
-					class="cmd-trigger-btn"
-					:prepend-icon="mdiMagnify"
-					:aria-label="$t('command-palette.open')"
-					data-cy="command-palette-trigger"
-					@click="openCommandPalette"
-				>
-					<span>{{ $t("command-palette.open") }}</span>
-					<kbd class="cmd-trigger-kbd">{{ commandPaletteShortcut }}</kbd>
-				</v-btn>
-				<v-btn
-					variant="tonal"
-					size="small"
-					class="header-invite-btn"
-					:color="headerInviteCopied ? 'success' : undefined"
-					:prepend-icon="headerInviteCopied ? mdiCheck : mdiLinkVariant"
-					data-cy="room-header-invite"
-					@click="copyRoomInvite"
-				>
-					{{ headerInviteCopied ? $t("room.invite-copied") : $t("room.copy-invite") }}
-				</v-btn>
-				<v-btn
-					v-if="canShare"
-					variant="text"
-					:icon="mdiShareVariant"
-					:aria-label="$t('share-invite.share')"
-					:title="$t('share-invite.share')"
-					data-cy="room-share"
-					@click="shareRoom"
-				/>
-				<v-dialog
-					v-model="showInvite"
-					max-width="480"
-					:aria-label="$t('share-invite.title')"
-				>
-					<ShareInvite autofocus>
-						<v-card-actions>
-							<v-btn @click="showInvite = false">{{ $t("common.close") }}</v-btn>
-						</v-card-actions>
-					</ShareInvite>
-				</v-dialog>
-				<ClientSettingsDialog ref="clientSettingsDialog" />
-				<div class="grow"><!-- Spacer --></div>
-				<div class="room-status">
-					<RoomVisibilityMenu @open-settings="onVisibilityClick" />
-					<v-icon :icon="mdiCircle" :color="connectionStatusColor" size="small" start />
+			<div class="room-header" v-show="!store.state.fullscreen">
+				<h1 class="room-title" :title="roomDisplayTitle">{{ roomDisplayTitle }}</h1>
+				<div class="room-status" role="status">
+					<v-icon
+						:icon="mdiCircle"
+						:color="connectionStatusColor"
+						size="9"
+						aria-hidden="true"
+					/>
 					<span id="connectStatus">{{ connectionStatus }}</span>
+				</div>
+				<RoomVisibilityMenu @open-settings="onVisibilityClick" />
+				<div class="room-tools">
+					<v-btn
+						v-if="mdAndUp"
+						variant="text"
+						class="cmd-trigger-btn"
+						:prepend-icon="mdiMagnify"
+						:aria-label="$t('command-palette.open')"
+						:title="$t('command-palette.open')"
+						data-cy="command-palette-trigger"
+						@click="openCommandPalette"
+					>
+						<span>{{ $t("command-palette.open") }}</span>
+						<kbd class="cmd-trigger-kbd">{{ commandPaletteShortcut }}</kbd>
+					</v-btn>
+					<v-btn
+						variant="tonal"
+						class="header-invite-btn"
+						:color="headerInviteCopied ? 'success' : 'primary'"
+						:disabled="!roomLink"
+						:prepend-icon="headerInviteCopied ? mdiCheck : mdiLinkVariant"
+						:aria-label="$t('room.copy-invite')"
+						:title="$t('room.copy-invite')"
+						data-cy="room-header-invite"
+						@click="copyRoomInvite"
+					>
+						{{ headerInviteCopied ? $t("room.invite-copied") : $t("room.copy-invite") }}
+					</v-btn>
+					<v-btn
+						v-if="canShare"
+						variant="text"
+						:icon="mdiShareVariant"
+						size="44"
+						:aria-label="$t('share-invite.share')"
+						:title="$t('share-invite.share')"
+						data-cy="room-share"
+						@click="shareRoom"
+					/>
+					<v-defaults-provider :defaults="fullscreenOverlayDefaults">
+						<ClientSettingsDialog ref="clientSettingsDialog" />
+					</v-defaults-provider>
 				</div>
 			</div>
 			<RoomConnectionNotice />
@@ -79,6 +77,7 @@
 					class="video-subcontainer"
 					:class="{
 						'player-fullscreen': store.state.fullscreen,
+						'player-rotated': fullscreen.rotated,
 						'cursor-hidden': store.state.fullscreen && !controlsVisible,
 						'with-transport': controlsVisible && controlsMode === 'in-video',
 						'with-details': statsOpen && !statsBelow,
@@ -336,9 +335,35 @@
 							:controls-visible="controlsVisible"
 							:mode="controlsMode"
 							@show-shortcuts="shortcutHelp = true"
+							@show-invite="openInvite"
 							@show-stats="openStats"
 							@resize="controlsHeight = $event"
 						/>
+						<v-dialog
+							v-model="showInvite"
+							max-width="440"
+							content-class="room-invite-dialog"
+							:scrim="!store.state.fullscreen"
+							:aria-label="$t('share-invite.title')"
+							@after-enter="inviteCard?.selectLink()"
+						>
+							<ShareInvite ref="inviteCard" autofocus>
+								<v-card-actions>
+									<v-btn
+										v-if="canShare"
+										:prepend-icon="mdiShareVariant"
+										data-cy="invite-system-share"
+										@click="shareRoom"
+									>
+										{{ $t("share-invite.share") }}
+									</v-btn>
+									<v-spacer />
+									<v-btn data-cy="invite-close" @click="showInvite = false">{{
+										$t("common.close")
+									}}</v-btn>
+								</v-card-actions>
+							</ShareInvite>
+						</v-dialog>
 						<PlayerShortcutsDialog v-model="shortcutHelp" />
 					</v-defaults-provider>
 				</div>
@@ -595,7 +620,7 @@
 							</v-list-item>
 						</v-card>
 					</div>
-					<ShareInvite v-if="!showNotesSidebar" />
+					<ShareInvite v-if="!showNotesSidebar && roomLink" />
 					<UserList v-if="!showNotesSidebar" :users="roomUsersList" />
 				</div>
 			</div>
@@ -622,6 +647,7 @@
 		/>
 		<RoomCommandPalette
 			v-if="commandPaletteLoaded"
+			v-bind="fullscreenOverlayDefaults.VDialog"
 			v-model="commandPaletteOpen"
 			:danmaku-available="danmakuAvailable"
 			:captions-supported="captionsSupportedForPalette"
@@ -710,7 +736,7 @@ import VideoQueue from "@/components/VideoQueue.vue";
 import { useDisplay, useGoTo } from "vuetify";
 
 import ShareInvite from "@/components/ShareInvite.vue";
-import { inviteLink } from "@/util/room-invite";
+import { canShareInvite, inviteLink } from "@/util/room-invite";
 import ClientSettingsDialog from "@/components/ClientSettingsDialog.vue";
 import RoomVisibilityMenu from "@/components/RoomVisibilityMenu.vue";
 import type { QueueItem } from "ott-common/models/video";
@@ -986,6 +1012,8 @@ export default defineComponent({
 		const chatOpen = ref(false);
 		const chatDraft = ref("");
 		const shortcutHelp = ref(false);
+		const showInvite = ref(false);
+		const commandPaletteOpen = ref(false);
 		const statsOpen = ref(false);
 		const narrowPortrait = useMediaQuery("(max-width: 519px) and (orientation: portrait)");
 		const statsBelow = computed(() => narrowPortrait.value && !store.state.fullscreen);
@@ -1031,6 +1059,8 @@ export default defineComponent({
 				store.state.playerStatus === PlayerStatus.error ||
 				floatingChatOpen.value ||
 				statsOpen.value ||
+				showInvite.value ||
+				commandPaletteOpen.value ||
 				shortcutHelp.value,
 			() => store.state.settings.controlsHideSeconds,
 		);
@@ -1431,6 +1461,11 @@ export default defineComponent({
 			onVisibilityChange: tickPreparation,
 		});
 
+		watch(
+			() => fullscreen.rotated,
+			() => gestures.cancel(),
+		);
+
 		const addpreview = ref<typeof AddPreview | null>(null);
 		function onVideoAdded() {
 			queueTab.value = 0;
@@ -1502,7 +1537,6 @@ export default defineComponent({
 		}
 
 		// ---- Command palette ----
-		const commandPaletteOpen = ref(false);
 		const commandPaletteLoaded = ref(false);
 		const clientSettingsDialog = ref<InstanceType<typeof ClientSettingsDialog> | null>(null);
 		function blurPointerActivatedControl(e: PointerEvent) {
@@ -1708,47 +1742,80 @@ export default defineComponent({
 			await nextTick();
 			addpreview.value?.openEmby?.();
 		}
+		const inviteCard = ref<InstanceType<typeof ShareInvite> | null>(null);
+		const roomLink = computed(() =>
+			hasRoomSync.value && store.state.room.name
+				? inviteLink(window.location.href, store.state.room.name, store.state.shortUrl)
+				: "",
+		);
+		const canShare = computed(() => canShareInvite(roomLink.value));
 		const headerInviteCopied = ref(false);
-		let headerInviteTimer: ReturnType<typeof setTimeout> | null = null;
-		onUnmounted(() => {
-			if (headerInviteTimer) {
-				clearTimeout(headerInviteTimer);
+		let headerInviteTimer: ReturnType<typeof setTimeout> | undefined;
+		let inviteAttempt = 0;
+		function resetInvite() {
+			inviteAttempt++;
+			clearTimeout(headerInviteTimer);
+			headerInviteCopied.value = false;
+			showInvite.value = false;
+		}
+		watch(roomLink, resetInvite, { flush: "sync" });
+		onUnmounted(resetInvite);
+
+		function openInvite() {
+			if (roomLink.value) {
+				showInvite.value = true;
+				inviteCard.value?.selectLink();
 			}
-		});
-		const showInvite = ref(false);
-		const canShare = typeof navigator.share === "function";
-		function roomLink() {
-			return inviteLink(window.location.href, store.state.room.name, store.state.shortUrl);
 		}
 		async function shareRoom() {
+			if (!canShare.value) {
+				openInvite();
+				return;
+			}
+			const attempt = ++inviteAttempt;
 			try {
-				await navigator.share({ url: roomLink() });
+				await navigator.share({ url: roomLink.value });
 			} catch (error) {
-				if (!(error instanceof Error && error.name === "AbortError")) {
-					showInvite.value = true;
+				if (
+					error &&
+					typeof error === "object" &&
+					"name" in error &&
+					error.name === "AbortError"
+				) {
+					return;
+				}
+				if (attempt === inviteAttempt) {
+					openInvite();
 				}
 			}
 		}
 
 		async function copyRoomInvite() {
-			const link = roomLink();
-			try {
-				await navigator.clipboard.writeText(link);
-				headerInviteCopied.value = true;
-				if (headerInviteTimer) {
-					clearTimeout(headerInviteTimer);
-				}
-				headerInviteTimer = setTimeout(() => {
-					headerInviteCopied.value = false;
-				}, 2000);
-				toast.add({
-					style: ToastStyle.Success,
-					content: t("share-invite.copied"),
-					duration: 3000,
-				});
-			} catch {
-				showInvite.value = true;
+			if (!roomLink.value) {
+				return;
 			}
+			const attempt = ++inviteAttempt;
+			try {
+				await navigator.clipboard.writeText(roomLink.value);
+			} catch {
+				if (attempt === inviteAttempt) {
+					openInvite();
+				}
+				return;
+			}
+			if (attempt !== inviteAttempt) {
+				return;
+			}
+			headerInviteCopied.value = true;
+			clearTimeout(headerInviteTimer);
+			headerInviteTimer = setTimeout(() => {
+				headerInviteCopied.value = false;
+			}, 2000);
+			toast.add({
+				style: ToastStyle.Success,
+				content: t("share-invite.copied"),
+				duration: 3000,
+			});
 		}
 		function playQueueItem(video: QueueItem) {
 			if (granted("manage-queue.play-now")) {
@@ -1762,6 +1829,7 @@ export default defineComponent({
 			granted,
 
 			controlsVisible,
+			fullscreen,
 			controlsHeight,
 			controls,
 			gestures,
@@ -1891,6 +1959,9 @@ export default defineComponent({
 			canShare,
 			shareRoom,
 			showInvite,
+			openInvite,
+			inviteCard,
+			roomLink,
 			playQueueItem,
 			skipVideo,
 			settingsTabLoaded,
@@ -2005,10 +2076,6 @@ $in-video-chat-width-small: 250px;
 	.video-container {
 		grid-template-rows: minmax(400px, 85vh);
 	}
-
-	.room-title {
-		font-size: 24px;
-	}
 }
 
 .video-subcontainer.player-fullscreen {
@@ -2048,6 +2115,20 @@ $in-video-chat-width-small: 250px;
 		height: 100vw;
 		transform: rotate(90deg);
 		transform-origin: top left;
+
+		// Connected positioning measures the unrotated viewport. Keep menus
+		// in the player's local coordinates, clear of the transport.
+		.v-menu > .v-overlay__content {
+			right: 12px;
+			bottom: calc(var(--player-controls-height, 90px) + 8px);
+			max-height: calc(100% - var(--player-controls-height, 90px) - 20px) !important;
+			max-width: calc(100% - 24px) !important;
+			overscroll-behavior: contain;
+		}
+
+		.v-menu > .v-select__content {
+			width: min(320px, calc(100% - 24px));
+		}
 	}
 
 	&.cursor-hidden,
@@ -2486,11 +2567,6 @@ $in-video-chat-width-small: 250px;
 	font-size: 0.68rem;
 }
 
-.room-status {
-	text-transform: uppercase;
-	letter-spacing: 0.06em;
-}
-
 .room-player-loading {
 	position: relative;
 	display: flex;
@@ -2594,46 +2670,125 @@ $in-video-chat-width-small: 250px;
 }
 
 .room-header {
-	display: flex;
-	flex-direction: row;
-	flex-wrap: wrap;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto auto auto;
+	grid-template-areas: "title status visibility tools";
 	align-items: center;
-	gap: 10px;
-	margin: 0 0 14px;
-	> .grow {
-		display: none;
-	}
+	gap: 12px;
+	margin: 0 0 12px;
 
 	.v-btn {
-		height: var(--h-ctrl-sm);
+		min-width: 44px;
+		min-height: 44px;
 		border-radius: var(--r-md);
+		text-transform: none;
+		letter-spacing: normal;
+	}
+
+	.room-visibility-badge {
+		grid-area: visibility;
+		justify-self: start;
+		background: transparent;
+	}
+}
+
+.room-tools {
+	grid-area: tools;
+	justify-self: end;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+
+	.v-btn {
+		font-size: 0.875rem;
 	}
 }
 
 .room-title {
-	position: relative;
+	grid-area: title;
 	min-width: 0;
-	padding-left: 12px;
-	font-size: 1.25rem;
+	margin: 0;
+	font-size: clamp(1.125rem, 1.55vw, 1.45rem);
 	font-weight: 650;
-	line-height: 1.3;
+	line-height: 1.35;
 	letter-spacing: -0.015em;
-	overflow-wrap: anywhere;
-	display: -webkit-box;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 	overflow: hidden;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 1;
-	line-clamp: 1;
+}
 
-	&::before {
-		content: "";
-		position: absolute;
-		left: 0;
-		top: 0.16em;
-		bottom: 0.16em;
-		width: 3px;
-		border-radius: 999px;
-		background: var(--primary);
+.room-status {
+	grid-area: status;
+	justify-self: end;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--muted-foreground);
+	font-size: 0.8125rem;
+	white-space: nowrap;
+}
+
+.player-fullscreen .v-dialog:has(.room-invite-dialog) {
+	align-items: flex-start;
+
+	.room-invite-dialog {
+		margin-block: max(8px, env(safe-area-inset-top));
+	}
+}
+
+.room-invite-dialog {
+	overflow-y: auto;
+	overscroll-behavior: contain;
+
+	.v-card-actions {
+		flex-wrap: wrap;
+		gap: 4px;
+		padding: 4px 12px 10px;
+	}
+
+	.v-btn {
+		min-height: 44px;
+		text-transform: none;
+	}
+}
+
+@media (max-width: 719px) {
+	.room-header {
+		grid-template-areas:
+			"title title status"
+			"visibility tools tools";
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		gap: 6px;
+	}
+}
+
+// Prioritize the name and keep every action reachable with a thumb.
+@media (max-width: 479px), (min-width: 720px) and (max-width: 1120px) {
+	.room-tools .prefs-trigger-btn,
+	.room-tools .cmd-trigger-btn {
+		width: 44px;
+		padding: 0;
+
+		.v-btn__prepend {
+			margin: 0;
+		}
+		.v-btn__content {
+			display: none;
+		}
+	}
+}
+
+@media (max-width: 409px) {
+	.room-tools .header-invite-btn {
+		width: 44px;
+		padding: 0;
+
+		.v-btn__prepend {
+			margin: 0;
+		}
+		.v-btn__content {
+			display: none;
+		}
 	}
 }
 
@@ -2701,13 +2856,6 @@ $in-video-chat-width-small: 250px;
 	}
 }
 
-.header-invite-btn {
-	min-height: 44px;
-	border-radius: 10px;
-	text-transform: none;
-	font-weight: 500;
-}
-
 .under-video-grid {
 	display: flex;
 	gap: 20px;
@@ -2761,16 +2909,6 @@ $in-video-chat-width-small: 250px;
 	}
 }
 
-.room-status {
-	display: flex;
-	align-items: center;
-	margin-left: auto;
-	font-family: var(--font-mono);
-	font-size: 12px;
-	font-weight: 500;
-	white-space: nowrap;
-}
-
 .room.layout-theater {
 	max-width: none;
 	padding: 0;
@@ -2800,18 +2938,6 @@ $in-video-chat-width-small: 250px;
 }
 
 @media (max-width: variables.$xs-max) {
-	.room-title {
-		flex: 1;
-		font-size: 18px;
-		line-height: 1.3;
-	}
-	.room-status {
-		width: 100%;
-		justify-content: flex-end;
-	}
-	.room-status .room-visibility-badge {
-		margin-right: auto;
-	}
 	.tab-text {
 		margin: 0 4px;
 		font-size: 12px;

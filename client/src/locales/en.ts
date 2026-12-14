@@ -1155,6 +1155,12 @@ export default {
 		title: "Preferences",
 		description: "Saved in your browser and applied immediately.",
 		activator: "@:client-settings.title",
+		"compact-sections": {
+			appearance: "Style",
+			playback: "Video",
+			audio: "Audio",
+			advanced: "More",
+		},
 		sections: {
 			appearance: "Appearance & Layout",
 			playback: "Playback & Buffer",
