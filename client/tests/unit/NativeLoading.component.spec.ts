@@ -24,6 +24,7 @@ interface DashDouble {
 	initialize: ReturnType<typeof vi.fn>;
 	destroy: ReturnType<typeof vi.fn>;
 	updateSettings: ReturnType<typeof vi.fn>;
+	getCurrentRepresentationForType: ReturnType<typeof vi.fn>;
 }
 
 const hlsMock = vi.hoisted(() => ({ supported: true, instances: [] as HlsDouble[] }));
@@ -352,6 +353,28 @@ describe("native player loading-state integration", () => {
 		});
 		expect(engine.initialize).toHaveBeenCalledTimes(1);
 		expect(engine.destroy).not.toHaveBeenCalled();
+	});
+
+	it("rebudgets DASH forward and rewind windows when a video rendition changes", async () => {
+		const { store } = mountPlayer(players[2]);
+		store.commit("room/SYNC", {
+			currentSource: { service: "dash", id: "feature", isLive: false },
+			playbackPosition: 0,
+		});
+		const engine = dashMock.instances.at(-1)!;
+		store.commit("settings/UPDATE", { hlsBufferSeconds: 600 });
+		engine.getCurrentRepresentationForType.mockReturnValue({ index: 0, bandwidth: 1_000_000 });
+		engine.listeners.get("stream")!();
+		const buffer = () => engine.updateSettings.mock.calls.at(-1)![0].streaming.buffer;
+		expect(buffer()).toMatchObject({ bufferTimeDefault: 600, bufferToKeep: 180 });
+		engine.getCurrentRepresentationForType.mockReturnValue({ index: 1, bandwidth: 20_000_000 });
+		engine.listeners.get("quality")!();
+		const seconds = (256 * 1024 * 1024 * 8) / 20_000_000;
+		expect(buffer().bufferTimeDefault).toBeCloseTo(seconds * 0.6);
+		expect(buffer().bufferTimeAtTopQuality).toBeCloseTo(seconds * 0.6);
+		expect(buffer().bufferTimeAtTopQualityLongForm).toBeCloseTo(seconds * 0.6);
+		expect(buffer().bufferToKeep).toBeCloseTo(seconds * 0.35);
+		expect(engine.initialize).toHaveBeenCalledOnce();
 	});
 
 	function latest(target: VueWrapper): MediaLoadingState {

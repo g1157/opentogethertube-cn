@@ -279,6 +279,36 @@ describe("native and HLS player reliability", () => {
 		expect(jassubMock.created[0].freeTrack).toHaveBeenCalled();
 	});
 
+	it("retires a pending ASS replacement immediately without resurrecting it on completion", async () => {
+		({ wrapper } = mountComponent(DirectPlayer, {
+			props: { ...directProps, subtitleUrl: "https://media.example/a.ass" },
+		}));
+		await playable(wrapper);
+		const api = wrapper.vm.$.exposed as MediaPlayerWithCaptions;
+		await flushPromises();
+		const first = jassubMock.created[0];
+		expect(first.opts.maxRenderHeight).toBe(1080);
+		let finish!: () => void;
+		first.setTrackByUrl.mockReturnValueOnce(
+			new Promise<void>(resolve => {
+				finish = resolve;
+			}),
+		);
+		await wrapper.setProps({ subtitleUrl: "https://media.example/b.ass" });
+		await flushPromises();
+		api.setCaptionsTrack(0);
+		expect(first.setTrackByUrl).toHaveBeenCalledOnce();
+		expect(jassubMock.created).toHaveLength(1);
+		api.setCaptionsEnabled(false);
+		await flushPromises();
+		expect(first.destroy).toHaveBeenCalledOnce();
+		expect(wrapper.find(".jassub-canvas").exists()).toBe(false);
+		finish();
+		await flushPromises();
+		expect(api.isCaptionsEnabled()).toBe(false);
+		expect(wrapper.find(".jassub-canvas-host").isVisible()).toBe(false);
+	});
+
 	it("keeps captions disabled when a subtitle URL is replaced", async () => {
 		({ wrapper } = mountComponent(DirectPlayer, {
 			props: { ...directProps, subtitleUrl: "https://media.example/first.vtt" },

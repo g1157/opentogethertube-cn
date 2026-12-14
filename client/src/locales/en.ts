@@ -453,6 +453,10 @@ export default {
 			unavailable: "This player does not support display adjustments.",
 		},
 		"more-settings": "More settings",
+		"caption-track": "Track {number}",
+		"caption-style": "WebVTT captions",
+		"caption-large": "Larger text",
+		"caption-box": "Dark background",
 		"subtitle-off": "Turn off subtitles",
 		pip: "Picture in Picture",
 		"pip-unavailable":
@@ -1198,7 +1202,7 @@ export default {
 			"Idle time before controls hide. The cursor also hides in desktop fullscreen.",
 		"hls-buffer-duration": "Buffer target",
 		"hls-buffer-hint":
-			"Applies to HLS (.m3u8) and DASH (.mpd). It is a target, not a cap: a fast connection keeps buffering past it up to the device's memory budget. MP4 and native HLS buffers are managed by your browser. Longer buffers use more memory and data.",
+			"HLS and DASH adapt to video bitrate and device memory, reserving space to rewind. Longer targets use more data and memory. The browser manages MP4 and native HLS.",
 		"audio-boost": "Audio Boost",
 		"audio-boost-hint":
 			"Boost audio from supported non-iframe players up to 300%. Sound effects are unaffected.",

@@ -1,5 +1,5 @@
 <template>
-	<div>
+	<div class="transport-buttons">
 		<v-btn
 			v-if="!compact"
 			variant="text"
@@ -9,7 +9,9 @@
 			class="media-control"
 			:aria-label="$t('room.rewind', { seconds: seekStep })"
 		>
-			<v-icon :icon="mdiChevronLeft" />
+			<span class="jump-step backward" aria-hidden="true"
+				><v-icon :icon="mdiReplay" size="28" /><span>{{ seekStep }}</span></span
+			>
 			<v-tooltip activator="parent" location="bottom">
 				<span>{{ $t("room.rewind", { seconds: seekStep }) }}</span>
 			</v-tooltip>
@@ -45,7 +47,9 @@
 			class="media-control"
 			:aria-label="$t('room.skip', { seconds: seekStep })"
 		>
-			<v-icon :icon="mdiChevronRight" />
+			<span class="jump-step forward" aria-hidden="true"
+				><v-icon :icon="mdiReplay" size="28" /><span>{{ seekStep }}</span></span
+			>
 			<v-tooltip activator="parent" location="bottom">
 				<span>{{ $t("room.skip", { seconds: seekStep }) }}</span>
 			</v-tooltip>
@@ -76,7 +80,7 @@
 </template>
 
 <script lang="ts" setup>
-import { mdiChevronLeft, mdiPlay, mdiPause, mdiChevronRight, mdiSkipForward } from "@mdi/js";
+import { mdiReplay, mdiPlay, mdiPause, mdiSkipForward } from "@mdi/js";
 import clamp from "lodash/clamp";
 import { computed, inject } from "vue";
 import { useStore } from "@/store";
@@ -149,4 +153,35 @@ function skip() {
 <!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
 <style lang="scss">
 @use "./media-controls.scss";
+
+.transport-buttons {
+	display: inline-flex;
+	align-items: center;
+
+	.jump-step {
+		display: grid;
+		place-items: center;
+		line-height: 1;
+
+		> * {
+			grid-area: 1 / 1;
+		}
+
+		> span {
+			font-size: 10px;
+			font-weight: 700;
+			padding-top: 4px;
+		}
+
+		&.forward .v-icon {
+			transform: scaleX(-1);
+		}
+	}
+
+	[data-cy="playback-toggle"]:not(:disabled) {
+		background: radial-gradient(circle, white 60%, transparent 63%);
+		color: #101318;
+		border-radius: 50%;
+	}
+}
 </style>

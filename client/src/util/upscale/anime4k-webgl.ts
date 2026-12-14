@@ -18,6 +18,7 @@ import {
 	type RenderTarget,
 } from "./cas";
 import { reportEnhancementTarget } from "./status";
+import { webGlFrameQueue } from "./frame-queue";
 import { startVideoRenderLoop } from "./video-render-loop";
 import type { UpscaleRenderer } from "./upscale-renderer";
 
@@ -333,8 +334,9 @@ export function startAnime4KWebGLRenderer(
 		return created;
 	};
 
-	const drawFrame = () => {
-		if (video.readyState < video.HAVE_CURRENT_DATA) {
+	const queue = webGlFrameQueue(gl);
+	const drawFrame = (redraw: boolean) => {
+		if (video.readyState < video.HAVE_CURRENT_DATA || !queue.allow(redraw)) {
 			return;
 		}
 		// A frame is flowing, so nothing is idle.
@@ -414,6 +416,7 @@ export function startAnime4KWebGLRenderer(
 		gl.uniform1f(presentFlip, 0);
 		gl.uniform2f(presentTexel, 1 / pictureWidth, 1 / pictureHeight);
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+		queue.submitted();
 
 		if (frames === 0) {
 			console.info(
@@ -439,6 +442,7 @@ export function startAnime4KWebGLRenderer(
 			video.removeEventListener("pause", startIdleTimer);
 			video.removeEventListener("ended", startIdleTimer);
 			document.removeEventListener("visibilitychange", onVisibilityChange);
+			queue.clear();
 			releaseTargets();
 			gl.deleteVertexArray(vao);
 			gl.deleteBuffer(buffer);
@@ -453,5 +457,6 @@ export function startAnime4KWebGLRenderer(
 	if (video.paused || document.hidden) {
 		startIdleTimer();
 	}
+	loop.skippedFrames = queue.skipped;
 	return loop;
 }

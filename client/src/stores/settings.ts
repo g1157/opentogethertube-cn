@@ -155,6 +155,8 @@ export interface SettingsState {
 	/** How the picture fills the player box on this device. */
 	videoFillMode: VideoFillMode;
 	videoMirror: boolean;
+	largeCaptions: boolean;
+	boxedCaptions: boolean;
 	/** Desktop only: whether the room notes panel is expanded next to the video. */
 	notesPanelOpen: boolean;
 	/** Desktop only: user-resized companion sidebar width in px, or null for auto default. */
@@ -340,6 +342,8 @@ function normalizeSettings(state: SettingsState) {
 	if (!VIDEO_FILL_MODES.includes(state.videoFillMode)) {
 		state.videoFillMode = "contain";
 	}
+	state.largeCaptions = state.largeCaptions === true;
+	state.boxedCaptions = state.boxedCaptions === true;
 	if (typeof state.videoMirror !== "boolean") {
 		state.videoMirror = false;
 	}
@@ -438,6 +442,8 @@ export const settingsModule: Module<SettingsState, unknown> = {
 		audioEqPreset: "off",
 		videoFillMode: "contain",
 		videoMirror: false,
+		largeCaptions: false,
+		boxedCaptions: false,
 		notesPanelOpen: true,
 		sidebarWidth: null,
 	}),

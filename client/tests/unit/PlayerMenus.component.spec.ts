@@ -577,6 +577,35 @@ describe("player menu placement", () => {
 		expect(useCaptions().isCaptionsEnabled.value).toBe(true);
 	});
 
+	it("offers local styling only for a selected WebVTT track and labels unnamed tracks", async () => {
+		viewport.width = 1440;
+		viewport.height = 900;
+		vi.stubGlobal("CSS", { ...globalThis.CSS, supports: () => true });
+		const captions = useCaptions();
+		captions.captionsTracks.value = [{ format: "vtt" }, { srclang: "broken_language" }];
+		captions.currentTrack.value = 0;
+		captions.isCaptionsEnabled.value = true;
+		page = mountComponent(VideoControls, {
+			props: { sliderPosition: 100, truePosition: 100, controlsVisible: true },
+			global: { provide: { [PlayerFullscreenKey as symbol]: { toggle: vi.fn() } } },
+		});
+		await settle();
+		await page.wrapper.get('[data-cy="subtitle-toggle"]').trigger("click");
+		await settle();
+		expect(document.querySelector('[data-cy="subtitle-0"]')?.textContent).toContain("WebVTT");
+		expect(document.querySelector('[data-cy="subtitle-1"]')?.textContent).toContain(
+			"broken_language",
+		);
+		for (const key of ["largeCaptions", "boxedCaptions"] as const) {
+			document.querySelector<HTMLInputElement>(`[data-cy="${key}"] input`)!.click();
+			await settle();
+			expect(page.store.state.settings[key]).toBe(true);
+		}
+		captions.currentTrack.value = 1;
+		await settle();
+		expect(document.querySelector('[data-cy="largeCaptions"]')).toBeNull();
+	});
+
 	it("opens the danmaku settings panel from the control bar", async () => {
 		viewport.width = 1280;
 		viewport.height = 720;
@@ -601,6 +630,41 @@ describe("player menu placement", () => {
 		expect(document.querySelector('[data-cy="danmaku-block-colored"]')).not.toBeNull();
 		expect(document.querySelector('[data-cy="danmaku-area-top"]')).not.toBeNull();
 		expect(document.querySelector('[data-cy="danmaku-density-low"]')).not.toBeNull();
+	});
+
+	it("fits the measured stage, including a narrow desktop sidebar and rotated fullscreen", async () => {
+		viewport.width = 1440;
+		viewport.height = 900;
+		page = mountComponent(VideoControls, {
+			props: { sliderPosition: 100, truePosition: 100, controlsVisible: true },
+			global: { provide: { [PlayerFullscreenKey as symbol]: { toggle: vi.fn() } } },
+		});
+		await settle();
+		const bar = page.wrapper.get(".video-controls");
+		for (const width of [900, 899, 636, 528, 527, 320, 844]) {
+			const height = width >= 900 ? 80 : 76;
+			page.store.commit("SET_FULLSCREEN", width === 844);
+			Object.defineProperties(bar.element, {
+				clientWidth: { value: width, configurable: true },
+				offsetHeight: { value: height, configurable: true },
+			});
+			TestResizeObserver.resize(bar.element);
+			await settle();
+			expect(bar.classes().includes("compact-controls")).toBe(width < 528);
+			expect(bar.classes().includes("condensed-controls")).toBe(width < 900);
+			expect(page.wrapper.emitted("resize")?.at(-1)).toEqual([height]);
+			expect(page.wrapper.findComponent(BasicControls).findAll("button")).toHaveLength(
+				width < 528 ? 1 : 4,
+			);
+			expect(page.wrapper.find('[data-cy="subtitle-toggle"]').exists()).toBe(width >= 528);
+			expect(page.wrapper.find('[data-cy="volume-slider"]').exists()).toBe(width >= 900);
+		}
+		await page.wrapper.get('[data-cy="player-settings-toggle"]').trigger("click");
+		await settle();
+		expect(document.querySelector(".v-bottom-sheet")).toBeNull();
+		expect(
+			document.querySelector('.compact-playback-options [data-cy="volume-slider"]'),
+		).not.toBeNull();
 	});
 
 	it("keeps portrait controls compact, with volume and speed in settings, then expands on rotation or fullscreen", async () => {

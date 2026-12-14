@@ -1,3 +1,5 @@
+import { visibleBufferSeconds } from "./media-buffer";
+
 /**
  * hls.js' `maxBufferSize` is not a hard memory cap: the engine derives a length from
  * `8 * maxBufferSize / levelBitrate` and then takes the *larger* of that and
@@ -8,7 +10,7 @@
 export interface HlsBufferBudget {
 	/** Target forward buffer, in seconds. */
 	forwardSeconds: number;
-	/** Absolute forward cap; deliberately equal to the target so growth cannot exceed it. */
+	/** Foreground headroom uses only bytes left over after retaining the rewind window. */
 	maxForwardSeconds: number;
 	/** Rewind/dvr retention, in seconds. */
 	backSeconds: number;
@@ -24,6 +26,7 @@ export function hlsBufferBudget(
 	maxBytes: number,
 	bitrateBps: number,
 	backCapSeconds: number,
+	hidden = false,
 ): HlsBufferBudget {
 	const bitrate =
 		Number.isFinite(bitrateBps) && bitrateBps > 0 ? bitrateBps : FALLBACK_BITRATE_BPS;
@@ -35,7 +38,32 @@ export function hlsBufferBudget(
 	const back = Math.max(0, Math.min(backCapSeconds, budgetSeconds * BACK_SHARE));
 	return {
 		forwardSeconds: forward,
-		maxForwardSeconds: forward,
+		maxForwardSeconds: hidden
+			? forward
+			: Math.max(
+					forward,
+					Math.min(
+						configuredSeconds * 1.25,
+						budgetSeconds * FORWARD_SHARE + (budgetSeconds * BACK_SHARE - back),
+					),
+				),
 		backSeconds: back,
 	};
+}
+
+/** The representation bitrate describes the bytes stored per second. Throughput is only an
+ * ABR signal: a fast network must never shorten the buffer for the same film. */
+export function mediaBufferBytes(): number {
+	const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+	return (typeof memory === "number" && memory <= 4 ? 96 : 256) * 1024 * 1024;
+}
+
+export function streamBufferBudget(target: number, bitrate: number, hidden: boolean) {
+	return hlsBufferBudget(
+		visibleBufferSeconds(target, hidden),
+		mediaBufferBytes(),
+		bitrate,
+		180,
+		hidden,
+	);
 }

@@ -38,6 +38,7 @@
 							<div class="compact-playback-options">
 								<VolumeControl />
 								<PlaybackRateSwitcher />
+								<PictureInPictureButton />
 							</div>
 						</v-list-item>
 						<v-list-item
@@ -759,7 +760,7 @@ import { probeAdapter, shortRendererName } from "@/util/upscale/adapter";
 import { isCnnUpscaleTier } from "@/util/upscale/scale";
 import { qualityTierFromHeight } from "@/util/quality-display";
 import { elementAudioRoutingSupported } from "@/util/audio-eq";
-import type { VideoTrack, CaptionTrack } from "@/models/media-tracks";
+import { type VideoTrack, captionLabel } from "@/models/media-tracks";
 import { ToastStyle } from "@/models/toast";
 import toast from "@/util/toast";
 import { usePlayerControlsActivity } from "@/util/player-controls";
@@ -784,8 +785,11 @@ import PlaybackRateSwitcher from "./PlaybackRateSwitcher.vue";
 import DanmakuSettingsPanel from "./DanmakuSettingsPanel.vue";
 import QualityMenuPanel from "./QualityMenuPanel.vue";
 import SubtitleMenuPanel from "./SubtitleMenuPanel.vue";
+import PictureInPictureButton from "./PictureInPictureButton.vue";
 
-const props = defineProps<{ compact?: boolean }>();
+const props = withDefaults(defineProps<{ compact?: boolean; sheet?: boolean }>(), {
+	sheet: undefined,
+});
 const emit = defineEmits(["show-shortcuts", "show-stats"]);
 const store = useStore();
 const { t } = useI18n();
@@ -941,7 +945,7 @@ function selectFillMode(mode: VideoFillMode): void {
 const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 const menu = ref<{ updateLocation?: () => void } | null>(null);
 /** Portrait phones: a sheet from the bottom instead of a menu floating over the video. */
-const asSheet = computed(() => props.compact === true);
+const asSheet = computed(() => props.sheet ?? props.compact === true);
 // Use the imported components, not string names: the production build does not register
 // every Vuetify component globally, so a runtime `is="v-menu"` would render nothing.
 const overlayComponent = computed(() => (asSheet.value ? VBottomSheet : VMenu));
@@ -952,7 +956,7 @@ const menuProps = {
 	width: 300,
 	minWidth: 0,
 	maxWidth: 300,
-	maxHeight: 360,
+	maxHeight: "min(360px, calc(100dvh - 32px))",
 	closeOnContentClick: false,
 	scrollStrategy: "reposition" as const,
 	transition: "fade-transition",
@@ -1054,25 +1058,12 @@ const currentSubtitleDisplay = computed(() => {
 		isCaptionsSupported.value &&
 		captions.isCaptionsEnabled.value &&
 		captions.currentTrack.value !== null;
-	const track = captions.captionsTracks.value[captions.currentTrack.value || 0];
-	return isEnabled ? formatCaption(track) : t("player.settings.disabled");
+	const index = captions.currentTrack.value ?? 0;
+	const track = captions.captionsTracks.value[index];
+	return isEnabled
+		? captionLabel(track, t("room.caption-track", { number: index + 1 }))
+		: t("player.settings.disabled");
 });
-
-function formatCaption(track: CaptionTrack): string {
-	let localizedLabel: string | undefined;
-	if (track.srclang) {
-		try {
-			localizedLabel = new Intl.DisplayNames([track.srclang], {
-				type: "language",
-				fallback: "none",
-			}).of(track.srclang);
-		} catch {
-			localizedLabel = undefined;
-		}
-	}
-	const label = track.label ?? localizedLabel ?? track.srclang ?? t("player.settings.unknown");
-	return label;
-}
 
 function formatQuality(videoTrack: VideoTrack): string {
 	const resolution = videoTrack.label ?? getFriendlyResolutionLabel(videoTrack);
@@ -1241,8 +1232,14 @@ function closeMenu(): void {
 .compact-playback-options {
 	display: flex;
 	align-items: center;
-	gap: 12px;
+	gap: 4px;
 	padding: 8px 0;
+
+	.volume {
+		flex: 1 1 80px;
+		min-width: 60px;
+		margin-inline: 4px 8px;
+	}
 }
 
 .menu-container {

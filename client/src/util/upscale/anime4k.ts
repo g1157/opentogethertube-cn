@@ -4,6 +4,7 @@
 // so that tier switches and unmounts can cancel the render loop and free the device.
 // Two presets are exposed: "fast" (Mode A: restore, then one x2 upscale) and "quality"
 // (Mode A+A: the same twice, the highest perceptual quality the port offers).
+import { drainVideoUploads, frameErrorTracker, webGpuFrameQueue } from "./frame-queue";
 import type { Anime4KPipeline } from "anime4k-webgpu";
 import { reportEnhancementError, reportEnhancementTarget } from "./status";
 import {
@@ -88,7 +89,7 @@ export async function startAnime4KRenderer(
 	let context: GPUCanvasContext | null = null;
 	let stopped = false;
 	let frames = 0;
-	let drawFrame: () => void = () => undefined;
+	const queue = webGpuFrameQueue(device.queue);
 	try {
 		signal?.throwIfAborted();
 		// WebGPU reports most setup mistakes through error scopes instead of exceptions. A
@@ -167,15 +168,20 @@ export async function startAnime4KRenderer(
 				);
 			}
 		});
+		const trackError = frameErrorTracker();
 		device.onuncapturederror = event => {
 			if (stopped) {
 				return;
 			}
-			// A single uncaptured error is not proof the tier is dead: a driver can report one
-			// validation complaint and keep drawing the frames. Only record the cause here (the
-			// playback details panel shows it). A device that really gave up reports through
-			// `device.lost`, and a draw that keeps throwing stands the loop down on its own.
-			console.error("[video-enhancement] uncaptured WebGPU error:", event.error.message);
+			const severity = trackError(frames);
+			if (severity === "duplicate") {
+				return;
+			}
+			if (severity === "fatal") {
+				loop?.fail(event.error.message);
+				return;
+			}
+			console.warn("[video-enhancement] uncaptured WebGPU error:", event.error.message);
 			reportEnhancementError(event.error.message);
 		};
 
@@ -186,7 +192,7 @@ export async function startAnime4KRenderer(
 		 * leave a canvas nobody had drawn into — which shows the raw video underneath instead of
 		 * the enhanced picture. start(), pause and seeked therefore draw explicitly.
 		 */
-		drawFrame = () => {
+		const drawFrame = (redraw: boolean) => {
 			if (stopped || video.readyState < video.HAVE_CURRENT_DATA) {
 				return;
 			}
@@ -194,6 +200,9 @@ export async function startAnime4KRenderer(
 			// rebuild fires; skip mismatched frames instead of throwing OperationError and
 			// falsely triggering a fatal tier downgrade.
 			if (video.videoWidth !== width || video.videoHeight !== height) {
+				return;
+			}
+			if (!queue.allow(redraw)) {
 				return;
 			}
 			device.queue.copyExternalImageToTexture(
@@ -218,6 +227,7 @@ export async function startAnime4KRenderer(
 			passEncoder.draw(6);
 			passEncoder.end();
 			device.queue.submit([commandEncoder.finish()]);
+			queue.submitted();
 			if (frames === 0) {
 				console.info(
 					`[video-enhancement] Anime4K ${variant} (WebGPU) drawing ${canvas.width}×${canvas.height} from ${width}×${height}`,
@@ -236,7 +246,7 @@ export async function startAnime4KRenderer(
 			() => {
 				stopped = true;
 				context?.unconfigure();
-				device.destroy();
+				void drainVideoUploads(device.queue).then(() => device.destroy());
 			},
 			onFatal,
 		);
@@ -244,10 +254,11 @@ export async function startAnime4KRenderer(
 		if (!stopped) {
 			stopped = true;
 			context?.unconfigure();
-			device.destroy();
+			void drainVideoUploads(device.queue).then(() => device.destroy());
 		}
 		throw err;
 	}
 
+	loop.skippedFrames = queue.skipped;
 	return loop;
 }

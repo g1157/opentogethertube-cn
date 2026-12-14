@@ -157,8 +157,9 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
   改阈值时同步更新 `docs/playback-sync.zh-CN.md`。
 - **播放器**：接口 `components/composables/media-player.ts`；实现 `components/players/*`；
   分发 `OmniPlayer.vue`；只有 Direct/HLS/DASH 支持速率微调（`supportsRateBend()`）。
+- **原生播放器共用逻辑** 见 `NativeVideoShell.vue`。`video-captions.ts` 监听 cue 事件及画中画切换，`jassub-subtitles.ts` 管理 ASS 工作线程。修改字幕时要覆盖关闭、慢切轨、换片和超分。HLS 与 DASH 的点播预算在 `util/hls-buffer.ts`，网络吞吐量只用于自适应选档。
 - **画质增强**：`util/upscale/*`（机制和边界见 [video-enhancement](video-enhancement.zh-CN.md)）（档位、渲染器选择、WebGPU 探针、目标池、自动降档、帧节奏判据
-  `pacing.ts`——媒体时钟/下限/管线丢帧三判据）；UI 在
+  `pacing.ts` 检查媒体时钟、帧率下限、管线丢帧和漏回调，`frame-queue.ts` 限制在途帧）；UI 在
   `components/controls/VideoSettings.vue` 与 `components/players/UpscaleLayer.vue`。
   生成文件 `anime4k-glsl.ts` / `anime4k-ultra-glsl.ts` **由脚本生成，禁止手改**。
   共用 `video-render-loop.ts`：rVFC 按 mediaTime 去重、暂停 / seek / resize 重绘、后台跳过、fatal 释放；

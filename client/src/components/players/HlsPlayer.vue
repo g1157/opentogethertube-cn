@@ -36,8 +36,7 @@ import { hlsLoaderOptions } from "@/util/hls-media-loader";
 import { referrerPolicyValue } from "@/util/media-access";
 import { roomStartPosition } from "@/util/start-position";
 import type { MediaLoadingState } from "@/util/media-loading-state";
-import { visibleBufferSeconds } from "@/util/media-buffer";
-import { hlsBufferBudget } from "@/util/hls-buffer";
+import { mediaBufferBytes, streamBufferBudget } from "@/util/hls-buffer";
 import {
 	type MediaPlayerError,
 	type MediaPlayerWithAudioBoost,
@@ -58,14 +57,6 @@ interface Props {
 	/** Probed requirement of the source's host, when it differs from the browser default. */
 	referrerPolicy?: string;
 }
-
-/** Ceiling for buffered media. A room stall pauses everyone, so depth is worth the memory. */
-const MAX_BUFFER_BYTES = 256 * 1024 * 1024;
-/** Devices below this much RAM keep a smaller byte budget. */
-const LOW_MEMORY_DEVICE_GB = 4;
-const LOW_MEMORY_BUFFER_BYTES = 96 * 1024 * 1024;
-/** Rewinding is part of watching together; hls.js' 30s default is thinner than a room rewind. */
-const BACK_BUFFER_SECONDS = 180;
 
 const props = defineProps<Props>();
 const { videoUrl, thumbnail, subtitleUrl, referrerPolicy } = toRefs(props);
@@ -222,6 +213,7 @@ function getCaptionsTracks(): CaptionTrack[] {
 		tracks.push({
 			kind: "subtitles",
 			default: tracks.length === 0,
+			...(externalSubtitle.value.format === "vtt" && { format: "vtt" as const }),
 		});
 	}
 	return tracks;
@@ -307,26 +299,19 @@ function getCurrentActiveQuality(): number | null {
 	return hls.currentLevel;
 }
 
-/** `deviceMemory` is Chromium-only; an unknown value keeps the generous budget. */
-function isLowMemoryDevice(): boolean {
-	const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-	return typeof memory === "number" && memory <= LOW_MEMORY_DEVICE_GB;
-}
-
 function currentHlsBitrate(engine: Hls): number {
 	const index = engine.currentLevel >= 0 ? engine.currentLevel : engine.nextLevel;
-	return engine.levels[index]?.bitrate ?? engine.bandwidthEstimate ?? 0;
+	return engine.levels[index]?.bitrate ?? 0;
 }
 
 function applyBufferBudget(engine = hls) {
 	if (!engine) {
 		return;
 	}
-	const budget = hlsBufferBudget(
-		visibleBufferSeconds(store.state.settings.hlsBufferSeconds, document.hidden),
-		isLowMemoryDevice() ? LOW_MEMORY_BUFFER_BYTES : MAX_BUFFER_BYTES,
+	const budget = streamBufferBudget(
+		store.state.settings.hlsBufferSeconds,
 		currentHlsBitrate(engine),
-		BACK_BUFFER_SECONDS,
+		document.hidden,
 	);
 	engine.config.maxBufferLength = budget.forwardSeconds;
 	engine.config.maxMaxBufferLength = budget.maxForwardSeconds;
@@ -376,13 +361,8 @@ function attachSource() {
 
 	const bufferSeconds = store.state.settings.hlsBufferSeconds;
 	const rememberedBandwidth = recallHlsBandwidthEstimate();
-	const bufferMaxBytes = isLowMemoryDevice() ? LOW_MEMORY_BUFFER_BYTES : MAX_BUFFER_BYTES;
-	const initialBudget = hlsBufferBudget(
-		bufferSeconds,
-		bufferMaxBytes,
-		rememberedBandwidth ?? 5_000_000,
-		BACK_BUFFER_SECONDS,
-	);
+	const bufferMaxBytes = mediaBufferBytes();
+	const initialBudget = streamBufferBudget(bufferSeconds, 0, document.hidden);
 	const startPosition = roomStartPosition(store.state.room, native.recovery.getPosition());
 	const engine = new Hls({
 		maxBufferLength: initialBudget.forwardSeconds,

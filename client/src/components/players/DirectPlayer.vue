@@ -270,6 +270,7 @@ function getCaptionsTracks(): CaptionTrack[] {
 	return subtitleSources.value.map(track => ({
 		kind: "subtitles",
 		label: track.name,
+		...(track.format === "vtt" && { format: "vtt" as const }),
 		srclang: track.srclang,
 		default: track.default,
 	}));

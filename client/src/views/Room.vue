@@ -5,6 +5,7 @@
 			fluid
 			:class="{
 				'room': true,
+				'is-watching': !!currentSource?.id,
 				'fullscreen': store.state.fullscreen,
 				'layout-default': store.state.settings.roomLayout === 'default',
 				'layout-theater': store.state.settings.roomLayout === 'theater',
@@ -59,6 +60,7 @@
 					:class="{
 						'player-fullscreen': store.state.fullscreen,
 						'cursor-hidden': store.state.fullscreen && !controlsVisible,
+						'with-transport': controlsVisible && controlsMode === 'in-video',
 					}"
 					ref="fullscreenContainer"
 					:style="{ '--player-controls-height': `${controlsHeight}px` }"
@@ -2743,6 +2745,41 @@ $in-video-chat-width-small: 250px;
 	}
 	.under-video-tabs .v-tab {
 		padding: 0 10px;
+	}
+}
+// A phone in landscape is wide enough for a film, but not for two headers and a 16:9 row.
+// Keep the invitation, room settings and any save prompt immediately below the stage.
+@media (orientation: landscape) and (max-height: 540px) {
+	.room.is-watching:not(.fullscreen) {
+		display: flex;
+		flex-direction: column;
+		padding-top: 0;
+		padding-inline: 0;
+
+		> .video-container {
+			order: -1;
+			grid-template-rows: max(180px, calc(100dvh - var(--v-layout-top, 52px))) auto;
+			margin-bottom: 12px;
+		}
+
+		.video-subcontainer {
+			border: 0;
+			border-radius: 0;
+		}
+
+		> :not(.video-container) {
+			width: auto;
+			min-width: 0;
+			margin-inline: 12px;
+		}
+	}
+}
+
+.video-subcontainer {
+	--caption-clearance: max(5%, env(safe-area-inset-bottom, 0px));
+
+	&.with-transport {
+		--caption-clearance: calc(var(--player-controls-height, 90px) + 4px);
 	}
 }
 </style>

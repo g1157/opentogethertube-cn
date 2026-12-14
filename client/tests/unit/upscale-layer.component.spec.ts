@@ -95,7 +95,7 @@ function fakeVideo() {
 		 * clock moved in that time: equal to the wall clock while playback runs at 1x, 0 while the
 		 * pipeline has nothing to present (a rebuffer), and larger across a seek.
 		 */
-		fire(deltaMs: number, mediaAdvanceMs = deltaMs) {
+		fire(deltaMs: number, mediaAdvanceMs = deltaMs, presentedFrames?: number) {
 			clock += deltaMs;
 			const next = [...callbacks.entries()][0];
 			if (!next) {
@@ -105,6 +105,7 @@ function fakeVideo() {
 			// Playback runs at 1x, so the media clock follows the wall clock and a frame
 			// presented late leaves a gap in the media times the pacing check can see.
 			next[1](clock, {
+				presentedFrames,
 				mediaTime: clock / 1000 + mediaOffset - (deltaMs - mediaAdvanceMs) / 1000,
 			} as VideoFrameCallbackMetadata);
 		},
@@ -598,6 +599,32 @@ describe("enhancement layer lifecycle", () => {
 		// it. The floor itself is covered by the next test.
 		expect(store.state.settings.upscaleScale).toBe(0.75);
 	});
+
+	it.each(["waiting", "pause", "seeking", "visibilitychange"])(
+		"restarts measured loss windows after %s",
+		async event => {
+			const { video, fire } = fakeVideo();
+			const { store } = mountComponent(UpscaleLayer, { props: { video, mode: "sharpen" } });
+			await settle();
+			let presented = 0;
+			const runWindow = () => {
+				// A steady 25 callbacks/s hides a 50 fps video losing every other presentation.
+				for (let i = 0; i < 50; i++) {
+					presented += 2;
+					fire(40, 40, presented);
+				}
+			};
+			runWindow();
+			runWindow();
+			(event === "visibilitychange" ? document : video).dispatchEvent(new Event(event));
+			runWindow();
+			runWindow();
+			expect(store.state.settings.upscaleScale).toBe("auto");
+			runWindow();
+			fire(40, 40, presented + 2);
+			expect(store.state.settings.upscaleScale).toBe(0.75);
+		},
+	);
 
 	it("waits for a second bad window before stepping down", async () => {
 		// A single bad window is a hiccup — another app taking the GPU, a heavy scene — and

@@ -23,6 +23,11 @@ export interface PacingWindow {
 	droppedFrames?: number;
 	/** Frames it produced in this window (presented plus dropped), when reported. */
 	totalFrames?: number;
+	/** Missing video callbacks inferred from the monotonic presentedFrames counter. */
+	missedCallbacks?: number;
+	/** Callbacks delivered while two earlier enhancement frames were still in flight. */
+	gpuSkips?: number;
+	playbackRate?: number;
 }
 
 export interface PacingVerdict {
@@ -103,7 +108,17 @@ export function pacingVerdict(window: PacingWindow): PacingVerdict {
 		window.totalFrames !== undefined && window.totalFrames > 0
 			? Math.max(0, window.droppedFrames ?? 0) / window.totalFrames
 			: 0;
+	// Count only disjoint losses here. Media-time gaps and decoder drops may describe
+	// the very same frames as these counters, so they are separate verdicts.
+	const missed = Math.max(0, window.missedCallbacks ?? 0);
+	const skipped = Math.max(0, window.gpuSkips ?? 0);
+	const renderLoss = (missed + skipped) / (window.frameCount + missed);
+	const rate = window.playbackRate ?? 1;
+	const floor = PACING_FLOOR_FPS * (rate > 0 && rate < 1 ? rate : 1);
 	const degrade =
-		fps < PACING_FLOOR_FPS || shortfall > PACING_SHORTFALL || droppedRatio > PACING_DROPPED;
+		fps < floor ||
+		shortfall > PACING_SHORTFALL ||
+		droppedRatio > PACING_DROPPED ||
+		renderLoss > PACING_DROPPED;
 	return { judged: true, fps, expectedFrames, shortfall, degrade };
 }

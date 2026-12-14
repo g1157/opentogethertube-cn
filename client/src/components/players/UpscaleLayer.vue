@@ -13,7 +13,6 @@
 			<span class="upscale-preparing-label">{{ $t("room.upscale.preparing") }}</span>
 			<span class="upscale-preparing-hint">{{ $t("room.upscale.preparing-hint") }}</span>
 		</div>
-		<div ref="captionElem" class="upscale-captions" role="status" aria-live="polite"></div>
 	</div>
 </template>
 
@@ -23,7 +22,7 @@ import { i18n } from "@/i18n";
 import { ToastStyle } from "@/models/toast";
 import { useStore } from "@/store";
 import type { SettingsState } from "@/stores/settings";
-import { pacingVerdict } from "@/util/upscale/pacing";
+import { PACING_MIN_FRAMES, pacingVerdict } from "@/util/upscale/pacing";
 import {
 	canAffordCnnUpscale,
 	computeCanvasSize,
@@ -48,7 +47,6 @@ const props = defineProps<{
 
 const store = useStore();
 const canvasHost = ref<HTMLElement | null>(null);
-const captionElem = ref<HTMLElement | null>(null);
 
 // Degrade ladder, walked one rung per confirmed bad window.
 const SCALE_STEPS = [3, 2.5, 2, 1.5, 1, 0.75, 0.5, 0.25] as const;
@@ -59,7 +57,7 @@ const SCALE_STEPS = [3, 2.5, 2, 1.5, 1, 0.75, 0.5, 0.25] as const;
 const STALL_MS = 1000;
 // One bad window is a hiccup — another app taking the GPU, a heavy scene, a garbage
 // collection pause. Two in a row is the device saying the tier does not fit, and a
-// genuinely overloaded device fails every window, so it still steps down within ~12s.
+// genuinely overloaded device fails both windows after the initial warmup.
 const BAD_WINDOWS_BEFORE_DEGRADE = 2;
 
 let renderer: UpscaleRenderer | null = null;
@@ -72,13 +70,14 @@ let canvas: HTMLCanvasElement | null = null;
 let capturedTarget = false;
 let generation = 0;
 let startAbort: AbortController | undefined;
-let attachedTextTrackList: TextTrackList | null = null;
-const attachedTextTracks = new Set<TextTrack>();
 let monitorFrame = 0;
 /** The element the pending monitor callback was registered on; props.video may be newer. */
 let monitorElement: HTMLVideoElement | null = null;
 let monitorWindowStart = 0;
 let monitorFrames = 0;
+let lastPresented: number | undefined;
+let missedCallbacks = 0;
+let gpuSkipsAtStart = 0;
 /** Media times of the distinct frames in the window, for the pacing estimate. */
 let monitorMediaTimes: number[] = [];
 let lastMediaTime = Number.NaN;
@@ -94,7 +93,7 @@ let monitorSkipWindow = false;
 /**
  * True until the first long gap after a rebuild has been discounted. It is a separate flag from
  * `monitorSkipWindow` because the two cover different costs — the rebuild's first frame versus its
- * first six seconds — and a 1 fps tier never finishes that window: one shared flag would either
+ * first measuring window — and a 1 fps tier never finishes that window: one shared flag would either
  * score the rebuild itself or swallow every later gap.
  */
 let monitorGapSkip = false;
@@ -205,85 +204,6 @@ function sizeCanvas(video: HTMLVideoElement, target: HTMLCanvasElement, cnnUpsca
 	}
 }
 
-function detachCaptionListeners() {
-	if (attachedTextTrackList) {
-		if (typeof attachedTextTrackList.removeEventListener === "function") {
-			attachedTextTrackList.removeEventListener("addtrack", syncCaptionTrackListeners);
-			attachedTextTrackList.removeEventListener("removetrack", syncCaptionTrackListeners);
-			attachedTextTrackList.removeEventListener("change", updateCaptions);
-		}
-		attachedTextTrackList = null;
-	}
-	for (const track of attachedTextTracks) {
-		if (typeof track.removeEventListener === "function") {
-			track.removeEventListener("cuechange", updateCaptions);
-		}
-	}
-	attachedTextTracks.clear();
-}
-
-function syncCaptionTrackListeners() {
-	const list = attachedTextTrackList;
-	if (!list) {
-		return;
-	}
-	const current = new Set<TextTrack>(Array.from(list));
-	for (const track of attachedTextTracks) {
-		if (!current.has(track)) {
-			if (typeof track.removeEventListener === "function") {
-				track.removeEventListener("cuechange", updateCaptions);
-			}
-			attachedTextTracks.delete(track);
-		}
-	}
-	for (const track of current) {
-		if (!attachedTextTracks.has(track)) {
-			if (typeof track.addEventListener === "function") {
-				track.addEventListener("cuechange", updateCaptions);
-			}
-			attachedTextTracks.add(track);
-		}
-	}
-	updateCaptions();
-}
-
-function attachCaptionListeners(video: HTMLVideoElement | undefined) {
-	detachCaptionListeners();
-	if (!video?.textTracks) {
-		return;
-	}
-	attachedTextTrackList = video.textTracks;
-	if (typeof attachedTextTrackList.addEventListener === "function") {
-		attachedTextTrackList.addEventListener("addtrack", syncCaptionTrackListeners);
-		attachedTextTrackList.addEventListener("removetrack", syncCaptionTrackListeners);
-		attachedTextTrackList.addEventListener("change", updateCaptions);
-	}
-	syncCaptionTrackListeners();
-}
-
-function updateCaptions() {
-	const video = props.video;
-	const target = captionElem.value;
-	if (!video || !target) {
-		return;
-	}
-	let text = "";
-	for (const track of Array.from(video.textTracks)) {
-		if (track.mode !== "showing" || !track.activeCues) {
-			continue;
-		}
-		for (const cue of Array.from(track.activeCues)) {
-			const cueText = (cue as VTTCue).text;
-			if (cueText) {
-				text += `${text ? "\n" : ""}${cueText}`;
-			}
-		}
-	}
-	if (target.textContent !== text) {
-		target.textContent = text;
-	}
-}
-
 function scheduleMonitor() {
 	if (monitorElement && monitorFrame) {
 		// Cancelling has to happen on the element the callback was registered on; after an
@@ -299,6 +219,9 @@ function scheduleMonitor() {
 function resetMonitorWindow(now = performance.now()) {
 	monitorWindowStart = now;
 	monitorFrames = 0;
+	lastPresented = undefined;
+	missedCallbacks = 0;
+	gpuSkipsAtStart = renderer?.skippedFrames?.() ?? 0;
 	monitorMediaTimes = [];
 	lastMediaTime = Number.NaN;
 	let dropped = 0;
@@ -322,9 +245,9 @@ function monitorPerformance(_now: number, metadata: VideoFrameCallbackMetadata) 
 		return;
 	}
 	const now = performance.now();
-	if (video.paused) {
+	if (video.paused || video.seeking || video.readyState < video.HAVE_FUTURE_DATA) {
 		// Paused videos produce no frames; counting that time would look like 0 fps.
-		resetMonitorWindow(0);
+		resetMonitorWindow(now);
 		monitorBadWindows = 0;
 		scheduleMonitor();
 		return;
@@ -374,6 +297,13 @@ function monitorPerformance(_now: number, metadata: VideoFrameCallbackMetadata) 
 		}
 	}
 	lastFrameAt = now;
+	const presented = metadata?.presentedFrames;
+	if (Number.isFinite(presented)) {
+		if (lastPresented !== undefined && presented > lastPresented) {
+			missedCallbacks += presented - lastPresented - 1;
+		}
+		lastPresented = presented;
+	}
 	// One presented frame, unless the browser is re-presenting the same media frame (a
 	// rate-change re-time); a repeat is not another frame the renderer had to keep up with.
 	const mediaTime = metadata?.mediaTime ?? video.currentTime;
@@ -383,7 +313,11 @@ function monitorPerformance(_now: number, metadata: VideoFrameCallbackMetadata) 
 		monitorMediaTimes.push(mediaTime);
 	}
 	scheduleMonitor();
-	if (now - monitorWindowStart < 6000) {
+	// When a hardware queue or the compositor can count lost frames, use short
+	// windows. With timestamps alone keep the conservative cadence estimate.
+	const measured = lastPresented !== undefined || !!renderer?.skippedFrames;
+	const windowMs = measured && monitorFrames >= PACING_MIN_FRAMES ? 2000 : 6000;
+	if (now - monitorWindowStart < windowMs) {
 		return;
 	}
 	// The media pipeline's own counters for this window: an evenly thinned presentation
@@ -409,6 +343,9 @@ function monitorPerformance(_now: number, metadata: VideoFrameCallbackMetadata) 
 		mediaTimes: monitorMediaTimes,
 		droppedFrames,
 		totalFrames,
+		missedCallbacks,
+		gpuSkips: (renderer?.skippedFrames?.() ?? 0) - gpuSkipsAtStart,
+		playbackRate: video.playbackRate,
 	});
 	resetMonitorWindow(now);
 	if (monitorSkipWindow) {
@@ -580,7 +517,6 @@ function stopRenderers() {
 	canvas = null;
 	capturedTarget = false;
 	reportEnhancementBackend(null);
-	detachCaptionListeners();
 	if (monitorElement && monitorFrame) {
 		monitorElement.cancelVideoFrameCallback(monitorFrame);
 		monitorFrame = 0;
@@ -810,7 +746,6 @@ async function start() {
 	// cause is still current. The target label is not cleared here: the renderers report it
 	// on their first drawn frame, and start() has already drawn that frame by now.
 	reportEnhancementError(null);
-	attachCaptionListeners(video);
 	// The tier may have changed, so any evidence gathered before this point describes
 	// another pipeline.
 	monitorBadWindows = 0;
@@ -849,7 +784,7 @@ function onVideoResize() {
 	scheduleTargetUpdate();
 }
 
-function onSeeking() {
+function restartMeasurement() {
 	// A seek moves the media clock: the frames before and after it sit at different places in
 	// the media, so the clock difference between them is not a frame the renderer failed to
 	// keep up with. Room-sync hard seeks, other viewers' seeks and manual drags all land here.
@@ -857,12 +792,16 @@ function onSeeking() {
 	monitorBadWindows = 0;
 	resetMonitorWindow();
 	monitorSkipWindow = true;
+	lastFrameAt = Number.NEGATIVE_INFINITY;
 }
 
 function attachVideo(video: HTMLVideoElement | undefined) {
 	if (video) {
 		video.addEventListener("loadedmetadata", onLoadedMetadata);
-		video.addEventListener("seeking", onSeeking);
+		video.addEventListener("seeking", restartMeasurement);
+		video.addEventListener("waiting", restartMeasurement);
+		video.addEventListener("pause", restartMeasurement);
+		document.addEventListener("visibilitychange", restartMeasurement);
 		video.addEventListener("resize", onVideoResize);
 	}
 }
@@ -870,7 +809,10 @@ function attachVideo(video: HTMLVideoElement | undefined) {
 function detachVideo(video: HTMLVideoElement | undefined) {
 	if (video) {
 		video.removeEventListener("loadedmetadata", onLoadedMetadata);
-		video.removeEventListener("seeking", onSeeking);
+		video.removeEventListener("seeking", restartMeasurement);
+		video.removeEventListener("waiting", restartMeasurement);
+		video.removeEventListener("pause", restartMeasurement);
+		document.removeEventListener("visibilitychange", restartMeasurement);
 		video.removeEventListener("resize", onVideoResize);
 	}
 }
@@ -1089,25 +1031,6 @@ onBeforeUnmount(() => {
 	.upscale-preparing-hint {
 		display: none;
 	}
-}
-
-.upscale-captions {
-	position: absolute;
-	left: 5%;
-	right: 5%;
-	bottom: 8%;
-	color: #fff;
-	text-align: center;
-	font-size: clamp(14px, 2.2vw, 22px);
-	line-height: 1.4;
-	white-space: pre-line;
-	text-shadow:
-		0 1px 2px rgb(0 0 0 / 0.9),
-		0 0 4px rgb(0 0 0 / 0.7);
-}
-
-.upscale-captions:empty {
-	display: none;
 }
 </style>
 

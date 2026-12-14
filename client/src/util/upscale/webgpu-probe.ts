@@ -19,6 +19,7 @@
 // downloaded until the probe says yes.
 
 import { ref } from "vue";
+import { drainVideoUploads } from "./frame-queue";
 
 /** The pattern the probe pushes through the GPU, as IEEE 754 half-precision bit patterns. */
 const FIRST = 0x5400; // 64.0
@@ -221,7 +222,10 @@ async function uploadVerdict(
 		await device.popErrorScope();
 		return rejectsVideoSource(err) ? "unsupported" : "inconclusive";
 	}
-	return (await device.popErrorScope()) === null ? "supported" : "inconclusive";
+	// popErrorScope reports validation, not completion of the queued video copy.
+	const error = await device.popErrorScope();
+	const uploaded = await drainVideoUploads(device.queue);
+	return !error && uploaded ? "supported" : "inconclusive";
 }
 
 /**

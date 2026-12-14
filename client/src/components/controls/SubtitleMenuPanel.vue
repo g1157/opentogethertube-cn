@@ -15,32 +15,48 @@
 		@click="select(idx)"
 		:data-cy="`subtitle-${idx}`"
 	>
-		{{ formatCaption(track) }}
+		{{ captionLabel(track, t("room.caption-track", { number: idx + 1 })) }}
 	</v-list-item>
+	<div v-if="activeVtt" class="caption-preferences" @click.stop>
+		<v-divider />
+		<v-list-subheader>{{ $t("room.caption-style") }}</v-list-subheader>
+		<v-switch
+			v-for="option in styleOptions"
+			:key="option.key"
+			:label="$t(option.label)"
+			:model-value="store.state.settings[option.key]"
+			@update:model-value="store.commit('settings/UPDATE', { [option.key]: $event })"
+			density="compact"
+			inset
+			hide-details
+			color="primary"
+			:data-cy="option.key"
+		/>
+	</div>
 </template>
 
 <script lang="ts" setup>
+import { computed } from "vue";
+import { useStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import { useCaptions } from "../composables";
-import type { CaptionTrack } from "@/models/media-tracks";
+import { captionLabel } from "@/models/media-tracks";
 
 const emit = defineEmits<{ select: [] }>();
 
 const { t } = useI18n();
 const captions = useCaptions();
-
-function formatCaption(track: CaptionTrack | undefined): string {
-	if (!track) {
-		return t("player.settings.unknown");
-	}
-	const localizedLabel =
-		track.srclang &&
-		new Intl.DisplayNames([track.srclang], { type: "language", fallback: "none" }).of(
-			track.srclang,
-		);
-	const label = track.label ?? localizedLabel ?? track.srclang ?? t("player.settings.unknown");
-	return label;
-}
+const store = useStore();
+const styleOptions = [
+	{ key: "largeCaptions", label: "room.caption-large" },
+	{ key: "boxedCaptions", label: "room.caption-box" },
+] as const;
+const activeVtt = computed(
+	() =>
+		captions.isCaptionsEnabled.value &&
+		captions.captionsTracks.value[captions.currentTrack.value ?? -1]?.format === "vtt" &&
+		globalThis.CSS?.supports?.("selector(video::cue)"),
+);
 
 function isTrackActive(idx: number): boolean {
 	return captions.isCaptionsEnabled.value && idx === captions.currentTrack.value;
@@ -59,3 +75,10 @@ function disable(): void {
 	emit("select");
 }
 </script>
+
+<style scoped>
+.caption-preferences .v-switch {
+	padding: 0 16px;
+	min-height: 44px;
+}
+</style>

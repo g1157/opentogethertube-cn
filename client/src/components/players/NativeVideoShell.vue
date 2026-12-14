@@ -4,6 +4,7 @@
 		:class="[playerClass, { 'video-fill-cover': fillMode === 'cover', 'video-mirror': mirror }]"
 	>
 		<video
+			:class="{ 'has-caption-layer': captionText }"
 			:id="videoId"
 			ref="videoElem"
 			:key="surfaceGeneration"
@@ -35,6 +36,17 @@
 		/>
 		<div ref="subtitleCanvasHost" v-show="assVisible" class="jassub-canvas-host"></div>
 		<DanmakuLayer v-if="videoElem" :video="videoElem" :video-url="videoUrl" />
+		<div
+			v-if="captionText"
+			class="video-captions"
+			:class="{
+				'large-captions': store.state.settings.largeCaptions,
+				'boxed-captions': store.state.settings.boxedCaptions,
+			}"
+			dir="auto"
+		>
+			<span>{{ captionText }}</span>
+		</div>
 		<slot name="overlay"></slot>
 	</div>
 </template>
@@ -42,6 +54,7 @@
 <script lang="ts" setup>
 import { computed, ref } from "vue";
 import { useStore } from "@/store";
+import { useVideoCaptions } from "../composables/video-captions";
 import { enhancementLayerMode } from "@/stores/settings";
 import UpscaleLayer from "./UpscaleLayer.vue";
 import DanmakuLayer from "./DanmakuLayer.vue";
@@ -85,6 +98,7 @@ const subtitleCanvasHost = ref<HTMLDivElement | undefined>();
 const effectiveUpscaleMode = computed(() =>
 	props.crossorigin ? store.state.settings.upscaleMode : "off",
 );
+const captionText = useVideoCaptions(videoElem, () => effectiveUpscaleMode.value !== "off");
 const fillMode = computed(() => store.state.settings.videoFillMode);
 const mirror = computed(() => store.state.settings.videoMirror);
 
@@ -98,6 +112,7 @@ defineExpose({
 <style lang="scss">
 .native-video-shell {
 	position: relative;
+	container-type: size;
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -130,5 +145,51 @@ defineExpose({
 .native-video-shell.video-mirror video,
 .native-video-shell.video-mirror .upscale-canvas {
 	transform: scaleX(-1);
+}
+/* Keep the selected track showing for native controls, PiP and assistive technology.
+   Only suppress its paint while the replacement text is actually on screen. */
+.native-video-shell video.has-caption-layer::cue {
+	color: transparent;
+	background-color: transparent;
+	text-shadow: none;
+}
+
+// Blink paints a separate window behind the cue even with a transparent cue background.
+.native-video-shell video.has-caption-layer::-webkit-media-text-track-container {
+	opacity: 0;
+}
+
+.video-captions {
+	position: absolute;
+	bottom: var(--caption-clearance, 5%);
+	inset-inline: 5%;
+	z-index: 1;
+	pointer-events: none;
+	user-select: none;
+	text-align: center;
+	font-size: clamp(15px, min(2.65cqw, 5.6cqh), 52px);
+	font-weight: 600;
+	line-height: 1.3;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+	text-wrap: balance;
+	color: white;
+	text-shadow:
+		0 1px 3px #000,
+		0 2px 6px #000;
+	-webkit-text-stroke: 0.075em rgb(0 0 0 / 88%);
+	paint-order: stroke fill;
+
+	&.large-captions {
+		font-size: clamp(18px, min(3.4cqw, 7.2cqh), 68px);
+	}
+
+	&.boxed-captions span {
+		padding: 0.02em 0.32em;
+		background: rgb(0 0 0 / 76%);
+		box-decoration-break: clone;
+		-webkit-box-decoration-break: clone;
+		border-radius: 0.17em;
+	}
 }
 </style>

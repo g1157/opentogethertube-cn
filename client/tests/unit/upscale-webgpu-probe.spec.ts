@@ -42,6 +42,7 @@ function fakeDevice(
 			finish: () => ({}),
 		})),
 		queue: {
+			onSubmittedWorkDone: vi.fn(() => Promise.resolve()),
 			submit: vi.fn(),
 			writeTexture: vi.fn(),
 			// Firefox's WebGPU throws here for an HTMLVideoElement (or a VideoFrame) source.
@@ -149,6 +150,43 @@ describe("WebGPU enhancement probe", () => {
 
 		expect(await canRunWebGPUEnhancement(fakeVideo())).toBe(true);
 		expect(webgpuVideoUploadSupported.value).toBe(null);
+	});
+
+	it("keeps the probe device alive until the video upload completes", async () => {
+		const compute = fakeDevice();
+		const upload = fakeDevice();
+		const done = Promise.withResolvers<void>();
+		const queued = Promise.withResolvers<void>();
+		upload.queue.onSubmittedWorkDone.mockImplementation(() => {
+			queued.resolve();
+			return done.promise;
+		});
+		fakeGpu(
+			vi
+				.fn()
+				.mockResolvedValueOnce(fakeAdapter(compute))
+				.mockResolvedValueOnce(fakeAdapter(upload)),
+		);
+		const { canRunWebGPUEnhancement } = await loadProbe();
+		const result = canRunWebGPUEnhancement(fakeVideo());
+		await queued.promise;
+		expect(upload.destroy).not.toHaveBeenCalled();
+		done.resolve();
+		expect(await result).toBe(true);
+		expect(upload.destroy).toHaveBeenCalledOnce();
+	});
+
+	it("leaves an unresponsive upload undecided and releases its probe", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const device = fakeDevice();
+		device.queue.onSubmittedWorkDone.mockReturnValue(new Promise<void>(() => undefined));
+		fakeGpu(vi.fn().mockResolvedValue(fakeAdapter(device)));
+		const { canRunWebGPUEnhancement, webgpuVideoUploadSupported } = await loadProbe();
+		const result = canRunWebGPUEnhancement(fakeVideo());
+		await vi.advanceTimersByTimeAsync(2500);
+		expect(await result).toBe(true);
+		expect(webgpuVideoUploadSupported.value).toBeNull();
+		expect(device.destroy).toHaveBeenCalledTimes(2);
 	});
 
 	it("accepts a device that can upload a video frame", async () => {

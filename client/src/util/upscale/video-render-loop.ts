@@ -9,7 +9,7 @@ export interface VideoRenderLoop extends UpscaleRenderer {
 export function startVideoRenderLoop(
 	video: HTMLVideoElement,
 	canvas: HTMLCanvasElement,
-	draw: () => void,
+	draw: (redraw: boolean) => void,
 	release: () => void,
 	onFatal?: (message: string) => void,
 ): VideoRenderLoop {
@@ -46,7 +46,7 @@ export function startVideoRenderLoop(
 			return;
 		}
 		try {
-			draw();
+			draw(requestedRedraw);
 			drawFailures = 0;
 		} catch (error) {
 			drawFailures++;
@@ -88,7 +88,7 @@ export function startVideoRenderLoop(
 		}
 		// A failed first draw must release the same resources as a stopped renderer.
 		if (!document.hidden && video.readyState >= video.HAVE_CURRENT_DATA) {
-			draw();
+			draw(true);
 		}
 		video.addEventListener("pause", redraw);
 		video.addEventListener("seeked", redraw);

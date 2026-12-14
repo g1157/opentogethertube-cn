@@ -20,6 +20,7 @@
 		:aria-valuetext="secondsToTimestamp(displayPosition)"
 		:aria-disabled="sliderDisabled ? 'true' : 'false'"
 		data-player-shortcuts="on"
+		@keydown="onSliderKey"
 		@pointerenter="onPointerEnter"
 		@pointermove="onPointerMove"
 		@pointerleave="onPointerLeave"
@@ -286,6 +287,31 @@ function commitSeek(value: number) {
 	}
 }
 
+// A focused range has its own keyboard semantics. Do not also arm the room's hold-to-speed
+// shortcut or let Home/End scroll the document underneath the film.
+function onSliderKey(event: KeyboardEvent) {
+	if (event.altKey || event.metaKey || event.ctrlKey || isDragging.value) {
+		return;
+	}
+	const step = store.state.settings.seekSeconds;
+	const target = {
+		ArrowLeft: displayPosition.value - step,
+		ArrowDown: displayPosition.value - step,
+		ArrowRight: displayPosition.value + step,
+		ArrowUp: displayPosition.value + step,
+		Home: 0,
+		End: sliderMax.value,
+		PageUp: displayPosition.value + sliderMax.value / 10,
+		PageDown: displayPosition.value - sliderMax.value / 10,
+	};
+	if (!Object.hasOwn(target, event.key)) {
+		return;
+	}
+	event.preventDefault();
+	event.stopPropagation();
+	commitSeek(target[event.key as keyof typeof target]);
+}
+
 function onPointerEnter(e: PointerEvent) {
 	if (isDragging.value && activePointerId !== e.pointerId) {
 		return;
@@ -412,7 +438,7 @@ defineExpose({
 	display: flex;
 	align-items: center;
 	width: 100%;
-	height: 20px;
+	height: 28px;
 	cursor: pointer;
 	user-select: none;
 	touch-action: none;
@@ -486,6 +512,7 @@ defineExpose({
 	pointer-events: none;
 	transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
 
+	.player-scrubber:focus-visible &,
 	.player-scrubber.is-hovered &,
 	.player-scrubber.is-dragging & {
 		transform: translate(-50%, -50%) scale(1);

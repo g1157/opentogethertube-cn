@@ -8,6 +8,7 @@
 				'outside-video': mode === 'outside-video',
 				'hide': !controlsVisible,
 				'compact-controls': compact,
+				'condensed-controls': condensed,
 			}"
 			:aria-hidden="!controlsVisible"
 			:inert="!controlsVisible || undefined"
@@ -25,7 +26,7 @@
 					:disabled="!hasSource"
 				/>
 				<!-- eslint-disable-next-line vue/no-v-model-argument -->
-				<VolumeControl v-if="!compact" :disabled="!hasSource" />
+				<VolumeControl v-if="!condensed" :disabled="!hasSource" />
 				<TimestampDisplay
 					:current-position="truePosition"
 					:disabled="!hasSource"
@@ -34,15 +35,16 @@
 				<div class="grow"><!-- Spacer --></div>
 				<ClosedCaptionsSwitcher v-if="!compact" />
 				<DanmakuSwitcher :disabled="!hasSource" />
-				<DanmakuSettingsMenu v-if="!compact" />
-				<QualitySwitcher v-if="!compact" />
-				<PlaybackRateSwitcher v-if="!compact" :disabled="!hasSource" />
+				<DanmakuSettingsMenu v-if="!condensed" />
+				<QualitySwitcher v-if="!condensed" />
+				<PlaybackRateSwitcher v-if="!condensed" :disabled="!hasSource" />
 				<VideoSettings
-					:compact="compact"
+					:compact="condensed"
+					:sheet="mobilePortrait && !store.state.fullscreen"
 					@show-shortcuts="emit('show-shortcuts')"
 					@show-stats="emit('show-stats')"
 				/>
-				<PictureInPictureButton v-if="!compact" />
+				<PictureInPictureButton v-if="!condensed" />
 				<LayoutSwitcher />
 			</div>
 		</div>
@@ -70,8 +72,17 @@ import { useStore } from "@/store";
 
 const emit = defineEmits(["show-shortcuts", "show-stats", "resize"]);
 const controlsBar = ref<HTMLElement | null>(null);
+const barWidth = ref(0);
 useResizeObserver(controlsBar, entries => {
-	const height = entries[0]?.target.getBoundingClientRect().height;
+	// Layout dimensions stay correct when the iOS fullscreen fallback rotates the element.
+	const target = entries[0]?.target as HTMLElement | undefined;
+	if (target?.clientWidth) {
+		const style = getComputedStyle(target);
+		// Reserve extra width consumed by a notch on either edge.
+		const inset = (value: string) => Math.max(0, (Number.parseFloat(value) || 0) - 14);
+		barWidth.value = target.clientWidth - inset(style.paddingLeft) - inset(style.paddingRight);
+	}
+	const height = target?.offsetHeight || target?.getBoundingClientRect().height;
 	if (height) {
 		emit("resize", Math.ceil(height));
 	}
@@ -79,7 +90,12 @@ useResizeObserver(controlsBar, entries => {
 const controls = inject(PlayerControlsActivityKey, undefined);
 const store = useStore();
 const mobilePortrait = useMediaQuery(`${COMPACT_CONTROLS_MAX_QUERY} and (orientation: portrait)`);
-const compact = computed(() => mobilePortrait.value && !store.state.fullscreen);
+// Only use the viewport as a fallback until the first measurement. A desktop with its
+// companion panel open can offer less space than a phone in landscape.
+const compact = computed(() =>
+	barWidth.value ? barWidth.value < 528 : mobilePortrait.value && !store.state.fullscreen,
+);
+const condensed = computed(() => (barWidth.value ? barWidth.value < 900 : compact.value));
 const hasSource = computed(() => Boolean(store.state.room.currentSource?.id));
 const hoverKey = Symbol("player:hover");
 const dragKey = Symbol("player:drag");
@@ -161,13 +177,17 @@ $media-control-background: var(--v-theme-media-control-background, (0, 0, 0));
 
 .video-controls {
 	position: relative;
-	min-height: media-controls.$video-controls-height;
+	min-height: 0;
 	transition:
 		opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1),
 		visibility 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 	z-index: 100;
-	padding: 12px;
+	padding: 0 max(14px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
+		max(14px, env(safe-area-inset-left));
 	width: 100%;
+	color: #fff;
+	container-type: inline-size;
+	font-variant-numeric: tabular-nums;
 
 	&.hide {
 		pointer-events: none;
@@ -180,7 +200,8 @@ $media-control-background: var(--v-theme-media-control-background, (0, 0, 0));
 
 		background: linear-gradient(
 			to top,
-			rgba($media-control-background, 0.72),
+			rgba($media-control-background, 0.91),
+			rgba($media-control-background, 0.68) 58%,
 			rgba($media-control-background, 0)
 		);
 		transition:
@@ -210,60 +231,64 @@ $media-control-background: var(--v-theme-media-control-background, (0, 0, 0));
 
 	.controls-row2 {
 		display: flex;
-		// Wrap instead of scrolling: a horizontally scrollable row let wheel and
-		// trackpad gestures drag the whole control strip sideways, and hid whatever
-		// did not fit. Wrapped rows just take a second line.
-		flex-wrap: wrap;
-		row-gap: 6px;
 		align-items: center;
+		min-height: 44px;
 
 		> * {
 			flex-shrink: 0;
 		}
 	}
 
-	&.compact-controls {
-		padding: 6px 8px;
+	.controls-row2 .v-btn.media-control {
+		width: 44px;
+		height: 44px;
+		min-width: 44px;
+		padding: 0;
+
+		&:focus-visible {
+			outline: 2px solid currentColor;
+			outline-offset: -3px;
+		}
+	}
+
+	[data-cy="playback-toggle"] .v-icon {
+		font-size: 30px;
+	}
+
+	[data-cy="timestamp-display"] {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 0 10px;
+		font-size: 0.875rem;
+		font-weight: 500;
+		white-space: nowrap;
+	}
+
+	.video-length,
+	.video-length-separator {
+		color: #c2cbd4;
+	}
+
+	.volume {
+		margin: 0 10px 0 4px;
+		width: clamp(70px, 8cqw, 112px);
+	}
+
+	&.condensed-controls {
+		padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+		padding-bottom: max(4px, env(safe-area-inset-bottom));
 		min-height: 0;
 	}
-}
 
-/*
- * On 320px screens the compact row did not fit: the fullscreen button wrapped onto a
- * second line and the control bar covered a quarter of the picture. The duration next
- * to the position is the part that can go.
- */
-@media (max-width: 360px) {
-	.video-controls {
+	@container (max-width: 359px) or (480px <= width < 560px) {
 		.video-length,
 		.video-length-separator {
 			display: none;
 		}
-	}
-}
 
-/*
- * On phones whose browser does not lock orientation into landscape on fullscreen, the
- * unrotated fullscreen bar is still ~390px wide. Hiding the wide horizontal volume slider
- * and tightening button spacing keeps the controls to at most two neat rows instead of three.
- */
-@media (max-width: 600px) and (orientation: portrait) {
-	.player-fullscreen:not(.player-rotated) .video-controls {
-		padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-
-		.controls-row2 {
-			row-gap: 2px;
-			column-gap: 2px;
-		}
-
-		.volume {
-			display: none;
-		}
-
-		.v-btn.media-control {
-			width: 36px;
-			height: 36px;
-			min-width: 36px;
+		[data-cy="timestamp-display"] {
+			padding-inline: 4px;
 		}
 	}
 }

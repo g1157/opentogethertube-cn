@@ -166,3 +166,22 @@ describe("pacingVerdict", () => {
 		expect(verdict.degrade).toBe(false);
 	});
 });
+
+describe("hardware pacing counters", () => {
+	const sample = { frameCount: 50, elapsedMs: 2000, mediaTimes: frameTimes(50, 25) };
+	it("detects evenly spaced missed callbacks and in-flight GPU work", () => {
+		expect(pacingVerdict({ ...sample, missedCallbacks: 10 }).degrade).toBe(true);
+		expect(pacingVerdict({ ...sample, gpuSkips: 5 }).degrade).toBe(true);
+		expect(pacingVerdict({ ...sample, gpuSkips: 2, missedCallbacks: 1 }).degrade).toBe(false);
+	});
+	it("does not judge half-speed 24 fps playback as an overload", () => {
+		expect(
+			pacingVerdict({
+				frameCount: 24,
+				elapsedMs: 2000,
+				mediaTimes: frameTimes(24, 24),
+				playbackRate: 0.5,
+			}).degrade,
+		).toBe(false);
+	});
+});

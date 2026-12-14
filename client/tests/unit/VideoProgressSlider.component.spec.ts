@@ -60,6 +60,35 @@ describe("video progress slider length and pointer interactions", () => {
 		).resolves.toBeUndefined();
 	});
 
+	it("uses the configured keyboard step and clamps all seeks without triggering room shortcuts", async () => {
+		const { wrapper, store, connection } = mountSlider();
+		store.commit("room/SYNC", {
+			currentSource: { service: "direct", id: "a.mp4", length: 200 },
+		});
+		store.commit("settings/UPDATE", { seekSeconds: 30 });
+		await wrapper.setProps({ currentPosition: 10 });
+		const slider = wrapper.get("#videoSlider");
+		const shortcut = vi.fn();
+		slider.element.parentElement?.addEventListener("keydown", shortcut);
+		for (const [key, value] of [
+			["ArrowRight", 40],
+			["ArrowLeft", 0],
+			["PageUp", 30],
+			["PageDown", 0],
+			["Home", 0],
+			["End", 200],
+		] as const) {
+			await slider.trigger("keydown", { key });
+			expect(connection.sent.at(-1)).toMatchObject({ request: { value } });
+		}
+		expect(shortcut).not.toHaveBeenCalled();
+		await slider.trigger("keydown", { key: "ArrowRight", ctrlKey: true });
+		store.state.room.grants.setRoleGrants(Role.UnregisteredUser, []);
+		await nextTick();
+		await slider.trigger("keydown", { key: "End" });
+		expect(connection.sent).toHaveLength(6);
+	});
+
 	async function startDrag(clientX = 100) {
 		const { wrapper, store, connection } = mountSlider();
 		const source = { service: "direct", id: "a.mp4", length: 200 };

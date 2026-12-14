@@ -32,6 +32,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRefs, watch } fr
 import { getSubtitleFormatFromUrl } from "ott-common/subtitles.js";
 import type { CaptionTrack, VideoTrack } from "@/models/media-tracks";
 import type { MediaLoadingState } from "@/util/media-loading-state";
+import { streamBufferBudget } from "@/util/hls-buffer";
 import { visibleBufferSeconds } from "@/util/media-buffer";
 import { roomStartPosition } from "@/util/start-position";
 import {
@@ -302,6 +303,7 @@ function getCaptionsTracks(): CaptionTrack[] {
 		tracks.push({
 			kind: "subtitles",
 			default: tracks.length === 0,
+			...(externalSubtitle.value.format === "vtt" && { format: "vtt" as const }),
 		});
 	}
 	return tracks;
@@ -401,8 +403,20 @@ function getCurrentActiveQuality(): number {
 }
 
 function forwardBufferSettings() {
-	const seconds = visibleBufferSeconds(store.state.settings.hlsBufferSeconds, document.hidden);
+	const target = store.state.settings.hlsBufferSeconds;
+	// dash.js exposes the representation only after stream initialization. Live playback
+	// retains its sliding-window policy, and the player never needs to be restarted.
+	const budget =
+		streamReady && !store.state.room.currentSource?.isLive
+			? streamBufferBudget(
+					target,
+					dash.value?.getCurrentRepresentationForType("video")?.bandwidth ?? 0,
+					document.hidden,
+				)
+			: null;
+	const seconds = budget?.forwardSeconds ?? visibleBufferSeconds(target, document.hidden);
 	return {
+		...(budget && { bufferToKeep: budget.backSeconds }),
 		bufferTimeDefault: seconds,
 		bufferTimeAtTopQuality: seconds,
 		bufferTimeAtTopQualityLongForm: seconds,
@@ -494,6 +508,7 @@ function loadVideoSource(resumePosition: number | null = null, resetRecovery = t
 			return;
 		}
 		streamReady = true;
+		applyVisibleBufferTarget();
 		applyPendingPosition();
 		audioOnly =
 			(dash.value?.getTracksFor("audio").length ?? 0) > 0 &&
@@ -526,6 +541,7 @@ function loadVideoSource(resumePosition: number | null = null, resetRecovery = t
 			return;
 		}
 		qualities.currentActiveQuality.value = getCurrentActiveQuality();
+		applyVisibleBufferTarget();
 	});
 
 	emit("apiready");

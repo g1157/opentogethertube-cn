@@ -437,6 +437,10 @@ export default {
 			unavailable: "当前播放器不支持画面调整。",
 		},
 		"more-settings": "更多设置",
+		"caption-track": "字幕轨道 {number}",
+		"caption-style": "WebVTT 字幕",
+		"caption-large": "放大字幕",
+		"caption-box": "深色底衬",
 		"subtitle-off": "关闭字幕",
 		pip: "画中画",
 		"pip-unavailable":
@@ -1154,7 +1158,7 @@ export default {
 		"controls-hide-hint": "无操作多久后收起控件；电脑全屏时同时隐藏鼠标指针。",
 		"hls-buffer-duration": "预缓冲时长",
 		"hls-buffer-hint":
-			"适用于 HLS（.m3u8）与 DASH（.mpd）：这是目标值，网络允许时会继续缓存更多（直到设备内存的字节上限）；MP4 与原生 HLS 的缓存由浏览器管理。缓存越长占用内存和流量越多。",
+			"HLS 和 DASH 会按视频码率与设备内存调整缓冲，保留一段已播放内容方便回看。设置越长越耗内存和流量。MP4 与原生 HLS 由浏览器管理。",
 		"audio-boost": "音频增强",
 		"audio-boost-hint": "将支持的非 iframe 播放器的音频增强至 300%。音效不受影响。",
 		"audio-boost-unsupported": "当前播放器不支持音频增强。音效不受影响。",
