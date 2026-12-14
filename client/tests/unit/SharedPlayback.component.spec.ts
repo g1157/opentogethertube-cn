@@ -90,7 +90,12 @@ describe("shared playback", () => {
 		expect(connection.sent).toEqual([
 			{
 				action: "req",
-				request: { type: RoomRequestType.AddNoteRequest, text: "", moment: { source } },
+				request: {
+					type: RoomRequestType.AddNoteRequest,
+					text: "",
+					moment: { source },
+					submissionId: expect.any(String),
+				},
 			},
 		]);
 		sync([mark], 1);
@@ -114,6 +119,7 @@ describe("shared playback", () => {
 				action: "req",
 				request: {
 					type: RoomRequestType.AddNoteRequest,
+					submissionId: expect.any(String),
 					text: "finale",
 					moment: { source, startsAt },
 				},
@@ -143,6 +149,7 @@ describe("shared playback", () => {
 				action: "req",
 				request: {
 					type: RoomRequestType.AddNoteRequest,
+					submissionId: expect.any(String),
 					text: "finale",
 					moment: { startsAt: new Date(2099, 11, 24, 19, 30).getTime() },
 				},

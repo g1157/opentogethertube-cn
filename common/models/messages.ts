@@ -165,6 +165,8 @@ export interface RoomNote {
  */
 export interface ServerMessageNotes extends ServerMessageBase {
 	action: "notes";
+	/** Echoed only on the corresponding append. Null on other snapshots; absent on old servers. */
+	submissionId?: string | null;
 	notes: RoomNote[];
 	maxNotes: number;
 	maxLength: number;
@@ -595,6 +597,8 @@ export interface RestoreQueueRequest extends RoomRequestBase {
 /** Append a note to the room's shared, append-only list. */
 export interface AddNoteRequest extends RoomRequestBase {
 	type: RoomRequestType.AddNoteRequest;
+	/** One random id per submission, never stored with the note. */
+	submissionId?: string;
 	text: string;
 	moment?: RoomMomentRequest;
 }

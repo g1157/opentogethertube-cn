@@ -472,7 +472,7 @@
 							>
 								<UserList :users="roomUsersList" />
 							</div>
-							<RoomNotes v-if="showNotesTab" v-show="sidebarTab === 'notes'" />
+							<RoomNotes v-if="showNotesTab && sidebarTab === 'notes'" />
 						</div>
 					</aside>
 				</div>
@@ -771,6 +771,7 @@ import VideoControls from "@/components/controls/VideoControls.vue";
 import RestoreQueue from "@/components/RestoreQueue.vue";
 import KeepRoomBanner from "@/components/KeepRoomBanner.vue";
 import { rememberRoom } from "@/util/recent-rooms";
+import { NoteComposerKey, useNoteComposer } from "@/components/composables/note-submission";
 import { latestBookmark, nextScreening } from "@/util/room-moments";
 import VoteSkip from "@/components/VoteSkip.vue";
 import { waitForToken } from "@/util/token";
@@ -837,6 +838,7 @@ export default defineComponent({
 		const store = useStore();
 		const connection = useConnection();
 		const roomapi = useRoomApi(connection);
+		provide(NoteComposerKey, useNoteComposer());
 		const { t, n } = useI18n();
 		const router = useRouter();
 		const route = useRoute();

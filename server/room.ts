@@ -38,7 +38,6 @@ import type {
 	TemporaryPlaybackSpeedRequest,
 	PlaybackPreparation,
 	DeleteNoteRequest,
-	RoomNote,
 	RoomMoment,
 	ServerMessageNotes,
 	ServerMessageEvent,
@@ -121,6 +120,7 @@ import {
 import { Mutex } from "@divine/synchronization";
 
 const TEMPORARY_PLAYBACK_GESTURE_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
+const NOTE_SUBMISSION_ID = /^[a-f0-9]{32}$/;
 /** How many recent room events stay available for undo. */
 const RECENT_EVENTS_LIMIT = 20;
 /**
@@ -419,6 +419,8 @@ export class Room implements RoomState {
 	/** Events this room published recently; undo may only replay one of these. */
 	private recentEvents: ServerMessageEvent[] = [];
 	private readonly syncLock = new Mutex();
+	// Keep note snapshots and count/insert atomic per room without blocking the playback clock.
+	private readonly notesLock = new Mutex();
 	private syncScheduled = false;
 	private retryRedisSave = false;
 	private playbackSavePending = false;
@@ -1358,7 +1360,7 @@ export class Room implements RoomState {
 		await this.saveStateToRedisDebounced.flush();
 		// The notes tab is gated on isTemporary, and the note list only ever arrives with a
 		// notes message. A viewer who joined before the promote has never seen one.
-		await this.publishNotes();
+		await this.notesLock.protect(() => this.publishNotes());
 	}
 
 	private persistentChanges(dirty: Set<RoomDirtyProp>): Partial<RoomStatePersistable> {
@@ -2343,18 +2345,23 @@ export class Room implements RoomState {
 	}
 
 	/** The full note list: sent on join and after every change instead of riding in `sync`. */
-	public buildNotesMessage(notes: RoomNote[]): ServerMessageNotes {
+	private async readNotes(submissionId: string | null = null): Promise<ServerMessageNotes> {
 		return {
 			action: "notes",
-			notes,
+			submissionId,
+			notes: this.isTemporary ? [] : await storage.listNotes(this.name),
 			maxNotes: MAX_NOTES_PER_ROOM,
 			maxLength: MAX_NOTE_LENGTH,
 		};
 	}
 
-	public async publishNotes(): Promise<void> {
-		const notes = await storage.listNotes(this.name);
-		await this.publish(this.buildNotesMessage(notes));
+	public notesSnapshot(): Promise<ServerMessageNotes> {
+		return this.notesLock.protect(() => this.readNotes());
+	}
+
+	/** Called inside notesLock, including the broadcast, so a slow read cannot undo a later edit. */
+	private async publishNotes(submissionId?: string): Promise<void> {
+		await this.publish(await this.readNotes(submissionId));
 	}
 
 	private checkBookmark(source: string, position: number): void {
@@ -2413,12 +2420,23 @@ export class Room implements RoomState {
 		if (text.length > MAX_NOTE_LENGTH) {
 			throw new NoteTooLongException(MAX_NOTE_LENGTH);
 		}
-		if ((await storage.countNotes(this.name)) >= MAX_NOTES_PER_ROOM) {
-			throw new TooManyNotesException(MAX_NOTES_PER_ROOM);
+		const { submissionId } = request;
+		if (
+			submissionId !== undefined &&
+			(typeof submissionId !== "string" || !NOTE_SUBMISSION_ID.test(submissionId))
+		) {
+			throw new BadApiArgumentException("submissionId", "Expected a 32-digit hex id");
 		}
-		const user = this.getUserInfo(context.clientId);
-		await storage.addNote(this.name, user.name, context.clientId, text, moment);
-		await this.publishNotes();
+		// Capture the playback point and author at receipt, not after another viewer's I/O.
+		const { clientId } = context;
+		const user = this.getUserInfo(clientId);
+		await this.notesLock.protect(async () => {
+			if ((await storage.countNotes(this.name)) >= MAX_NOTES_PER_ROOM) {
+				throw new TooManyNotesException(MAX_NOTES_PER_ROOM);
+			}
+			await storage.addNote(this.name, user.name, clientId, text, moment);
+			await this.publishNotes(submissionId);
+		});
 	}
 
 	public async deleteNote(
@@ -2431,10 +2449,12 @@ export class Room implements RoomState {
 		if (!Number.isInteger(request.noteId)) {
 			throw new BadApiArgumentException("noteId", "Expected an integer note id");
 		}
-		if (!(await storage.deleteNote(this.name, request.noteId))) {
-			throw new NoteNotFoundException();
-		}
-		await this.publishNotes();
+		await this.notesLock.protect(async () => {
+			if (!(await storage.deleteNote(this.name, request.noteId))) {
+				throw new NoteNotFoundException();
+			}
+			await this.publishNotes();
+		});
 	}
 
 	public async undo(request: UndoRequest, context: RoomRequestContext): Promise<void> {

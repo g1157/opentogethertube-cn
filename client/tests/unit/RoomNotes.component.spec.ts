@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
 import { Role } from "ott-common/models/types";
 import { RoomRequestType } from "ott-common/models/messages";
 import { MAX_NOTE_LENGTH, MAX_NOTES_PER_ROOM } from "ott-common/constants";
@@ -19,6 +20,8 @@ function setNotes(store, notes, maxNotes = MAX_NOTES_PER_ROOM, maxLength = MAX_N
 }
 
 describe("RoomNotes component", () => {
+	afterEach(() => vi.useRealTimers());
+
 	it("shows the empty state and appends a trimmed note", async () => {
 		const { wrapper, store, connection } = mountComponent(RoomNotes);
 		setNotes(store, []);
@@ -32,9 +35,70 @@ describe("RoomNotes component", () => {
 		expect(connection.sent).toEqual([
 			{
 				action: "req",
-				request: { type: RoomRequestType.AddNoteRequest, text: "今晚看什么" },
+				request: {
+					type: RoomRequestType.AddNoteRequest,
+					text: "今晚看什么",
+					submissionId: expect.stringMatching("^[a-f0-9]{32}$"),
+				},
 			},
 		]);
+		const draft = wrapper.get('[data-cy="note-input"] textarea').element as HTMLTextAreaElement;
+		expect(draft.value.trim()).toBe("今晚看什么");
+		setNotes(store, [note(1, "今晚看什么")]); // legacy server
+		await nextTick();
+		expect(draft.value).toBe("");
+	});
+
+	it("does not confuse another viewer's identical note or a join snapshot with our acknowledgement", async () => {
+		const { wrapper, store, connection } = mountComponent(RoomNotes);
+		setNotes(store, []);
+		const input = wrapper.get('[data-cy="note-input"] textarea');
+		const button = wrapper.get('[data-cy="note-add"]');
+		await input.setValue("Friday");
+		await button.trigger("click");
+		await button.trigger("click");
+		expect(connection.sent).toHaveLength(1);
+		const sent = connection.sent[0] as { request: { submissionId: string } };
+		const ack = (submissionId: string | null) =>
+			store.commit("notes/SET_NOTES", {
+				submissionId,
+				notes: [note(1, "Friday")],
+				maxNotes: 200,
+				maxLength: 1000,
+			});
+		ack(null);
+		ack("f".repeat(32));
+		await nextTick();
+		expect((input.element as HTMLTextAreaElement).value).toBe("Friday");
+		expect(button.attributes("disabled")).toBeDefined();
+		await input.setValue("Saturday");
+		ack(sent.request.submissionId);
+		await nextTick();
+		expect((input.element as HTMLTextAreaElement).value).toBe("Saturday");
+		expect(button.attributes("disabled")).toBeUndefined();
+	});
+
+	it("keeps the draft on socket failure or timeout, never retries automatically, and resets on room change", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const { wrapper, store, connection } = mountComponent(RoomNotes);
+		setNotes(store, []);
+		const input = wrapper.get('[data-cy="note-input"] textarea');
+		const button = wrapper.get('[data-cy="note-add"]');
+		await input.setValue("Friday");
+		vi.spyOn(connection, "send").mockImplementationOnce(() => {
+			throw new Error("closed");
+		});
+		await button.trigger("click");
+		expect(wrapper.text()).toContain("尚未收到确认");
+		await button.trigger("click");
+		await vi.advanceTimersByTimeAsync(8100);
+		expect(connection.sent).toHaveLength(1);
+		expect(wrapper.text()).toContain("尚未收到确认");
+		expect((input.element as HTMLTextAreaElement).value).toBe("Friday");
+		store.commit("room/SYNC", { name: "another" });
+		await nextTick();
+		expect((input.element as HTMLTextAreaElement).value).toBe("");
+		expect(wrapper.find(".notes-status").exists()).toBe(false);
 	});
 
 	it("renders note text as plain text and deletes a note", async () => {

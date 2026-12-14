@@ -41,7 +41,6 @@ import {
 } from "ott-common/models/types.js";
 import roommanager from "./roommanager.js";
 import { hasRoomAccess } from "./room-password.js";
-import storage from "./storage.js";
 import {
 	ANNOUNCEMENT_CHANNEL,
 	MAX_CHAT_MESSAGE_LENGTH,
@@ -547,8 +546,7 @@ async function joinAuthenticatedClient(client: Client, token: AuthToken, session
 
 	// Notes are a variable-length list, so they are not part of `sync`; the joining client
 	// gets the full list once and receives every later change as a broadcast.
-	const notes = room.isTemporary ? [] : await storage.listNotes(room.name);
-	client.send(room.buildNotesMessage(notes));
+	client.send(await room.notesSnapshot());
 
 	// initialize client info
 	const clientsInit: ServerMessageUser = {

@@ -182,12 +182,13 @@ export class RoomApi {
 	}
 
 	/** Append a note to the room's shared list. */
-	addNote(text: string, moment?: RoomMomentRequest) {
+	addNote(text: string, moment?: RoomMomentRequest, submissionId?: string) {
 		this.connection.send({
 			action: "req",
 			request: {
 				type: RoomRequestType.AddNoteRequest,
 				text,
+				...(submissionId && { submissionId }),
 				...(moment && { moment }),
 			},
 		});

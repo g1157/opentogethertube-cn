@@ -63,7 +63,7 @@
 			</div>
 		</div>
 		<p v-if="full && canWrite" class="moment-hint">{{ $t("room-notes.full") }}</p>
-		<p v-if="pending || timedOut" class="moment-hint" role="status">
+		<p v-if="pending || unconfirmed" class="moment-hint" role="status">
 			{{ $t(pending ? "room-notes.saving" : "room-notes.unconfirmed") }}
 		</p>
 		<form
@@ -118,11 +118,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useNow } from "@vueuse/core";
 import { mdiBookmark, mdiBookmarkPlusOutline, mdiCalendarClock, mdiCalendarPlus } from "@mdi/js";
-import type { RoomMomentRequest } from "ott-common/models/messages";
 import { useStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
@@ -135,6 +134,7 @@ import {
 	screeningTime,
 } from "@/util/room-moments";
 import { useGrants } from "./composables/grants";
+import { useNoteSubmission } from "./composables/note-submission";
 
 const props = defineProps<{ position: number }>();
 const store = useStore();
@@ -177,45 +177,11 @@ const localTime = ref("");
 const includePosition = ref(false);
 const start = computed(() => parseScreeningTime(localTime.value, now.value.getTime()));
 
-const pending = ref<{ lastId: number; text: string; moment: RoomMomentRequest }>();
-const timedOut = ref(false);
-let timeout: ReturnType<typeof setTimeout> | undefined;
-
-function send(text: string, moment: RoomMomentRequest) {
-	if (pending.value) {
-		return;
-	}
-	timedOut.value = false;
-	pending.value = { lastId: notes.value.at(-1)?.id ?? 0, text, moment };
-	timeout = setTimeout(() => {
-		pending.value = undefined;
-		timedOut.value = true;
-	}, 8000);
-	api.addNote(text, moment);
-}
-
-// The notes broadcast is the acknowledgement. Unrelated edits must not clear a draft.
-watch(notes, list => {
-	const sent = pending.value;
-	if (
-		!sent ||
-		!list.some(
-			note =>
-				note.id > sent.lastId &&
-				note.text === sent.text &&
-				note.moment?.startsAt === sent.moment.startsAt &&
-				note.moment?.bookmark?.source === sent.moment.source,
-		)
-	) {
-		return;
-	}
-	clearTimeout(timeout);
-	pending.value = undefined;
-	if (sent.moment.startsAt) {
+const { pending, unconfirmed, send, cancel } = useNoteSubmission(sent => {
+	if (sent.moment?.startsAt) {
 		reset();
 	}
 });
-onBeforeUnmount(() => clearTimeout(timeout));
 
 function resume() {
 	const mark = bookmark.value;
@@ -233,9 +199,7 @@ function save() {
 }
 
 function reset() {
-	clearTimeout(timeout);
-	pending.value = undefined;
-	timedOut.value = false;
+	cancel();
 	planning.value = false;
 	localTime.value = "";
 	draft.value = "";
@@ -256,9 +220,8 @@ watch(
 	() => room.value.bookmarkSource,
 	() => {
 		includePosition.value = false;
-		if (pending.value?.moment.source) {
-			clearTimeout(timeout);
-			pending.value = undefined;
+		if (pending.value?.moment?.source) {
+			cancel();
 		}
 	},
 );

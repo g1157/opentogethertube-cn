@@ -1,6 +1,6 @@
 <template>
 	<div class="room-notes">
-		<div v-if="canWrite" class="notes-compose">
+		<div v-if="canWrite" class="notes-compose" data-player-shortcuts="off">
 			<v-textarea
 				v-model="draft"
 				:label="$t('room-notes.input-label')"
@@ -24,6 +24,9 @@
 					$t("room-notes.add")
 				}}</v-btn>
 			</div>
+			<p v-if="pending || unconfirmed" class="notes-status" role="status">
+				{{ $t(pending ? "room-notes.saving" : "room-notes.unconfirmed") }}
+			</p>
 		</div>
 
 		<p v-if="notes.length === 0" class="notes-empty" data-cy="notes-empty">
@@ -67,13 +70,13 @@
 					<v-btn
 						v-if="canWrite"
 						icon
-						size="x-small"
+						size="44"
 						variant="text"
 						:aria-label="$t('room-notes.delete-label')"
 						:data-cy="`note-delete-${note.id}`"
 						@click="remove(note.id)"
 					>
-						<v-icon :icon="mdiTrashCanOutline" />
+						<v-icon :icon="mdiTrashCanOutline" size="18" />
 					</v-btn>
 				</div>
 			</li>
@@ -82,7 +85,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref } from "vue";
+import { computed, inject } from "vue";
 import { useI18n } from "vue-i18n";
 import { mdiTrashCanOutline } from "@mdi/js";
 import { useStore } from "@/store";
@@ -93,6 +96,7 @@ import { useNow } from "@vueuse/core";
 import { canBookmark, nextScreening, screeningTime } from "@/util/room-moments";
 import { secondsToTimestamp } from "@/util/timestamp";
 import { useGrants } from "./composables/grants";
+import { NoteComposerKey, useNoteComposer } from "./composables/note-submission";
 
 const store = useStore();
 const { t, locale } = useI18n();
@@ -100,7 +104,7 @@ const granted = useGrants();
 const canWrite = computed(() => granted("configure-room.set-notes"));
 const roomapi = useRoomApi(useConnection());
 
-const draft = ref("");
+const { draft, send, pending, unconfirmed } = inject(NoteComposerKey, useNoteComposer, true);
 const notes = computed(() => store.state.notes.notes);
 const now = useNow({ interval: 30_000 });
 const orderedNotes = computed(() => {
@@ -110,7 +114,9 @@ const orderedNotes = computed(() => {
 const maxNotes = computed(() => store.state.notes.maxNotes);
 const maxLength = computed(() => store.state.notes.maxLength);
 const isFull = computed(() => notes.value.length >= maxNotes.value);
-const canSubmit = computed(() => !isFull.value && draft.value.trim().length > 0);
+const canSubmit = computed(
+	() => canWrite.value && !pending.value && !isFull.value && draft.value.trim().length > 0,
+);
 const composeHint = computed(() =>
 	isFull.value ? t("room-notes.full") : t("room-notes.input-hint"),
 );
@@ -137,26 +143,26 @@ function submit() {
 	if (!canSubmit.value) {
 		return;
 	}
-	roomapi.addNote(draft.value.trim());
-	draft.value = "";
+	send(draft.value.trim());
 }
 
 function remove(noteId: number) {
 	roomapi.deleteNote(noteId);
 }
 
+const noteFormatter = computed(
+	() =>
+		new Intl.DateTimeFormat(locale.value, {
+			year: "numeric",
+			month: "2-digit",
+			day: "2-digit",
+			hour: "2-digit",
+			minute: "2-digit",
+		}),
+);
 function noteTime(createdAt: string): string {
-	const date = new Date(createdAt);
-	if (Number.isNaN(date.getTime())) {
-		return "";
-	}
-	return date.toLocaleString(document.documentElement.lang || undefined, {
-		year: "numeric",
-		month: "2-digit",
-		day: "2-digit",
-		hour: "2-digit",
-		minute: "2-digit",
-	});
+	const date = Date.parse(createdAt);
+	return Number.isNaN(date) ? "" : noteFormatter.value.format(date);
 }
 </script>
 
@@ -171,6 +177,17 @@ function noteTime(createdAt: string): string {
 	justify-content: space-between;
 	gap: 12px;
 	margin-top: 8px;
+}
+
+.notes-compose-actions .v-btn,
+.note > .v-btn {
+	min-height: 44px;
+}
+
+.notes-status {
+	margin-top: 8px;
+	color: var(--muted-foreground);
+	font-size: 0.875rem;
 }
 
 .notes-count {
@@ -216,6 +233,7 @@ function noteTime(createdAt: string): string {
 .note-meta {
 	display: flex;
 	align-items: center;
+	flex-wrap: wrap;
 	justify-content: flex-end;
 	gap: 8px;
 	color: var(--muted-foreground);

@@ -65,19 +65,52 @@ describe("room notes", () => {
 
 	it("appends trimmed text and broadcasts the complete list with its limits", async () => {
 		const publish = vi.spyOn(room, "publish").mockResolvedValue(undefined);
+		const submissionId = "a".repeat(32);
 
 		await room.processRequest(
-			{ type: RoomRequestType.AddNoteRequest, text: "  hello  " },
+			{ type: RoomRequestType.AddNoteRequest, text: "  hello  ", submissionId },
 			{ username: "tester", role: Role.UnregisteredUser, clientId: "user" },
 		);
 
 		expect(storage.addNote).toHaveBeenCalledWith("test", "tester", "user", "hello", undefined);
 		expect(publish).toHaveBeenCalledWith({
 			action: "notes",
+			submissionId,
 			notes: [NOTE],
 			maxNotes: MAX_NOTES_PER_ROOM,
 			maxLength: MAX_NOTE_LENGTH,
 		});
+	});
+
+	it("serializes the last free slot and releases the notes lock after a rejected write", async () => {
+		const context = { username: "tester", role: Role.UnregisteredUser, clientId: "user" };
+		const publish = vi.spyOn(room, "publish").mockResolvedValue(undefined);
+		let count = MAX_NOTES_PER_ROOM - 1;
+		vi.mocked(storage.countNotes).mockImplementation(async () => count);
+		vi.mocked(storage.addNote).mockImplementation(async () => {
+			count++;
+			return NOTE;
+		});
+		const add = () =>
+			room.processRequest({ type: RoomRequestType.AddNoteRequest, text: "last" }, context);
+		const results = await Promise.allSettled([add(), add()]);
+		expect(results.map(r => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+		expect(count).toBe(MAX_NOTES_PER_ROOM);
+		expect(publish).toHaveBeenCalledOnce();
+		await room.processRequest({ type: RoomRequestType.DeleteNoteRequest, noteId: 1 }, context);
+		expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ submissionId: null }));
+	});
+
+	it("does not accept arbitrary submission ids or replay them to later joiners", async () => {
+		const context = { username: "tester", role: Role.UnregisteredUser, clientId: "user" };
+		await expect(
+			room.processRequest(
+				{ type: RoomRequestType.AddNoteRequest, text: "hello", submissionId: "invalid" },
+				context,
+			),
+		).rejects.toThrow();
+		expect(storage.addNote).not.toHaveBeenCalled();
+		expect(await room.notesSnapshot()).toMatchObject({ notes: [NOTE], submissionId: null });
 	});
 
 	it("bookmarks the server clock without storing media URLs or following subsequent progress", async () => {
