@@ -61,7 +61,7 @@ import { mdiClosedCaption, mdiClosedCaptionOutline } from "@mdi/js";
 import { useCaptions } from "../composables";
 import { useStore } from "@/store";
 import { usePlayerControlsActivity } from "@/util/player-controls";
-import SubtitleMenuPanel from "./SubtitleMenuPanel.vue";
+import { SubtitleMenuPanel } from "./lazy-subtitle-menu";
 
 const props = withDefaults(
 	defineProps<{

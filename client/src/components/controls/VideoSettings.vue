@@ -829,7 +829,7 @@ import VolumeControl from "./VolumeControl.vue";
 import PlaybackRateSwitcher from "./PlaybackRateSwitcher.vue";
 import { DanmakuSettingsPanel } from "./lazy-danmaku-settings";
 import QualityMenuPanel from "./QualityMenuPanel.vue";
-import SubtitleMenuPanel from "./SubtitleMenuPanel.vue";
+import { SubtitleMenuPanel } from "./lazy-subtitle-menu";
 import PictureInPictureButton from "./PictureInPictureButton.vue";
 
 const props = withDefaults(

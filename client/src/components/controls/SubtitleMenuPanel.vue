@@ -1,6 +1,5 @@
 <template>
 	<div
-		class="caption-tracks"
 		:class="{
 			'caption-pair':
 				captions.isCaptionsEnabled.value && captions.captionsTracks.value.length === 1,
@@ -11,6 +10,7 @@
 			:key="idx"
 			link
 			class="caption-choice"
+			color="primary"
 			:active="isTrackActive(idx)"
 			:aria-current="isTrackActive(idx) ? 'true' : undefined"
 			:append-icon="isTrackActive(idx) ? mdiCheck : undefined"
@@ -29,12 +29,12 @@
 			{{ $t("room.subtitle-off") }}
 		</v-list-item>
 	</div>
-	<div v-if="statusLabel || canStyle || canSimplify" class="caption-preferences" @click.stop>
+	<div v-if="statusLabel || options.length" class="caption-preferences" @click.stop>
 		<div class="caption-status" role="status">
 			{{ $t(statusLabel ?? "room.caption-local") }}
 		</div>
-		<div v-if="canStyle" class="caption-options">
-			<div v-for="option in styleOptions" :key="option.key" :data-cy="option.key">
+		<div class="caption-options">
+			<div v-for="option in options" :key="option.key" :data-cy="option.key">
 				<label class="caption-option">
 					<input
 						type="checkbox"
@@ -44,16 +44,6 @@
 					<span>{{ $t(option.label) }}</span>
 				</label>
 			</div>
-		</div>
-		<div v-if="canSimplify" data-cy="simpleCaptions">
-			<label class="caption-option">
-				<input
-					type="checkbox"
-					:checked="store.state.settings.simpleCaptions"
-					@change="toggle('simpleCaptions')"
-				/>
-				<span>{{ $t("room.caption-simple") }}</span>
-			</label>
 		</div>
 	</div>
 </template>
@@ -101,6 +91,11 @@ const canStyle = computed(() => {
 	}
 	return format.value === "ass" && captions.canStyleAss.value;
 });
+const simpleOption = { key: "simpleCaptions", label: "room.caption-simple" } as const;
+const options = computed(() => [
+	...(canStyle.value ? styleOptions : []),
+	...(canSimplify.value ? [simpleOption] : []),
+]);
 const statusLabel = computed(() => {
 	switch (presentation.value) {
 		case "loading":
@@ -122,7 +117,7 @@ const statusLabel = computed(() => {
 	return format.value === "ass" ? "room.caption-ass-style" : "room.caption-style";
 });
 
-function toggle(key: "largeCaptions" | "boxedCaptions" | "simpleCaptions") {
+function toggle(key: (typeof options.value)[number]["key"]) {
 	store.commit("settings/UPDATE", { [key]: !store.state.settings[key] });
 }
 
@@ -145,9 +140,11 @@ function disable(): void {
 </script>
 
 <style scoped>
-.caption-pair {
+.caption-pair,
+.caption-options {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 5px;
 }
 .caption-pair .caption-choice {
 	padding-inline: 10px;
@@ -161,10 +158,6 @@ function disable(): void {
 	font-size: 0.9375rem;
 	overflow-wrap: anywhere;
 }
-.caption-choice.v-list-item--active {
-	color: rgb(var(--v-theme-primary));
-	font-weight: 600;
-}
 .caption-preferences {
 	border-top: 1px solid rgba(var(--v-theme-on-surface), 0.14);
 	padding: 0 6px 6px;
@@ -176,14 +169,8 @@ function disable(): void {
 	line-height: 1.4;
 	color: rgba(var(--v-theme-on-surface), 0.78);
 }
-.caption-options {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 5px;
-	margin-bottom: 5px;
-}
-.caption-options:last-child {
-	margin-bottom: 0;
+.caption-options > :last-child:nth-child(odd) {
+	grid-column: 1 / -1;
 }
 .caption-option {
 	display: flex;

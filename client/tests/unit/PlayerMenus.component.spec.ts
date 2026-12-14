@@ -579,6 +579,14 @@ describe("player menu placement", () => {
 		}
 	});
 
+	async function openSubtitleMenu(wrapper: ReturnType<typeof mountComponent>["wrapper"]) {
+		await wrapper.get('[data-cy="subtitle-toggle"]').trigger("click");
+		await settle();
+		await vi.waitFor(() =>
+			expect(document.querySelector('[data-cy="subtitle-0"]')).not.toBeNull(),
+		);
+	}
+
 	it("switches quality and subtitles from the control bar", async () => {
 		viewport.width = 1280;
 		viewport.height = 720;
@@ -603,8 +611,7 @@ describe("player menu placement", () => {
 		await settle();
 		expect(useQualities().currentVideoTrack.value).toBe(1);
 
-		await page.wrapper.get('[data-cy="subtitle-toggle"]').trigger("click");
-		await settle();
+		await openSubtitleMenu(page.wrapper);
 		const track = document.querySelector<HTMLElement>('[data-cy="subtitle-0"]');
 		expect(track).not.toBeNull();
 		track!.click();
@@ -626,8 +633,7 @@ describe("player menu placement", () => {
 			global: { provide: { [PlayerFullscreenKey as symbol]: { toggle: vi.fn() } } },
 		});
 		await settle();
-		await page.wrapper.get('[data-cy="subtitle-toggle"]').trigger("click");
-		await settle();
+		await openSubtitleMenu(page.wrapper);
 		expect(document.querySelector('[data-cy="subtitle-0"]')?.textContent).toContain("WebVTT");
 		expect(document.querySelector('[data-cy="subtitle-1"]')?.textContent).toContain(
 			"broken_language",
@@ -668,8 +674,7 @@ describe("player menu placement", () => {
 		captions.assPresentation.value = "preview";
 		page = mountComponent(ClosedCaptionsSwitcher, { props: { controlsHeight: 76 } });
 		await settle();
-		await page.wrapper.get('[data-cy="subtitle-toggle"]').trigger("click");
-		await settle();
+		await openSubtitleMenu(page.wrapper);
 		const menu = page.wrapper.getComponent(VMenu);
 		expect(menu.props()).toMatchObject({ width: 328, offset: 36, maxHeight: 216 });
 		const active = document.querySelector('.caption-pair [data-cy="subtitle-0"]');
