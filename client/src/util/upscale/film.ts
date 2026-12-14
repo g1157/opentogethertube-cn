@@ -17,7 +17,7 @@ import {
 	SHARPEN_FRAGMENT_SHADER,
 	type RenderTarget,
 } from "./cas";
-import { reportEnhancementTarget } from "./status";
+import { createTargetReporter } from "./status";
 import { startVideoRenderLoop } from "./video-render-loop";
 import type { UpscaleRenderer } from "./upscale-renderer";
 import { acquireContext } from "./webgl-context";
@@ -147,7 +147,7 @@ export function startFilmRenderer(
 	let cleanTarget: RenderTarget | null = null;
 	let upscaleTarget: RenderTarget | null = null;
 
-	let frames = 0;
+	const reportTarget = createTargetReporter("film");
 
 	const ensureTarget = (
 		current: RenderTarget | null,
@@ -219,13 +219,11 @@ export function startFilmRenderer(
 		gl.uniform2f(sharpenTexel, 1 / outputWidth, 1 / outputHeight);
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-		if (frames === 0) {
+		if (reportTarget(outputWidth, outputHeight)) {
 			console.info(
 				`[video-enhancement] film chain cleaning ${inputWidth}×${inputHeight} into ${outputWidth}×${outputHeight}`,
 			);
-			reportEnhancementTarget(`film · ${outputWidth}×${outputHeight}`);
 		}
-		frames++;
 	};
 
 	const loop = startVideoRenderLoop(

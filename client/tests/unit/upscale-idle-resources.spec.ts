@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startAnime4KWebGLRenderer } from "@/util/upscale/anime4k-webgl";
+import { startSharpenRenderer } from "@/util/upscale/cas";
+import { startFilmRenderer } from "@/util/upscale/film";
+import { enhancementTarget, reportEnhancementTarget } from "@/util/upscale/status";
 
 function context() {
 	const textures = new Set<object>();
@@ -73,11 +76,35 @@ function context() {
 	return { video, canvas, textures, framebuffers, gl };
 }
 
-describe("paused enhancement memory", () => {
+describe("paused WebGL enhancement", () => {
 	afterEach(() => {
+		reportEnhancementTarget(null);
 		vi.restoreAllMocks();
 		vi.useRealTimers();
 	});
+
+	it.each(["sharpen", "film", "Anime4K S (WebGL2)"])(
+		"reports %s output after drawing, including a paused resize in place",
+		label => {
+			const { video, canvas } = context();
+			const renderer =
+				label === "sharpen"
+					? startSharpenRenderer(video, canvas, () => 0.5)
+					: label === "film"
+						? startFilmRenderer(video, canvas, { getStrength: () => 0.5 })
+						: startAnime4KWebGLRenderer(video, canvas);
+			try {
+				expect(enhancementTarget.value).toBe(`${label} · 1920×1080`);
+				canvas.width = 960;
+				canvas.height = 540;
+				expect(enhancementTarget.value).toBe(`${label} · 1920×1080`);
+				renderer.redraw!();
+				expect(enhancementTarget.value).toBe(`${label} · 960×540`);
+			} finally {
+				renderer.stop();
+			}
+		},
+	);
 
 	it("releases active and pooled targets after a paused redraw, then rebuilds on demand", () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

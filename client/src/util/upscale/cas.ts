@@ -30,6 +30,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 // THE SOFTWARE.
 
+import { createTargetReporter } from "./status";
 import { startVideoRenderLoop } from "./video-render-loop";
 import type { UpscaleRenderer } from "./upscale-renderer";
 import { acquireContext } from "./webgl-context";
@@ -494,6 +495,7 @@ export function startSharpenRenderer(
 	const easuInSize = gl.getUniformLocation(easuProgram, "uInSize");
 	const easuOutSize = gl.getUniformLocation(easuProgram, "uOutSize");
 
+	const reportTarget = createTargetReporter("sharpen");
 	let stage: RenderTarget | null = null;
 
 	const ensureStage = (width: number, height: number): RenderTarget => {
@@ -560,6 +562,7 @@ export function startSharpenRenderer(
 			gl.uniform2f(sharpenTexel, 1 / inputWidth, 1 / inputHeight);
 			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 		}
+		reportTarget(outputWidth, outputHeight);
 	};
 
 	const loop = startVideoRenderLoop(

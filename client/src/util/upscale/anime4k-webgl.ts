@@ -17,7 +17,7 @@ import {
 	SHARPEN_FRAGMENT_SHADER,
 	type RenderTarget,
 } from "./cas";
-import { reportEnhancementTarget } from "./status";
+import { createTargetReporter } from "./status";
 import { ANIME4K_UPSCALE_THRESHOLD } from "./scale";
 import { webGlFrameQueue } from "./frame-queue";
 import { startVideoRenderLoop } from "./video-render-loop";
@@ -268,7 +268,7 @@ export function startAnime4KWebGLRenderer(
 	// still hold a name something samples.
 	const buffers = new Map<number, RenderTarget>();
 
-	let frames = 0;
+	const reportTarget = createTargetReporter(`Anime4K ${chain.label} (WebGL2)`);
 	let passCount = 0;
 
 	// The chain's shape depends only on the source and target sizes, so it is planned once per
@@ -409,15 +409,11 @@ export function startAnime4KWebGLRenderer(
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 		queue.submitted();
 
-		if (frames === 0) {
+		if (reportTarget(outputWidth, outputHeight)) {
 			console.info(
 				`[video-enhancement] Anime4K ${chain.label} (WebGL2) drawing ${outputWidth}×${outputHeight} from ${inputWidth}×${inputHeight}, ${passCount} passes`,
 			);
-			reportEnhancementTarget(
-				`Anime4K ${chain.label} (WebGL2) · ${outputWidth}×${outputHeight}`,
-			);
 		}
-		frames++;
 		if (video.paused) {
 			// A settings/resize redraw is still paused and must retain the idle deadline.
 			startIdleTimer();

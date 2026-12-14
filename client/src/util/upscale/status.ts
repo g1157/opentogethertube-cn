@@ -20,6 +20,21 @@ export function reportEnhancementTarget(label: string | null): void {
 	enhancementTarget.value = label;
 }
 
+/** WebGL chains resize in place. Publish after a draw, without formatting every frame. */
+export function createTargetReporter(label: string) {
+	let lastWidth = 0;
+	let lastHeight = 0;
+	return (width: number, height: number) => {
+		if (width === lastWidth && height === lastHeight) {
+			return false;
+		}
+		lastWidth = width;
+		lastHeight = height;
+		reportEnhancementTarget(`${label} · ${width}×${height}`);
+		return true;
+	};
+}
+
 /**
  * The engine the AI tiers ended up on. The sizing rule needs it — only the WebGPU presets can
  * afford the x2 intermediates the CNN floor causes (see `usesCnnSupersampling`) — and so do the
