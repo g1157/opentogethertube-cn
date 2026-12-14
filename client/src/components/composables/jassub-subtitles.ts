@@ -1,4 +1,4 @@
-import { ref, type Ref } from "vue";
+import { nextTick, ref, type Ref, watch } from "vue";
 // JASSUB itself is imported lazily (see loadJassub): it is a large main-thread bundle and
 // only visitors who actually render an ASS/SSA track need it.
 // ?url would copy jassub's worker verbatim, keeping its bare imports (abslink, …) that a
@@ -12,7 +12,8 @@ import jassubWasmUrl from "jassub/dist/wasm/jassub-worker.wasm?url";
 import jassubModernWasmUrl from "jassub/dist/wasm/jassub-worker-modern.wasm?url";
 import jassubCjkFallbackFontUrl from "@/assets/fonts/vendor/noto-sans-sc-subtitles.woff2?url";
 import { ToastStyle } from "@/models/toast";
-import toast from "@/util/toast";
+import { useStore } from "@/store";
+import { useCaptions } from "./media-player";
 import { i18n } from "@/i18n";
 
 type JassubConstructor = typeof import("jassub")["default"];
@@ -27,10 +28,18 @@ async function loadJassub(): Promise<JassubConstructor> {
 	return jassubConstructor;
 }
 
+async function loadSubtitleText(url: string, signal: AbortSignal): Promise<string> {
+	const response = await fetch(url, { signal });
+	if (!response.ok) {
+		throw new Error(`Subtitle response HTTP ${response.status}`);
+	}
+	return response.text();
+}
+
 export interface SubtitleTrackSelection {
 	/** External ASS/SSA track URL to render via JASSUB, or null/undefined when off. */
 	assUrl?: string | null;
-	/** Native `<track>` index in `video.textTracks` to show when rendering VTT, or null. */
+	/** Index among the external `<track>` elements to show when rendering VTT, or null. */
 	vttTrackIndex?: number | null;
 }
 
@@ -49,11 +58,18 @@ export interface UseJassubSubtitlesOptions {
  */
 export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 	const assVisible = ref(false);
+	const store = useStore();
+	const { canStyleAss } = useCaptions();
 	let jassubInstance: InstanceType<JassubConstructor> | null = null;
 	let generation = 0;
 	let disposed = false;
 	let owner: HTMLVideoElement | undefined;
 	let requestedUrl: string | null = null;
+	let request: AbortController | undefined;
+	let unbind: (() => void) | undefined;
+	let failureNotice: symbol | undefined;
+	const failed = ref(false);
+	const vttIndex = ref<number | null>(null);
 
 	function createSubtitleCanvas(): HTMLCanvasElement | undefined {
 		const host = options.canvasHost.value;
@@ -66,11 +82,21 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 		return canvas;
 	}
 
+	function stopTracking() {
+		request?.abort();
+		request = undefined;
+		unbind?.();
+		unbind = undefined;
+		canStyleAss.value = false;
+	}
+
 	function destroy() {
 		generation++;
+		stopTracking();
 		const inst = jassubInstance;
 		jassubInstance = null;
 		requestedUrl = null;
+		vttIndex.value = null;
 		owner = undefined;
 		assVisible.value = false;
 		options.canvasHost.value?.replaceChildren();
@@ -86,9 +112,175 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 		}
 	}
 
+	function dismissFailure() {
+		if (failureNotice) {
+			store.commit("toast/REMOVE_TOAST", failureNotice);
+			failureNotice = undefined;
+		}
+	}
+
 	function dispose() {
 		disposed = true;
+		dismissFailure();
 		destroy();
+	}
+
+	function fail() {
+		destroy();
+		failed.value = true;
+		options.onFailed?.();
+		const previous = store.state.toast.notifications.at(-1)?.id;
+		store.commit("toast/ADD_TOAST", {
+			style: ToastStyle.Error,
+			level: "content",
+			content: i18n.global.t("player.subtitle-load-failed"),
+			duration: 6000,
+		});
+		// Duplicate errors may be coalesced. Only dismiss a notice we actually inserted.
+		const added = store.state.toast.notifications.at(-1)?.id;
+		if (added !== previous) {
+			failureNotice = added;
+		}
+	}
+
+	function observeVtt(element: HTMLTrackElement, video: HTMLVideoElement, token: number) {
+		const onError = () => {
+			if (token !== generation || options.video.value !== video || !video.contains(element)) {
+				return;
+			}
+			if (element.track) {
+				element.track.mode = "disabled";
+			}
+			fail();
+		};
+		element.addEventListener("error", onError);
+		unbind = () => element.removeEventListener("error", onError);
+	}
+
+	function observeFrames(
+		video: HTMLVideoElement,
+		instance: InstanceType<JassubConstructor>,
+		token: number,
+	) {
+		const canvas = options.canvasHost.value?.querySelector("canvas");
+		if (!canvas) {
+			return;
+		}
+		let paint = 0;
+		let awaitingFrame = false;
+		const hide = () => {
+			awaitingFrame = true;
+			paint++;
+			canvas.style.visibility = "hidden";
+		};
+		const refresh = async () => {
+			// A still frame receives no further video-frame callbacks. Redraw once on
+			// track readiness and at seek boundaries, leaving playback to JASSUB.
+			if (video.seeking || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+				hide();
+				return;
+			}
+			awaitingFrame = false;
+			const serial = ++paint;
+			try {
+				await instance.manualRender(
+					{
+						width: video.videoWidth,
+						height: video.videoHeight,
+						mediaTime: video.currentTime,
+						expectedDisplayTime: performance.now(),
+					},
+					true,
+				);
+				if (token === generation && serial === paint) {
+					canvas.style.visibility = "";
+				}
+			} catch {
+				if (token === generation && serial === paint) {
+					fail();
+				}
+			}
+		};
+		const resume = () => {
+			if (awaitingFrame) {
+				void refresh();
+			}
+		};
+		let stopStyleWatch: (() => void) | undefined;
+		// Work from immutable per-track originals. ASS alignment 2 is bottom-center,
+		// leaving top signs, side labels and other positioned styles untouched.
+		async function bindStyles() {
+			const styles = await instance.renderer.getStyles();
+			const dialogue = styles
+				.map((style, index) => ({ style, index }))
+				.filter(({ style }) => style.Alignment === 2);
+			if (token !== generation || !dialogue.length) {
+				return;
+			}
+			canStyleAss.value = true;
+			let revision = 0;
+			stopStyleWatch = watch(
+				[
+					() => store.state.settings.largeCaptions,
+					() => store.state.settings.boxedCaptions,
+				],
+				async ([large, boxed]) => {
+					if (token !== generation || (!revision && !large && !boxed)) {
+						return;
+					}
+					const current = ++revision;
+					try {
+						await Promise.all(
+							dialogue.map(({ style, index }) =>
+								instance.renderer.setStyle(
+									{
+										...style,
+										FontSize: large ? style.FontSize * 1.4 : style.FontSize,
+										// libass uses RRGGBBAA with an inverted alpha channel.
+										...(boxed && {
+											BorderStyle: 3,
+											OutlineColour: 0x00000032,
+											Outline: Math.max(style.Outline, style.FontSize * 0.12),
+											Shadow: 0,
+										}),
+									},
+									index,
+								),
+							),
+						);
+						if (token === generation && current === revision) {
+							await refresh();
+						}
+					} catch {
+						if (token === generation) {
+							canStyleAss.value = false;
+							stopStyleWatch?.();
+						}
+					}
+				},
+				{ immediate: true },
+			);
+		}
+		void bindStyles().catch(() => {
+			// Keep the original ASS render available if the worker cannot expose styles.
+		});
+		video.addEventListener("seeking", hide);
+		video.addEventListener("emptied", hide);
+		video.addEventListener("loadeddata", resume);
+		video.addEventListener("canplay", resume);
+		video.addEventListener("playing", resume);
+		video.addEventListener("seeked", refresh);
+		unbind = () => {
+			stopStyleWatch?.();
+			video.removeEventListener("seeking", hide);
+			video.removeEventListener("emptied", hide);
+			video.removeEventListener("loadeddata", resume);
+			video.removeEventListener("canplay", resume);
+			video.removeEventListener("playing", resume);
+			video.removeEventListener("seeked", refresh);
+		};
+		hide();
+		void refresh();
 	}
 
 	async function apply(selection: SubtitleTrackSelection) {
@@ -106,43 +298,66 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 		}
 		if (!selection.assUrl || video !== owner || !assVisible.value) {
 			destroy();
+		} else {
+			stopTracking();
+		}
+		if (selection.assUrl || selection.vttTrackIndex != null) {
+			dismissFailure();
+			failed.value = false;
 		}
 		const myGen = ++generation;
-		// Select among external tracks only. Streaming engines can also own metadata,
-		// chapters, and in-band captions in textTracks and rely on their modes.
-		const tracks = video.querySelectorAll("track");
-		tracks.forEach((element, index) => {
-			if (element.track) {
-				element.track.mode = index === selection.vttTrackIndex ? "showing" : "disabled";
-			}
-		});
 		if (!selection.assUrl) {
+			// Blink can reselect a newly inserted subtitle after mode was set to disabled.
+			// Mount only the chosen external track. Embedded and metadata tracks stay owned
+			// by the stream, and retrying an errored track creates a fresh element.
+			vttIndex.value = selection.vttTrackIndex ?? null;
+			if (vttIndex.value !== null) {
+				await nextTick();
+				if (myGen !== generation || options.video.value !== video) {
+					return;
+				}
+				const element = video.querySelector<HTMLTrackElement>(
+					"track[data-external-caption]",
+				);
+				if (element) {
+					observeVtt(element, video, myGen);
+					if (element.track) {
+						element.track.mode = "showing";
+					}
+				}
+			}
 			return;
 		}
 		assVisible.value = false;
 		owner = video;
 		requestedUrl = selection.assUrl;
+		const controller = new AbortController();
+		request = controller;
 		try {
+			// The worker waits for its initial subtitle before destroy() can complete.
+			// Fetch alongside the lazy import so a slow URL can be cancelled before
+			// it holds a worker, a WebGL context or the bundled font in memory.
+			const [JASSUB, subContent] = await Promise.all([
+				loadJassub(),
+				loadSubtitleText(selection.assUrl, controller.signal),
+			]);
+			if (myGen !== generation || options.video.value !== video) {
+				return;
+			}
+			request = undefined;
 			if (!jassubInstance) {
-				const JASSUB = await loadJassub();
-				if (disposed || myGen !== generation || options.video.value !== video) {
-					return;
-				}
 				const canvas = createSubtitleCanvas();
 				if (!canvas) {
 					destroy();
 					return;
 				}
-				// JASSUB's worker constructor always initializes libass via
-				// `subContent ?? fetchtext(subUrl)`. Omitting both fetches `/assets/undefined`
-				// (which returns SPA HTML and crashes libass with exit(4)).
 				const created = new JASSUB({
 					video,
 					// Keep glyph paths sharp without rasterizing a full 4K texture on a
 					// high-DPR phone. The canvas CSS still follows the whole video.
 					maxRenderHeight: 1080,
 					canvas,
-					subUrl: selection.assUrl,
+					subContent,
 					workerUrl: jassubWorkerUrl,
 					wasmWorkerUrl: new URL(jassubWasmWorkerUrl, document.baseURI).href,
 					modernWasmWorkerUrl: new URL(jassubModernWasmWorkerUrl, document.baseURI).href,
@@ -175,31 +390,26 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 				if (!inst.renderer) {
 					throw new Error("JASSUB worker failed to initialize renderer");
 				}
-				await inst.renderer.setTrackByUrl(selection.assUrl);
+				await inst.renderer.setTrack(subContent);
 			}
 		} catch (e) {
 			if (disposed || myGen !== generation) {
 				return;
 			}
-			// The worker can resolve ready after a failed fetch; drop half-working state
-			// so the next attempt rebuilds, and tell the viewer instead of failing silently.
-			destroy();
-			options.onFailed?.();
-			toast.add({
-				style: ToastStyle.Error,
-				content: i18n.global.t("player.subtitle-load-failed"),
-				duration: 6000,
-			});
-			console.error(`${options.logPrefix}: failed to apply subtitle track:`, e);
+			fail();
+			console.error(`${options.logPrefix}: failed to apply subtitle track`, e);
 			return;
 		}
-		if (!disposed && myGen === generation) {
+		if (myGen === generation && jassubInstance && options.video.value === video) {
+			observeFrames(video, jassubInstance, myGen);
 			assVisible.value = true;
 		}
 	}
 
 	return {
 		assVisible,
+		failed,
+		vttIndex,
 		apply,
 		destroy,
 		dispose,

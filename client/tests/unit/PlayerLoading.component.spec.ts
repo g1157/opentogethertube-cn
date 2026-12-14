@@ -149,6 +149,30 @@ describe("player loading feedback", () => {
 		expect(wrapper.find('[data-cy="retry-loading-media"]').exists()).toBe(false);
 	});
 
+	it("never invents a wait on a subtitle change or restarts an actual stall timer", async () => {
+		const { wrapper, native } = await mountPlayer();
+		const source = {
+			service: "direct",
+			id: "https://media.example/current-episode.mp4",
+			mime: "video/mp4",
+			length: 1800,
+		};
+		native.vm.$emit("loading-state", { phase: null, currentTime: 2, bufferAhead: 40 });
+		await wrapper.setProps({
+			source: { ...source, subtitleUrl: "https://media.example/one.ass" },
+		});
+		await vi.advanceTimersByTimeAsync(1300);
+		expect(wrapper.find('[data-cy="media-loading-notice"]').exists()).toBe(false);
+		native.vm.$emit("loading-state", { phase: "buffering", currentTime: 40, bufferAhead: 0 });
+		await flushPromises();
+		await vi.advanceTimersByTimeAsync(14000);
+		await wrapper.setProps({
+			source: { ...source, subtitleUrl: "https://media.example/two.vtt" },
+		});
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(wrapper.find('[data-cy="retry-loading-media"]').exists()).toBe(true);
+	});
+
 	it("starts a new wait and clears stale buffer information when the video source changes", async () => {
 		const { wrapper, native } = await mountPlayer();
 		native.vm.$emit("loading-state", { phase: "buffering", currentTime: 310, bufferAhead: 8 });

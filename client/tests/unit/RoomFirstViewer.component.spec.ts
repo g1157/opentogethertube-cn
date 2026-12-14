@@ -245,6 +245,70 @@ describe("room first viewer preparation integration", () => {
 		expect(media.pause).not.toHaveBeenCalled();
 	});
 
+	it("does not reset the next clock tick when only the subtitle or title changes", async () => {
+		await join({ preparation: null, playing: true });
+		playerEvent("playing");
+		await frame(125);
+		await vi.advanceTimersByTimeAsync(300);
+		media.setPosition.mockClear();
+		for (const suffix of ["one.ass", "two.vtt", "three.ass"]) {
+			await sync({
+				currentSource: {
+					...video,
+					title: suffix,
+					subtitleUrl: "https://media.test/" + suffix,
+				},
+			});
+			await vi.advanceTimersByTimeAsync(260);
+		}
+		expect(media.setPosition).not.toHaveBeenCalled();
+		await sync({
+			currentSource: { ...video, id: "https://media.test/next.mp4" },
+			playbackPosition: 0,
+		});
+		await vi.advanceTimersByTimeAsync(260);
+		expect(media.setPosition).toHaveBeenCalled();
+	});
+
+	it("accepts the server clock sample attached to a caption edit without reapplying playback", async () => {
+		await join({ preparation: null, playing: true });
+		playerEvent("playing");
+		await frame(125);
+		await vi.advanceTimersByTimeAsync(300);
+		media.play.mockClear();
+		media.pause.mockClear();
+		media.setPosition.mockClear();
+		const serverTime = Date.now();
+		await sync({
+			currentSource: { ...video, subtitleUrl: "https://media.test/en.vtt" },
+			playbackPosition: 125.01,
+			serverTime,
+		});
+		await vi.advanceTimersByTimeAsync(260);
+		expect(page.store.state.room.playbackAnchorServerTime).toBe(serverTime);
+		expect(media.play).not.toHaveBeenCalled();
+		expect(media.pause).not.toHaveBeenCalled();
+		expect(media.setPosition).not.toHaveBeenCalled();
+		await sync({
+			currentSource: video,
+			serverTime: serverTime + 100,
+			playbackPosition: 125.1,
+			isPlaying: false,
+		});
+		expect(media.pause).toHaveBeenCalled();
+	});
+
+	it("does not seek on a same-video subtitle update while behind, but still honors an explicit seek", async () => {
+		await join({ preparation: null });
+		position = 118;
+		media.setPosition.mockClear();
+		const currentSource = { ...video, subtitleUrl: "https://media.test/captions.ass" };
+		await sync({ currentSource });
+		expect(media.setPosition).not.toHaveBeenCalled();
+		await sync({ currentSource, playbackPosition: 85, serverTime: Date.now(), seekId: 7 });
+		expect(media.setPosition).toHaveBeenCalledWith(85);
+	});
+
 	async function deliverLatePrerequisite(late: string) {
 		if (late === "token") {
 			await sync({ playbackPreparation: token });

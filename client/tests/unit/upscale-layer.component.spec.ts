@@ -455,6 +455,32 @@ describe("enhancement layer lifecycle", () => {
 		expect(drivers.anime4k.mock.calls[1][2]).toBe("fast");
 	});
 
+	it("does not report a cancelled AI start as a WebGPU failure when switching sources", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		drivers.anime4k.mockImplementationOnce(
+			(_video, _canvas, _variant, _onFatal, signal: AbortSignal) =>
+				new Promise((_resolve, reject) =>
+					signal.addEventListener("abort", () =>
+						reject(new DOMException("Superseded", "AbortError")),
+					),
+				),
+		);
+		const { wrapper } = mountComponent(UpscaleLayer, {
+			props: { video: fakeVideo().video, mode: "anime4k" },
+		});
+		await settle();
+		expect(drivers.anime4k).toHaveBeenCalledOnce();
+		await wrapper.setProps({ video: fakeVideo().video });
+		await settle();
+		expect(drivers.anime4k.mock.calls[0][4].aborted).toBe(true);
+		expect(drivers.anime4kWebGL).not.toHaveBeenCalled();
+		expect(warn).not.toHaveBeenCalledWith(
+			expect.stringContaining("WebGPU Anime4K unavailable"),
+			expect.anything(),
+		);
+		warn.mockRestore();
+	});
+
 	it("runs the Anime4K network on WebGL2 when WebGPU cannot start", async () => {
 		// Firefox outside Windows and Nightly exposes navigator.gpu but hands out no adapter,
 		// and a blocklisted driver fails the same way: the same network has a WebGL2 chain.

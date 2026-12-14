@@ -72,6 +72,36 @@ describe("room store clock anchor", () => {
 		expect(roomPosition(store)).toBeCloseTo(700, 0);
 	});
 
+	it("preserves buffered ranges and duration across subtitle changes but resets for a new media request", async () => {
+		const store = buildNewStore();
+		const currentSource = {
+			service: "direct",
+			id: "https://media.example/one.mp4",
+		};
+		await store.dispatch("room/sync", { action: "sync", currentSource });
+		store.commit("PLAYBACK_BUFFER", 81);
+		store.commit("PLAYBACK_BUFFER_SPANS", { length: 2 });
+		store.commit("PLAYBACK_DURATION", 58);
+		await store.dispatch("room/sync", {
+			action: "sync",
+			currentSource: {
+				...currentSource,
+				subtitleUrl: "https://media.example/ass.ass",
+				length: 58,
+			},
+		});
+		expect(store.state.playerBufferPercent).toBe(81);
+		expect(store.state.playerBufferSpans?.length).toBe(2);
+		expect(store.state.playerDuration).toBe(58);
+		await store.dispatch("room/sync", {
+			action: "sync",
+			currentSource: { ...currentSource, mediaAccess: { referrerPolicy: "no-referrer" } },
+		});
+		expect(store.state.playerBufferPercent).toBeNull();
+		expect(store.state.playerBufferSpans).toBeNull();
+		expect(store.state.playerDuration).toBeNull();
+	});
+
 	it("re-anchors when the message actually switches to another video", async () => {
 		const store = buildNewStore();
 		await playFrom(store, 100);

@@ -2996,6 +2996,7 @@ $in-video-chat-width-small: 250px;
 
 	&.with-transport {
 		--caption-clearance: calc(var(--player-controls-height, 90px) + 4px);
+		--ass-bottom: var(--caption-clearance);
 	}
 }
 </style>

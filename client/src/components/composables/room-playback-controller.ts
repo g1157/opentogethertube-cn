@@ -9,6 +9,7 @@ import type { Store } from "vuex";
 import type { OttRoomConnection } from "@/plugins/connection";
 import type { FullOTTStoreState } from "@/store";
 import type { RoomApi } from "@/util/roomapi";
+import { mediaSourceKey } from "@/util/media-access";
 import { mediaBufferWindow } from "@/util/media-buffer";
 import type { MediaLoadingState } from "@/util/media-loading-state";
 import {
@@ -89,6 +90,8 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 	let localSeekTimer: ReturnType<typeof setTimeout> | undefined;
 	let playbackStatusUnsub: (() => void) | null = null;
 	let handledSeekId: number | undefined;
+	let syncedMediaKey: string | undefined;
+	const mediaKey = computed(() => mediaSourceKey(currentSource.value));
 	let mediaFrameVersion = 0;
 
 	const mediaPlaybackBlocked = ref(false);
@@ -407,7 +410,8 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 
 	const playbackSync = createPlaybackSync({
 		getState: () => ({
-			source: currentSource.value?.id ? currentSource.value : null,
+			// A new metadata object must not trigger a cold seek on the next clock tick.
+			source: currentSource.value?.id ? mediaKey.value : null,
 			player: player.player.value,
 			ready:
 				player.apiReady.value &&
@@ -492,7 +496,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		[currentSource, player.player],
 		() => {
 			const source = currentSource.value;
-			const key = source?.id ? `${source.service}:${source.id}` : null;
+			const key = source?.id ? mediaKey.value : null;
 			const nextPlayer = player.player.value;
 			const playerChanged = nextPlayer !== reportedPlayer;
 			if (key === reportedSourceKey && !playerChanged) {
@@ -703,10 +707,11 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 			return false;
 		}
 		const application = ++playbackApplication;
+		const key = mediaKey.value;
 		const stillCurrent = () =>
 			!disposed &&
 			application === playbackApplication &&
-			currentSource.value === source &&
+			mediaKey.value === key &&
 			player.player.value === currentPlayer &&
 			playing === wantsPlayback() &&
 			preparationId === store.state.room.playbackPreparation?.id;
@@ -755,12 +760,15 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 			return;
 		}
 		rewriteUrlToRoomName();
-		const source = currentSource.value;
+		const key = mediaKey.value;
+		let sourceChanged = false;
 		if ("currentSource" in msg) {
 			await nextTick();
-			if (disposed || currentSource.value !== source) {
+			if (disposed || mediaKey.value !== key) {
 				return;
 			}
+			sourceChanged = key !== syncedMediaKey || typeof msg.name === "string";
+			syncedMediaKey = key;
 		}
 		const explicitSeek = typeof msg.seekId === "number" && msg.seekId !== handledSeekId;
 		if (explicitSeek) {
@@ -769,11 +777,26 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		} else {
 			void playbackPreparation.tick();
 		}
+		// The server includes a fresh clock sample with a caption or title edit. Vuex
+		// already accepted that anchor. Leave rate correction and pending gestures alone.
+		const metadataClock =
+			"currentSource" in msg &&
+			!sourceChanged &&
+			!explicitSeek &&
+			typeof msg.serverTime === "number" &&
+			msg.isPlaying === undefined &&
+			msg.playbackSpeed === undefined &&
+			!("temporaryPlaybackSpeed" in msg) &&
+			!("playbackPreparation" in msg);
+		if (metadataClock) {
+			return;
+		}
 		const pauseFirst = msg.isPlaying === false;
 		if (pauseFirst) {
 			await applyIsPlaying();
 		}
-		if (msg.playbackPosition !== undefined || "currentSource" in msg) {
+		// A subtitle or duration update must not seek, or clear a seek awaiting its echo.
+		if (msg.playbackPosition !== undefined || sourceChanged || explicitSeek) {
 			if (!playbackPreparationState.value.active) {
 				if (explicitSeek) {
 					await playbackSync.requestSeek("room-seek");
@@ -878,12 +901,12 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 	}
 
 	function onClickUnblockPlayback(): void {
-		const source = currentSource.value;
+		const key = mediaKey.value;
 		void applyIsPlaying(true).then(applied => {
 			if (
 				applied &&
 				!disposed &&
-				currentSource.value === source &&
+				mediaKey.value === key &&
 				!playbackPreparationState.value.active
 			) {
 				void playbackSync.requestSeek("unblock");

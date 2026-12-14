@@ -741,6 +741,9 @@ async function start() {
 					);
 					captured = created !== null;
 				} catch (err) {
+					if (current !== generation || abort.signal.aborted) {
+						return;
+					}
 					// The same network runs on WebGL2, which every browser has. Only reachable
 					// for the tiers that need a GPU: the plain tiers above are already WebGL2.
 					console.warn("WebGPU Anime4K unavailable, using the WebGL2 chain:", err);
@@ -809,10 +812,10 @@ async function start() {
 			);
 		}
 	} catch (err) {
-		console.warn("Video enhancement unavailable:", err);
 		if (current !== generation) {
 			return;
 		}
+		console.warn("Video enhancement unavailable:", err);
 		reportEnhancementError(err instanceof Error ? err.message : String(err));
 		fallBackFromFailure();
 		return;

@@ -20,13 +20,13 @@
 	>
 		<template #tracks>
 			<track
-				v-for="track in vttSources"
-				:key="track.url"
+				v-if="activeVtt"
+				data-external-caption
+				:key="activeVtt.url"
 				kind="subtitles"
-				:src="track.url"
-				:srclang="track.srclang"
-				:label="track.name"
-				:default="track.default"
+				:src="activeVtt.url"
+				:srclang="activeVtt.srclang"
+				:label="activeVtt.name"
 			/>
 		</template>
 	</NativeVideoShell>
@@ -107,6 +107,8 @@ const surfaceGeneration = ref(0);
 const manifest = ref<CustomMediaManifest | null>(null);
 let activeMediaUrl = "";
 let sourceGeneration = 0;
+// Keep an explicit "off" for this video even when the room briefly has no subtitle URL.
+let captionsDisabled = false;
 let manifestRequest: AbortController | undefined;
 let corsFallbackPending = false;
 let sourceProbe: Promise<boolean> | undefined;
@@ -176,6 +178,8 @@ const subtitles = useJassubSubtitles({
 	},
 });
 
+const activeVtt = computed(() => vttSources.value[subtitles.vttIndex.value ?? -1]);
+
 function applyActiveTrack(idx: number, enabled: boolean): Promise<void> {
 	const source = idx >= 0 ? subtitleSources.value[idx] : undefined;
 	return subtitles.apply({
@@ -244,10 +248,11 @@ function setCaptionsEnabled(enabled: boolean): void {
 		console.error("player not ready");
 		return;
 	}
+	captionsDisabled = !enabled && !subtitles.failed.value;
 	captions.isCaptionsEnabled.value = enabled;
 	if (enabled) {
 		let trackIdx = captions.currentTrack.value;
-		if (trackIdx === -1) {
+		if (trackIdx === null || trackIdx < 0 || !subtitleSources.value[trackIdx]) {
 			trackIdx = 0;
 			captions.currentTrack.value = 0;
 		}
@@ -271,17 +276,21 @@ function getCaptionsTracks(): CaptionTrack[] {
 	return subtitleSources.value.map(track => ({
 		kind: "subtitles",
 		label: track.name,
-		...(track.format === "vtt" && { format: "vtt" as const }),
+		format: track.format,
 		srclang: track.srclang,
 		default: track.default,
 	}));
 }
 
 function setCaptionsTrack(track: number): void {
+	if (!subtitleSources.value[track]) {
+		return;
+	}
 	if (!videoElem.value) {
 		console.error("player not ready");
 		return;
 	}
+	captionsDisabled = false;
 	captions.currentTrack.value = track;
 	captions.isCaptionsEnabled.value = true;
 	void applyActiveTrack(track, true);
@@ -351,6 +360,7 @@ async function loadVideoSource() {
 		return;
 	}
 	sourceGeneration++;
+	captionsDisabled = false;
 	native.loadingState.reset();
 	manifestRequest?.abort();
 	native.recovery.reset();
@@ -426,10 +436,6 @@ async function resolveVideoSource(generation: number) {
 		qualities.currentVideoTrack.value = -1;
 	}
 
-	if (subtitleSources.value.length > 0) {
-		// Wait for all vtt <track> elements to be inserted.
-		await nextTick();
-	}
 	if (generation !== sourceGeneration) {
 		return;
 	}
@@ -468,6 +474,10 @@ async function onError() {
 		sourceProbe ??= probeSourceReachability(activeMediaUrl);
 		if (native.audioBoost.hasActiveGraph()) {
 			await remountSurface();
+			void applyActiveTrack(
+				captions.currentTrack.value ?? -1,
+				captions.isCaptionsEnabled.value,
+			);
 		}
 		native.recovery.retry();
 		return;
@@ -499,17 +509,13 @@ watch([videoUrl, videoMime, referrerPolicy], () => {
 	void loadVideoSource();
 });
 
-watch(subtitleUrl, async (_url, previousUrl) => {
+watch(subtitleUrl, async () => {
 	if (videoMime.value === "application/json") {
 		return;
 	}
-	const generation = sourceGeneration;
-	const enabled = previousUrl ? captions.isCaptionsEnabled.value : true;
-	await nextTick();
-	if (!videoElem.value || generation !== sourceGeneration) {
-		return;
-	}
+	const enabled = !captionsDisabled;
 	const tracks = getCaptionsTracks();
+	captions.isCaptionsSupported.value = isCaptionsSupported();
 	const track = tracks.length > 0 ? 0 : -1;
 	captions.captionsTracks.value = tracks;
 	captions.currentTrack.value = track;

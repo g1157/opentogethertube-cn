@@ -308,6 +308,7 @@ import {
 } from "vue";
 import { useStore } from "@/store";
 import { isEdgePreview } from "@/edge-preview";
+import { mediaSourceKey } from "@/util/media-access";
 import { getSearchEnabled } from "@/util/backend-status";
 import { useGrants } from "../composables/grants";
 import type { MediaLoadingState } from "@/util/media-loading-state";
@@ -420,19 +421,7 @@ async function exitPictureInPicture() {
 	await togglePictureInPicture(player.value?.getVideoElement?.() ?? null);
 }
 
-const sourceKey = computed(() =>
-	JSON.stringify([
-		props.source?.service,
-		props.source?.id,
-		props.source?.src_url,
-		props.source?.hls_url,
-		props.source?.dash_url,
-		props.source?.mime,
-		props.source?.subtitleUrl,
-		// A changed request policy reloads the player, the same as a changed URL.
-		props.source?.mediaAccess?.referrerPolicy,
-	]),
-);
+const sourceKey = computed(() => mediaSourceKey(props.source));
 const usesNativeVideo = computed(() => {
 	const source = props.source;
 	return (
@@ -561,7 +550,13 @@ watch(captions.isCaptionsEnabled, v => {
 	}
 });
 watch(captions.currentTrack, v => {
-	if (player.value && implementsCaptions(player.value) && v !== null) {
+	if (
+		captions.isCaptionsEnabled.value &&
+		v !== null &&
+		v >= 0 &&
+		player.value &&
+		implementsCaptions(player.value)
+	) {
 		player.value.setCaptionsTrack(v);
 	}
 });

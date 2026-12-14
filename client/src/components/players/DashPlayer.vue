@@ -18,7 +18,13 @@
 		@error="native.onMediaError"
 	>
 		<template #tracks>
-			<track v-if="externalVttUrl" kind="subtitles" :src="externalVttUrl" default />
+			<track
+				v-if="externalVttUrl && subtitles.vttIndex.value === 0"
+				data-external-caption
+				:key="externalVttUrl"
+				kind="subtitles"
+				:src="externalVttUrl"
+			/>
 		</template>
 		<template #overlay>
 			<div id="dashplayer-ttml-rendering" ref="ttlmCaption"></div>
@@ -28,8 +34,8 @@
 
 <script lang="ts" setup>
 import { type ErrorEvent, MediaPlayer, type MediaPlayerClass } from "dashjs";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRefs, watch } from "vue";
-import { getSubtitleFormatFromUrl } from "ott-common/subtitles.js";
+import { computed, onBeforeUnmount, onMounted, ref, toRefs, watch } from "vue";
+import { useStreamCaptions } from "../composables/stream-captions";
 import type { CaptionTrack, VideoTrack } from "@/models/media-tracks";
 import type { MediaLoadingState } from "@/util/media-loading-state";
 import { streamBufferBudget } from "@/util/hls-buffer";
@@ -41,8 +47,6 @@ import {
 	type MediaPlayerWithCaptions,
 	type MediaPlayerWithPlaybackRate,
 	type MediaPlayerWithQuality,
-	useCaptions,
-	useJassubSubtitles,
 	useNativeVideoPlayer,
 	useQualities,
 } from "../composables";
@@ -76,8 +80,6 @@ const shell = ref<InstanceType<typeof NativeVideoShell> | undefined>();
 const videoElem = computed(() => shell.value?.videoElem);
 const subtitleCanvasHost = computed(() => shell.value?.subtitleCanvasHost);
 const ttlmCaption = ref<HTMLDivElement>();
-const externalCaptionsActive = ref(false);
-const captions = useCaptions();
 const qualities = useQualities();
 const store = useStore();
 const dash = ref<MediaPlayerClass | undefined>(undefined);
@@ -125,37 +127,26 @@ function reconcileRate() {
 	}
 }
 
-const externalSubtitle = computed(() => {
-	if (!subtitleUrl.value) {
-		return undefined;
-	}
-	return {
-		url: subtitleUrl.value,
-		format: getSubtitleFormatFromUrl(subtitleUrl.value) ?? "vtt",
-	};
-});
-const externalVttUrl = computed(() =>
-	externalSubtitle.value?.format === "vtt" ? externalSubtitle.value.url : undefined,
-);
-
-const subtitles = useJassubSubtitles({
+const {
+	externalVttUrl,
+	subtitles,
+	reset: resetCaptions,
+	sync: syncCaptions,
+	getCaptionsTracks,
+	isCaptionsEnabled,
+	setCaptionsEnabled,
+	setCaptionsTrack,
+} = useStreamCaptions({
 	video: videoElem,
 	canvasHost: subtitleCanvasHost,
 	logPrefix: "DashPlayer",
-	onFailed: () => {
-		externalCaptionsActive.value = false;
-		captions.isCaptionsEnabled.value = false;
+	url: () => subtitleUrl.value,
+	embeddedTracks: getEmbeddedTracks,
+	embeddedIndex: () => dash.value?.getCurrentTextTrackIndex() ?? -1,
+	selectEmbedded: index => {
+		dash.value?.setTextTrack(index);
 	},
 });
-
-function applyExternalSubtitle(enabled: boolean): Promise<void> {
-	const ext = externalSubtitle.value;
-	externalCaptionsActive.value = Boolean(ext && enabled);
-	return subtitles.apply({
-		assUrl: ext?.format === "ass" && enabled ? ext.url : null,
-		vttTrackIndex: ext?.format === "vtt" && enabled ? 0 : null,
-	});
-}
 
 /**
  * dash.js download/manifest error ids (DASH-IF error codes 25–29) are worth retrying; the
@@ -285,41 +276,11 @@ function isRecovering() {
 	);
 }
 
-function dashSubtitleCount(): number {
-	return dash.value?.getTracksFor("text").length ?? 0;
-}
-
-function externalSubtitleTrackIndex(): number {
-	return externalSubtitle.value ? dashSubtitleCount() : -1;
-}
-
 function isCaptionsSupported(): boolean {
 	return true;
 }
 
-function setCaptionsEnabled(enabled: boolean): void {
-	const extIdx = externalSubtitleTrackIndex();
-	if (enabled) {
-		const idx = captions.currentTrack.value;
-		const target = idx !== null && idx >= 0 ? idx : extIdx >= 0 ? extIdx : 0;
-		setCaptionsTrack(target);
-		return;
-	}
-	dash.value?.setTextTrack(-1);
-	void applyExternalSubtitle(false);
-}
-
-function isCaptionsEnabled(): boolean {
-	if (externalCaptionsActive.value) {
-		return true;
-	}
-	if (!dash.value) {
-		return false;
-	}
-	return dash.value.getCurrentTextTrackIndex() !== -1;
-}
-
-function getCaptionsTracks(): CaptionTrack[] {
+function getEmbeddedTracks(): CaptionTrack[] {
 	const tracks: CaptionTrack[] = [];
 	if (dash.value) {
 		const determineTrackKind = (
@@ -347,46 +308,7 @@ function getCaptionsTracks(): CaptionTrack[] {
 			});
 		}
 	}
-	if (externalSubtitle.value) {
-		tracks.push({
-			kind: "subtitles",
-			default: tracks.length === 0,
-			...(externalSubtitle.value.format === "vtt" && { format: "vtt" as const }),
-		});
-	}
 	return tracks;
-}
-
-function setCaptionsTrack(track: number): void {
-	const extIdx = externalSubtitleTrackIndex();
-	if (extIdx >= 0 && track === extIdx) {
-		dash.value?.setTextTrack(-1);
-		captions.currentTrack.value = extIdx;
-		captions.isCaptionsEnabled.value = true;
-		void applyExternalSubtitle(true);
-		return;
-	}
-	void applyExternalSubtitle(false);
-	if (!dash.value) {
-		console.error("dash.js player not ready");
-		return;
-	}
-	dash.value.setTextTrack(track);
-}
-
-function syncExternalSubtitleState(): void {
-	const tracks = getCaptionsTracks();
-	captions.captionsTracks.value = tracks;
-	const extIdx = externalSubtitleTrackIndex();
-	if (extIdx >= 0 && (!dash.value || dash.value.getCurrentTextTrackIndex() === -1)) {
-		captions.currentTrack.value = extIdx;
-		captions.isCaptionsEnabled.value = true;
-		void applyExternalSubtitle(true);
-		return;
-	}
-	if (extIdx < 0) {
-		void applyExternalSubtitle(false);
-	}
 }
 
 function isQualitySupported(): boolean {
@@ -477,6 +399,7 @@ function loadVideoSource(resumePosition: number | null = null, resetRecovery = t
 		void native.setPlaybackRate(requestedRate);
 	}
 	if (resetRecovery) {
+		resetCaptions();
 		native.recovery.reset();
 	}
 	if (!videoElem.value) {
@@ -535,15 +458,7 @@ function loadVideoSource(resumePosition: number | null = null, resetRecovery = t
 		if (generation !== sourceGeneration) {
 			return;
 		}
-		captions.captionsTracks.value = getCaptionsTracks();
-		captions.isCaptionsEnabled.value = isCaptionsEnabled();
-		if (!externalCaptionsActive.value) {
-			if (dash.value?.getCurrentTextTrackIndex() !== -1) {
-				captions.currentTrack.value = dash.value?.getCurrentTextTrackIndex() || 0;
-			} else {
-				captions.currentTrack.value = null;
-			}
-		}
+		syncCaptions();
 	});
 	dash.value.on(MediaPlayer.events.ERROR, (event: ErrorEvent) => {
 		if (generation !== sourceGeneration) {
@@ -573,7 +488,7 @@ function loadVideoSource(resumePosition: number | null = null, resetRecovery = t
 		const currentVideoTrack = dash.value?.getCurrentRepresentationForType("video")?.index || 0;
 		qualities.currentVideoTrack.value = isAuto ? -1 : currentVideoTrack;
 		qualities.currentActiveQuality.value = getCurrentActiveQuality();
-		syncExternalSubtitleState();
+		syncCaptions();
 		emit("ready");
 	});
 	dash.value.on(MediaPlayer.events.BUFFER_EMPTY, () => {
@@ -632,11 +547,6 @@ onBeforeUnmount(() => {
 
 watch(videoUrl, () => {
 	loadVideoSource();
-});
-
-watch(subtitleUrl, async () => {
-	await nextTick();
-	syncExternalSubtitleState();
 });
 
 watch(() => store.state.settings.hlsBufferSeconds, applyVisibleBufferTarget);

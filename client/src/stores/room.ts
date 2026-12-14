@@ -17,6 +17,7 @@ import type {
 } from "ott-common/models/messages";
 import { deserializeMap, deserializeSet } from "ott-common/serialize";
 import type { FullOTTStoreState } from "@/store";
+import { mediaSourceKey } from "@/util/media-access";
 import {
 	getOneWayDelayMs,
 	getServerClockOffsetMs,
@@ -195,7 +196,9 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 			if ("currentSource" in message) {
 				// A source from an older server must not inherit another video's bookmark.
 				stateupdate.bookmarkSource = message.bookmarkSource;
-				this.commit("PLAYBACK_BUFFER_RESET");
+				if (mediaSourceKey(message.currentSource) !== mediaSourceKey(previousSource)) {
+					this.commit("PLAYBACK_BUFFER_RESET");
+				}
 			}
 			if (message.voteCounts) {
 				stateupdate.voteCounts = deserializeMap(message.voteCounts);

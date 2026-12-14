@@ -425,6 +425,7 @@ export default {
 		"more-settings": "More settings",
 		"caption-track": "Track {number}",
 		"caption-style": "WebVTT captions",
+		"caption-ass-style": "ASS bottom-center styles",
 		"caption-large": "Larger text",
 		"caption-box": "Dark background",
 		"subtitle-off": "Turn off subtitles",

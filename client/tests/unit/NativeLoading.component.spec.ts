@@ -6,14 +6,18 @@ import { MediaPlayer as DashSdk } from "dashjs";
 import DirectPlayer from "@/components/players/DirectPlayer.vue";
 import HlsPlayer from "@/components/players/HlsPlayer.vue";
 import DashPlayer from "@/components/players/DashPlayer.vue";
-import type {
-	MediaPlayer,
-	MediaPlayerWithPlaybackRate,
+import {
+	type MediaPlayer,
+	type MediaPlayerWithPlaybackRate,
+	type MediaPlayerWithCaptions,
+	useCaptions,
 } from "@/components/composables/media-player";
 import type { MediaLoadingState } from "@/util/media-loading-state";
 import { mountComponent } from "./component-test-utils";
 
 interface HlsDouble {
+	subtitleTracks: { type: string; lang: string }[];
+	subtitleTrack: number;
 	listeners: Map<string, (event: string, data: unknown) => void>;
 	destroy: ReturnType<typeof vi.fn>;
 }
@@ -307,6 +311,76 @@ describe("native player loading-state integration", () => {
 			api: wrapper.vm.$.exposed as MediaPlayer,
 		};
 	}
+
+	it.each(players)(
+		"keeps $name subtitles off when a new external track arrives and recovers on selection",
+		async fixture => {
+			const target = mountPlayer(fixture);
+			const api = target.api as MediaPlayerWithCaptions;
+			const captions = useCaptions();
+			const init = () => {
+				if (fixture.name === "HLS") {
+					hlsMock.instances[0].listeners.get("manifest")?.("manifest", {
+						audio: true,
+						video: true,
+					});
+				}
+				if (fixture.name === "DASH") {
+					dashMock.instances[0].listeners.get("stream")?.();
+				}
+			};
+			init();
+			await target.wrapper.setProps({ subtitleUrl: "https://media.example/first.vtt" });
+			expect(captions.isCaptionsSupported.value).toBe(true);
+			expect(target.wrapper.find("track").exists()).toBe(true);
+			api.setCaptionsEnabled(false);
+			await target.wrapper.setProps({ subtitleUrl: "https://media.example/replacement.vtt" });
+			init();
+			expect(captions.isCaptionsEnabled.value).toBe(false);
+			expect(target.wrapper.find("track").exists()).toBe(false);
+			await target.wrapper.setProps({ subtitleUrl: undefined });
+			await target.wrapper.setProps({ subtitleUrl: "https://media.example/replacement.vtt" });
+			expect(captions.isCaptionsEnabled.value).toBe(false);
+			expect(target.wrapper.find("track").exists()).toBe(false);
+			api.setCaptionsTrack(0);
+			await target.wrapper.vm.$nextTick();
+			expect(target.wrapper.get("track").attributes("src")).toBe(
+				"https://media.example/replacement.vtt",
+			);
+			await target.wrapper.setProps({ subtitleUrl: undefined });
+			expect(captions.isCaptionsEnabled.value).toBe(false);
+			expect(captions.captionsTracks.value).toEqual([]);
+			expect(target.wrapper.find("track").exists()).toBe(false);
+		},
+	);
+
+	it("tracks the selected external subtitle when HLS discovers embedded tracks later", async () => {
+		const target = mountPlayer(players[1]);
+		const api = target.api as MediaPlayerWithCaptions;
+		const captions = useCaptions();
+		const hls = hlsMock.instances[0];
+		hls.listeners.get("manifest")?.("manifest", { audio: true, video: true });
+		await target.wrapper.setProps({ subtitleUrl: "https://media.example/first.vtt" });
+		api.setCaptionsEnabled(false);
+		api.setCaptionsTrack(0);
+		hls.subtitleTracks = [{ type: "SUBTITLES", lang: "ja" }];
+		hls.subtitleTrack = 0;
+		hls.listeners.get("pts")?.("pts", {});
+		await target.wrapper.vm.$nextTick();
+		expect(captions.currentTrack.value).toBe(1);
+		expect(hls.subtitleTrack).toBe(-1);
+		expect(target.wrapper.find("track").exists()).toBe(true);
+		api.setCaptionsTrack(0);
+		await target.wrapper.setProps({ subtitleUrl: "https://media.example/second.vtt" });
+		expect(hls.subtitleTrack).toBe(0);
+		expect(captions.currentTrack.value).toBe(0);
+		expect(target.wrapper.find("track").exists()).toBe(false);
+		api.setCaptionsEnabled(false);
+		hls.subtitleTrack = 0;
+		hls.listeners.get("pts")?.("pts", {});
+		expect(hls.subtitleTrack).toBe(-1);
+		expect(captions.isCaptionsEnabled.value).toBe(false);
+	});
 
 	it("opens a DASH stream at the room position and leaves a live source on its own edge", async () => {
 		const target = mountPlayer(players[2]);

@@ -130,11 +130,19 @@ defineExpose({
 	object-position: 50% 50%;
 }
 
-.native-video-shell .jassub-canvas-host,
-.native-video-shell .jassub-canvas {
+.native-video-shell .jassub-canvas-host {
 	position: absolute;
-	inset: 0;
+	inset: var(--details-top-clearance, 0px) 0 var(--ass-bottom, 0px) var(--details-clearance, 0px);
 	pointer-events: none;
+}
+
+// The worker renders in video coordinates. Fit the entire transparent plane into
+// the unobstructed area so both signs at the top and dialogue at the bottom survive.
+.native-video-shell .jassub-canvas {
+	display: block;
+	width: 100% !important;
+	height: 100% !important;
+	object-fit: contain;
 }
 
 .native-video-shell.video-fill-cover video,

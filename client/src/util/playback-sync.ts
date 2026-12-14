@@ -6,7 +6,8 @@ import {
 } from "ott-common/constants";
 
 interface PlaybackSyncState {
-	source: object | null;
+	/** A stable identity for the loaded media across room metadata updates. */
+	source: object | string | null;
 	player: object | null;
 	ready: boolean;
 	error: boolean;
@@ -216,7 +217,7 @@ function quantiseMicroOffset(drift: number): number {
 
 /** Give each range request time to finish; room seeks always take priority over drift correction. */
 export function createPlaybackSync(options: PlaybackSyncOptions) {
-	let source: object | null = null;
+	let source: PlaybackSyncState["source"] = null;
 	let player: object | null = null;
 	let generation = 0;
 	let lastSeekAt = -Infinity;

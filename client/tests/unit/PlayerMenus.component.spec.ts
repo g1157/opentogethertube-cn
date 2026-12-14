@@ -606,7 +606,7 @@ describe("player menu placement", () => {
 		expect(useCaptions().isCaptionsEnabled.value).toBe(true);
 	});
 
-	it("offers local styling only for a selected WebVTT track and labels unnamed tracks", async () => {
+	it("offers styling for WebVTT and supported ASS tracks and labels unnamed tracks", async () => {
 		viewport.width = 1440;
 		viewport.height = 900;
 		vi.stubGlobal("CSS", { ...window.CSS, supports: () => true });
@@ -633,6 +633,20 @@ describe("player menu placement", () => {
 		captions.currentTrack.value = 1;
 		await settle();
 		expect(document.querySelector('[data-cy="largeCaptions"]')).toBeNull();
+		captions.captionsTracks.value = [{ format: "ass" }];
+		captions.currentTrack.value = 0;
+		captions.canStyleAss.value = false;
+		await settle();
+		expect(document.querySelector('[data-cy="largeCaptions"]')).toBeNull();
+		captions.canStyleAss.value = true;
+		await settle();
+		expect(document.querySelector('[data-cy="subtitle-0"]')?.textContent).toContain(
+			"ASS / SSA",
+		);
+		expect(
+			document.querySelector<HTMLInputElement>('[data-cy="largeCaptions"] input')?.checked,
+		).toBe(true);
+		captions.canStyleAss.value = false;
 	});
 
 	it("opens the danmaku settings panel from the control bar", async () => {

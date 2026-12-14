@@ -5,7 +5,7 @@ export interface VideoTrack {
 }
 
 export interface CaptionTrack {
-	format?: "vtt";
+	format?: "vtt" | "ass";
 	kind?: "subtitles" | "captions";
 	label?: string;
 	srclang?: string; // If kind is "subtitles", srclang must be defined
@@ -29,5 +29,5 @@ export function captionLabel(track: CaptionTrack | undefined, fallback: string):
 			return track.srclang;
 		}
 	}
-	return track?.format === "vtt" ? "WebVTT" : fallback;
+	return track?.format === "vtt" ? "WebVTT" : track?.format === "ass" ? "ASS / SSA" : fallback;
 }

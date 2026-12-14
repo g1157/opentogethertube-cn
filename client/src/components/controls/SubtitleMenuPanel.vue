@@ -17,9 +17,9 @@
 	>
 		{{ captionLabel(track, t("room.caption-track", { number: idx + 1 })) }}
 	</v-list-item>
-	<div v-if="activeVtt" class="caption-preferences" @click.stop>
+	<div v-if="styleLabel" class="caption-preferences" @click.stop>
 		<v-divider />
-		<v-list-subheader>{{ $t("room.caption-style") }}</v-list-subheader>
+		<v-list-subheader>{{ $t(styleLabel) }}</v-list-subheader>
 		<v-switch
 			v-for="option in styleOptions"
 			:key="option.key"
@@ -51,12 +51,18 @@ const styleOptions = [
 	{ key: "largeCaptions", label: "room.caption-large" },
 	{ key: "boxedCaptions", label: "room.caption-box" },
 ] as const;
-const activeVtt = computed(
-	() =>
-		captions.isCaptionsEnabled.value &&
-		captions.captionsTracks.value[captions.currentTrack.value ?? -1]?.format === "vtt" &&
-		window.CSS?.supports?.("selector(video::cue)"),
-);
+const styleLabel = computed(() => {
+	if (!captions.isCaptionsEnabled.value) {
+		return null;
+	}
+	const format = captions.captionsTracks.value[captions.currentTrack.value ?? -1]?.format;
+	if (format === "ass" && captions.canStyleAss.value) {
+		return "room.caption-ass-style";
+	}
+	return format === "vtt" && window.CSS?.supports?.("selector(video::cue)")
+		? "room.caption-style"
+		: null;
+});
 
 function isTrackActive(idx: number): boolean {
 	return captions.isCaptionsEnabled.value && idx === captions.currentTrack.value;

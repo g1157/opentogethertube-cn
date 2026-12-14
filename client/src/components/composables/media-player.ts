@@ -225,6 +225,7 @@ export function useMediaPlayer() {
 const isCaptionsSupported: Ref<boolean> = ref(false);
 const isCaptionsEnabled: Ref<boolean> = ref(false);
 const captionsTracks: Ref<CaptionTrack[]> = ref([]);
+const canStyleAss = ref(false);
 const currentTrack: Ref<number | null> = ref(null);
 
 export function useCaptions() {
@@ -232,6 +233,7 @@ export function useCaptions() {
 		isCaptionsSupported,
 		isCaptionsEnabled,
 		captionsTracks,
+		canStyleAss,
 		currentTrack,
 	};
 }

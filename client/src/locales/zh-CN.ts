@@ -411,6 +411,7 @@ export default {
 		"more-settings": "更多设置",
 		"caption-track": "字幕轨道 {number}",
 		"caption-style": "WebVTT 字幕",
+		"caption-ass-style": "ASS 底部居中样式",
 		"caption-large": "放大字幕",
 		"caption-box": "深色底衬",
 		"subtitle-off": "关闭字幕",

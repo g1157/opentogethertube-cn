@@ -17,15 +17,21 @@
 		@error="native.onMediaError"
 	>
 		<template #tracks>
-			<track v-if="externalVttUrl" kind="subtitles" :src="externalVttUrl" default />
+			<track
+				v-if="externalVttUrl && subtitles.vttIndex.value === 0"
+				data-external-caption
+				:key="externalVttUrl"
+				kind="subtitles"
+				:src="externalVttUrl"
+			/>
 		</template>
 	</NativeVideoShell>
 </template>
 
 <script lang="ts" setup>
 import Hls from "hls.js";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRefs, watch } from "vue";
-import { getSubtitleFormatFromUrl } from "ott-common/subtitles.js";
+import { computed, onBeforeUnmount, onMounted, ref, toRefs, watch } from "vue";
+import { useStreamCaptions } from "../composables/stream-captions";
 import type { CaptionTrack, VideoTrack } from "@/models/media-tracks";
 import { useStore } from "@/store";
 import {
@@ -43,8 +49,6 @@ import {
 	type MediaPlayerWithCaptions,
 	type MediaPlayerWithPlaybackRate,
 	type MediaPlayerWithQuality,
-	useCaptions,
-	useJassubSubtitles,
 	useNativeVideoPlayer,
 	useQualities,
 } from "../composables";
@@ -78,44 +82,33 @@ const emit = defineEmits<{
 const shell = ref<InstanceType<typeof NativeVideoShell> | undefined>();
 const videoElem = computed(() => shell.value?.videoElem);
 const subtitleCanvasHost = computed(() => shell.value?.subtitleCanvasHost);
-const externalCaptionsActive = ref(false);
-const captions = useCaptions();
 const qualities = useQualities();
 const store = useStore();
 let hls: Hls | undefined;
 let audioOnly = false;
 
-const externalSubtitle = computed(() => {
-	if (!subtitleUrl.value) {
-		return undefined;
-	}
-	return {
-		url: subtitleUrl.value,
-		format: getSubtitleFormatFromUrl(subtitleUrl.value) ?? "vtt",
-	};
-});
-const externalVttUrl = computed(() =>
-	externalSubtitle.value?.format === "vtt" ? externalSubtitle.value.url : undefined,
-);
-
-const subtitles = useJassubSubtitles({
+const {
+	externalVttUrl,
+	subtitles,
+	reset: resetCaptions,
+	sync: syncCaptions,
+	getCaptionsTracks,
+	isCaptionsEnabled,
+	setCaptionsEnabled,
+	setCaptionsTrack,
+} = useStreamCaptions({
 	video: videoElem,
 	canvasHost: subtitleCanvasHost,
 	logPrefix: "HlsPlayer",
-	onFailed: () => {
-		externalCaptionsActive.value = false;
-		captions.isCaptionsEnabled.value = false;
+	url: () => subtitleUrl.value,
+	embeddedTracks: getEmbeddedTracks,
+	embeddedIndex: () => hls?.subtitleTrack ?? -1,
+	selectEmbedded: index => {
+		if (hls) {
+			hls.subtitleTrack = index;
+		}
 	},
 });
-
-function applyExternalSubtitle(enabled: boolean): Promise<void> {
-	const ext = externalSubtitle.value;
-	externalCaptionsActive.value = Boolean(ext && enabled);
-	return subtitles.apply({
-		assUrl: ext?.format === "ass" && enabled ? ext.url : null,
-		vttTrackIndex: ext?.format === "vtt" && enabled ? 0 : null,
-	});
-}
 
 const native = useNativeVideoPlayer({
 	videoElem,
@@ -157,47 +150,11 @@ const native = useNativeVideoPlayer({
 	},
 });
 
-function hlsSubtitleCount(): number {
-	return hls?.subtitleTracks?.length ?? 0;
-}
-
-function externalSubtitleTrackIndex(): number {
-	return externalSubtitle.value ? hlsSubtitleCount() : -1;
-}
-
 function isCaptionsSupported(): boolean {
-	return !!hls || Boolean(externalSubtitle.value);
+	return !!hls || !!subtitleUrl.value;
 }
 
-function setCaptionsEnabled(enabled: boolean): void {
-	const extIdx = externalSubtitleTrackIndex();
-	if (enabled) {
-		const target =
-			captions.currentTrack.value >= 0
-				? captions.currentTrack.value
-				: extIdx >= 0
-					? extIdx
-					: 0;
-		setCaptionsTrack(target);
-		return;
-	}
-	if (hls) {
-		hls.subtitleTrack = -1;
-	}
-	void applyExternalSubtitle(false);
-}
-
-function isCaptionsEnabled(): boolean {
-	if (externalCaptionsActive.value) {
-		return true;
-	}
-	if (!hls) {
-		return false;
-	}
-	return hls.subtitleTrack !== -1;
-}
-
-function getCaptionsTracks(): CaptionTrack[] {
+function getEmbeddedTracks(): CaptionTrack[] {
 	const tracks: CaptionTrack[] = [];
 	if (hls?.subtitleTracks && hls.subtitleTracks.length > 0) {
 		for (const track of hls.subtitleTracks) {
@@ -209,49 +166,7 @@ function getCaptionsTracks(): CaptionTrack[] {
 			});
 		}
 	}
-	if (externalSubtitle.value) {
-		tracks.push({
-			kind: "subtitles",
-			default: tracks.length === 0,
-			...(externalSubtitle.value.format === "vtt" && { format: "vtt" as const }),
-		});
-	}
 	return tracks;
-}
-
-function setCaptionsTrack(track: number): void {
-	const extIdx = externalSubtitleTrackIndex();
-	if (extIdx >= 0 && track === extIdx) {
-		if (hls) {
-			hls.subtitleTrack = -1;
-		}
-		captions.currentTrack.value = extIdx;
-		captions.isCaptionsEnabled.value = true;
-		void applyExternalSubtitle(true);
-		return;
-	}
-	void applyExternalSubtitle(false);
-	if (!hls) {
-		return;
-	}
-	hls.subtitleTrack = track;
-	captions.currentTrack.value = track;
-	captions.isCaptionsEnabled.value = track !== -1;
-}
-
-function syncExternalSubtitleState(): void {
-	const tracks = getCaptionsTracks();
-	captions.captionsTracks.value = tracks;
-	const extIdx = externalSubtitleTrackIndex();
-	if (extIdx >= 0 && (!hls || hls.subtitleTrack === -1)) {
-		captions.currentTrack.value = extIdx;
-		captions.isCaptionsEnabled.value = true;
-		void applyExternalSubtitle(true);
-		return;
-	}
-	if (extIdx < 0) {
-		void applyExternalSubtitle(false);
-	}
 }
 
 function isQualitySupported(): boolean {
@@ -323,6 +238,7 @@ function applyVisibleBufferTarget() {
 }
 
 function loadVideoSource() {
+	resetCaptions();
 	native.loadingState.reset();
 	audioOnly = false;
 	native.recovery.reset();
@@ -351,7 +267,7 @@ function attachSource() {
 		if (videoElem.value.canPlayType("application/vnd.apple.mpegurl")) {
 			videoElem.value.src = videoUrl.value;
 			videoElem.value.load();
-			syncExternalSubtitleState();
+			syncCaptions();
 		} else {
 			native.recovery.handleError({ type: "unsupported", retryable: false });
 		}
@@ -392,7 +308,7 @@ function attachSource() {
 		native.loadingState.refresh();
 		qualities.videoTracks.value = getVideoTracks();
 		qualities.currentVideoTrack.value = engine.autoLevelEnabled ? -1 : engine.currentLevel;
-		syncExternalSubtitleState();
+		syncCaptions();
 		applyBufferBudget(engine);
 		emit("apiready");
 	});
@@ -426,11 +342,7 @@ function attachSource() {
 		if (hls !== engine) {
 			return;
 		}
-		captions.captionsTracks.value = getCaptionsTracks();
-		captions.isCaptionsEnabled.value = isCaptionsEnabled();
-		if (!externalCaptionsActive.value) {
-			captions.currentTrack.value = engine.subtitleTrack;
-		}
+		syncCaptions();
 		qualities.videoTracks.value = getVideoTracks();
 		qualities.currentVideoTrack.value = engine.autoLevelEnabled ? -1 : engine.currentLevel;
 		qualities.currentActiveQuality.value = getCurrentActiveQuality();
@@ -470,11 +382,6 @@ onBeforeUnmount(() => {
 
 watch([videoUrl, referrerPolicy], () => {
 	loadVideoSource();
-});
-
-watch(subtitleUrl, async () => {
-	await nextTick();
-	syncExternalSubtitleState();
 });
 
 watch(

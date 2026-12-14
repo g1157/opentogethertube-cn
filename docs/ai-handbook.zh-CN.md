@@ -165,7 +165,9 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 - **直接点播恢复** 见 `util/media-recovery.ts` 的 `tryRefilledFrame`。前台先耗尽又补足、仍卡在同一帧时才尝试原位定位。只在 `DirectPlayer.vue` 启用。回归要覆盖同帧反复就绪、倍速、后台、超时和浏览器拒绝定位。
 - **播放器**：接口 `components/composables/media-player.ts`；实现 `components/players/*`；
   分发 `OmniPlayer.vue`；只有 Direct/HLS/DASH 支持速率微调（`supportsRateBend()`）。
-- **原生播放器共用逻辑** 见 `NativeVideoShell.vue`。`video-captions.ts` 监听 cue 事件及画中画切换，`jassub-subtitles.ts` 管理 ASS 工作线程。修改字幕时要覆盖关闭、慢切轨、换片和超分。HLS 与 DASH 的点播预算在 `util/hls-buffer.ts`，网络吞吐量只用于自适应选档。
+- **原生播放器共用逻辑** 见 `NativeVideoShell.vue`。HLS 与 DASH 共用 `stream-captions.ts` 管理片内和外挂选择，点播预算在 `util/hls-buffer.ts`，网络吞吐量只用于自适应选档。
+- **字幕** `video-captions.ts` 监听 cue 事件及画中画切换。`jassub-subtitles.ts` 只挂载选中的外挂 WebVTT，管理 ASS 下载、工作线程、静帧补绘和底部对白样式。测关闭、慢切轨、失败后重选、暂停跳转及增强时的横屏遮挡。
+- **同片更新** `util/media-access.ts` 中的 `mediaSourceKey` 供缓冲、加载状态和校时共用。换字幕、补标题或时长不会换片。回归需让 `RoomFirstViewer.component.spec.ts` 跨过多次 250 毫秒校时，检查播放、暂停和定位次数，也要覆盖服务端带 `serverTime` 的字幕消息。单看 `loadstart` 会漏掉误跳。
 - **画质增强**：`util/upscale/*`（机制和边界见 [video-enhancement](video-enhancement.zh-CN.md)）（档位、渲染器选择、WebGPU 探针、目标池、自动降档、帧节奏判据
   `pacing.ts` 检查媒体时钟、帧率下限、管线丢帧和漏回调，`frame-queue.ts` 限制在途帧）；UI 在
   `components/controls/VideoSettings.vue` 与 `components/players/UpscaleLayer.vue`。

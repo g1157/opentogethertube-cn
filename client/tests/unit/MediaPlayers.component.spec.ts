@@ -75,15 +75,23 @@ const jassubMock = vi.hoisted(() => ({
 		opts: Record<string, unknown>;
 		destroy: ReturnType<typeof vi.fn>;
 		freeTrack: ReturnType<typeof vi.fn>;
-		setTrackByUrl: ReturnType<typeof vi.fn>;
+		setTrack: ReturnType<typeof vi.fn>;
+		manualRender: ReturnType<typeof vi.fn>;
+		setStyle: ReturnType<typeof vi.fn>;
 	}>,
 }));
 
 vi.mock("jassub", () => {
 	class MockJassub {
 		ready = Promise.resolve();
+		manualRender = vi.fn().mockResolvedValue(undefined);
 		renderer = {
-			setTrackByUrl: vi.fn().mockResolvedValue(undefined),
+			getStyles: vi.fn().mockResolvedValue([
+				{ Alignment: 8, FontSize: 20, Name: "Sign" },
+				{ Alignment: 2, FontSize: 25, Name: "Dialogue", BorderStyle: 1, Outline: 2 },
+			]),
+			setStyle: vi.fn().mockResolvedValue(undefined),
+			setTrack: vi.fn().mockResolvedValue(undefined),
 			freeTrack: vi.fn(),
 		};
 		destroy = vi.fn().mockResolvedValue(undefined);
@@ -92,7 +100,9 @@ vi.mock("jassub", () => {
 				opts,
 				destroy: this.destroy,
 				freeTrack: this.renderer.freeTrack,
-				setTrackByUrl: this.renderer.setTrackByUrl,
+				setTrack: this.renderer.setTrack,
+				manualRender: this.manualRender,
+				setStyle: this.renderer.setStyle,
 			});
 		}
 	}
@@ -182,6 +192,12 @@ describe("native and HLS player reliability", () => {
 		vi.useRealTimers();
 	});
 
+	function stubSubtitleFetch() {
+		const get = vi.fn(async (url: string, _init?: RequestInit) => new Response("ASS " + url));
+		vi.stubGlobal("fetch", get);
+		return get;
+	}
+
 	async function playable(target: Pick<VueWrapper, "get">) {
 		// Source resolution inserts caption tracks before assigning src. A real canplay
 		// cannot arrive until that initial asynchronous load has finished.
@@ -247,6 +263,7 @@ describe("native and HLS player reliability", () => {
 	});
 
 	it("switches a playing video's subtitle without reloading its media", async () => {
+		stubSubtitleFetch();
 		({ wrapper } = mountComponent(DirectPlayer, {
 			props: { ...directProps, subtitleUrl: "https://media.example/first.vtt" },
 		}));
@@ -261,14 +278,16 @@ describe("native and HLS player reliability", () => {
 		expect(api.getPosition()).toBe(123.5);
 		expect(video.paused).toBe(false);
 		expect(jassubMock.created).toHaveLength(1);
-		expect(jassubMock.created[0].opts.subUrl).toBe("https://media.example/replacement.ass");
-		expect(jassubMock.created[0].setTrackByUrl).not.toHaveBeenCalled();
-		// Switching to a second ASS track reuses the running JASSUB worker via setTrackByUrl.
+		expect(jassubMock.created[0].opts.subContent).toBe(
+			"ASS https://media.example/replacement.ass",
+		);
+		expect(jassubMock.created[0].setTrack).not.toHaveBeenCalled();
+		// Switching to a second ASS track reuses the running JASSUB worker via setTrack.
 		await wrapper.setProps({ subtitleUrl: "https://media.example/second.ass" });
 		await flushPromises();
 		expect(jassubMock.created).toHaveLength(1);
-		expect(jassubMock.created[0].setTrackByUrl).toHaveBeenCalledWith(
-			"https://media.example/second.ass",
+		expect(jassubMock.created[0].setTrack).toHaveBeenCalledWith(
+			"ASS https://media.example/second.ass",
 		);
 		await wrapper.setProps({ subtitleUrl: undefined });
 		await flushPromises();
@@ -279,7 +298,143 @@ describe("native and HLS player reliability", () => {
 		expect(jassubMock.created[0].freeTrack).toHaveBeenCalled();
 	});
 
+	it("paints a paused ASS selection at the displayed time and reveals only the completed seek", async () => {
+		stubSubtitleFetch();
+		({ wrapper } = mountComponent(DirectPlayer, { props: directProps }));
+		const video = await playable(wrapper);
+		Object.defineProperties(video, {
+			videoWidth: { value: 1280 },
+			videoHeight: { value: 720 },
+		});
+		video.currentTime = 2;
+		await wrapper.setProps({ subtitleUrl: "https://media.example/paused.ass" });
+		await flushPromises();
+		const { manualRender } = jassubMock.created[0];
+		const canvas = wrapper.get("canvas.jassub-canvas").element as HTMLCanvasElement;
+		expect(manualRender).toHaveBeenCalledWith(
+			expect.objectContaining({
+				width: 1280,
+				height: 720,
+				mediaTime: 2,
+			}),
+			true,
+		);
+		expect(canvas.style.visibility).toBe("");
+		await wrapper.get("video").trigger("seeking");
+		expect(canvas.style.visibility).toBe("hidden");
+		video.currentTime = 6.5;
+		await wrapper.get("video").trigger("seeked");
+		await flushPromises();
+		expect(manualRender).toHaveBeenLastCalledWith(
+			expect.objectContaining({ mediaTime: 6.5 }),
+			true,
+		);
+		expect(canvas.style.visibility).toBe("");
+		// Some decoders complete a seek before a frame is available and only send canplay.
+		state(video).readyState = 1;
+		video.currentTime = 8.5;
+		await wrapper.get("video").trigger("seeked");
+		expect(canvas.style.visibility).toBe("hidden");
+		state(video).readyState = 4;
+		await wrapper.get("video").trigger("canplay");
+		await flushPromises();
+		expect(canvas.style.visibility).toBe("");
+		expect(manualRender).toHaveBeenLastCalledWith(
+			expect.objectContaining({ mediaTime: 8.5 }),
+			true,
+		);
+		await wrapper.get("video").trigger("canplay");
+		await wrapper.setProps({ subtitleUrl: undefined });
+		await wrapper.get("video").trigger("seeked");
+		expect(manualRender).toHaveBeenCalledTimes(3);
+	});
+
+	it("scales only bottom-center ASS styles from the original and restores them without reloading", async () => {
+		const request = stubSubtitleFetch();
+		const page = mountComponent(DirectPlayer, {
+			props: { ...directProps, subtitleUrl: "https://media.example/styled.ass" },
+		});
+		wrapper = page.wrapper;
+		await playable(wrapper);
+		const { setStyle } = jassubMock.created[0];
+		expect(setStyle).not.toHaveBeenCalled();
+		page.store.commit("settings/UPDATE", { largeCaptions: true });
+		await flushPromises();
+		expect(setStyle).toHaveBeenLastCalledWith(
+			expect.objectContaining({ FontSize: 35, BorderStyle: 1 }),
+			1,
+		);
+		page.store.commit("settings/UPDATE", { boxedCaptions: true });
+		await flushPromises();
+		expect(setStyle).toHaveBeenLastCalledWith(
+			expect.objectContaining({ FontSize: 35, BorderStyle: 3, Shadow: 0 }),
+			1,
+		);
+		page.store.commit("settings/UPDATE", { largeCaptions: false, boxedCaptions: false });
+		await flushPromises();
+		expect(setStyle).toHaveBeenLastCalledWith(
+			{ Alignment: 2, FontSize: 25, Name: "Dialogue", BorderStyle: 1, Outline: 2 },
+			1,
+		);
+		expect(setStyle).toHaveBeenCalledTimes(3);
+		expect(request).toHaveBeenCalledOnce();
+		expect(jassubMock.created).toHaveLength(1);
+		await wrapper.setProps({ subtitleUrl: undefined });
+		page.store.commit("settings/UPDATE", { boxedCaptions: true });
+		await flushPromises();
+		expect(setStyle).toHaveBeenCalledTimes(3);
+	});
+
+	it("cancels an outstanding ASS download before it can occupy a worker or supersede a VTT", async () => {
+		const request = stubSubtitleFetch();
+		let finish!: (response: Response) => void;
+		request.mockImplementationOnce(
+			() =>
+				new Promise<Response>(resolve => {
+					finish = resolve;
+				}),
+		);
+		({ wrapper } = mountComponent(DirectPlayer, {
+			props: { ...directProps, subtitleUrl: "https://media.example/slow.ass" },
+		}));
+		await playable(wrapper);
+		const signal = request.mock.calls[0][1]?.signal;
+		expect(signal?.aborted).toBe(false);
+		await wrapper.setProps({ subtitleUrl: "https://media.example/current.vtt" });
+		expect(signal?.aborted).toBe(true);
+		finish(new Response("late"));
+		await flushPromises();
+		expect(jassubMock.created).toHaveLength(0);
+		expect(wrapper.get("track").attributes("src")).toBe("https://media.example/current.vtt");
+	});
+
+	it("disables a failed VTT, retries the same URL with a new element and ignores stale errors", async () => {
+		const page = mountComponent(DirectPlayer, {
+			props: { ...directProps, subtitleUrl: "https://media.example/missing.vtt" },
+		});
+		wrapper = page.wrapper;
+		const video = await playable(wrapper);
+		const loads = vi.mocked(video.load).mock.calls.length;
+		const api = wrapper.vm.$.exposed as MediaPlayerWithCaptions;
+		const oldTrack = wrapper.get("track");
+		await oldTrack.trigger("error");
+		await flushPromises();
+		expect(wrapper.find("track").exists()).toBe(false);
+		const failure = page.store.state.toast.notifications.at(-1);
+		expect(failure?.level).toBe("content");
+		api.setCaptionsEnabled(true);
+		await flushPromises();
+		expect(page.store.state.toast.notifications).not.toContain(failure);
+		const replacement = wrapper.get("track").element;
+		expect(replacement).not.toBe(oldTrack.element);
+		oldTrack.element.dispatchEvent(new Event("error"));
+		await nextTick();
+		expect(wrapper.get("track").element).toBe(replacement);
+		expect(video.load).toHaveBeenCalledTimes(loads);
+	});
+
 	it("retires a pending ASS replacement immediately without resurrecting it on completion", async () => {
+		stubSubtitleFetch();
 		({ wrapper } = mountComponent(DirectPlayer, {
 			props: { ...directProps, subtitleUrl: "https://media.example/a.ass" },
 		}));
@@ -289,7 +444,7 @@ describe("native and HLS player reliability", () => {
 		const first = jassubMock.created[0];
 		expect(first.opts.maxRenderHeight).toBe(1080);
 		let finish!: () => void;
-		first.setTrackByUrl.mockReturnValueOnce(
+		first.setTrack.mockReturnValueOnce(
 			new Promise<void>(resolve => {
 				finish = resolve;
 			}),
@@ -297,7 +452,7 @@ describe("native and HLS player reliability", () => {
 		await wrapper.setProps({ subtitleUrl: "https://media.example/b.ass" });
 		await flushPromises();
 		api.setCaptionsTrack(0);
-		expect(first.setTrackByUrl).toHaveBeenCalledOnce();
+		expect(first.setTrack).toHaveBeenCalledOnce();
 		expect(jassubMock.created).toHaveLength(1);
 		api.setCaptionsEnabled(false);
 		await flushPromises();
@@ -380,31 +535,34 @@ describe("native and HLS player reliability", () => {
 	it("renders a manifest ASS track through jassub and frees it when captions are disabled", async () => {
 		vi.stubGlobal(
 			"fetch",
-			vi.fn().mockResolvedValue(
-				new Response(
-					JSON.stringify({
-						title: "Episode",
-						duration: 1800,
-						sources: [
-							{
-								url: "https://media.example/video.mp4",
-								contentType: "video/mp4",
-								quality: 720,
-							},
-						],
-						textTracks: [
-							{
-								url: "https://media.example/subs.ass",
-								contentType: "text/x-ssa",
-								srclang: "en",
-								name: "English",
-								default: true,
-							},
-						],
-					}),
-					{ status: 200 },
-				),
-			),
+			vi
+				.fn()
+				.mockResolvedValueOnce(
+					new Response(
+						JSON.stringify({
+							title: "Episode",
+							duration: 1800,
+							sources: [
+								{
+									url: "https://media.example/video.mp4",
+									contentType: "video/mp4",
+									quality: 720,
+								},
+							],
+							textTracks: [
+								{
+									url: "https://media.example/subs.ass",
+									contentType: "text/x-ssa",
+									srclang: "en",
+									name: "English",
+									default: true,
+								},
+							],
+						}),
+						{ status: 200 },
+					),
+				)
+				.mockResolvedValueOnce(new Response("Manifest captions")),
 		);
 		({ wrapper } = mountComponent(DirectPlayer, {
 			props: {
@@ -416,13 +574,13 @@ describe("native and HLS player reliability", () => {
 		const api = wrapper.vm.$.exposed as MediaPlayerWithCaptions;
 		await vi.waitFor(() => expect(jassubMock.created).toHaveLength(1));
 		expect(api.getCaptionsTracks()).toEqual([
-			{ kind: "subtitles", label: "English", srclang: "en", default: true },
+			{ kind: "subtitles", label: "English", srclang: "en", default: true, format: "ass" },
 		]);
 		expect(api.isCaptionsEnabled()).toBe(true);
-		expect(jassubMock.created[0].opts.subUrl).toBe("https://media.example/subs.ass");
+		expect(jassubMock.created[0].opts.subContent).toBe("Manifest captions");
 		expect(jassubMock.created[0].opts.defaultFont).toBe("noto sans sc");
 		expect(jassubMock.created[0].opts.fonts).toHaveLength(1);
-		expect(jassubMock.created[0].setTrackByUrl).not.toHaveBeenCalled();
+		expect(jassubMock.created[0].setTrack).not.toHaveBeenCalled();
 		expect(wrapper.find(".jassub-canvas-host").isVisible()).toBe(true);
 		expect(wrapper.find(".jassub-canvas").exists()).toBe(true);
 
@@ -616,6 +774,7 @@ describe("native and HLS player reliability", () => {
 	});
 
 	it("renders external ASS subtitles with the bundled CJK fallback font in HlsPlayer", async () => {
+		stubSubtitleFetch();
 		const subtitleUrl = "https://transcode.example/sub/abc123.ass";
 		({ wrapper } = mountComponent(HlsPlayer, {
 			props: {
@@ -631,7 +790,7 @@ describe("native and HLS player reliability", () => {
 		await flushPromises();
 		await nextTick();
 		expect(jassubMock.created).toHaveLength(1);
-		expect(jassubMock.created[0].opts.subUrl).toBe(subtitleUrl);
+		expect(jassubMock.created[0].opts.subContent).toBe("ASS " + subtitleUrl);
 		expect(jassubMock.created[0].opts.defaultFont).toBe("noto sans sc");
 		expect(jassubMock.created[0].opts.fonts).toHaveLength(1);
 		const api = wrapper.vm.$.exposed as MediaPlayer & MediaPlayerWithCaptions;
