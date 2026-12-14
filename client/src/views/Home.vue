@@ -114,7 +114,11 @@
 					</div>
 				</header>
 				<ul class="recent-list">
-					<li v-for="room in recentRooms" :key="room.name" class="recent-item">
+					<li
+						v-for="{ room, points, seen } in recentRooms"
+						:key="room.name"
+						class="recent-item"
+					>
 						<router-link
 							class="recent-link"
 							:to="{ name: 'room', params: { roomId: room.name } }"
@@ -129,20 +133,9 @@
 								<strong :title="room.title || room.name">{{
 									roomName(room)
 								}}</strong>
-								<span class="recent-point" v-if="room.position !== undefined">{{
-									$t("room-notes.saved", {
-										time: secondsToTimestamp(room.position),
-									})
+								<span v-for="point in points" :key="point" class="recent-point">{{
+									point
 								}}</span>
-								<span
-									class="recent-point"
-									v-if="room.startsAt && room.startsAt > now.getTime()"
-									>{{
-										$t("room-notes.next", {
-											time: screeningTime(room.startsAt, locale),
-										})
-									}}</span
-								>
 								<span class="recent-meta">
 									{{
 										$t(
@@ -151,7 +144,7 @@
 												: "landing.recent.temporary",
 										)
 									}}
-									· {{ seenLabel(room.lastSeen) }}
+									· {{ seen }}
 								</span>
 							</span>
 						</router-link>
@@ -238,7 +231,6 @@ import {
 	mdiPlus,
 	mdiSourceBranch,
 } from "@mdi/js";
-import { useEventListener, useNow } from "@vueuse/core";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { useRouter } from "vue-router";
 import wideArt from "@/assets/moonlight.webp";
@@ -249,18 +241,11 @@ import AppFooter from "@/components/AppFooter.vue";
 import { isEdgePreview } from "@/edge-preview";
 import { useStore } from "@/store";
 import { createRoomHelper } from "@/util/roomcreator";
-import { screeningTime } from "@/util/room-moments";
-import { secondsToTimestamp } from "@/util/timestamp";
-import {
-	forgetRoom,
-	listRecentRooms,
-	restoreRecentRoom,
-	RECENT_ROOMS_KEY,
-	type RecentRoom,
-} from "@/util/recent-rooms";
+import { useRecentRooms } from "@/components/composables/recent-rooms";
+import { forgetRoom, restoreRecentRoom, type RecentRoom } from "@/util/recent-rooms";
 
 const store = useStore();
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const sourceUrl = import.meta.env.VITE_SOURCE_URL || "https://github.com/g1157/opentogethertube-cn";
 const upstreamUrl = "https://github.com/dyc3/opentogethertube";
 
@@ -295,12 +280,14 @@ const features = isEdgePreview
 const router = useRouter();
 const entry = ref<HTMLInputElement>();
 const invalid = ref(false);
-const now = useNow({ interval: 30_000 });
 const removed = ref<RecentRoom>();
 let undoTimeout: ReturnType<typeof setTimeout> | undefined;
 const quickUrl = ref("");
 const quickBusy = ref(false);
-const recentRooms = ref<RecentRoom[]>(listRecentRooms());
+const { visits: recentRooms, refresh } = useRecentRooms(() => {
+	removed.value = undefined;
+	clearTimeout(undoTimeout);
+});
 
 const busy = computed(() => quickBusy.value || store.state.misc.isLoadingCreateRoom);
 const target = computed(() =>
@@ -310,12 +297,6 @@ const joinRoom = computed(() =>
 	target.value && "room" in target.value ? target.value.room : undefined,
 );
 
-useEventListener(window, "storage", event => {
-	if (event.key === RECENT_ROOMS_KEY || event.key === null) {
-		recentRooms.value = listRecentRooms();
-		removed.value = undefined;
-	}
-});
 onBeforeUnmount(() => clearTimeout(undoTimeout));
 
 function clear() {
@@ -366,7 +347,7 @@ function forget(room: RecentRoom) {
 		return;
 	}
 	removed.value = room;
-	recentRooms.value = listRecentRooms();
+	refresh();
 	clearTimeout(undoTimeout);
 	undoTimeout = setTimeout(() => {
 		removed.value = undefined;
@@ -379,7 +360,7 @@ function undo() {
 	}
 	restoreRecentRoom(removed.value);
 	removed.value = undefined;
-	recentRooms.value = listRecentRooms();
+	refresh();
 	clearTimeout(undoTimeout);
 }
 
@@ -389,21 +370,6 @@ function roomName(room: RecentRoom): string {
 		return room.title.trim() || room.name;
 	}
 	return t("landing.recent.unnamed", { id: room.name.slice(0, 8) });
-}
-
-function seenLabel(timestamp: number): string {
-	const minutes = Math.floor((now.value.getTime() - timestamp) / 60_000);
-	if (minutes < 1) {
-		return t("landing.recent.just-now");
-	}
-	if (minutes < 60) {
-		return t("landing.recent.minutes", { n: minutes });
-	}
-	const hours = Math.floor(minutes / 60);
-	if (hours < 24) {
-		return t("landing.recent.hours", { n: hours });
-	}
-	return t("landing.recent.days", { n: Math.floor(hours / 24) });
 }
 </script>
 

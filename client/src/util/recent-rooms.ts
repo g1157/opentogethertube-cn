@@ -65,7 +65,7 @@ export function listRecentRooms(): RecentRoom[] {
 					typeof entry === "object" &&
 					entry !== null &&
 					typeof (entry as StoredRoom).name === "string" &&
-					typeof (entry as StoredRoom).lastSeen === "number",
+					Number.isFinite((entry as StoredRoom).lastSeen),
 			)
 			.map(entry => ({
 				name: entry.name,
@@ -74,7 +74,8 @@ export function listRecentRooms(): RecentRoom[] {
 				lastSeen: entry.lastSeen,
 				...(entry.permanent === true && summary(entry.position, entry.startsAt)),
 			}))
-			.sort((a, b) => b.lastSeen - a.lastSeen);
+			.sort((a, b) => b.lastSeen - a.lastSeen)
+			.slice(0, MAX_ENTRIES);
 	} catch {
 		return [];
 	}
@@ -91,15 +92,29 @@ function summary(position: unknown, startsAt: unknown) {
 	};
 }
 
-export function rememberRoom(room: {
-	name: string;
-	title?: string;
+interface RoomPrivacy {
 	isTemporary: boolean;
 	visibility?: Visibility;
 	hasPassword?: boolean;
-	position?: number;
-	startsAt?: number;
-}): void {
+}
+
+/** Do not infer an open room from missing fields on an older server. */
+export function canRememberMoments(room: RoomPrivacy) {
+	return (
+		!room.isTemporary &&
+		room.hasPassword === false &&
+		(room.visibility === Visibility.Unlisted || room.visibility === Visibility.Public)
+	);
+}
+
+export function rememberRoom(
+	room: RoomPrivacy & {
+		name: string;
+		title?: string;
+		position?: number;
+		startsAt?: number;
+	},
+): void {
 	const store = storage();
 	if (!store || !room.name) {
 		return;
@@ -109,10 +124,7 @@ export function rememberRoom(room: {
 		title: room.title ?? "",
 		permanent: !room.isTemporary,
 		lastSeen: Date.now(),
-		...(!room.isTemporary &&
-			room.hasPassword === false &&
-			(room.visibility === Visibility.Unlisted || room.visibility === Visibility.Public) &&
-			summary(room.position, room.startsAt)),
+		...(canRememberMoments(room) && summary(room.position, room.startsAt)),
 	};
 	writeRooms(store, [entry, ...listRecentRooms().filter(item => item.name !== entry.name)]);
 }

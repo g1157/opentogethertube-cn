@@ -16,11 +16,11 @@
 						$t("room-notes.current", { time: stamp(position) })
 					}}</span>
 				</div>
-				<div v-if="upcoming?.moment?.startsAt" class="moment-row">
+				<div v-if="upcoming && upcomingTime" class="moment-row">
 					<v-icon :icon="mdiCalendarClock" size="19" />
 					<strong>{{
 						$t("room-notes.next", {
-							time: screeningTime(upcoming.moment.startsAt, locale),
+							time: upcomingTime,
 						})
 					}}</strong>
 					<span v-if="upcoming.text" class="screening-note">{{ upcoming.text }}</span>
@@ -145,6 +145,11 @@ const room = computed(() => store.state.room);
 const notes = computed(() => store.state.notes.notes);
 const now = useNow({ interval: 30_000 });
 const upcoming = computed(() => nextScreening(notes.value, now.value.getTime()));
+// Position updates at 4 Hz; the localized appointment time usually does not change.
+const upcomingTime = computed(() => {
+	const start = upcoming.value?.moment?.startsAt;
+	return start ? screeningTime(start, locale.value) : "";
+});
 const bookmark = computed(() => latestBookmark(notes.value, room.value.bookmarkSource));
 const canWrite = computed(() => granted("configure-room.set-notes"));
 const canSave = computed(

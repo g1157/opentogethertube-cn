@@ -46,7 +46,7 @@
 			</v-btn>
 		</div>
 		<ul v-else class="owned-room-list">
-			<li v-for="room in rooms" :key="room.name" class="owned-room">
+			<li v-for="{ room, visit } in ownedRooms" :key="room.name" class="owned-room">
 				<router-link
 					class="room-entry"
 					:to="'/room/' + encodeURIComponent(room.name)"
@@ -60,6 +60,9 @@
 									: $t("room-list.permanent-room")
 							}}
 						</span>
+						<span v-if="visit" class="last-visit">{{
+							$t("my-rooms.last-visit", { time: visit.seen })
+						}}</span>
 					</div>
 					<h2 class="room-title">{{ room.title?.trim() || room.name }}</h2>
 					<p v-if="room.title && room.title !== room.name" class="room-id">
@@ -68,6 +71,13 @@
 					<p class="room-description">
 						{{ room.description || $t("room-list.no-description") }}
 					</p>
+					<div
+						v-if="visit?.points.length"
+						class="room-moments"
+						data-cy="owned-room-moments"
+					>
+						<span v-for="point in visit.points" :key="point">{{ point }}</span>
+					</div>
 				</router-link>
 				<div class="room-actions">
 					<v-btn
@@ -148,7 +158,9 @@ import {
 	mdiRefresh,
 } from "@mdi/js";
 import type { OttResponseBody, RoomListItem } from "ott-common/models/rest-api";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
+import { useRecentRooms } from "@/components/composables/recent-rooms";
+import { canRememberMoments, forgetRoom } from "@/util/recent-rooms";
 import { API } from "@/common-http";
 import PageHeader from "@/components/PageHeader.vue";
 import RoomCardSkeleton from "@/components/RoomCardSkeleton.vue";
@@ -157,6 +169,15 @@ import { useStore } from "@/store";
 const isLoading = ref(false);
 const loadFailed = ref(false);
 const rooms = ref<RoomListItem[]>([]);
+const { visits, refresh } = useRecentRooms();
+const ownedRooms = computed(() =>
+	rooms.value.map(room => ({
+		room,
+		visit: canRememberMoments(room)
+			? visits.value.find(item => item.room.permanent && item.room.name === room.name)
+			: undefined,
+	})),
+);
 const store = useStore();
 const showDeleteDialog = ref(false);
 const roomPendingDelete = ref<RoomListItem | null>(null);
@@ -225,6 +246,8 @@ async function confirmDelete() {
 			return;
 		}
 		rooms.value = rooms.value.filter(item => item.name !== room.name);
+		forgetRoom(room.name);
+		refresh();
 		showDeleteDialog.value = false;
 		roomPendingDelete.value = null;
 	} catch {
@@ -315,6 +338,20 @@ async function confirmDelete() {
 }
 .room-type.permanent {
 	color: var(--signal);
+}
+.last-visit {
+	color: var(--muted-foreground);
+	font-size: 0.8rem;
+}
+.room-moments {
+	margin-top: 0.75rem;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.35rem 1.25rem;
+	color: var(--primary);
+	font-size: 0.875rem;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
 }
 .room-title {
 	font-family: var(--font-display);

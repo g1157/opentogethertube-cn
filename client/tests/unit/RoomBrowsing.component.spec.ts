@@ -3,6 +3,7 @@ import type { RoomListItem } from "ott-common/models/rest-api";
 import { QueueMode, Visibility } from "ott-common/models/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import MyRooms from "@/views/MyRooms.vue";
+import { listRecentRooms, rememberRoom, RECENT_ROOMS_KEY } from "@/util/recent-rooms";
 import RoomList from "@/views/RoomList.vue";
 import { mountComponent } from "./component-test-utils";
 
@@ -52,6 +53,7 @@ function failNextRequest(request: typeof API.get, failure: "network" | "server")
 describe("Room browsing", () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
+		localStorage.removeItem(RECENT_ROOMS_KEY);
 	});
 
 	it("distinguishes a failed public-room request from an empty list and allows retry", async () => {
@@ -318,6 +320,35 @@ describe("Room browsing", () => {
 		expect(wrapper.find('[data-cy="room-video-title"]').exists()).toBe(false);
 	});
 
+	it("only shows matching local visits for rooms still open and follows other tabs without fetching notes", async () => {
+		const list = [
+			room({ hasPassword: false }),
+			room({ name: "private", hasPassword: false, visibility: Visibility.Private }),
+			room({ name: "password", hasPassword: true }),
+			room({ name: "unknown" }),
+		];
+		for (const { name } of list) {
+			rememberRoom({
+				...room({ name, hasPassword: false }),
+				position: 1458,
+				startsAt: Date.now() + 60_000,
+			});
+		}
+		API.get.mockResolvedValueOnce({ data: { success: true, data: list } });
+		const { wrapper, connection } = mountOwnedRooms();
+		await flushPromises();
+		expect(wrapper.findAll(".room-moments")).toHaveLength(1);
+		expect(wrapper.get(".last-visit").text()).toContain("本机上次访问");
+		expect(wrapper.get(".room-moments").text()).toContain("24:18");
+		expect(wrapper.findAll(".room-moments span")).toHaveLength(2);
+		localStorage.removeItem(RECENT_ROOMS_KEY);
+		window.dispatchEvent(new StorageEvent("storage", { key: RECENT_ROOMS_KEY }));
+		await wrapper.vm.$nextTick();
+		expect(wrapper.find(".room-moments").exists()).toBe(false);
+		expect(API.get).toHaveBeenCalledOnce();
+		expect(connection.sent).toEqual([]);
+	});
+
 	it("opens the permanent room form from the owned-rooms page", async () => {
 		// The page only lists permanent rooms, so its button must not create a temporary one.
 		API.get.mockResolvedValueOnce({ data: { success: true, data: [] } });
@@ -344,6 +375,7 @@ describe("Room browsing", () => {
 	it.each(["network", "server"] as const)(
 		"keeps the confirmation and room after a %s deletion failure, then permits retry",
 		async failure => {
+			rememberRoom(room());
 			API.get.mockResolvedValueOnce({ data: { success: true, data: [room()] } });
 			failNextRequest(API.delete, failure);
 			API.delete.mockResolvedValueOnce({ data: { success: true } });
@@ -358,6 +390,7 @@ describe("Room browsing", () => {
 			await flushPromises();
 
 			expect(wrapper.find('[data-cy="delete-room-error"]').exists()).toBe(true);
+			expect(listRecentRooms()).toHaveLength(1);
 			expect(wrapper.find('[data-cy="confirm-delete-room"]').exists()).toBe(true);
 			expect(wrapper.findAll('[data-cy="owned-room-entry"]')).toHaveLength(1);
 
@@ -370,6 +403,7 @@ describe("Room browsing", () => {
 			});
 			expect(wrapper.find('[data-cy="rooms-empty"]').exists()).toBe(true);
 			expect(wrapper.find('[data-cy="delete-room-error"]').exists()).toBe(false);
+			expect(listRecentRooms()).toEqual([]);
 		},
 	);
 

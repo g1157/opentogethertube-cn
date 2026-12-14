@@ -206,6 +206,7 @@ export default {
 	},
 	"my-rooms": {
 		"owned-eyebrow": "YOUR SCREENINGS",
+		"last-visit": "Last visited on this device: {time}",
 		"no-rooms": "You have no rooms yet.",
 		"delete-label": "Delete room {name}",
 		"delete-failed": "Unable to delete this room. Please try again.",

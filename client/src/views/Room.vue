@@ -1152,21 +1152,22 @@ export default defineComponent({
 			{ immediate: true, flush: "sync" },
 		);
 
-		// A guest has no account to find this room with later, so the browser keeps the
-		// note. Written on every change so a promote (isTemporary -> false) is reflected.
+		// Only the visible summary matters. A plain note broadcast must not bump this
+		// visit, rewrite localStorage or undo a dismissal in a different tab.
 		watch(
-			() =>
-				[
-					store.state.room.name,
-					store.state.room.title,
-					store.state.room.isTemporary,
-					store.state.room.visibility,
-					store.state.room.hasPassword,
-					store.state.room.bookmarkSource,
-					store.state.notes.notes,
-					hasRoomSync.value,
-				] as const,
-			([name, title, isTemporary, visibility, hasPassword, source, notes, joined]) => {
+			[
+				() => store.state.room.name,
+				() => store.state.room.title,
+				() => store.state.room.isTemporary,
+				() => store.state.room.visibility,
+				() => store.state.room.hasPassword,
+				() =>
+					latestBookmark(store.state.notes.notes, store.state.room.bookmarkSource)
+						?.position,
+				() => nextScreening(store.state.notes.notes, Date.now())?.moment?.startsAt,
+				hasRoomSync,
+			] as const,
+			([name, title, isTemporary, visibility, hasPassword, position, startsAt, joined]) => {
 				if (!name || !joined) {
 					return;
 				}
@@ -1176,8 +1177,8 @@ export default defineComponent({
 					isTemporary,
 					visibility,
 					hasPassword,
-					position: latestBookmark(notes, source)?.position,
-					startsAt: nextScreening(notes, Date.now())?.moment?.startsAt,
+					position,
+					startsAt,
 				});
 			},
 			{ immediate: true },

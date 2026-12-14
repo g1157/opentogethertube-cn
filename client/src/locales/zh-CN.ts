@@ -204,6 +204,7 @@ export default {
 	},
 	"my-rooms": {
 		"owned-eyebrow": "你的放映厅",
+		"last-visit": "本机上次访问：{time}",
 		"no-rooms": "你还没有房间。",
 		"delete-label": "删除房间 {name}",
 		"delete-failed": "删除房间失败，请重试。",

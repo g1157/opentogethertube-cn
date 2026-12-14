@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises } from "@vue/test-utils";
 import { defineComponent, h, nextTick, ref, type Component } from "vue";
 import type { QueueItem } from "ott-common/models/video";
-import { PlayerStatus } from "ott-common/models/types";
+import { PlayerStatus, Visibility } from "ott-common/models/types";
+import { forgetRoom, listRecentRooms } from "@/util/recent-rooms";
 import DirectPlayer from "@/components/players/DirectPlayer.vue";
 import Room from "@/views/Room.vue";
 import { OttSfx } from "@/plugins/sfx";
@@ -96,6 +97,47 @@ describe("room connection lifecycle", () => {
 		await nextTick();
 		return { ...mounted, connect, disconnect, addMessageHandler };
 	}
+
+	it("does not resurrect a forgotten visit for plain notes but follows bookmarks and privacy changes", async () => {
+		localStorage.setItem("token", "available-token");
+		const { connection } = await mountRoom();
+		await flushPromises();
+		connection.connected.value = true;
+		connection.mockReceive({
+			action: "sync",
+			name: "lifecycle-room",
+			isTemporary: false,
+			currentSource: { service: "direct", id: "https://example.com/video.mp4", length: 60 },
+			bookmarkSource: "film",
+			visibility: Visibility.Unlisted,
+			hasPassword: false,
+		});
+		await nextTick();
+		expect(listRecentRooms()).toHaveLength(1);
+		forgetRoom("lifecycle-room");
+		const note = {
+			id: 1,
+			authorName: "guest",
+			text: "hello",
+			createdAt: new Date().toISOString(),
+		};
+		const payload = { action: "notes", maxNotes: 200, maxLength: 1000 } as const;
+		connection.mockReceive({ ...payload, notes: [note] });
+		await nextTick();
+		expect(listRecentRooms()).toEqual([]);
+		connection.mockReceive({
+			...payload,
+			notes: [
+				note,
+				{ ...note, id: 2, moment: { bookmark: { source: "film", position: 10 } } },
+			],
+		});
+		await nextTick();
+		expect(listRecentRooms()[0].position).toBe(10);
+		connection.mockReceive({ action: "sync", hasPassword: true });
+		await nextTick();
+		expect(listRecentRooms()[0].position).toBeUndefined();
+	});
 
 	it("does not connect or register a sync handler when a token arrives after leaving", async () => {
 		const { wrapper, store, connection, connect, addMessageHandler } = await mountRoom();
