@@ -20,6 +20,7 @@ import {
 import { reportEnhancementTarget } from "./status";
 import { startVideoRenderLoop } from "./video-render-loop";
 import type { UpscaleRenderer } from "./upscale-renderer";
+import { acquireContext } from "./webgl-context";
 
 /** The film chain leans gentle: the sharpen slider's value is scaled by this. */
 export const FILM_SHARPEN_FACTOR = 0.6;
@@ -105,22 +106,7 @@ export function startFilmRenderer(
 	options: FilmRendererOptions,
 	onFatal?: (message: string) => void,
 ): UpscaleRenderer {
-	const gl = canvas.getContext("webgl2", {
-		alpha: false,
-		antialias: false,
-		// A paused video presents no new frames and this tier only draws on presented frames,
-		// so the buffer has to survive being composited on its own; otherwise a re-composite
-		// (a resize, a tab switch) can leave the canvas empty, and an empty canvas shows the
-		// raw video through it in Firefox.
-		preserveDrawingBuffer: true,
-		// A hint for the discrete GPU, as on every other tier; on a hybrid Windows laptop Chrome
-		// still renders where its GPU process is unless chrome.exe is set to "High performance"
-		// in the OS. See the long note in cas.ts.
-		powerPreference: "high-performance",
-	});
-	if (!gl) {
-		throw new Error("WebGL2 unavailable");
-	}
+	const gl = acquireContext(canvas);
 	const cleanProgram = link(gl, CLEAN_FRAGMENT_SHADER);
 	const easuProgram = link(gl, EASU_FRAGMENT_SHADER);
 	const sharpenProgram = link(gl, SHARPEN_FRAGMENT_SHADER);

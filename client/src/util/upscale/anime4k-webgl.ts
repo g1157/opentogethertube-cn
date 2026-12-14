@@ -22,6 +22,7 @@ import { ANIME4K_UPSCALE_THRESHOLD } from "./scale";
 import { webGlFrameQueue } from "./frame-queue";
 import { startVideoRenderLoop } from "./video-render-loop";
 import type { UpscaleRenderer } from "./upscale-renderer";
+import { acquireContext } from "./webgl-context";
 
 export type { Anime4KPassSpec };
 
@@ -221,18 +222,7 @@ export function startAnime4KWebGLRenderer(
 	chain: Anime4KChain = ANIME4K_S_CHAIN,
 	onFatal?: (message: string) => void,
 ): UpscaleRenderer {
-	const gl = canvas.getContext("webgl2", {
-		alpha: false,
-		antialias: false,
-		preserveDrawingBuffer: true,
-		// A hint for the discrete GPU, as on every other tier; on a hybrid Windows laptop Chrome
-		// still renders where its GPU process is unless chrome.exe is set to "High performance"
-		// in the OS. See the long note in cas.ts.
-		powerPreference: "high-performance",
-	});
-	if (!gl) {
-		throw new Error("WebGL2 unavailable");
-	}
+	const gl = acquireContext(canvas);
 	const programs = chain.segments.flat().map(pass => link(gl, pass.fragment));
 	const present = link(gl, SHARPEN_FRAGMENT_SHADER);
 

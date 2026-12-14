@@ -32,6 +32,7 @@ import {
 } from "@/util/upscale/scale";
 import type { Anime4KVariant } from "@/util/upscale/anime4k";
 import type { UpscaleRenderer } from "@/util/upscale/upscale-renderer";
+import { existingContext } from "@/util/upscale/webgl-context";
 import { probeAdapter } from "@/util/upscale/adapter";
 import { pictureInPictureActive } from "@/util/picture-in-picture";
 import {
@@ -667,7 +668,7 @@ async function start() {
 	// The WebGPU attempt needs a canvas that has never handed out a WebGL2 context, so the
 	// tier's family decides which one is taken first; a WebGL2 fallback takes its own below.
 	const aiTier = mode === "anime4k" || mode === "anime4k-quality";
-	let element = acquireCanvas(aiTier ? "webgpu" : "webgl2");
+	let element = video && acquireCanvas(aiTier ? "webgpu" : "webgl2");
 	if (!video || !element) {
 		endPreparing();
 		return;
@@ -684,7 +685,7 @@ async function start() {
 		}
 		// A lost WebGL context cannot serve the lighter tier either. Let it take a fresh
 		// canvas instead of installing another renderer on the same dead context.
-		if (element === canvases.webgl2 && element.getContext("webgl2")?.isContextLost()) {
+		if (element === canvases.webgl2 && existingContext(element)?.isContextLost()) {
 			canvases.webgl2 = null;
 			element.remove();
 		}
@@ -1091,7 +1092,7 @@ onBeforeUnmount(() => {
 	stopRenderers();
 	if (canvases.webgl2) {
 		try {
-			const gl = canvases.webgl2.getContext("webgl2");
+			const gl = existingContext(canvases.webgl2);
 			gl?.getExtension("WEBGL_lose_context")?.loseContext();
 		} catch {
 			// Best effort GPU context teardown.

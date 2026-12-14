@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import UpscaleLayer from "@/components/players/UpscaleLayer.vue";
+import { acquireContext } from "@/util/upscale/webgl-context";
 import { flush, mountComponent } from "./component-test-utils";
 
 // The interface language is detected per visitor now, so these check the claim rather than
@@ -145,6 +146,49 @@ describe("enhancement layer lifecycle", () => {
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
 		vi.clearAllMocks();
+	});
+
+	it("does not allocate a WebGL context on teardown while the video is missing", () => {
+		const getContext = vi
+			.spyOn(HTMLCanvasElement.prototype, "getContext")
+			.mockReturnValue(null);
+		const { wrapper } = mountComponent(UpscaleLayer, { props: { mode: "sharpen" } });
+		wrapper.unmount();
+		expect(getContext).not.toHaveBeenCalled();
+	});
+
+	it("does not allocate a WebGL context when a driver import is cancelled", () => {
+		const getContext = vi
+			.spyOn(HTMLCanvasElement.prototype, "getContext")
+			.mockReturnValue(null);
+		const { wrapper } = mountComponent(UpscaleLayer, {
+			props: { video: fakeVideo().video, mode: "film" },
+		});
+		wrapper.unmount();
+		expect(getContext).not.toHaveBeenCalled();
+	});
+
+	it("shares the acquired WebGL context across drivers and loses it only on unmount", async () => {
+		const loseContext = vi.fn();
+		const gl = { getExtension: () => ({ loseContext }) } as unknown as WebGL2RenderingContext;
+		const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(gl);
+		const start = (_video: HTMLVideoElement, canvas: HTMLCanvasElement) => {
+			acquireContext(canvas);
+			return renderer();
+		};
+		drivers.sharpen.mockImplementationOnce(start);
+		drivers.film.mockImplementationOnce(start);
+		const { wrapper } = mountComponent(UpscaleLayer, {
+			props: { video: fakeVideo().video, mode: "sharpen" },
+		});
+		await settle();
+		await wrapper.setProps({ mode: "film" });
+		await settle();
+		expect(drivers.film).toHaveBeenCalledOnce();
+		expect(loseContext).not.toHaveBeenCalled();
+		wrapper.unmount();
+		expect(getContext).toHaveBeenCalledOnce();
+		expect(loseContext).toHaveBeenCalledOnce();
 	});
 
 	it("releases the monitor even when its first request ID is zero", async () => {
