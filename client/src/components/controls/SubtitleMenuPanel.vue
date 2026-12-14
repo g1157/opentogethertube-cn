@@ -55,7 +55,7 @@ const activeVtt = computed(
 	() =>
 		captions.isCaptionsEnabled.value &&
 		captions.captionsTracks.value[captions.currentTrack.value ?? -1]?.format === "vtt" &&
-		globalThis.CSS?.supports?.("selector(video::cue)"),
+		window.CSS?.supports?.("selector(video::cue)"),
 );
 
 function isTrackActive(idx: number): boolean {

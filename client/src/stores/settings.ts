@@ -342,8 +342,12 @@ function normalizeSettings(state: SettingsState) {
 	if (!VIDEO_FILL_MODES.includes(state.videoFillMode)) {
 		state.videoFillMode = "contain";
 	}
-	state.largeCaptions = state.largeCaptions === true;
-	state.boxedCaptions = state.boxedCaptions === true;
+	if (typeof state.largeCaptions !== "boolean") {
+		state.largeCaptions = false;
+	}
+	if (typeof state.boxedCaptions !== "boolean") {
+		state.boxedCaptions = false;
+	}
 	if (typeof state.videoMirror !== "boolean") {
 		state.videoMirror = false;
 	}

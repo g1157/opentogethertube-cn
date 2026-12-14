@@ -15,7 +15,7 @@ export function useVideoCaptions(
 				return;
 			}
 			const observed = new Set<TextTrack>();
-			const nativeOnly = !globalThis.CSS?.supports?.("selector(video::cue)");
+			const nativeOnly = !window.CSS?.supports?.("selector(video::cue)");
 			let nativeSurface =
 				document.pictureInPictureElement === element ||
 				!!(element as HTMLVideoElement & { webkitDisplayingFullscreen?: boolean })
