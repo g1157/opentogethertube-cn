@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import DanmakuLayer from "@/components/players/DanmakuLayer.vue";
 import { useDanmaku } from "@/components/composables";
+import { DanmakuEngine } from "@/util/danmaku/engine";
 import { flush, mountComponent } from "./component-test-utils";
 
 vi.mock("@/util/danmaku/provider", () => ({
@@ -27,9 +28,11 @@ const rect = {
 
 function makeVideo() {
 	const video = document.createElement("video");
-	const state = { paused: false, currentTime: 0 };
+	const state = { paused: false, seeking: false, currentTime: 0, readyState: 4 };
 	Object.defineProperties(video, {
 		paused: { configurable: true, get: () => state.paused },
+		seeking: { configurable: true, get: () => state.seeking },
+		readyState: { configurable: true, get: () => state.readyState },
 		currentTime: { configurable: true, get: () => state.currentTime },
 		videoWidth: { configurable: true, get: () => 640 },
 		videoHeight: { configurable: true, get: () => 360 },
@@ -46,6 +49,7 @@ describe("danmaku layer frame loop", () => {
 	let context: {
 		setTransform: ReturnType<typeof vi.fn>;
 		clearRect: ReturnType<typeof vi.fn>;
+		drawImage?: ReturnType<typeof vi.fn>;
 		strokeText: ReturnType<typeof vi.fn>;
 		fillText: ReturnType<typeof vi.fn>;
 		measureText: ReturnType<typeof vi.fn>;
@@ -101,14 +105,15 @@ describe("danmaku layer frame loop", () => {
 	}
 
 	afterEach(() => {
+		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
 	});
 
-	function runFrame() {
+	function runFrame(timestamp = performance.now()) {
 		const pending = [...rafCallbacks.values()];
 		rafCallbacks.clear();
 		for (const callback of pending) {
-			callback(performance.now());
+			callback(timestamp);
 		}
 	}
 
@@ -167,30 +172,100 @@ describe("danmaku layer frame loop", () => {
 		expect(rafCallbacks.size).toBe(1);
 	});
 
-	it("keeps a comment moving between media frames, then stops on a stalled picture", async () => {
-		// Regression: video.currentTime steps once per presented frame (24fps anime -> 24
-		// steps a second), so comments advanced in visible jumps on a 60/120Hz screen. The
-		// clock extrapolates between anchors — and stops once its lead is capped, so a
-		// stalled video cannot keep sliding comments over a frozen picture.
+	it("keeps a uniform stride across coarse media samples and late callbacks", async () => {
+		const { state } = await mountLayer();
 		const now = vi.spyOn(performance, "now");
+		const steps: number[] = [];
+		for (let i = 0; i <= 240; i++) {
+			const timestamp = 10_000 + (i * 1000) / 60;
+			state.currentTime = Math.floor((i * 24) / 60) / 24;
+			now.mockReturnValue(timestamp + (i % 5 === 0 ? 8 : 1));
+			const before = lastDrawnX();
+			runFrame(timestamp);
+			if (i > 0) {
+				steps.push(before - lastDrawnX());
+			}
+		}
+		// The measured 10px comment traverses the 640px picture in eight seconds.
+		expect(Math.min(...steps)).toBeCloseTo(650 / 8 / 60, 5);
+		expect(Math.max(...steps)).toBeCloseTo(650 / 8 / 60, 5);
+	});
+
+	it("preserves fractional movement in the cached sprite path at 120 Hz", async () => {
+		const drawImage = vi.fn();
+		context.drawImage = drawImage;
+		const { state } = await mountLayer();
+		let previous = Number.NaN;
+		for (let i = 0; i <= 120; i++) {
+			state.currentTime = i / 120;
+			runFrame((i * 1000) / 120);
+			const x = drawImage.mock.calls[drawImage.mock.calls.length - 1][1] as number;
+			if (i > 0) {
+				expect(previous - x).toBeCloseTo(650 / 8 / 120, 5);
+			}
+			previous = x;
+		}
+	});
+
+	it("waits for seeked to rebuild once when the room pauses and then seeks", async () => {
+		const { video, state } = await mountLayer();
+		const seek = vi.spyOn(DanmakuEngine.prototype, "seekTo");
+		runFrame(0);
+		state.paused = true;
+		state.seeking = true;
+		state.currentTime = 4;
+		video.dispatchEvent(new Event("pause"));
+		runFrame(16);
+		expect(seek).not.toHaveBeenCalled();
+
+		state.seeking = false;
+		video.dispatchEvent(new Event("seeked"));
+		expect(seek).toHaveBeenCalledTimes(1);
+		expect(lastDrawnX()).toBeCloseTo(640 - 650 / 2);
+		// Even a tiny intentional rewind while paused must be exact, not filtered.
+		state.currentTime = 3.9;
+		video.dispatchEvent(new Event("seeked"));
+		expect(lastDrawnX()).toBeCloseTo(640 - (650 * 3.9) / 8);
+	});
+
+	it("freezes on waiting and restarts from the video without counting the buffer gap", async () => {
+		const { video, state } = await mountLayer();
+		runFrame(0);
+		state.currentTime = 0.1;
+		runFrame(100);
+		const before = lastDrawnX();
+		state.readyState = 2;
+		video.dispatchEvent(new Event("waiting"));
+		runFrame(300);
+		expect(lastDrawnX()).toBe(before);
+		expect(rafCallbacks.size).toBe(0);
+		state.readyState = 4;
+		video.dispatchEvent(new Event("playing"));
+		expect(rafCallbacks.size).toBe(1);
+		runFrame(5000);
+		expect(lastDrawnX()).toBe(before);
+		state.currentTime = 0.116;
+		runFrame(5016);
+		expect(before - lastDrawnX()).toBeCloseTo((650 * 0.016) / 8);
+	});
+
+	it("keeps a comment moving between media samples, then stops on a stalled picture", async () => {
 		const { state } = await mountLayer();
 		state.currentTime = 1;
-		now.mockReturnValue(10_000);
-		runFrame();
+		runFrame(10_000);
 		const spawned = lastDrawnX();
 
-		now.mockReturnValue(10_016);
-		runFrame();
+		runFrame(10_016);
 		expect(lastDrawnX()).toBeLessThan(spawned);
 
-		// Far past the cap: one paint settles on the capped clock, then nothing moves.
-		now.mockReturnValue(11_000);
-		runFrame();
+		// No waiting event: extrapolation still stops at a quarter of a second.
+		for (let i = 2; i <= 20; i++) {
+			runFrame(10_000 + i * 16);
+		}
+		expect(spawned - lastDrawnX()).toBeCloseTo((650 * 0.25) / 8);
 		const settled = drawCount;
-		now.mockReturnValue(12_000);
-		runFrame();
+		runFrame(10_336);
 		expect(drawCount).toBe(settled);
-		now.mockRestore();
 	});
 
 	it("stops the loop while paused and restarts on play", async () => {

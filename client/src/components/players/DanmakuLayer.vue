@@ -10,6 +10,7 @@ import { DANMAKU_MAX_PER_SECOND } from "@/stores/settings";
 import { i18n } from "@/i18n";
 import { ToastStyle } from "@/models/toast";
 import toast from "@/util/toast";
+import { DanmakuClock } from "@/util/danmaku/clock";
 import { DanmakuEngine, type DanmakuRenderItem } from "@/util/danmaku/engine";
 import {
 	autoMatch,
@@ -83,21 +84,7 @@ let lastToastedTrack: string | null = null;
  * screen and no repeated announcement. */
 let loadedIdentity: string | null = null;
 let baseItems: DanmakuItem[] | null = null;
-// The clock the comments advance on. video.currentTime steps once per presented frame — a
-// 24fps anime steps 24 times a second — so reading it directly made scrolling comments
-// judder on a 60/120Hz screen while the picture itself stayed smooth (the decoder
-// interpolates, the property does not). Every frame that sees a new media time re-anchors
-// here and the wall clock carries the motion in between, so a seek, a pause or a playback
-// rate change corrects the clock on the next frame.
-let clockMediaTime = Number.NEGATIVE_INFINITY;
-let clockAnchoredAt = 0;
-let clockRate = 1;
-/**
- * How far the extrapolated clock may run past the last media time it saw. Without this cap
- * a stalled video (a rebuffer, a background tab) would let comments keep sliding over a
- * frozen picture.
- */
-const MAX_CLOCK_LEAD_SECONDS = 0.25;
+const clock = new DanmakuClock();
 let running = false;
 let frameWidth = 0;
 let frameHeight = 0;
@@ -357,9 +344,11 @@ function draw(rendered: DanmakuRenderItem[]) {
 				? getOrCreateSprite(item.text, item.color, fontPx, dpr)
 				: null;
 		if (sprite) {
+			// A slow comment can move less than one CSS pixel per refresh. Snapping x
+			// would alternate stationary frames with whole-pixel jumps, even at high DPR.
 			context.drawImage(
 				sprite.canvas,
-				Math.round(item.x - sprite.padX),
+				item.x - sprite.padX,
 				Math.round(item.y - sprite.padY),
 				sprite.cssWidth,
 				sprite.cssHeight,
@@ -383,7 +372,9 @@ function draw(rendered: DanmakuRenderItem[]) {
 
 function redrawCurrent() {
 	const video = props.video;
-	if (!video || !engine) {
+	// A room seek pauses the element and sets currentTime in the same task. The pause
+	// event can already see the target; only seeked should rebuild the lanes there.
+	if (!video || !engine || video.seeking) {
 		return;
 	}
 	if (!store.state.settings.danmakuEnabled) {
@@ -392,56 +383,30 @@ function redrawCurrent() {
 		draw([]);
 		return;
 	}
-	draw(engine.tick(video.currentTime));
-	lastDrawnTime = video.currentTime;
+	// A resize or settings repaint must not inject a raw sample into a running clock.
+	const time = clock.current ?? video.currentTime;
+	draw(engine.tick(time));
+	lastDrawnTime = time;
 }
 
-/**
- * The media clock to lay the comments out on: the last observed media time plus the wall
- * clock since it was observed, capped so a stalled video cannot run away from its picture.
- */
-function smoothCurrentTime(video: HTMLVideoElement, now: number): number {
-	const mediaTime = video.currentTime;
-	if (mediaTime !== clockMediaTime) {
-		clockMediaTime = mediaTime;
-		clockAnchoredAt = now;
-		clockRate = video.playbackRate;
-		return mediaTime;
-	}
-	const rate = video.playbackRate;
-	if (rate !== clockRate) {
-		// Advance the anchor to the extrapolated position before switching slope so a rate
-		// change never jumps comments backwards.
-		clockMediaTime += Math.min(
-			((now - clockAnchoredAt) / 1000) * clockRate,
-			MAX_CLOCK_LEAD_SECONDS,
-		);
-		clockAnchoredAt = now;
-		clockRate = rate;
-	}
-	const lead = Math.min(((now - clockAnchoredAt) / 1000) * clockRate, MAX_CLOCK_LEAD_SECONDS);
-	return clockMediaTime + Math.max(0, lead);
-}
-
-/**
- * The requestAnimationFrame loop paints at the display's rate and reads the media clock
- * for the schedule itself. Driving it from requestVideoFrameCallback instead — which
- * only fires when the video presents a frame — capped the motion to the source's frame
- * rate (24fps anime juddered on a 60Hz screen) for no benefit: the clock is continuous
- * either way, and the room's speed, rate bends and local seeks already live in it.
- */
-function onFrame() {
+// Use the display timestamp, not callback start time (which includes other JS work).
+function onFrame(frameMs: number) {
 	frameRequest = 0;
 	const video = props.video;
-	if (!video || !engine || video.paused) {
-		// A paused picture is repainted by whichever handler changes it; the play
-		// listener starts the loop again when playback resumes.
+	if (
+		!video ||
+		!engine ||
+		video.paused ||
+		video.seeking ||
+		video.readyState < video.HAVE_FUTURE_DATA
+	) {
+		clock.reset();
 		return;
 	}
-	const clock = smoothCurrentTime(video, performance.now());
-	if (clock !== lastDrawnTime) {
-		draw(engine.tick(clock));
-		lastDrawnTime = clock;
+	const time = clock.tick(frameMs, video.currentTime, video.playbackRate);
+	if (time !== lastDrawnTime) {
+		draw(engine.tick(time));
+		lastDrawnTime = time;
 	}
 	schedule();
 }
@@ -458,6 +423,7 @@ function schedule() {
 }
 
 function cancelFrame() {
+	clock.reset();
 	if (frameRequest === 0) {
 		return;
 	}
@@ -487,9 +453,10 @@ function updateRunning() {
 
 function onSeeked() {
 	const video = props.video;
-	if (!video || !engine) {
+	if (!video || !engine || video.seeking) {
 		return;
 	}
+	clock.reset();
 	engine.seekTo(video.currentTime);
 	// Re-anchored immediately: a paused seek must show the new position without waiting
 	// for a frame, and a playing one starts from the same clock on the next frame.
@@ -502,6 +469,7 @@ function onPlay() {
 }
 
 function onPause() {
+	cancelFrame();
 	redrawCurrent();
 }
 
@@ -516,6 +484,7 @@ function onLoadedMetadata() {
 }
 
 function onEmptied() {
+	cancelFrame();
 	engine?.reset();
 	lastDrawnTime = -1;
 	draw([]);
@@ -543,6 +512,8 @@ function attachVideo(video: HTMLVideoElement | undefined) {
 		return;
 	}
 	video.addEventListener("play", onPlay);
+	video.addEventListener("playing", onPlay);
+	video.addEventListener("waiting", cancelFrame);
 	video.addEventListener("pause", onPause);
 	video.addEventListener("seeked", onSeeked);
 	video.addEventListener("loadedmetadata", onLoadedMetadata);
@@ -554,6 +525,8 @@ function detachVideo(video: HTMLVideoElement | undefined) {
 		return;
 	}
 	video.removeEventListener("play", onPlay);
+	video.removeEventListener("playing", onPlay);
+	video.removeEventListener("waiting", cancelFrame);
 	video.removeEventListener("pause", onPause);
 	video.removeEventListener("seeked", onSeeked);
 	video.removeEventListener("loadedmetadata", onLoadedMetadata);
