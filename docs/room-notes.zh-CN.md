@@ -1,7 +1,7 @@
 # 房间便签（追加式）
 
-永久房的一个共享便签面板：房间内所有人可以**追加**和**删除**，不能编辑已有内容。
-它解决的是「今晚看什么、下次什么时候看」这类需要留在房间里的信息，而不是即时聊天。
+永久房的共享面板，默认所有人都能**追加**和**删除**，房主可以收紧权限。不能编辑已有内容。
+除文字外，便签还可以记录房间共同进度、下次约定或两者。使用方法见[播放器与房间说明](player-interactions.zh-CN.md)。
 
 ## 目标与明确不做的
 
@@ -27,12 +27,15 @@
 | `authorName`              | STRING，非空             | 展示用的显示名                     |
 | `authorId`                | STRING，非空             | 写入时的 ClientId，仅用于审计/调试 |
 | `text`                    | TEXT，非空               | 正文                               |
+| `moment`                  | JSON，可空               | `bookmark`、`startsAt` 或两者      |
 | `createdAt` / `updatedAt` | DATE                     | Sequelize 时间戳                   |
+
+`20261214120000-add-room-note-moment.js` 增加 `moment`。普通文字便签的 `moment` 可为 `NULL`；没有正文的进度或约定用空字符串表示 `text`。书签为 `{ source, position }`，`source` 是小写房名、服务和视频 ID 组成的数组经 JSON 序列化后的 SHA-256 指纹，不另存媒体地址。`position` 取服务端收到请求时房间进度的整秒，不采用客户端上报的时间。`startsAt` 是未来的 Unix 毫秒时间戳，按查看者本地时区显示。
 
 不建外键：删除永久房时在 `storage/room.ts` 的 `deleteRoom` 里显式调用 `deleteAllNotes`
 清理（临时房在库里根本没有房间行）。
 
-**上限（服务端强制）**：单条 1000 字，单房 200 条。条数上限是唯一的增长闸门；
+**上限（服务端强制）**：去除首尾空白后正文最多 1000 个 UTF-16 码元，单房 200 条，进度和预约也占名额；
 超限分别抛 `NoteTooLongException` / `TooManyNotesException`，客户端按错误名映射中文文案。
 
 ## 权限
@@ -52,9 +55,10 @@
 
 - `RoomRequestType.AddNoteRequest` / `DeleteNoteRequest` **追加在枚举末尾**——这是数字枚举，
   值直接上线，插在中间会让所有已有请求错位。
-- `AddNoteRequest { text }`、`DeleteNoteRequest { noteId }`。
-- `ServerMessageNotes { action: "notes", notes, maxNotes, maxLength }`，`RoomNote` 的
+- `AddNoteRequest { text, moment?, submissionId? }`，其中 `moment` 可含 `source`、`startsAt`。`DeleteNoteRequest { noteId }` 不变。
+- `ServerMessageNotes { action: "notes", notes, maxNotes, maxLength, submissionId? }`，`RoomNote` 的
   `createdAt` 是 ISO 字符串，避免共享层引入 Date 序列化差异。
+- `submissionId` 为客户端每次发送时随机生成的 32 位小写十六进制串，仅在对应追加广播中回显，其他新服务端快照为 `null`。它不入库，不是权限凭据或幂等键，重复提交仍可能创建多条。旧服务端缺字段时只能按新增 ID、正文、预约时间和片源尽力匹配，同内容并发不能可靠区分。
 - **不进 `sync`**：sync 走 50 ms 防抖的房间热路径，便签是可变长列表；独立消息、变更时全量
   广播、加入时补发一次。
 
@@ -69,11 +73,11 @@
 | `server/storage/room.ts`     | `deleteRoom` 时清理便签                                                  |
 | `server/room.ts`             | 权限映射、handler 映射、`addNote` / `deleteNote` / `publishNotes`        |
 | `server/clientmanager.ts`    | 请求白名单加两条；加入房间后补发一次便签                                 |
-| `server/migrations/`         | 建表 + 权限回填                                                          |
+| `server/migrations/`         | 建表、权限回填、`moment` 可空列                                          |
 
-行为细节：正文 `trim()` 后为空直接忽略；临时房请求被拒绝（客户端也不渲染入口）；
-删除不存在的便签抛 `NoteNotFoundException`；追加与删除后广播**完整列表**（上限 200 条，
-全量最简单且不会漂移）。
+仅在没有 `moment` 且正文为空时忽略追加。临时房请求被拒绝；删除不存在的便签抛 `NoteNotFoundException`。追加与删除后广播**完整列表**。回到书签还需要 `playback.seek`，服务端会重新校验当前片源与位置范围。
+
+同一内存 `Room` 通过独立的 `notesLock` 串行执行计数、写入、读取和广播；加入时的 `notesSnapshot()` 与保留临时房后的便签发布也使用这把锁。不让数据库等待改变采集到的播放点，不把便签操作并入播放器同步锁。这不是多实例数据库事务，同一房间不能由多个进程无协调地同时写入。
 
 ## 客户端
 
@@ -81,18 +85,19 @@
 | --------------------------------------------------------- | ------------------------------------------------------------------------ |
 | `client/src/stores/notes.ts`                              | Vuex 模块：`notes` / `maxNotes` / `maxLength`，`CLEAR` 用于换房          |
 | `client/src/components/RoomNotes.vue`                     | 输入框 + 追加按钮、列表（作者、时间、删除）、空状态、上限提示            |
-| `client/src/views/Room.vue`                               | 第四个标签页（仅永久房且已同步时渲染）+ 条数徽标；新房间同步时清空旧便签 |
+| `client/src/views/Room.vue`                               | 桌面侧栏和窄屏标签共用当前房间的文字草稿；换房清空                       |
+| `client/src/components/SharedPlayback.vue`                | 记下这里、回到共同进度、约下次                                            |
+| `client/src/components/composables/note-submission.ts`    | 发送中订阅 Vuex，匹配确认、超时和卸载清理                                 |
 | `client/src/util/roomapi.ts`                              | `addNote` / `deleteNote` 走既有 `{action:"req"}` 通道                    |
 | `client/src/components/composables/room-server-bridge.ts` | 注册 `notes` → `notes/notes`                                             |
 
-正文用 `{{ }}` 插值渲染，**绝不 `v-html`**：这是项目第一个自由文本入口，XSS 面必须在
-渲染层就关掉。便签放在 store 而不是组件局部状态，因为标签页徽标在面板未打开时也要显示条数。
+正文用 `{{ }}` 插值渲染，不使用 `v-html`。便签放在 store，面板未打开时仍可更新条数。文字草稿只存在本页内存；等待确认时改过的文字不会被旧提交清空。套接字发送失败或 8 秒未收到确认，保留内容并提示先核对列表，不自动重发。刷新页面不保存草稿。
 
 ## 验证
 
 - **单元**：`server/tests/unit/notes.spec.ts` 覆盖权限位与默认授予、掩码不撞位、两个新请求
   类型编号、追加/空文本/超长/超上限/临时房/无权限/删除不存在；`RoomNotes.component.spec.ts`
-  覆盖空态、trim 后发送、纯文本渲染（断言不产生 `<b>` 元素）、删除与上限禁用。
+  覆盖空态、trim 后发送、纯文本渲染（断言不产生 `<b>` 元素）、删除与上限禁用。预览十一另测最后一个名额并发、非对应广播、发送后继续编辑和确认超时，见[验收记录](windows-preview11.zh-CN.md)。
 - **迁移**：`NODE_ENV=test npx sequelize db:migrate` 在 sqlite 上跑通，并实测插入旧掩码行
   → 迁移后含 `1 << 27`，`down` 后恢复原值（已在本地验证）。
 - **端到端**：两个浏览器进同一永久房，A 加一条 B 立即看到；B 删除 A 立即消失；刷新仍在；

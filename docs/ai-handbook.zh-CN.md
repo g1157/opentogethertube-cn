@@ -1,5 +1,9 @@
 # AI 工作手册（opentogethertube-next）
 
+**共看分支预览十一** 先看 [Windows 交接清单](windows-handoff.zh-CN.md) 和[本机验收记录](windows-preview11.zh-CN.md)。`server/room.ts` 的 `notesLock` 保护单房间便签变更与快照；`note-submission.ts` 只根据对应广播清草稿，`submissionId` 不持久化、不去重。首页和「我的房间」共用 `recent-rooms.ts`，不额外请求房间内容。日历提示使用 `screening-clock.ts` 的共享定时器，不要用播放帧回调计时。
+
+**播放器维护** `jassub-subtitles.ts` 按下载、就绪与补绘分别计时。升级 JASSUB 时检查 `destroy()` 是否仍等待 `ready` 和工作线程应答，确认 `_worker` 兜底只影响废弃实例。`webgl-context.ts` 记录真正取得的上下文，卸载时不要直接调 `getContext()`。WebGL 驱动需在成功绘制后更新增强尺寸，尤其要测暂停时缩放和原地换档。
+
 **共看分支预览十** Windows 拉取、迁移与实机检查见[交接清单](windows-handoff.zh-CN.md)。外挂 ASS / SSA 的入口为 `jassub-subtitles.ts`，`ass-dialogue.ts` 只转换可完整表示的普通对白。区分本机偏好 `simpleCaptions`、本轨能力 `canSimplifyAss` 与实际显示方式 `assPresentation`。改动后核对慢启动、轻量切回原版、浏览器拒绝临时轨和离开时释放资源。菜单由 `SubtitleMenuPanel.vue` 共用。
 
 **共看分支预览八** 全屏容器的 class 由 Vue 重绘，`player-fullscreen.ts` 的 `rotated` 要绑定到 `Room.vue`。网页内旋转时，进度条、滑动和亮度音量共用 `player-coordinates.ts`。Vuetify 的弹窗和菜单会重置默认值，内部选择列表用 `usePlayerMenuProps()`。要实点到二级选项，并在退出全屏后复查。只检查 DOM 存在会漏掉画面背后和视口外的菜单。

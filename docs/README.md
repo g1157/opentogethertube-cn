@@ -7,6 +7,7 @@
 
 - [架构总览](architecture.zh-CN.md) — 进程、数据流、同步引擎、服务端与客户端结构
 - [AI 工作手册](ai-handbook.zh-CN.md) — 改哪里、怎么跑、有哪些坑
+- [Windows 交接清单](windows-handoff.zh-CN.md) — 分支、备份、迁移、启动、测试与[预览十一验收记录](windows-preview11.zh-CN.md)
 - [播放器与房间使用说明](player-interactions.zh-CN.md) — 续播、换片、同步与常见困惑
 - [播放同步与测量记录](playback-sync.zh-CN.md) — 时钟、纠偏、换片就绪与实测数据
 - [缓冲时一起暂停](buffer-gate.zh-CN.md) — 单人/多人缓冲门控与超时
@@ -17,7 +18,7 @@
 - [WebGL2 极致档与 mpv A+A 的逐块对齐](upscale-webgl2-mpv-parity.zh-CN.md)
 - [MP4 直链解析与排查](media-parsing.zh-CN.md)
 - [房间语音](voice.zh-CN.md) — P2P mesh、TURN 与成本刹车
-- [房间便签](room-notes.zh-CN.md) — 追加式共享便签
+- [房间便签](room-notes.zh-CN.md) — 文字、共同进度、下次时间与发送确认
 - [房间密码](room-password.zh-CN.md)
 - [自定义媒体格式](custom-media-format.md)
 - [同步机制简述（上游）](synchronization.md)

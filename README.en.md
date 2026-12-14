@@ -90,7 +90,7 @@ Enter address, port and account, then browse and search:
 ## 💬 Together
 
 -   **Chat**: live messages, emoji panel, mobile send button; picking a candidate with a Chinese IME never sends by accident.
--   **Room notes**: an append-only shared list everyone can add to and delete from, never edit.
+-   **Room notes**: append or delete shared notes in permanent rooms, but never edit them. The shared-cinema preview also supports shared bookmarks and scheduling. Entering a room never seeks to a bookmark automatically. See the [player guide](docs/player-interactions.zh-CN.md) and [Windows handoff](docs/windows-handoff.zh-CN.md) (Chinese).
 -   **Room voice**: peer-to-peer audio, the server relays signalling only; the UI reports each peer's real path (direct, relayed, connecting, failed), and Cloudflare TURN credentials are minted automatically when a key is configured.
 -   **Chinese-first and mobile**: Simplified Chinese by default (locales switchable); per-role permissions (owner / administrator / moderator / trusted / registered / unregistered) with vote-to-skip; portrait keeps volume and speed in the settings, tap toggles controls, double-tap pauses, landscape or fullscreen restores the full bar.
 
