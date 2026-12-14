@@ -131,6 +131,37 @@ describe("room connection lifecycle", () => {
 		expect(connection.active.value).toBe(false);
 	});
 
+	it("passes the measured landscape control height to the details overlay and hides the title", async () => {
+		vi.useFakeTimers({
+			toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+		});
+		localStorage.setItem("token", "available-token");
+		const { wrapper, connection } = await mountRoom();
+		await flushPromises();
+		connection.connected.value = true;
+		connection.mockReceive({
+			action: "sync",
+			name: "lifecycle-room",
+			currentSource: {
+				service: "direct",
+				id: "https://example.com/video.mp4",
+				title: "Film",
+				length: 60,
+			},
+			isPlaying: false,
+			playbackPosition: 0,
+		});
+		await flushPromises();
+		const controls = wrapper.getComponent({ name: "VideoControls" });
+		expect(wrapper.find('[data-cy="now-playing"]').exists()).toBe(true);
+		controls.vm.$emit("resize", 76);
+		controls.vm.$emit("show-stats");
+		await nextTick();
+		const container = wrapper.get(".video-subcontainer").element as HTMLElement;
+		expect(container.style.getPropertyValue("--player-controls-height")).toBe("76px");
+		expect(wrapper.find('[data-cy="now-playing"]').exists()).toBe(false);
+	});
+
 	it("clears a previous playback error when the fresh room snapshot is empty", async () => {
 		vi.useFakeTimers({
 			toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],

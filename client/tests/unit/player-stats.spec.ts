@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	bufferAhead,
+	bufferWindow,
 	collectPlayerStats,
 	type PlayerStatsInput,
 	type PlayerStatsRow,
@@ -152,6 +153,41 @@ describe("playback details", () => {
 
 		input.room.isPlaying = false;
 		expect(rowOf(collectPlayerStats(input), "player.stats.drift").value).toBe("—");
+	});
+
+	it("keeps back buffer and forward gaps separate from the playable range", () => {
+		const video = fakeVideo();
+		Object.defineProperty(video, "buffered", {
+			value: {
+				length: 2,
+				start: (i: number) => [4, 25.125][i],
+				end: (i: number) => [25, 60][i],
+			},
+		});
+		expect(bufferWindow(video)).toEqual({ ahead: 15, behind: 6, gap: 0.125 });
+		const rows = collectPlayerStats(baseInput({ video }));
+		expect(rowOf(rows, "player.stats.buffer-gap").params).toEqual({ value: "0.13" });
+		expect(rowOf(rows, "player.stats.buffer-behind").params).toEqual({ value: "6.0" });
+		video.currentTime = 25.0625;
+		expect(bufferWindow(video)).toEqual({ ahead: null, behind: null, gap: 0.0625 });
+		video.currentTime = 59;
+		expect(bufferWindow(video)).toEqual({ ahead: 1, behind: 33.875, gap: null });
+	});
+
+	it("shows assisted draw requests separately from GPU skips and presented fps", () => {
+		const rows = collectPlayerStats(
+			baseInput({
+				enhancement: {
+					target: null,
+					error: null,
+					pacing: { attempts: 60, skipped: 3, elapsedMs: 2000, assisted: true },
+				},
+			}),
+		);
+		expect(rowOf(rows, "player.stats.draw-requests").value).toBe("30.0 fps");
+		expect(rowOf(rows, "player.stats.gpu-skips").value).toBe("3 / 60");
+		expect(rowOf(rows, "player.stats.frame-assist").valueKey).toBe("common.on");
+		expect(rowOf(rows, "player.stats.render-fps").value).toBe("59.5 fps");
 	});
 
 	it("formats timestamps and reports the buffered span", () => {

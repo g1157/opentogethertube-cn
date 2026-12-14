@@ -31,3 +31,13 @@ export const enhancementBackend = ref<"webgpu" | "webgl2" | null>(null);
 export function reportEnhancementBackend(backend: "webgpu" | "webgl2" | null): void {
 	enhancementBackend.value = backend;
 }
+
+/** Last complete playback window. Draw requests include those declined by the GPU queue. */
+export interface EnhancementPacing {
+	attempts: number;
+	skipped: number;
+	assisted: boolean;
+	elapsedMs: number;
+}
+
+export const enhancementPacing = ref<EnhancementPacing | null>(null);

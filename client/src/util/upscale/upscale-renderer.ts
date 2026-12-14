@@ -3,4 +3,8 @@ export interface UpscaleRenderer {
 	redraw?(): void;
 	/** Distinct video frames deliberately skipped while GPU work was still pending. */
 	skippedFrames?(): number;
+	/** Distinct playback draw attempts, including any later declined by the GPU queue. */
+	frameAttempts?(): number;
+	enableFrameAssist?(): void;
+	frameAssistActive?(): boolean;
 }

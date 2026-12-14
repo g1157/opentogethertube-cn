@@ -1,3 +1,4 @@
+import { createFrameAssist } from "./frame-assist";
 import { reportEnhancementError } from "./status";
 import type { UpscaleRenderer } from "./upscale-renderer";
 
@@ -14,18 +15,29 @@ export function startVideoRenderLoop(
 	onFatal?: (message: string) => void,
 ): VideoRenderLoop {
 	let stopped = false;
-	let frameRequest = 0;
+	let frameRequest: number | undefined;
 	let lastMediaTime = Number.NaN;
 	let drawFailures = 0;
+	let attempts = 0;
+	const assist = createFrameAssist(video, () => drawCurrentFrame(false));
+	const resetAssist = () => {
+		assist.stop();
+		lastMediaTime = Number.NaN;
+	};
+	const interruptions = ["pause", "waiting", "seeking", "ended", "emptied"];
 
 	const stop = () => {
 		if (stopped) {
 			return;
 		}
 		stopped = true;
-		if (frameRequest) {
+		assist.stop();
+		for (const event of interruptions) {
+			video.removeEventListener(event, resetAssist);
+		}
+		if (frameRequest !== undefined) {
 			video.cancelVideoFrameCallback(frameRequest);
-			frameRequest = 0;
+			frameRequest = undefined;
 		}
 		video.removeEventListener("pause", redraw);
 		video.removeEventListener("seeked", redraw);
@@ -46,6 +58,9 @@ export function startVideoRenderLoop(
 			return;
 		}
 		try {
+			if (!requestedRedraw) {
+				attempts++;
+			}
 			draw(requestedRedraw);
 			drawFailures = 0;
 		} catch (error) {
@@ -59,6 +74,7 @@ export function startVideoRenderLoop(
 	};
 	const redraw = () => drawCurrentFrame(true);
 	const onVisibilityChange = () => {
+		resetAssist();
 		if (!document.hidden) {
 			redraw();
 		}
@@ -68,17 +84,16 @@ export function startVideoRenderLoop(
 		fail("WebGL context lost");
 	};
 	const frame = (_now: number, metadata: VideoFrameCallbackMetadata) => {
-		frameRequest = 0;
+		frameRequest = undefined;
 		if (stopped) {
 			return;
 		}
+		// Subscribe before submitting the frame, including on a slow shader pass.
+		frameRequest = video.requestVideoFrameCallback(frame);
 		const mediaTime = metadata?.mediaTime;
 		if (mediaTime === undefined || !(Math.abs(mediaTime - lastMediaTime) < 1e-4)) {
 			lastMediaTime = mediaTime ?? Number.NaN;
-			drawCurrentFrame(false);
-		}
-		if (!stopped) {
-			frameRequest = video.requestVideoFrameCallback(frame);
+			assist.onVideoFrame();
 		}
 	};
 
@@ -90,6 +105,9 @@ export function startVideoRenderLoop(
 		if (!document.hidden && video.readyState >= video.HAVE_CURRENT_DATA) {
 			draw(true);
 		}
+		for (const event of interruptions) {
+			video.addEventListener(event, resetAssist);
+		}
 		video.addEventListener("pause", redraw);
 		video.addEventListener("seeked", redraw);
 		document.addEventListener("visibilitychange", onVisibilityChange);
@@ -100,7 +118,18 @@ export function startVideoRenderLoop(
 		throw error;
 	}
 
-	return { stop, redraw, fail };
+	return {
+		stop,
+		redraw,
+		fail,
+		frameAttempts: () => attempts,
+		frameAssistActive: assist.active,
+		enableFrameAssist: () => {
+			if (!stopped) {
+				assist.enable();
+			}
+		},
+	};
 }
 
 /** A decoded frame is enough; waiting for loadeddata after it already fired would never settle. */

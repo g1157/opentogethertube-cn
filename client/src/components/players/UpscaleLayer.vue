@@ -22,7 +22,7 @@ import { i18n } from "@/i18n";
 import { ToastStyle } from "@/models/toast";
 import { useStore } from "@/store";
 import type { SettingsState } from "@/stores/settings";
-import { PACING_MIN_FRAMES, pacingVerdict } from "@/util/upscale/pacing";
+import { PACING_DROPPED, PACING_MIN_FRAMES, pacingVerdict } from "@/util/upscale/pacing";
 import {
 	canAffordCnnUpscale,
 	computeCanvasSize,
@@ -34,6 +34,7 @@ import type { UpscaleRenderer } from "@/util/upscale/upscale-renderer";
 import { probeAdapter } from "@/util/upscale/adapter";
 import { pictureInPictureActive } from "@/util/picture-in-picture";
 import {
+	enhancementPacing,
 	reportEnhancementError,
 	reportEnhancementBackend,
 	reportEnhancementTarget,
@@ -70,7 +71,7 @@ let canvas: HTMLCanvasElement | null = null;
 let capturedTarget = false;
 let generation = 0;
 let startAbort: AbortController | undefined;
-let monitorFrame = 0;
+let monitorFrame: number | undefined;
 /** The element the pending monitor callback was registered on; props.video may be newer. */
 let monitorElement: HTMLVideoElement | null = null;
 let monitorWindowStart = 0;
@@ -78,6 +79,7 @@ let monitorFrames = 0;
 let lastPresented: number | undefined;
 let missedCallbacks = 0;
 let gpuSkipsAtStart = 0;
+let attemptsAtStart = 0;
 /** Media times of the distinct frames in the window, for the pacing estimate. */
 let monitorMediaTimes: number[] = [];
 let lastMediaTime = Number.NaN;
@@ -184,9 +186,9 @@ const cnnTier = () => isCnnUpscaleTier(effectiveMode()) && canAffordCnnUpscale()
 const supersample = () => cnnTier() && capturedTarget;
 
 /** Sizes the target for the current source and box the picture is displayed in. */
-function sizeCanvas(video: HTMLVideoElement, target: HTMLCanvasElement, cnnUpscale: boolean) {
+function targetSize(video: HTMLVideoElement, cnnUpscale: boolean) {
 	const box = video.getBoundingClientRect();
-	const size = computeCanvasSize({
+	return computeCanvasSize({
 		nativeWidth: video.videoWidth,
 		nativeHeight: video.videoHeight,
 		boxWidth: box.width,
@@ -196,6 +198,10 @@ function sizeCanvas(video: HTMLVideoElement, target: HTMLCanvasElement, cnnUpsca
 		cnnUpscale,
 		fillMode: store.state.settings.videoFillMode,
 	});
+}
+
+function sizeCanvas(video: HTMLVideoElement, target: HTMLCanvasElement, cnnUpscale: boolean) {
+	const size = targetSize(video, cnnUpscale);
 	if (target.width !== size.width) {
 		target.width = size.width;
 	}
@@ -205,13 +211,13 @@ function sizeCanvas(video: HTMLVideoElement, target: HTMLCanvasElement, cnnUpsca
 }
 
 function scheduleMonitor() {
-	if (monitorElement && monitorFrame) {
+	if (monitorElement && monitorFrame !== undefined) {
 		// Cancelling has to happen on the element the callback was registered on; after an
 		// element switch props.video would only swallow the id on the wrong element.
 		monitorElement.cancelVideoFrameCallback(monitorFrame);
 	}
 	const video = props.video;
-	monitorFrame = video ? video.requestVideoFrameCallback(monitorPerformance) : 0;
+	monitorFrame = video?.requestVideoFrameCallback(monitorPerformance);
 	monitorElement = video ?? null;
 }
 
@@ -222,6 +228,7 @@ function resetMonitorWindow(now = performance.now()) {
 	lastPresented = undefined;
 	missedCallbacks = 0;
 	gpuSkipsAtStart = renderer?.skippedFrames?.() ?? 0;
+	attemptsAtStart = renderer?.frameAttempts?.() ?? 0;
 	monitorMediaTimes = [];
 	lastMediaTime = Number.NaN;
 	let dropped = 0;
@@ -244,6 +251,7 @@ function monitorPerformance(_now: number, metadata: VideoFrameCallbackMetadata) 
 		// this stale chain must not re-arm itself on top of it.
 		return;
 	}
+	monitorFrame = undefined;
 	const now = performance.now();
 	if (video.paused || video.seeking || video.readyState < video.HAVE_FUTURE_DATA) {
 		// Paused videos produce no frames; counting that time would look like 0 fps.
@@ -337,14 +345,38 @@ function monitorPerformance(_now: number, metadata: VideoFrameCallbackMetadata) 
 	} catch {
 		// No counters here; the cadence checks stand alone for this window.
 	}
+	const gpuSkips = Math.max(0, (renderer?.skippedFrames?.() ?? 0) - gpuSkipsAtStart);
+	const assisted = renderer?.frameAssistActive?.() ?? false;
+	const attempts = Math.max(0, (renderer?.frameAttempts?.() ?? monitorFrames) - attemptsAtStart);
+	if (renderer?.frameAttempts) {
+		enhancementPacing.value = {
+			attempts,
+			skipped: gpuSkips,
+			assisted,
+			elapsedMs: now - monitorWindowStart,
+		};
+	}
+	// With assistance, successful extra samples replace the corresponding missing callbacks.
+	// The GPU queue still owns its own skips, and decoder losses remain independent.
+	const recovered = assisted ? Math.max(0, attempts - monitorFrames) : 0;
+	if (
+		!assisted &&
+		totalFrames &&
+		!gpuSkips &&
+		(droppedFrames ?? 0) / totalFrames <= PACING_DROPPED &&
+		missedCallbacks >= 3 &&
+		missedCallbacks / (monitorFrames + missedCallbacks) > PACING_DROPPED
+	) {
+		renderer?.enableFrameAssist?.();
+	}
 	const verdict = pacingVerdict({
-		frameCount: monitorFrames,
+		frameCount: assisted ? attempts : monitorFrames,
 		elapsedMs: now - monitorWindowStart,
 		mediaTimes: monitorMediaTimes,
 		droppedFrames,
 		totalFrames,
-		missedCallbacks,
-		gpuSkips: (renderer?.skippedFrames?.() ?? 0) - gpuSkipsAtStart,
+		missedCallbacks: Math.max(0, missedCallbacks - recovered),
+		gpuSkips,
 		playbackRate: video.playbackRate,
 	});
 	resetMonitorWindow(now);
@@ -481,6 +513,16 @@ function scheduleTargetUpdate() {
 			return;
 		}
 		if (capturedTarget) {
+			const video = props.video;
+			const size = targetSize(video, supersample());
+			if (
+				video.videoWidth === lastVideoSize.width &&
+				video.videoHeight === lastVideoSize.height &&
+				canvas.width === size.width &&
+				canvas.height === size.height
+			) {
+				return;
+			}
 			// The WebGPU presets capture their target size when the pipeline is built, so entering
 			// fullscreen (or resizing the window) has to rebuild them — otherwise the canvas keeps
 			// the old resolution and the browser stretches it, which loses exactly what the tier
@@ -517,9 +559,10 @@ function stopRenderers() {
 	canvas = null;
 	capturedTarget = false;
 	reportEnhancementBackend(null);
-	if (monitorElement && monitorFrame) {
+	enhancementPacing.value = null;
+	if (monitorElement && monitorFrame !== undefined) {
 		monitorElement.cancelVideoFrameCallback(monitorFrame);
-		monitorFrame = 0;
+		monitorFrame = undefined;
 	}
 	monitorElement = null;
 }
@@ -631,6 +674,9 @@ async function start() {
 		if (mode === "anime4k-ultra") {
 			// Offered only where WebGPU is unavailable, so this is the heavy chain on WebGL2.
 			const { startAnime4KUltraRenderer } = await import("@/util/upscale/anime4k-ultra");
+			if (current !== generation) {
+				return;
+			}
 			created = startAnime4KUltraRenderer(video, element, onFatal);
 		} else if (mode === "anime4k" || mode === "anime4k-quality") {
 			const variant = mode === "anime4k-quality" ? "quality" : "fast";
@@ -641,7 +687,14 @@ async function start() {
 			// Windows builds have been doing — that download is wasted: the WebGL2 chain below is
 			// the tier that actually runs there.
 			const { canRunWebGPUEnhancement } = await import("@/util/upscale/webgpu-probe");
-			if (await canRunWebGPUEnhancement(video)) {
+			if (current !== generation) {
+				return;
+			}
+			const usable = await canRunWebGPUEnhancement(video);
+			if (current !== generation) {
+				return;
+			}
+			if (usable) {
 				// WebGPU reports most setup mistakes through error scopes instead of exceptions, so
 				// a browser with a partial implementation throws here rather than at the first
 				// drawn frame.
@@ -687,10 +740,16 @@ async function start() {
 					// so the two AI tiers differ on WebGL2 the way they do on a WebGPU device.
 					const { startAnime4KUltraRenderer } =
 						await import("@/util/upscale/anime4k-ultra");
+					if (current !== generation) {
+						return;
+					}
 					created = startAnime4KUltraRenderer(video, webglCanvas, onFatal);
 				} else {
 					const { startAnime4KWebGLRenderer } =
 						await import("@/util/upscale/anime4k-webgl");
+					if (current !== generation) {
+						return;
+					}
 					created = startAnime4KWebGLRenderer(video, webglCanvas, undefined, onFatal);
 				}
 				element = webglCanvas;
@@ -698,6 +757,9 @@ async function start() {
 		} else if (mode === "film") {
 			// Live action: clean the source's compression artifacts before the upscale.
 			const { startFilmRenderer } = await import("@/util/upscale/film");
+			if (current !== generation) {
+				return;
+			}
 			created = startFilmRenderer(
 				video,
 				element,
@@ -708,6 +770,9 @@ async function start() {
 			);
 		} else {
 			const { startSharpenRenderer } = await import("@/util/upscale/cas");
+			if (current !== generation) {
+				return;
+			}
 			created = startSharpenRenderer(
 				video,
 				element,
@@ -750,6 +815,7 @@ async function start() {
 	// another pipeline.
 	monitorBadWindows = 0;
 	resetMonitorWindow();
+	lastFrameAt = Number.NEGATIVE_INFINITY;
 	monitorSkipWindow = true;
 	monitorGapSkip = true;
 	scheduleMonitor();
@@ -777,7 +843,10 @@ function onVideoResize() {
 	if (width === lastVideoSize.width && height === lastVideoSize.height) {
 		return;
 	}
-	lastVideoSize = { width, height };
+	// For WebGPU keep the dimensions baked into the running preset until it is replaced.
+	if (!capturedTarget) {
+		lastVideoSize = { width, height };
+	}
 	// One variant switch is one update: the WebGL2 canvas gets the variant's own aspect (the
 	// chain re-plans on the next frame), a WebGPU preset is rebuilt. Both wait out a ladder that
 	// is still settling.
@@ -785,6 +854,7 @@ function onVideoResize() {
 }
 
 function restartMeasurement() {
+	enhancementPacing.value = null;
 	// A seek moves the media clock: the frames before and after it sit at different places in
 	// the media, so the clock difference between them is not a frame the renderer failed to
 	// keep up with. Room-sync hard seeks, other viewers' seeks and manual drags all land here.

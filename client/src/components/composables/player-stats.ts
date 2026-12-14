@@ -7,7 +7,13 @@ import { syncMetrics } from "@/util/playback-sync-diagnostics";
 import { medianFrameInterval } from "@/util/upscale/pacing";
 import { probeAdapter, shortRendererName, type AdapterClass } from "@/util/upscale/adapter";
 import { computeCanvasSize, MAX_DPR, MAX_SCALE, usesCnnSupersampling } from "@/util/upscale/scale";
-import { enhancementBackend, enhancementTarget, lastEnhancementError } from "@/util/upscale/status";
+import {
+	enhancementBackend,
+	enhancementTarget,
+	lastEnhancementError,
+	type EnhancementPacing,
+	enhancementPacing,
+} from "@/util/upscale/status";
 
 export interface PlayerStatsRow {
 	labelKey: string;
@@ -46,9 +52,11 @@ export interface PlayerStatsInput {
 		upscaleMode: UpscaleMode;
 		upscaleScale: number | "auto";
 		upscaleAutoDegrade: boolean;
+		videoFillMode?: "cover" | "contain";
 	};
 	/** What the enhancement driver reports, for diagnosing a tier that cannot run. */
 	enhancement: {
+		pacing?: EnhancementPacing | null;
 		target: string | null;
 		error: string | null;
 	};
@@ -76,24 +84,37 @@ export function secondsToTimestamp(seconds: number): string {
 	return hours > 0 ? `${hours}:${mm}:${ss}` : `${minutes}:${ss}`;
 }
 
-/** Seconds buffered ahead of the current position, or null when unknown. */
-export function bufferAhead(video: HTMLVideoElement): number | null {
+/** Only the range containing the playhead is continuous. Never count data beyond a hole. */
+export function bufferWindow(video?: HTMLVideoElement) {
+	const unknown = { ahead: null, behind: null, gap: null };
+	if (!video) {
+		return unknown;
+	}
 	try {
-		const buffered = video.buffered;
-		if (!buffered || buffered.length === 0) {
-			return null;
-		}
+		const ranges = video.buffered;
 		const time = video.currentTime;
-		for (let i = 0; i < buffered.length; i++) {
-			if (time >= buffered.start(i) && time <= buffered.end(i)) {
-				return buffered.end(i) - time;
+		for (let i = 0; i < ranges.length; i++) {
+			const start = ranges.start(i);
+			if (time < start) {
+				return { ...unknown, gap: start - time };
+			}
+			const end = ranges.end(i);
+			if (time <= end) {
+				return {
+					ahead: end - time,
+					behind: time - start,
+					gap: i + 1 < ranges.length ? Math.max(0, ranges.start(i + 1) - end) : null,
+				};
 			}
 		}
-		return null;
 	} catch {
-		// jsdom and some embeds throw on buffered/time reads.
-		return null;
+		// A media element can disappear during a source change.
 	}
+	return unknown;
+}
+
+export function bufferAhead(video: HTMLVideoElement): number | null {
+	return bufferWindow(video).ahead;
 }
 
 function playStateKey(video: HTMLVideoElement | undefined): string {
@@ -145,6 +166,7 @@ export function collectPlayerStats(input: PlayerStatsInput): PlayerStatsSection[
 					boxHeight: video.getBoundingClientRect().height,
 					dpr: Math.min(input.device.dpr || 1, MAX_DPR),
 					requestedScale: input.settings.upscaleScale,
+					fillMode: input.settings.videoFillMode,
 					cnnUpscale: usesCnnSupersampling(
 						input.settings.upscaleMode,
 						enhancementBackend.value,
@@ -195,7 +217,7 @@ export function collectPlayerStats(input: PlayerStatsInput): PlayerStatsSection[
 		videoRows.push({ labelKey: "player.stats.source-host", value: sourceHost });
 	}
 
-	const ahead = video ? bufferAhead(video) : null;
+	const { ahead, behind, gap } = bufferWindow(video);
 	const playbackRows: PlayerStatsRow[] = [
 		{ labelKey: "player.stats.state", valueKey: playStateKey(video) },
 		{
@@ -203,6 +225,10 @@ export function collectPlayerStats(input: PlayerStatsInput): PlayerStatsSection[
 			value: `${(video?.playbackRate ?? input.room.playbackSpeed ?? 1).toFixed(2)}×`,
 		},
 		secondsRow("player.stats.buffer-ahead", ahead),
+		secondsRow("player.stats.buffer-behind", behind),
+		...(gap !== null && gap > 0
+			? [secondsRow("player.stats.buffer-gap", gap, s => s.toFixed(2))]
+			: []),
 		{
 			labelKey: "player.stats.dropped",
 			value: quality ? `${quality.droppedVideoFrames} / ${quality.totalVideoFrames}` : "—",
@@ -257,6 +283,20 @@ export function collectPlayerStats(input: PlayerStatsInput): PlayerStatsSection[
 			labelKey: "player.stats.enhancement-target",
 			value: input.enhancement.target,
 		});
+	}
+	const pacing = input.enhancement.pacing;
+	if (pacing && pacing.elapsedMs > 0 && video && !video.paused && !video.seeking) {
+		enhancementRows.push(
+			{
+				labelKey: "player.stats.draw-requests",
+				value: `${((pacing.attempts * 1000) / pacing.elapsedMs).toFixed(1)} fps`,
+			},
+			{ labelKey: "player.stats.gpu-skips", value: `${pacing.skipped} / ${pacing.attempts}` },
+			{
+				labelKey: "player.stats.frame-assist",
+				valueKey: pacing.assisted ? "common.on" : "common.off",
+			},
+		);
 	}
 	if (input.enhancement.error) {
 		enhancementRows.push({
@@ -353,7 +393,9 @@ export function usePlayerStats(
 	const sections = ref<PlayerStatsSection[]>([]);
 
 	let timer: ReturnType<typeof setInterval> | undefined;
-	let fpsFrame = 0;
+	let fpsFrame: number | undefined;
+	let fpsVideo: HTMLVideoElement | undefined;
+	let lastPresented: number | undefined;
 	let fpsCount = 0;
 	let fpsStart = 0;
 	// One second of frames is far too noisy to report as "the frame rate": a shader link, a seek
@@ -366,7 +408,7 @@ export function usePlayerStats(
 	const SOURCE_FPS_SAMPLES = 240;
 	let fpsMediaTimes: number[] = [];
 	let sourceFps: number | null = null;
-	let pageFpsFrame = 0;
+	let pageFpsFrame: number | undefined;
 	let pageFpsCount = 0;
 	let pageFpsStart = 0;
 	let pageFpsSamples: number[] = [];
@@ -400,8 +442,10 @@ export function usePlayerStats(
 				upscaleMode: store.state.settings.upscaleMode,
 				upscaleScale: store.state.settings.upscaleScale,
 				upscaleAutoDegrade: store.state.settings.upscaleAutoDegrade,
+				videoFillMode: store.state.settings.videoFillMode,
 			},
 			enhancement: {
+				pacing: enhancementPacing.value,
 				target: enhancementTarget.value,
 				error: lastEnhancementError.value,
 			},
@@ -416,12 +460,27 @@ export function usePlayerStats(
 		};
 	};
 
+	function clearPresentationSample() {
+		lastPresented = undefined;
+		fpsSamples = [];
+		fpsMediaTimes = [];
+		fpsCount = 0;
+		fpsStart = performance.now();
+		pageFpsSamples = [];
+		pageFpsStart = fpsStart;
+		pageFpsCount = 0;
+	}
+	const interruptions = ["seeking", "waiting", "pause", "emptied", "playing"];
+
 	function stopFpsWindow() {
-		const video = getVideo();
-		if (video && fpsFrame) {
-			video.cancelVideoFrameCallback?.(fpsFrame);
+		for (const event of interruptions) {
+			fpsVideo?.removeEventListener(event, clearPresentationSample);
 		}
-		fpsFrame = 0;
+		if (fpsFrame !== undefined) {
+			fpsVideo?.cancelVideoFrameCallback?.(fpsFrame);
+		}
+		fpsFrame = undefined;
+		fpsVideo = undefined;
 	}
 
 	function startFpsWindow() {
@@ -432,13 +491,28 @@ export function usePlayerStats(
 		}
 		fpsCount = 0;
 		fpsStart = performance.now();
+		fpsVideo = video;
+		for (const event of interruptions) {
+			video.addEventListener(event, clearPresentationSample);
+		}
 		const tick = (_now: number, metadata: VideoFrameCallbackMetadata) => {
-			fpsCount++;
+			if (fpsVideo !== video) {
+				return;
+			}
+			// A callback may cover multiple compositor presentations.
+			const presented = metadata?.presentedFrames;
+			fpsCount +=
+				Number.isFinite(presented) &&
+				lastPresented !== undefined &&
+				presented >= lastPresented
+					? presented - lastPresented
+					: 1;
+			lastPresented = Number.isFinite(presented) ? presented : undefined;
 			fpsMediaTimes.push(metadata?.mediaTime ?? video.currentTime);
 			if (fpsMediaTimes.length > SOURCE_FPS_SAMPLES) {
 				fpsMediaTimes.shift();
 			}
-			if (fpsFrame) {
+			if (fpsFrame !== undefined) {
 				fpsFrame = video.requestVideoFrameCallback(tick);
 			}
 		};
@@ -446,10 +520,10 @@ export function usePlayerStats(
 	}
 
 	function stopPageFpsWindow() {
-		if (pageFpsFrame) {
+		if (pageFpsFrame !== undefined) {
 			cancelAnimationFrame(pageFpsFrame);
 		}
-		pageFpsFrame = 0;
+		pageFpsFrame = undefined;
 	}
 
 	function startPageFpsWindow() {
@@ -461,7 +535,7 @@ export function usePlayerStats(
 		pageFpsStart = performance.now();
 		const tick = () => {
 			pageFpsCount++;
-			if (pageFpsFrame) {
+			if (pageFpsFrame !== undefined) {
 				pageFpsFrame = requestAnimationFrame(tick);
 			}
 		};
@@ -470,23 +544,29 @@ export function usePlayerStats(
 
 	function refresh() {
 		const video = getVideo();
-		if (video?.paused) {
+		if (
+			!video ||
+			video.paused ||
+			video.seeking ||
+			video.readyState < video.HAVE_FUTURE_DATA ||
+			document.hidden
+		) {
 			// A paused video presents no frames, and a stale number would only mislead.
-			fpsSamples = [];
-			pageFpsSamples = [];
+			clearPresentationSample();
 		} else {
-			if (fpsStart > 0 && fpsCount > 0) {
+			if (fpsVideo) {
 				const elapsed = performance.now() - fpsStart;
-				if (elapsed > 0) {
+				// Discard partial windows immediately following an interruption.
+				if (elapsed >= 500) {
 					fpsSamples.push((fpsCount * 1000) / elapsed);
 					if (fpsSamples.length > FPS_SAMPLES) {
 						fpsSamples.shift();
 					}
 				}
 			}
-			if (pageFpsStart > 0 && pageFpsCount > 0) {
+			if (pageFpsFrame !== undefined) {
 				const elapsed = performance.now() - pageFpsStart;
-				if (elapsed > 0) {
+				if (elapsed >= 500) {
 					pageFpsSamples.push((pageFpsCount * 1000) / elapsed);
 					if (pageFpsSamples.length > FPS_SAMPLES) {
 						pageFpsSamples.shift();
@@ -510,11 +590,10 @@ export function usePlayerStats(
 			clearInterval(timer);
 			timer = undefined;
 		}
+		document.removeEventListener("visibilitychange", clearPresentationSample);
 		stopFpsWindow();
 		stopPageFpsWindow();
-		fpsSamples = [];
-		fpsMediaTimes = [];
-		pageFpsSamples = [];
+		clearPresentationSample();
 		measuredFps = null;
 		sourceFps = null;
 		pageFps = null;
@@ -526,18 +605,29 @@ export function usePlayerStats(
 			gpuName = name;
 		});
 		sections.value = collectPlayerStats(input());
+		document.addEventListener("visibilitychange", clearPresentationSample);
 		startFpsWindow();
 		startPageFpsWindow();
 		timer = setInterval(() => {
 			refresh();
-			stopFpsWindow();
-			startFpsWindow();
-			stopPageFpsWindow();
-			startPageFpsWindow();
+			// Maintain both subscriptions across sample boundaries.
+			fpsStart = performance.now();
+			pageFpsStart = fpsStart;
+			fpsCount = 0;
+			pageFpsCount = 0;
 		}, 1000);
 	}
 
-	watch(isActive, active => (active ? start() : stop()), { immediate: true });
+	watch(
+		[
+			isActive,
+			getVideo,
+			() => store.state.room.currentSource?.id,
+			() => store.state.room.currentSource?.service,
+		],
+		([active]) => (active ? start() : stop()),
+		{ immediate: true },
+	);
 	onBeforeUnmount(stop);
 
 	return { sections };

@@ -311,7 +311,7 @@
 						<Transition name="cinema-fade">
 							<div
 								class="now-playing"
-								v-if="currentSource?.id && controlsVisible"
+								v-if="currentSource?.id && controlsVisible && !statsOpen"
 								data-cy="now-playing"
 							>
 								<span>{{ $t("player.now-playing") }}</span>

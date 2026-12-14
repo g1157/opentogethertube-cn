@@ -169,7 +169,8 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
   共用 `video-render-loop.ts`：rVFC 按 mediaTime 去重、暂停 / seek / resize 重绘、后台跳过、fatal 释放；
   WebGPU 首帧等待 4s 可取消，旧 generation 不覆盖新实例；WebGL CNN 闲置 15s 释放中间目标。
   片源能力由 `MediaPlayer.isVideoEnhancementSupported` 提供，Direct CORS 回退响应式禁用菜单，偏好保留。
-  video rVFC 和管线丢帧不是增强 GPU 完成帧率。
+  `frame-assist.ts` 在持续漏回调时用呈现计数补绘。用编号片对照两条调度路径，测前确认输出尺寸与实际后端。
+- **播放诊断** 见 `components/composables/player-stats.ts`。呈现、页面刷新、绘制请求、显卡跳过和媒体丢帧分开统计。按当前缓存段计算可回看和前方时长。测横屏要把详情滚到底，并检查关闭键和控制栏。
 - **i18n**：默认 `zh-CN`、回退 `en`；两者立即加载，其余按需 import；新增文案两边都要加。
 
 ### 4.3 共享层（`common/`）

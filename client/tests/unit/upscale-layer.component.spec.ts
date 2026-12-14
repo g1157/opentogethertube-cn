@@ -55,7 +55,7 @@ function fakeVideo() {
 		number,
 		(now: number, metadata: VideoFrameCallbackMetadata) => void
 	>();
-	let nextId = 1;
+	let nextId = 0;
 	/** Added to the media clock, so a test can simulate a seek. */
 	let mediaOffset = 0;
 	const video = document.createElement("video");
@@ -144,6 +144,15 @@ describe("enhancement layer lifecycle", () => {
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
 		vi.clearAllMocks();
+	});
+
+	it("releases the monitor even when its first request ID is zero", async () => {
+		const { video } = fakeVideo();
+		const cancel = vi.spyOn(video, "cancelVideoFrameCallback");
+		const { wrapper } = mountComponent(UpscaleLayer, { props: { video, mode: "film" } });
+		await settle();
+		wrapper.unmount();
+		expect(cancel).toHaveBeenCalledWith(0);
 	});
 
 	it("redraws a paused WebGL picture after changing its render scale", async () => {
@@ -926,6 +935,57 @@ describe("enhancement layer lifecycle", () => {
 		await settle();
 
 		expect(drivers.sharpen).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps a WebGPU device when a viewport event leaves input and output unchanged", async () => {
+		const { video } = fakeVideo();
+		mountComponent(UpscaleLayer, { props: { video, mode: "anime4k" } });
+		await settle();
+		window.dispatchEvent(new Event("resize"));
+		await new Promise(resolve => setTimeout(resolve, 300));
+		expect(drivers.anime4k).toHaveBeenCalledTimes(1);
+	});
+
+	it("counts assisted pictures once while keeping GPU losses visible to the ladder", async () => {
+		const { video, fire } = fakeVideo();
+		let presented = 0;
+		let assisted = false;
+		let attempts = 0;
+		let skipped = 0;
+		const enableFrameAssist = vi.fn(() => {
+			assisted = true;
+		});
+		Object.defineProperty(video, "getVideoPlaybackQuality", {
+			value: () => ({
+				totalVideoFrames: presented,
+				droppedVideoFrames: 0,
+			}),
+		});
+		drivers.anime4k.mockResolvedValueOnce({
+			...renderer(),
+			enableFrameAssist,
+			frameAssistActive: () => assisted,
+			frameAttempts: () => attempts,
+			skippedFrames: () => skipped,
+		});
+		const { store } = mountComponent(UpscaleLayer, { props: { video, mode: "anime4k" } });
+		store.commit("settings/UPDATE", { upscaleMode: "anime4k", upscaleAutoDegrade: true });
+		await settle();
+		function play(seconds: number, blocked: boolean) {
+			for (let i = 0; i < seconds * 25; i++) {
+				presented += 2;
+				attempts += assisted ? 2 : 1;
+				if (blocked) {
+					skipped++;
+				}
+				fire(40, 40, presented);
+			}
+		}
+		play(9, false);
+		expect(enableFrameAssist).toHaveBeenCalledOnce();
+		expect(store.state.settings.upscaleMode).toBe("anime4k");
+		play(6, true);
+		expect(store.state.settings.upscaleMode).toBe("film");
 	});
 
 	it("rebuilds the AI tier at the displayed size when the viewport changes", async () => {

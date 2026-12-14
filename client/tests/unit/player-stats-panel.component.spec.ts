@@ -60,10 +60,70 @@ describe("playback details panel", () => {
 		expect(store.state.settings.rateBendEnabled).toBe(false);
 	});
 
+	it("allows keyboard scrolling and dismissal without driving the player", async () => {
+		const onClose = vi.fn();
+		const { wrapper } = mountComponent(PlayerStatsPanel, {
+			props: { videoElement: fakeVideo() },
+			attrs: { onClose },
+		});
+		const panel = wrapper.get('[data-cy="player-stats-panel"]');
+		expect(panel.attributes("tabindex")).toBe("0");
+		expect(panel.attributes("data-player-shortcuts")).toBe("off");
+		await panel.trigger("keydown", { key: "Escape" });
+		expect(onClose).toHaveBeenCalledOnce();
+	});
+
+	it("cancels the old video callback when the player changes even if the first handle is zero", async () => {
+		const first = fakeVideo();
+		first.requestVideoFrameCallback = vi.fn(() => 0);
+		first.cancelVideoFrameCallback = vi.fn();
+		const next = fakeVideo();
+		next.requestVideoFrameCallback = vi.fn(() => 3);
+		next.cancelVideoFrameCallback = vi.fn();
+		const { wrapper } = mountComponent(PlayerStatsPanel, { props: { videoElement: first } });
+		await wrapper.setProps({ videoElement: next });
+		expect(first.cancelVideoFrameCallback).toHaveBeenCalledWith(0);
+		expect(next.requestVideoFrameCallback).toHaveBeenCalledOnce();
+		wrapper.unmount();
+		expect(next.cancelVideoFrameCallback).toHaveBeenCalledWith(3);
+	});
+
+	it("counts presentations across callbacks and clears the sample on seek", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		let now = 1000;
+		const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+		try {
+			const video = fakeVideo();
+			let callback!: VideoFrameRequestCallback;
+			video.requestVideoFrameCallback = fn => {
+				callback = fn;
+				return 0;
+			};
+			video.cancelVideoFrameCallback = vi.fn();
+			const { wrapper } = mountComponent(PlayerStatsPanel, {
+				props: { videoElement: video },
+			});
+			for (const presentedFrames of [31, 32, 36, 36, 60]) {
+				callback(now, {
+					presentedFrames,
+					mediaTime: presentedFrames / 30,
+				} as VideoFrameCallbackMetadata);
+			}
+			now += 1000;
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(wrapper.text()).toContain("30.0 fps");
+			video.dispatchEvent(new Event("seeking"));
+			now += 1000;
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(wrapper.text()).not.toContain("30.0 fps");
+			wrapper.unmount();
+		} finally {
+			clock.mockRestore();
+			vi.useRealTimers();
+		}
+	});
+
 	it("closes from its own button", async () => {
-		// The overlay itself is pointer-events: none (see the component styles) so the
-		// picture and the playback gestures underneath stay reachable; only this button
-		// takes clicks, and it opens no modal, so playback never pauses.
 		const onClose = vi.fn();
 		const { wrapper } = mountComponent(PlayerStatsPanel, {
 			props: { videoElement: fakeVideo() },

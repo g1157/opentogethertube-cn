@@ -1,5 +1,13 @@
 <template>
-	<div class="player-stats" data-cy="player-stats-panel">
+	<div
+		class="player-stats"
+		data-cy="player-stats-panel"
+		data-player-shortcuts="off"
+		tabindex="0"
+		role="region"
+		:aria-label="$t('player.stats.title')"
+		@keydown.esc.stop="emit('close')"
+	>
 		<div class="player-stats-header">
 			<span>{{ $t("player.stats.title") }}</span>
 			<button
@@ -57,135 +65,90 @@ const { sections } = usePlayerStats(
 </script>
 
 <style scoped>
-/*
- * Floats over the picture the way YouTube's "stats for nerds" and Bilibili's 统计信息 do:
- * pinned to the top-left, narrow enough to leave most of the frame uncovered, and
- * pointer-events none so it never blocks the video or the playback gestures underneath.
- * Only the close button takes clicks.
- */
 .player-stats {
+	--top: max(0.5rem, env(safe-area-inset-top));
 	position: absolute;
-	/* Clear the "now playing" bar so the two translucent panels never overlap. */
-	top: calc(max(12px, env(safe-area-inset-top)) + 44px);
-	left: 0.5rem;
-	z-index: 4;
-	/* A glance, not a page. The label column and the values are the only things that
-	   need to fit; anything wider would start covering the picture it describes. */
-	max-width: min(15.5rem, calc(100% - 1rem));
-	max-height: calc(100% - 1rem);
-	overflow: hidden;
-	padding: 0.3rem 0.45rem 0.35rem;
-	border-radius: 3px;
-	/* Both references keep the video visible behind their numbers; the blur does the
-	   legibility work that a dark fill would otherwise have to do. */
-	background: rgb(0 0 0 / 30%);
-	backdrop-filter: blur(5px) saturate(120%);
-	box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
-	color: rgb(255 255 255 / 96%);
-	/* A translucent fill cannot reach AA contrast over a white frame on its own, so the
-	   text carries its own outline the way subtitles do. */
-	text-shadow:
-		0 0 3px rgb(0 0 0 / 85%),
-		0 1px 2px rgb(0 0 0 / 70%);
-	font-size: 0.7rem;
-	line-height: 1.35;
+	top: var(--top);
+	left: max(0.5rem, env(safe-area-inset-left));
+	z-index: 5;
+	width: min(17rem, calc(100% - 1.25rem));
+	max-height: calc(100% - var(--top) - var(--player-controls-height, 90px) - 0.5rem);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	touch-action: pan-y;
+	scrollbar-width: thin;
+	scroll-padding-top: 44px;
+	border-radius: 10px;
+	background: rgb(5 10 16 / 62%);
+	box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
+	color: #fff;
+	text-shadow: 0 1px 3px #000;
+	font-size: 0.78rem;
+	line-height: 1.45;
 	font-variant-numeric: tabular-nums;
-	pointer-events: none;
 }
-
+.player-stats:focus-visible,
+.player-stats button:focus-visible {
+	outline: 2px solid white;
+	outline-offset: -2px;
+}
 .player-stats-header {
+	position: sticky;
+	top: 0;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 0.4rem;
+	padding-left: 12px;
+	background: rgb(5 10 16 / 90%);
 	font-weight: 600;
-	opacity: 0.95;
 }
-
-.player-stats-close {
-	pointer-events: auto;
-	border: none;
-	background: transparent;
+.player-stats button {
+	min-height: 44px;
 	color: inherit;
-	font-size: 0.9rem;
-	line-height: 1;
-	padding: 0 0.1rem;
 	cursor: pointer;
-	opacity: 0.7;
 }
-
-.player-stats-close:hover {
-	opacity: 1;
+.player-stats-close {
+	width: 44px;
+	font-size: 1.25rem;
 }
-
 .player-stats-section {
-	margin-top: 0.25rem;
+	padding: 8px 12px;
 }
-
+.player-stats-section + .player-stats-section,
+.player-stats-action-row {
+	border-top: 1px solid rgb(255 255 255 / 20%);
+}
 .player-stats-section-title {
-	margin-top: 0.2rem;
-	opacity: 0.55;
-	text-transform: uppercase;
-	letter-spacing: 0.03em;
-	font-size: 0.58rem;
+	font-weight: 650;
+	color: #92efe1;
+	margin-bottom: 5px;
 }
-
 .player-stats-row {
 	display: flex;
 	align-items: baseline;
-	gap: 0.35rem;
+	justify-content: space-between;
+	gap: 0.5rem;
+	margin-block: 3px;
 }
-
-/* The diagnostic toggle is the panel's only interactive row besides the close button. */
-.player-stats-action-row {
-	margin-top: 0.35rem;
-	padding-top: 0.3rem;
-	border-top: 1px solid rgb(255 255 255 / 14%);
-}
-
 .player-stats-bend-toggle {
-	pointer-events: auto;
-	border: none;
-	background: transparent;
-	color: inherit;
+	width: 100%;
 	font: inherit;
-	padding: 0;
-	cursor: pointer;
-	opacity: 0.8;
 }
-
-.player-stats-bend-toggle:hover {
-	opacity: 1;
+.player-stats button:hover {
+	background: rgb(255 255 255 / 12%);
 }
-
 .player-stats-label {
-	flex: 0 0 4.6rem;
-	opacity: 0.75;
+	flex: 0 1 48%;
 }
-
 .player-stats-value {
-	flex: 1 1 auto;
+	min-width: 0;
 	overflow-wrap: anywhere;
+	text-align: right;
 }
-
-/* On phones the title bar, subtitles and controls crowd the same corner; sit above the
-   controls instead, where nothing else is drawn. The panel also narrows further, so the
-   picture keeps most of the screen even with the details open. Keep the width in sync with
-   PHONE_MAX_QUERY in util/breakpoints.ts: the layout switches to the mobile one there, and
-   between the two values the panel would overlap the controls it dodges. */
-@media (max-width: 800px) {
+@media (max-width: 600px) {
 	.player-stats {
-		top: auto;
-		bottom: calc(var(--player-controls-height, 90px) + 0.5rem);
-		max-width: min(13.5rem, calc(100% - 1.25rem));
-		max-height: calc(100% - var(--player-controls-height, 90px) - 1rem);
-		/* Phones have less vertical room than the panel needs for every row. Let the
-		   panel own the touch while it is open so the content can be scrolled instead of
-		   being clipped by overflow: hidden. */
-		overflow-y: auto;
-		pointer-events: auto;
-		overscroll-behavior: contain;
-		-webkit-overflow-scrolling: touch;
+		width: min(14.5rem, calc(100% - 1rem));
+		font-size: 0.75rem;
 	}
 }
 </style>

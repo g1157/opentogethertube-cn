@@ -4,7 +4,7 @@ import { startVideoRenderLoop, waitForDecodedFrame } from "@/util/upscale/video-
 function videoFixture(readyState = 4) {
 	const video = document.createElement("video");
 	const callbacks = new Map<number, VideoFrameRequestCallback>();
-	let id = 0;
+	let id = -1;
 	Object.defineProperty(video, "readyState", { value: readyState, configurable: true });
 	Object.defineProperties(video, {
 		requestVideoFrameCallback: { value: () => 0, writable: true },
@@ -34,6 +34,7 @@ function videoFixture(readyState = 4) {
 describe("video enhancement", () => {
 	afterEach(() => {
 		vi.useRealTimers();
+		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
 		Reflect.deleteProperty(document, "hidden");
 	});
@@ -118,6 +119,104 @@ describe("video enhancement", () => {
 			Object.defineProperty(document, "hidden", { value: false, configurable: true });
 			document.dispatchEvent(new Event("visibilitychange"));
 			expect(draw).toHaveBeenCalledTimes(3);
+			loop.stop();
+		});
+	});
+
+	describe("missed presentation recovery", () => {
+		function setup() {
+			const fixture = videoFixture();
+			const { video } = fixture;
+			let scheduled: FrameRequestCallback | undefined;
+			vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+				scheduled = callback;
+				return 1;
+			});
+			vi.stubGlobal("cancelAnimationFrame", () => {
+				scheduled = undefined;
+			});
+			let count = 41;
+			let dropped = 0;
+			const quality = vi.fn(() => ({ totalVideoFrames: count, droppedVideoFrames: dropped }));
+			Object.defineProperties(video, {
+				paused: { value: false, configurable: true },
+				getVideoPlaybackQuality: { value: quality },
+			});
+			const draw = vi.fn();
+			const loop = startVideoRenderLoop(
+				video,
+				document.createElement("canvas"),
+				draw,
+				vi.fn(),
+			);
+			loop.enableFrameAssist?.();
+			return {
+				...fixture,
+				draw,
+				loop,
+				quality,
+				sample(total: number, lost = 0) {
+					count = total;
+					dropped = lost;
+					scheduled?.(0);
+				},
+			};
+		}
+
+		it("uploads a missing frame once and ignores duplicates and dropped presentations", () => {
+			const { loop, draw, sample, frame } = setup();
+			expect(loop.frameAssistActive?.()).toBe(true);
+			sample(42);
+			frame(1);
+			sample(42);
+			sample(43, 1);
+			sample(44, 1);
+			frame(1.1);
+			expect(loop.frameAttempts?.()).toBe(2);
+			expect(draw).toHaveBeenCalledTimes(3);
+			loop.stop();
+			sample(45, 1);
+			expect(draw).toHaveBeenCalledTimes(3);
+		});
+
+		it("returns to the video callback if presentation counters freeze or reset", () => {
+			const { loop, frame, sample } = setup();
+			frame(1);
+			frame(2);
+			expect(loop.frameAssistActive?.()).toBe(false);
+			sample(44);
+			frame(3);
+			expect(loop.frameAttempts?.()).toBe(2);
+			loop.stop();
+			const other = setup();
+			other.sample(0);
+			expect(other.loop.frameAssistActive?.()).toBe(false);
+			other.frame(1);
+			expect(other.loop.frameAttempts?.()).toBe(1);
+			other.loop.stop();
+		});
+
+		it.each(["pause", "seeking", "waiting", "ended", "emptied"])(
+			"releases refresh sampling on %s",
+			event => {
+				const { loop, video, sample, quality } = setup();
+				video.dispatchEvent(new Event(event));
+				expect(loop.frameAssistActive?.()).toBe(false);
+				sample(42);
+				expect(quality).toHaveBeenCalledTimes(1);
+				loop.stop();
+			},
+		);
+
+		it("keeps drawing when reading quality starts throwing", () => {
+			const { loop, frame, quality } = setup();
+			quality.mockImplementation(() => {
+				throw new Error("not available");
+			});
+			frame(1);
+			frame(2);
+			expect(loop.frameAssistActive?.()).toBe(false);
+			expect(loop.frameAttempts?.()).toBe(2);
 			loop.stop();
 		});
 	});
