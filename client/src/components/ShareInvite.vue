@@ -24,7 +24,7 @@
 					data-cy="share-invite-link"
 				/>
 			</v-card-text>
-			<slot />
+			<slot></slot>
 		</v-card>
 	</div>
 </template>
