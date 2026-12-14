@@ -165,6 +165,7 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 - **画质增强**：`util/upscale/*`（机制和边界见 [video-enhancement](video-enhancement.zh-CN.md)）（档位、渲染器选择、WebGPU 探针、目标池、自动降档、帧节奏判据
   `pacing.ts` 检查媒体时钟、帧率下限、管线丢帧和漏回调，`frame-queue.ts` 限制在途帧）；UI 在
   `components/controls/VideoSettings.vue` 与 `components/players/UpscaleLayer.vue`。
+  核显或粗指针设备在开启自动降档时走 WebGPU 轻量 M，关闭时恢复 Mode A。核对 `anime4k.ts` 的画布归属与 `UpscaleLayer.vue` 的尺寸观察，实测需包含 HLS 切档和拖动侧栏。
   生成文件 `anime4k-glsl.ts` / `anime4k-ultra-glsl.ts` **由脚本生成，禁止手改**。
   共用 `video-render-loop.ts`：rVFC 按 mediaTime 去重、暂停 / seek / resize 重绘、后台跳过、fatal 释放；
   WebGPU 首帧等待 4s 可取消，旧 generation 不覆盖新实例；WebGL CNN 闲置 15s 释放中间目标。

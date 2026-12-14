@@ -38,6 +38,7 @@ export interface EnhancementPacing {
 	skipped: number;
 	assisted: boolean;
 	elapsedMs: number;
+	queueP95Ms?: number;
 }
 
 export const enhancementPacing = ref<EnhancementPacing | null>(null);

@@ -33,6 +33,9 @@ export const MAX_AUTO_PIXELS = 3840 * 2160;
 /** Upper bound for the device pixel ratio used when sizing the canvas. */
 export const MAX_DPR = 3;
 
+/** Anime4K uses a strict threshold on both dimensions for the x2 stage. */
+export const ANIME4K_UPSCALE_THRESHOLD = 1.2;
+
 /**
  * Minimum target the CNN tiers aim for. Anime4K's presets only run their upscale stages
  * when the target is clearly larger than the source (the library checks for >1.2x), so

@@ -126,6 +126,7 @@ async function settle() {
 describe("enhancement layer lifecycle", () => {
 	beforeEach(() => {
 		clock = 1000;
+		adapterState.current = { class: "unknown", renderer: null };
 		vi.spyOn(performance, "now").mockImplementation(() => clock);
 		// The layer only feature-detects WebGPU before handing off to the driver, and the
 		// driver is mocked here, so the marker is all jsdom needs.
@@ -728,6 +729,29 @@ describe("enhancement layer lifecycle", () => {
 		expect(wrapper.find("canvas").element.width).toBe(2400);
 	});
 
+	it.each(["integrated", "touch"] as const)(
+		"uses M only for adaptive fast playback on %s devices",
+		async device => {
+			adapterState.current.class = device === "integrated" ? "integrated" : "discrete";
+			vi.stubGlobal("matchMedia", (query: string) => ({
+				matches: device === "touch" && query === "(pointer: coarse)",
+			}));
+			const { wrapper, store } = mountComponent(UpscaleLayer, {
+				props: { video: fakeVideo().video, mode: "anime4k" },
+			});
+			store.commit("settings/UPDATE", { upscaleAutoDegrade: true });
+			await settle();
+			expect(drivers.anime4k.mock.calls.at(-1)?.[2]).toBe("smooth");
+			store.commit("settings/UPDATE", { upscaleAutoDegrade: false });
+			await settle();
+			expect(drivers.anime4k.mock.calls.at(-1)?.[2]).toBe("fast");
+			await wrapper.setProps({ mode: "anime4k-quality" });
+			store.commit("settings/UPDATE", { upscaleAutoDegrade: true });
+			await settle();
+			expect(drivers.anime4k.mock.calls.at(-1)?.[2]).toBe("quality");
+		},
+	);
+
 	it("names the integrated GPU in the degrade notice", async () => {
 		// A viewer on a hybrid laptop sees "reduced" and has no idea why; the browser cannot be
 		// moved to the other adapter from the page, so the notice has to name the cause.
@@ -905,6 +929,64 @@ describe("enhancement layer lifecycle", () => {
 		await settle();
 
 		expect(drivers.anime4k).toHaveBeenCalledTimes(2);
+	});
+
+	it("reveals the video during a variant change and restores the canvas if it switches back", async () => {
+		const { video } = fakeVideo();
+		const live = renderer();
+		drivers.anime4k.mockResolvedValueOnce(live);
+		const { wrapper } = mountComponent(UpscaleLayer, { props: { video, mode: "anime4k" } });
+		await settle();
+		const target = wrapper.get("canvas").element;
+		switchVariant(video, 640, 360);
+		expect(target.style.visibility).toBe("hidden");
+		switchVariant(video, 1920, 1080);
+		expect(target.style.visibility).toBe("");
+		expect(live.redraw).toHaveBeenCalledOnce();
+	});
+
+	it("rechecks a variant change received during setup before displaying a preset", async () => {
+		const { video } = fakeVideo();
+		const pending = Promise.withResolvers<ReturnType<typeof renderer>>();
+		drivers.anime4k.mockImplementationOnce(() => pending.promise);
+		const { wrapper } = mountComponent(UpscaleLayer, { props: { video, mode: "anime4k" } });
+		await settle();
+		switchVariant(video, 640, 360);
+		const old = renderer();
+		pending.resolve(old);
+		await settle();
+		expect(old.stop).toHaveBeenCalledOnce();
+		expect(drivers.anime4k).toHaveBeenCalledTimes(2);
+		expect(wrapper.get("canvas").element.style.visibility).toBe("");
+	});
+
+	it("follows a sidebar drag that resizes only the video and disconnects on unmount", async () => {
+		const { video } = fakeVideo();
+		const disconnect = vi.fn();
+		const observe = vi.fn();
+		let notify!: () => void;
+		vi.stubGlobal(
+			"ResizeObserver",
+			class {
+				constructor(callback: () => void) {
+					notify = callback;
+				}
+				observe = observe;
+				disconnect = disconnect;
+			},
+		);
+		const { wrapper } = mountComponent(UpscaleLayer, { props: { video, mode: "anime4k" } });
+		await settle();
+		expect(observe).toHaveBeenCalledWith(video);
+		resizeVideo(video, 2736, 1539);
+		notify();
+		notify();
+		await new Promise(resolve => setTimeout(resolve, 300));
+		await settle();
+		expect(wrapper.get("canvas").element.width).toBe(2736);
+		expect(drivers.anime4k).toHaveBeenCalledTimes(2);
+		wrapper.unmount();
+		expect(disconnect).toHaveBeenCalled();
 	});
 
 	it("ignores a resize that reports the size the pipeline was built for", async () => {

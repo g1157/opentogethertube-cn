@@ -7,4 +7,6 @@ export interface UpscaleRenderer {
 	frameAttempts?(): number;
 	enableFrameAssist?(): void;
 	frameAssistActive?(): boolean;
+	/** Wall-clock milliseconds from submission until the queue signals completion. */
+	timing?: { reset(): void; completionP95(): number | undefined };
 }

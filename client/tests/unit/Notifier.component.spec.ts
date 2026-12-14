@@ -22,6 +22,20 @@ describe("Notifier component", () => {
 		expect(store.state.toast.notifications).toHaveLength(1);
 	});
 
+	it("keeps the landscape notification area clear of playback controls only during a video", async () => {
+		const { wrapper, store } = mountComponent(Notifier);
+		expect(wrapper.get(".toast-list").classes()).not.toContain("toast-list--watching");
+		await store.dispatch("room/sync", {
+			action: "sync",
+			currentSource: { service: "direct", id: "https://example.org/film.mp4", title: "Film" },
+		});
+		await wrapper.vm.$nextTick();
+		expect(wrapper.get(".toast-list").classes()).toContain("toast-list--watching");
+		await store.dispatch("room/sync", { action: "sync", currentSource: null });
+		await wrapper.vm.$nextTick();
+		expect(wrapper.get(".toast-list").classes()).not.toContain("toast-list--watching");
+	});
+
 	it("renders a toast notification with a custom duration", async () => {
 		const { wrapper, store } = mountComponent(Notifier);
 		store.commit("toast/CLEAR_ALL_TOASTS");

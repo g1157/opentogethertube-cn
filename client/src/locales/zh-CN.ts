@@ -293,12 +293,19 @@ export default {
 			"source-unsupported": "当前片源不支持",
 			"source-unsupported-hint":
 				"当前播放器无法提供可用于增强的画面像素。已保留你的偏好，切到支持的片源后可继续使用；也可以在这里关闭。",
-			degraded: "设备性能不足，画质增强已降低。",
-			"degraded-integrated-gpu":
-				"设备性能不足，画质增强已降低。当前浏览器运行在核显上——可在「设置 → 系统 → 显示 → 图形」把它设为「高性能」，或先用清晰化 / 影视。",
-			"integrated-gpu":
-				"当前浏览器运行在核显上（{gpu}）。AI 档需要独显才会流畅：可在「设置 → 系统 → 显示 → 图形」把浏览器设为「高性能」，或先用清晰化 / 影视。",
-			"integrated-gpu-unknown": "集成显卡",
+			short: {
+				off: "原画",
+				sharpen: "清晰化",
+				film: "影视",
+				anime4k: "AI 快速",
+				"anime4k-quality": "AI 质量",
+				"anime4k-ultra": "AI 极致",
+			},
+			degraded: "播放掉帧，已切换至 {target}",
+			"degraded-integrated-gpu": "核显播放掉帧，已切换至 {target}",
+			"integrated-gpu": "当前使用核显（{gpu}）。播放卡顿时可改用清晰化。",
+			"fast-hint": "核显或触屏设备用轻量模型 M。关闭自动降档可改用模型 A。",
+			"no-model": "当前使用核显。播放卡顿时可改用清晰化。",
 			"use-sharpen": "改用清晰化",
 			help: "画质增强说明",
 			"intro-sharpen":
@@ -306,7 +313,7 @@ export default {
 			"intro-film":
 				"影视：保边去噪、去色带与抖动后，接 EASU 放大和按滑条 0.6 倍计的锐化。可在真人剧集与电影上尝试，并与原画比较细节是否损失。需要 WebGL2 和允许读取画面像素的片源；运行速度取决于设备和渲染尺寸。",
 			"intro-anime4k":
-				"AI 超分（Anime4K）：用神经网络修复和放大动画线条。播放器会实测 WebGPU 能否处理视频，无法使用时改用 WebGL2 的 S 档。可用性和速度取决于浏览器、驱动、片源与渲染尺寸。",
+				"AI 快速用 Anime4K 修复动画线条。WebGPU 默认使用模型 A，启用自动降档的核显或触屏设备使用轻量模型 M。WebGL2 使用 S。输出宽高都超过片源的 1.2 倍才启用神经网络放大。",
 			"intro-anime4k-quality":
 				"AI 超分（质量）：采用比快速档处理更多的 A+A 修复与放大链路。GPU 开销与画面收益取决于后端、片源和渲染尺寸。建议先用自动倍率，再与原画比较动态表现和细节；更高设置可能增加发热和掉帧。WebGPU 无法使用时改用 WebGL2 的 A+A 实现。",
 			"intro-anime4k-ultra":
@@ -315,11 +322,10 @@ export default {
 			advanced: "进阶",
 			strength: "锐化强度",
 			scale: "渲染倍率",
-			"scale-auto": "自动（跟随显示尺寸；WebGPU 下的 AI 档在电脑上不低于 1.25× 源）",
-			"scale-hint":
-				"自动跟随视频显示的尺寸：不低于原分辨率，也不去渲染屏幕显示不出的像素。AI 档走 WebGPU 时，在电脑（鼠标设备）上会抬到至少 1.25× 源，好让 Anime4K 的放大阶段真正生效；WebGL2 回退链不加这个下限，因为它会让整条链在 2 倍源分辨率（1080p 源就是 4K）上执行——需要放大阶段请显式选 1.5× 以上。触屏设备为省电不加下限。大屏上更高倍率更锐利、也更耗电；设备吃力时调低可明显省性能。",
-			"auto-degrade": "性能不足时自动降档",
-			"auto-degrade-hint": "关闭后将保持当前设置，即使掉帧也不自动降低。",
+			"scale-auto": "自动",
+			"scale-hint": "按画面大小调整。手动提高倍率会增加显卡负担。",
+			"auto-degrade": "掉帧时自动降档",
+			"auto-degrade-hint": "临时降低画质，保留你的偏好。",
 		},
 		danmaku: {
 			title: "弹幕",
@@ -1350,6 +1356,7 @@ export default {
 			"buffer-behind": "已缓冲回看",
 			"buffer-gap": "下个缓冲缺口",
 			"draw-requests": "增强绘制请求",
+			"queue-p95": "队列等待 P95",
 			"gpu-skips": "显卡跳过 / 请求",
 			"frame-assist": "漏帧补绘",
 			"page-fps": "页面帧率",

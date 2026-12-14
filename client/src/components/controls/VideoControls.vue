@@ -40,6 +40,7 @@
 				<PlaybackRateSwitcher v-if="!condensed" :disabled="!hasSource" />
 				<VideoSettings
 					:compact="condensed"
+					:controls-height="barHeight"
 					:sheet="mobilePortrait && !store.state.fullscreen"
 					@show-shortcuts="emit('show-shortcuts')"
 					@show-stats="emit('show-stats')"
@@ -73,6 +74,7 @@ import { useStore } from "@/store";
 const emit = defineEmits(["show-shortcuts", "show-stats", "resize"]);
 const controlsBar = ref<HTMLElement | null>(null);
 const barWidth = ref(0);
+const barHeight = ref(90);
 useResizeObserver(controlsBar, entries => {
 	// Layout dimensions stay correct when the iOS fullscreen fallback rotates the element.
 	const target = entries[0]?.target as HTMLElement | undefined;
@@ -84,7 +86,8 @@ useResizeObserver(controlsBar, entries => {
 	}
 	const height = target?.offsetHeight || target?.getBoundingClientRect().height;
 	if (height) {
-		emit("resize", Math.ceil(height));
+		barHeight.value = Math.ceil(height);
+		emit("resize", barHeight.value);
 	}
 });
 const controls = inject(PlayerControlsActivityKey, undefined);

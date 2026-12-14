@@ -81,6 +81,13 @@ describe("adapter name", () => {
 		).toBe("NVIDIA GeForce GTX 980");
 	});
 
+	it("extracts the Apple model from the Metal backend label", () => {
+		expect(
+			shortRendererName("ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)"),
+		).toBe("Apple M5");
+		expect(shortRendererName("ANGLE (Apple, ANGLE Metal)")).toBeNull();
+	});
+
 	it("returns null when there is nothing to show", () => {
 		expect(shortRendererName(null)).toBeNull();
 		expect(shortRendererName("")).toBeNull();

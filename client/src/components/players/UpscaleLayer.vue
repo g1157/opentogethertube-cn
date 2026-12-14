@@ -30,6 +30,7 @@ import {
 	ladderFloorScale,
 	MAX_DPR,
 } from "@/util/upscale/scale";
+import type { Anime4KVariant } from "@/util/upscale/anime4k";
 import type { UpscaleRenderer } from "@/util/upscale/upscale-renderer";
 import { probeAdapter } from "@/util/upscale/adapter";
 import { pictureInPictureActive } from "@/util/picture-in-picture";
@@ -69,6 +70,24 @@ let canvas: HTMLCanvasElement | null = null;
  * the canvas every frame, so they are resized rather than rebuilt.
  */
 let capturedTarget = false;
+let webGpuVariant: Anime4KVariant | null = null;
+let boxObserver: ResizeObserver | undefined;
+
+function selectWebGpuVariant(): Anime4KVariant {
+	if (effectiveMode() === "anime4k-quality") {
+		return "quality";
+	}
+	// Keep explicit quality choices intact. Automatic playback on a limited adapter
+	// can still run a CNN at the requested target instead of falling straight to Film.
+	if (
+		store.state.settings.upscaleAutoDegrade &&
+		(probeAdapter().class === "integrated" || window.matchMedia?.("(pointer: coarse)").matches)
+	) {
+		return "smooth";
+	}
+	return "fast";
+}
+
 let generation = 0;
 let startAbort: AbortController | undefined;
 let monitorFrame: number | undefined;
@@ -229,6 +248,7 @@ function resetMonitorWindow(now = performance.now()) {
 	missedCallbacks = 0;
 	gpuSkipsAtStart = renderer?.skippedFrames?.() ?? 0;
 	attemptsAtStart = renderer?.frameAttempts?.() ?? 0;
+	renderer?.timing?.reset();
 	monitorMediaTimes = [];
 	lastMediaTime = Number.NaN;
 	let dropped = 0;
@@ -354,6 +374,7 @@ function monitorPerformance(_now: number, metadata: VideoFrameCallbackMetadata) 
 			skipped: gpuSkips,
 			assisted,
 			elapsedMs: now - monitorWindowStart,
+			queueP95Ms: renderer.timing?.completionP95(),
 		};
 	}
 	// With assistance, successful extra samples replace the corresponding missing callbacks.
@@ -474,14 +495,18 @@ function degradeOneStep(video: HTMLVideoElement | undefined, target: HTMLCanvasE
 	const step = pickDegradeStep(video, target);
 	toast.add({
 		style: ToastStyle.Neutral,
-		// On the integrated GPU the cause is the environment, not the tier list: name it, with the
-		// one place it can be changed, instead of letting the viewer guess why the picture crawls.
+		level: "content",
 		content: i18n.global.t(
 			probeAdapter().class === "integrated"
 				? "room.upscale.degraded-integrated-gpu"
 				: "room.upscale.degraded",
+			{
+				target: step.upscaleMode
+					? i18n.global.t(`room.upscale.short.${step.upscaleMode}`)
+					: `${step.upscaleScale}×`,
+			},
 		),
-		duration: 6000,
+		duration: 3500,
 	});
 	// Transient on purpose: the ladder reacts to this device and this moment (another tab on
 	// the GPU, a heavy scene), and persisting it would quietly replace the tier the user
@@ -558,6 +583,7 @@ function stopRenderers() {
 	renderer = null;
 	canvas = null;
 	capturedTarget = false;
+	webGpuVariant = null;
 	reportEnhancementBackend(null);
 	enhancementPacing.value = null;
 	if (monitorElement && monitorFrame !== undefined) {
@@ -609,6 +635,7 @@ function fallBackFromFailure(): void {
 	reportEnhancementTarget(null);
 	toast.add({
 		style: ToastStyle.Error,
+		level: "critical",
 		content: i18n.global.t(message),
 		duration: 6000,
 	});
@@ -670,6 +697,7 @@ async function start() {
 	let created: UpscaleRenderer | null = null;
 	// Only the WebGPU presets bake the output size in; every other driver re-plans per frame.
 	let captured = false;
+	let variant: Anime4KVariant | null = null;
 	try {
 		if (mode === "anime4k-ultra") {
 			// Offered only where WebGPU is unavailable, so this is the heavy chain on WebGL2.
@@ -679,7 +707,6 @@ async function start() {
 			}
 			created = startAnime4KUltraRenderer(video, element, onFatal);
 		} else if (mode === "anime4k" || mode === "anime4k-quality") {
-			const variant = mode === "anime4k-quality" ? "quality" : "fast";
 			// Probe the WebGPU path before importing the driver: the driver pulls a 3.4 MB chunk,
 			// and on the platforms that never hand out an adapter (Firefox outside Windows and
 			// Nightly, blocklisted drivers) — or that hand out one which cannot write the
@@ -704,6 +731,7 @@ async function start() {
 					return;
 				}
 				try {
+					variant = selectWebGpuVariant();
 					created = await startAnime4KRenderer(
 						video,
 						element,
@@ -796,6 +824,20 @@ async function start() {
 	renderer = created;
 	canvas = element;
 	capturedTarget = captured;
+	webGpuVariant = captured ? variant : null;
+	// An adaptive stream can switch while the driver is downloading. Its resize
+	// handler had no active renderer then, so check once more before showing it.
+	if (
+		captured &&
+		(lastVideoSize.width !== video.videoWidth ||
+			lastVideoSize.height !== video.videoHeight ||
+			variant !== selectWebGpuVariant())
+	) {
+		canvas.style.visibility = "hidden";
+		void start();
+		return;
+	}
+	canvas.style.visibility = "";
 	// The tier is drawing (or is about to on its next frame): nothing left to wait for.
 	endPreparing();
 	reportEnhancementBackend(captured ? "webgpu" : "webgl2");
@@ -841,10 +883,18 @@ function onVideoResize() {
 	const width = video.videoWidth;
 	const height = video.videoHeight;
 	if (width === lastVideoSize.width && height === lastVideoSize.height) {
+		if (capturedTarget && canvas.style.visibility === "hidden") {
+			renderer.redraw?.();
+			if (canvas) {
+				canvas.style.visibility = "";
+			}
+		}
 		return;
 	}
-	// For WebGPU keep the dimensions baked into the running preset until it is replaced.
-	if (!capturedTarget) {
+	// WebGPU skips mismatched uploads. Reveal the native frames while the stream settles.
+	if (capturedTarget) {
+		canvas.style.visibility = "hidden";
+	} else {
 		lastVideoSize = { width, height };
 	}
 	// One variant switch is one update: the WebGL2 canvas gets the variant's own aspect (the
@@ -867,6 +917,11 @@ function restartMeasurement() {
 
 function attachVideo(video: HTMLVideoElement | undefined) {
 	if (video) {
+		if (typeof ResizeObserver !== "undefined") {
+			// Sidebar drags and theater mode change the box without resizing the window.
+			boxObserver = new ResizeObserver(handleViewportChange);
+			boxObserver.observe(video);
+		}
 		video.addEventListener("loadedmetadata", onLoadedMetadata);
 		video.addEventListener("seeking", restartMeasurement);
 		video.addEventListener("waiting", restartMeasurement);
@@ -878,6 +933,8 @@ function attachVideo(video: HTMLVideoElement | undefined) {
 
 function detachVideo(video: HTMLVideoElement | undefined) {
 	if (video) {
+		boxObserver?.disconnect();
+		boxObserver = undefined;
 		video.removeEventListener("loadedmetadata", onLoadedMetadata);
 		video.removeEventListener("seeking", restartMeasurement);
 		video.removeEventListener("waiting", restartMeasurement);
@@ -919,6 +976,15 @@ watch(pictureInPictureActive, active => {
 	}
 	void start();
 });
+
+watch(
+	() => store.state.settings.upscaleAutoDegrade,
+	() => {
+		if (webGpuVariant && webGpuVariant !== selectWebGpuVariant()) {
+			void start();
+		}
+	},
+);
 
 watch(
 	() => store.state.settings.upscaleScale,

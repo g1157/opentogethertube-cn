@@ -8,8 +8,8 @@
 // 1–6 ms on the RTX 4060; the HQ chain 916 ms against 225 ms at 4K.
 //
 // Nobody is stopped from picking a heavy tier — hiding tiers is what broke the menu in v1.2.x.
-// This only lets the settings panel say which adapter is in use before a viewer wonders why the
-// picture crawls, and lets the degrade notice name the cause.
+// The fast tier can use a lighter network when auto-degrade is enabled. It is still
+// evaluated by measured playback, independently of the adapter classification.
 
 export type AdapterClass = "discrete" | "integrated" | "unknown";
 
@@ -72,11 +72,16 @@ export function shortRendererName(renderer: string | null | undefined): string |
 	if (!renderer) {
 		return null;
 	}
+	// Metal reports the API first ("ANGLE Metal Renderer: Apple M5, ...").
+	const metal = renderer.match(/Metal Renderer:\s*([^,)]+)/i);
+	if (metal) {
+		return metal[1].trim();
+	}
 	const comma = renderer.indexOf(",");
 	const rest = comma >= 0 ? renderer.slice(comma + 1) : renderer;
 	const cut = rest.search(MODEL_END);
 	const name = (cut >= 0 ? rest.slice(0, cut) : rest).replace(/\s+/g, " ").trim();
-	return name || null;
+	return name && name !== "ANGLE" ? name : null;
 }
 
 /** Reads the renderer string from a throwaway WebGL2 context, then hands the context back. */

@@ -23,6 +23,34 @@ describe("enhancement frame limits", () => {
 		work[2].resolve();
 	});
 
+	it("measures completion latency from existing promises and discards previous windows", async () => {
+		let time = 0;
+		const clock = vi.spyOn(performance, "now").mockImplementation(() => time);
+		try {
+			const complete = vi.fn(async () => undefined);
+			const queue = webGpuFrameQueue({ onSubmittedWorkDone: complete });
+			queue.submitted();
+			queue.timing.reset();
+			time += 600;
+			await Promise.resolve();
+			queue.submitted(true);
+			time += 700;
+			await Promise.resolve();
+			expect(queue.timing.completionP95()).toBeUndefined();
+			for (let i = 1; i <= 20; i++) {
+				queue.submitted();
+				time += i;
+				await Promise.resolve();
+			}
+			expect(complete).toHaveBeenCalledTimes(22);
+			expect(queue.timing.completionP95()).toBe(19);
+			queue.timing.reset();
+			expect(queue.timing.completionP95()).toBeUndefined();
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it("polls the oldest WebGL fence with zero timeout and releases all fences", () => {
 		const gl = {
 			fenceSync: vi.fn(() => ({})),

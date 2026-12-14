@@ -298,6 +298,12 @@ export function collectPlayerStats(input: PlayerStatsInput): PlayerStatsSection[
 			},
 		);
 	}
+	if (pacing?.queueP95Ms !== undefined && video && !video.paused && !video.seeking) {
+		enhancementRows.push({
+			labelKey: "player.stats.queue-p95",
+			value: `${pacing.queueP95Ms.toFixed(1)} ms`,
+		});
+	}
 	if (input.enhancement.error) {
 		enhancementRows.push({
 			labelKey: "player.stats.enhancement-error",

@@ -42,8 +42,20 @@ export async function drainVideoUploads(queue: CompletionQueue): Promise<boolean
 export function webGpuFrameQueue(queue: CompletionQueue) {
 	let pending = 0;
 	let skipped = 0;
-	const release = () => {
-		pending--;
+	let epoch = 0;
+	let completionTimes: number[] = [];
+	const resetTiming = () => {
+		epoch++;
+		completionTimes = [];
+	};
+	// Reuse the existing completion callback. Time includes waiting behind earlier work
+	// and JS scheduling, so this is a queue round trip rather than a shader benchmark.
+	const completionP95 = () => {
+		if (completionTimes.length < 10) {
+			return undefined;
+		}
+		const samples = [...completionTimes].sort((a, b) => a - b);
+		return samples[Math.ceil(samples.length * 0.95) - 1];
 	};
 	return {
 		allow(redraw: boolean) {
@@ -53,15 +65,29 @@ export function webGpuFrameQueue(queue: CompletionQueue) {
 			}
 			return true;
 		},
-		submitted() {
+		submitted(redraw = false) {
 			if (!queue.onSubmittedWorkDone) {
 				return;
 			}
+			const start = performance.now();
+			const window = epoch;
 			const done = queue.onSubmittedWorkDone();
 			pending++;
-			// The renderer handles device loss. A rejected fence must also return its slot.
-			void done.then(release, release);
+			void done.then(
+				() => {
+					pending--;
+					// A seek or pause may have closed this window while work was in flight.
+					if (!redraw && window === epoch && completionTimes.length < 512) {
+						completionTimes.push(performance.now() - start);
+					}
+				},
+				() => {
+					// The renderer handles device loss. Rejected work must also return its slot.
+					pending--;
+				},
+			);
 		},
+		timing: { reset: resetTiming, completionP95 },
 		skipped: () => skipped,
 	};
 }

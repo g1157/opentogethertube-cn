@@ -305,6 +305,19 @@ describe("player menu placement", () => {
 		},
 	);
 
+	it("leaves the measured 76px toolbar free in a 320px landscape viewport", async () => {
+		viewport.width = 568;
+		viewport.height = 320;
+		const { wrapper } = mountComponent(VideoSettings, {
+			props: { compact: true, sheet: false, controlsHeight: 76 },
+		});
+		await settle();
+		expect(wrapper.getComponent(VMenu).props("maxHeight")).toBe(216);
+		expect(wrapper.getComponent(VMenu).props("offset")).toBe(36);
+		await wrapper.setProps({ controlsHeight: 94 });
+		expect(wrapper.getComponent(VMenu).props("maxHeight")).toBe(198);
+	});
+
 	it("keeps a taller settings submenu inside the viewport when its contents change", async () => {
 		menuHeight = 160;
 		const { wrapper } = await mountMenu("settings");

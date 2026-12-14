@@ -180,12 +180,19 @@ describe("playback details", () => {
 				enhancement: {
 					target: null,
 					error: null,
-					pacing: { attempts: 60, skipped: 3, elapsedMs: 2000, assisted: true },
+					pacing: {
+						attempts: 60,
+						skipped: 3,
+						elapsedMs: 2000,
+						assisted: true,
+						queueP95Ms: 17.86,
+					},
 				},
 			}),
 		);
 		expect(rowOf(rows, "player.stats.draw-requests").value).toBe("30.0 fps");
 		expect(rowOf(rows, "player.stats.gpu-skips").value).toBe("3 / 60");
+		expect(rowOf(rows, "player.stats.queue-p95").value).toBe("17.9 ms");
 		expect(rowOf(rows, "player.stats.frame-assist").valueKey).toBe("common.on");
 		expect(rowOf(rows, "player.stats.render-fps").value).toBe("59.5 fps");
 	});

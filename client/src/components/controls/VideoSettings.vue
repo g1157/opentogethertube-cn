@@ -27,7 +27,12 @@
 			</v-btn>
 		</template>
 
-		<v-container v-if="isMenuOpen" class="settings-menu-container" data-player-shortcuts="off">
+		<v-container
+			v-if="isMenuOpen"
+			ref="menuBody"
+			class="settings-menu-container"
+			data-player-shortcuts="off"
+		>
 			<div class="menu-container">
 				<div>
 					<!-- Found the following hack in Room.vue -->
@@ -538,7 +543,7 @@
 					<v-list
 						v-else-if="currentMenu === 'upscale'"
 						key="upscale"
-						class="menu-content"
+						class="menu-content upscale-menu"
 						color="primary"
 					>
 						<v-list-item
@@ -568,7 +573,7 @@
 										<v-btn
 											v-bind="helpProps"
 											icon
-											size="x-small"
+											:size="44"
 											variant="text"
 											data-cy="upscale-help"
 											:aria-label="$t('room.upscale.help')"
@@ -591,33 +596,13 @@
 							</template>
 						</v-list-item>
 
-						<v-list-item
+						<p
 							v-if="!enhancementSupported"
+							class="upscale-note"
 							data-cy="upscale-source-unavailable"
 						>
-							<v-list-item-subtitle class="settings-note">
-								{{ $t("room.upscale.source-unsupported-hint") }}
-							</v-list-item-subtitle>
-						</v-list-item>
-						<v-list-item
-							v-if="heavyTierOnIntegratedGpu"
-							data-cy="upscale-integrated-gpu"
-						>
-							<v-list-item-subtitle class="settings-note">
-								{{ $t("room.upscale.integrated-gpu", { gpu: integratedGpuName }) }}
-							</v-list-item-subtitle>
-							<template #append>
-								<v-btn
-									size="small"
-									variant="text"
-									color="primary"
-									data-cy="upscale-use-sharpen"
-									@click="upscaleMode = 'sharpen'"
-								>
-									{{ $t("room.upscale.use-sharpen") }}
-								</v-btn>
-							</template>
-						</v-list-item>
+							{{ $t("room.upscale.source-unsupported-hint") }}
+						</p>
 						<v-list-item class="upscale-tiers-item">
 							<v-btn-toggle
 								v-model="upscaleMode"
@@ -634,11 +619,53 @@
 									:disabled="!enhancementSupported && option.value !== 'off'"
 									size="small"
 									:data-cy="`upscale-tier-${option.value}`"
+									:aria-label="$t(`room.upscale.${option.value}`)"
+									:aria-pressed="option.value === upscaleMode"
+									:min-height="44"
 								>
 									{{ option.text }}
 								</v-btn>
 							</v-btn-toggle>
 						</v-list-item>
+
+						<button
+							v-if="
+								enhancementSupported && enhancementTarget && upscaleMode !== 'off'
+							"
+							type="button"
+							class="upscale-live"
+							data-cy="upscale-live"
+							:aria-label="[$t('player.stats.title'), enhancementTarget].join(' · ')"
+							@click="showStats"
+						>
+							<span>{{ enhancementTarget }}</span>
+							<v-icon :icon="mdiChevronRight" size="18" aria-hidden="true" />
+						</button>
+						<div
+							v-if="heavyTierOnIntegratedGpu"
+							data-cy="upscale-integrated-gpu"
+							class="upscale-device"
+						>
+							<p>
+								{{
+									integratedGpuName
+										? $t("room.upscale.integrated-gpu", {
+												gpu: integratedGpuName,
+											})
+										: $t("room.upscale.no-model")
+								}}
+							</p>
+							<v-btn
+								size="small"
+								variant="text"
+								color="primary"
+								min-height="44"
+								data-cy="upscale-use-sharpen"
+								@click="upscaleMode = 'sharpen'"
+							>
+								{{ $t("room.upscale.use-sharpen") }}
+							</v-btn>
+						</div>
 
 						<v-list-item class="upscale-advanced-label">
 							<v-list-item-title class="upscale-section-title">
@@ -646,17 +673,14 @@
 							</v-list-item-title>
 						</v-list-item>
 
-						<v-list-item>
+						<v-list-item v-if="SLIDER_STRENGTH_MODES.includes(upscaleMode)">
 							<v-slider
 								v-model="upscaleStrength"
 								:label="$t('room.upscale.strength')"
 								:min="MIN_UPSCALE_STRENGTH"
 								:max="MAX_UPSCALE_STRENGTH"
 								:step="0.05"
-								:disabled="
-									!enhancementSupported ||
-									!SLIDER_STRENGTH_MODES.includes(upscaleMode)
-								"
+								:disabled="!enhancementSupported"
 								density="compact"
 								thumb-label
 								data-cy="upscale-strength"
@@ -681,7 +705,15 @@
 								v-model="upscaleAutoDegrade"
 								:disabled="!enhancementSupported"
 								:label="$t('room.upscale.auto-degrade')"
-								:hint="$t('room.upscale.auto-degrade-hint')"
+								:hint="
+									$t(
+										upscaleMode === 'anime4k' &&
+											enhancementBackend === 'webgpu' &&
+											(adapter.class === 'integrated' || touchDevice)
+											? 'room.upscale.fast-hint'
+											: 'room.upscale.auto-degrade-hint',
+									)
+								"
 								persistent-hint
 								density="compact"
 								data-cy="upscale-auto-degrade"
@@ -732,7 +764,7 @@ import { ref, computed, nextTick, watch } from "vue";
 import { VBottomSheet } from "vuetify/components/VBottomSheet";
 import { VMenu } from "vuetify/components/VMenu";
 import { useI18n } from "vue-i18n";
-import { useMediaQuery } from "@vueuse/core";
+import { useMediaQuery, useWindowSize } from "@vueuse/core";
 import {
 	audioEqSourceBlocked,
 	useCaptions,
@@ -758,6 +790,7 @@ import {
 import { getFriendlyResolutionLabel } from "@/util/misc";
 import { probeAdapter, shortRendererName } from "@/util/upscale/adapter";
 import { isCnnUpscaleTier } from "@/util/upscale/scale";
+import { enhancementBackend, enhancementTarget } from "@/util/upscale/status";
 import { qualityTierFromHeight } from "@/util/quality-display";
 import { elementAudioRoutingSupported } from "@/util/audio-eq";
 import { type VideoTrack, captionLabel } from "@/models/media-tracks";
@@ -787,9 +820,13 @@ import QualityMenuPanel from "./QualityMenuPanel.vue";
 import SubtitleMenuPanel from "./SubtitleMenuPanel.vue";
 import PictureInPictureButton from "./PictureInPictureButton.vue";
 
-const props = withDefaults(defineProps<{ compact?: boolean; sheet?: boolean }>(), {
-	sheet: undefined,
-});
+const props = withDefaults(
+	defineProps<{ compact?: boolean; sheet?: boolean; controlsHeight?: number }>(),
+	{
+		controlsHeight: 90,
+		sheet: undefined,
+	},
+);
 const emit = defineEmits(["show-shortcuts", "show-stats"]);
 const store = useStore();
 const { t } = useI18n();
@@ -817,7 +854,7 @@ const upscaleLabel = computed(() =>
 const upscaleOptions = computed(() =>
 	UPSCALE_MODES.map(mode => ({
 		value: mode,
-		text: t(`room.upscale.${mode}`),
+		text: t(`room.upscale.short.${mode}`),
 	})),
 );
 /** The tiers whose shader actually reads `upscaleStrength`; the CNN tiers replace it wholesale. */
@@ -832,12 +869,14 @@ const upscaleMode = computed({
  * offers the tier that fits, instead of letting a viewer find out frame by frame.
  */
 const adapter = probeAdapter();
+const touchDevice = useMediaQuery("(pointer: coarse)");
 const heavyTierOnIntegratedGpu = computed(
-	() => adapter.class === "integrated" && isCnnUpscaleTier(upscaleMode.value),
+	() =>
+		enhancementSupported.value &&
+		adapter.class === "integrated" &&
+		isCnnUpscaleTier(upscaleMode.value),
 );
-const integratedGpuName = computed(
-	() => shortRendererName(adapter.renderer) ?? t("room.upscale.integrated-gpu-unknown"),
-);
+const integratedGpuName = shortRendererName(adapter.renderer);
 const upscaleStrength = computed({
 	get: () => store.state.settings.upscaleStrength,
 	set: value => store.commit("settings/UPDATE", { upscaleStrength: value }),
@@ -944,23 +983,29 @@ function selectFillMode(mode: VideoFillMode): void {
 }
 const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 const menu = ref<{ updateLocation?: () => void } | null>(null);
+const menuBody = ref<{ $el: HTMLElement } | null>(null);
 /** Portrait phones: a sheet from the bottom instead of a menu floating over the video. */
 const asSheet = computed(() => props.sheet ?? props.compact === true);
 // Use the imported components, not string names: the production build does not register
 // every Vuetify component globally, so a runtime `is="v-menu"` would render nothing.
 const overlayComponent = computed(() => (asSheet.value ? VBottomSheet : VMenu));
-const menuProps = {
-	location: "top end",
-	origin: "auto",
-	offset: 8,
+const { height: viewportHeight } = useWindowSize({ type: "visual" });
+const menuProps = computed(() => ({
+	location: "top end" as const,
+	origin: "auto" as const,
+	offset: 36,
 	width: 300,
 	minWidth: 0,
 	maxWidth: 300,
-	maxHeight: "min(360px, calc(100dvh - 32px))",
+	// The overlay library parses numeric constraints before choosing a side.
+	maxHeight: Math.max(
+		144,
+		Math.min(480, (viewportHeight.value || window.innerHeight) - props.controlsHeight - 28),
+	),
 	closeOnContentClick: false,
 	scrollStrategy: "reposition" as const,
 	transition: "fade-transition",
-};
+}));
 const sheetProps = {
 	scrollable: true,
 	maxHeight: "56vh",
@@ -1026,6 +1071,9 @@ watch(isMenuOpen, open => {
 watch(currentMenu, async () => {
 	await nextTick();
 	if (isMenuOpen.value) {
+		if (menuBody.value?.$el) {
+			menuBody.value.$el.scrollTop = 0;
+		}
 		menu.value?.updateLocation?.();
 	}
 });
@@ -1307,43 +1355,96 @@ function closeMenu(): void {
 	font-weight: 500;
 }
 
-/*
- * The tiers share a 3x2 grid: six tiers in one row inside a 300px menu squeezed every
- * label into a vertical column of single characters. A grid keeps each label readable
- * ("AI 超分（质量）" wraps after the tier name) without truncating it.
- */
-.upscale-tiers {
+/* In a short landscape viewport the back button must survive a scroll to the last setting. */
+.settings-menu-container {
+	scroll-padding-top: 48px;
+}
+.settings-menu-container .menu-container {
+	overflow: clip;
+}
+.settings-menu-container .menu-content {
+	overflow: visible;
+
+	.menu-header {
+		position: sticky;
+		top: 0;
+		z-index: 3;
+		min-height: 44px;
+		background: media-controls.$menu-background;
+		border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.1);
+	}
+	.menu-item {
+		min-height: 44px;
+	}
+}
+.settings-menu-container .upscale-menu {
+	padding-top: 0;
+	.v-messages__message {
+		line-height: 1.45;
+	}
+}
+.upscale-tiers.v-btn-toggle {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 4px;
+	gap: 5px;
 	width: 100%;
-	/* Vuetify's compact density pins the group to a fixed 36px with overflow-y: hidden, while the
-	   buttons below are min-height 40px and their labels wrap, so the row used to clip them. */
-	height: auto !important;
+	height: auto;
 
 	.v-btn {
 		min-width: 0;
 		height: auto;
-		min-height: 40px;
-		padding: 4px 6px;
+		padding: 4px;
 		text-transform: none;
+		letter-spacing: normal;
+		border-radius: 7px !important;
+		background: rgba(var(--v-theme-on-surface), 0.055);
+		color: rgb(var(--v-theme-on-surface));
 	}
-
-	/* Vuetify keeps the label on one line inside the content wrapper; letting it
-	   wrap there is what keeps the tiers legible inside the menu. */
+	.v-btn[aria-pressed="true"] {
+		background: rgb(var(--v-theme-primary));
+		color: rgb(var(--v-theme-on-primary));
+		font-weight: 650;
+	}
 	.v-btn__content {
 		white-space: normal;
 		text-align: center;
-		font-size: 0.72rem;
+		font-size: 0.79rem;
 		line-height: 1.25;
 	}
 }
-
 .upscale-tiers-item,
 .upscale-advanced-label {
 	min-height: 0;
-	padding-top: 4px;
+	padding-top: 8px;
 	padding-bottom: 0;
+}
+.upscale-note,
+.upscale-device,
+.upscale-live {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0 16px;
+	padding: 6px 0;
+	min-height: 44px;
+	font-size: 0.78rem;
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+	color: rgba(var(--v-theme-on-surface), 0.82);
+}
+.upscale-device {
+	border-block: 1px solid rgba(var(--v-theme-on-surface), 0.1);
+}
+.upscale-live {
+	width: calc(100% - 32px);
+	color: rgb(var(--v-theme-primary));
+	font-variant-numeric: tabular-nums;
+	justify-content: space-between;
+	text-align: left;
+}
+.upscale-live:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: -2px;
 }
 
 .danmaku-advanced-label {

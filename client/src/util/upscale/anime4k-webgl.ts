@@ -18,6 +18,7 @@ import {
 	type RenderTarget,
 } from "./cas";
 import { reportEnhancementTarget } from "./status";
+import { ANIME4K_UPSCALE_THRESHOLD } from "./scale";
 import { webGlFrameQueue } from "./frame-queue";
 import { startVideoRenderLoop } from "./video-render-loop";
 import type { UpscaleRenderer } from "./upscale-renderer";
@@ -41,7 +42,7 @@ export const ANIME4K_S_CHAIN: Anime4KChain = {
  * source (its shaders carry the same condition as `//!WHEN`). Below that the restoration alone
  * is the point, and a depth-to-space pass would resample for nothing.
  */
-export const ANIME4K_UPSCALE_THRESHOLD = 1.2;
+export { ANIME4K_UPSCALE_THRESHOLD };
 
 /** True when a pass replaces the picture rather than writing a feature map of its own. */
 const writesPicture = (pass: Anime4KPassSpec) => pass.name === "MAIN" || pass.name === "output";

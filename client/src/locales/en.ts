@@ -298,12 +298,21 @@ export default {
 			"source-unsupported": "Unavailable for this source",
 			"source-unsupported-hint":
 				"This player cannot provide video pixels for enhancement. Your preference is kept for supported sources; you can still turn it off here.",
-			degraded: "Performance is too low; video enhancement was reduced.",
-			"degraded-integrated-gpu":
-				'Performance is too low; video enhancement was reduced. The browser is rendering on the integrated GPU — set it to "High performance" in Windows graphics settings, or stay on Sharpen or Film.',
+			short: {
+				off: "Original",
+				sharpen: "Sharpen",
+				film: "Film",
+				anime4k: "AI Fast",
+				"anime4k-quality": "AI Quality",
+				"anime4k-ultra": "AI Ultra",
+			},
+			degraded: "Playback fell behind. Switched to {target}.",
+			"degraded-integrated-gpu": "Integrated GPU fell behind. Switched to {target}.",
 			"integrated-gpu":
-				'This browser is rendering on the integrated GPU ({gpu}). The AI tiers need the discrete GPU to keep up: set the browser to "High performance" under Settings → System → Display → Graphics, or use Sharpen or Film for now.',
-			"integrated-gpu-unknown": "integrated graphics",
+				"Using integrated graphics ({gpu}). Try Sharpen if playback stutters.",
+			"fast-hint":
+				"Touch devices and integrated GPUs use model M. Turn off automatic reduction for model A.",
+			"no-model": "Integrated graphics. Try Sharpen if playback stutters.",
 			"use-sharpen": "Use Sharpen",
 			help: "What these tiers do",
 			"intro-sharpen":
@@ -311,7 +320,7 @@ export default {
 			"intro-film":
 				"Film: edge-preserving denoising and debanding with dithering, followed by EASU upscaling and sharpening at 0.6 of the slider value. Try it on live-action shows and movies, and compare against the original for detail loss. It needs WebGL2 and a source that allows video texture uploads; performance depends on the device and render size.",
 			"intro-anime4k":
-				"AI upscale (Anime4K): a neural network restores and upscales animation lines. The player checks whether WebGPU can actually process video; otherwise the S preset runs on WebGL2. Availability and speed depend on the browser, driver, source and render size.",
+				"AI Fast restores line art with Anime4K. WebGPU uses model A, or the lighter M with automatic reduction on touch devices and integrated graphics. WebGL2 uses S. Neural enlargement starts above 1.2× in both dimensions.",
 			"intro-anime4k-quality":
 				"AI upscale (quality): an A+A restore-and-upscale chain with more processing than the fast preset. GPU cost and the visible benefit depend on the backend, source and render size. Start with Auto and compare motion and fine detail against the original; higher settings can increase heat and frame drops. Without usable WebGPU, a WebGL2 A+A implementation is used.",
 			"intro-anime4k-ultra":
@@ -321,12 +330,10 @@ export default {
 			advanced: "Advanced",
 			strength: "Sharpen strength",
 			scale: "Render scale",
-			"scale-auto":
-				"Auto (follows the display; the WebGPU AI preset stays at 1.25× source or more on a pointer device)",
-			"scale-hint":
-				"Auto follows the size the video is displayed at: never below the source resolution, and never more pixels than the screen can show. When an AI tier runs on WebGPU on a pointer device it is raised to at least 1.25× the source so Anime4K's upscale stages actually run; the WebGL2 fallback does not take that floor, because it renders every pass at twice the source and the whole chain then runs at 4K. Pick an explicit 1.5× or more when you want the upscale stage on WebGL2. Touch devices skip the floor to save power. Higher multipliers are sharper on large screens and more demanding; lower values save a lot on slow devices.",
-			"auto-degrade": "Reduce automatically when performance drops",
-			"auto-degrade-hint": "Turn off to keep these settings even if the video stutters.",
+			"scale-auto": "Auto",
+			"scale-hint": "Auto follows the picture size. Higher scales need more GPU power.",
+			"auto-degrade": "Reduce on frame drops",
+			"auto-degrade-hint": "Your saved preference stays the same.",
 		},
 		danmaku: {
 			title: "Bullet comments",
@@ -1404,6 +1411,7 @@ export default {
 			"buffer-behind": "Buffered behind",
 			"buffer-gap": "Next buffer gap",
 			"draw-requests": "Draw requests",
+			"queue-p95": "Queue latency P95",
 			"gpu-skips": "GPU skips / requests",
 			"frame-assist": "Frame assist",
 			"page-fps": "Page frame rate",

@@ -1,11 +1,11 @@
 /// <reference types="@webgpu/types" />
-/* global GPUCanvasContext, GPUDevice, GPUShaderStage, GPUTextureUsage */
+/* global GPUCanvasContext, GPUDevice, GPUShaderStage, GPUTextureUsage, GPUTextureFormat */
 // Stoppable Anime4K WebGPU driver, adapted from Anime4K-WebGPU (MIT, Anime4KWebBoost)
 // so that tier switches and unmounts can cancel the render loop and free the device.
-// Two presets are exposed: "fast" (Mode A: restore, then one x2 upscale) and "quality"
-// (Mode A+A: the same twice, the highest perceptual quality the port offers).
+// Keep the upstream A and A+A presets and use smaller networks for smooth playback.
 import { drainVideoUploads, frameErrorTracker, webGpuFrameQueue } from "./frame-queue";
-import type { Anime4KPipeline } from "anime4k-webgpu";
+import type { Anime4KPipeline, Anime4KPresetPipelineDescriptor } from "anime4k-webgpu";
+import { ANIME4K_UPSCALE_THRESHOLD } from "./scale";
 import { reportEnhancementError, reportEnhancementTarget } from "./status";
 import {
 	startVideoRenderLoop,
@@ -16,7 +16,69 @@ import type { UpscaleRenderer } from "./upscale-renderer";
 
 export type { UpscaleRenderer } from "./upscale-renderer";
 
-export type Anime4KVariant = "fast" | "quality";
+export type Anime4KVariant = "fast" | "quality" | "smooth";
+
+type Anime4KLibrary = typeof import("anime4k-webgpu");
+type PicturePipeline = Pick<Anime4KPipeline, "pass" | "getOutputTexture">;
+
+/** Keep a single x2 stage at most. The presentation pass fits any remaining enlargement. */
+export function buildSmoothPipeline(
+	lib: Pick<Anime4KLibrary, "ClampHighlights" | "CNNM" | "CNNx2M" | "Downscale">,
+	{
+		device,
+		inputTexture,
+		nativeDimensions: source,
+		targetDimensions: target,
+	}: Anime4KPresetPipelineDescriptor,
+): PicturePipeline {
+	const clamp = new lib.ClampHighlights({ device, inputTexture });
+	const restore = new lib.CNNM({ device, inputTexture: clamp.getOutputTexture() });
+	const passes: PicturePipeline[] = [clamp, restore];
+	let output = restore.getOutputTexture();
+	if (
+		target.width > ANIME4K_UPSCALE_THRESHOLD * source.width &&
+		target.height > ANIME4K_UPSCALE_THRESHOLD * source.height
+	) {
+		const upscale = new lib.CNNx2M({ device, inputTexture: output });
+		passes.push(upscale);
+		output = upscale.getOutputTexture();
+		if (target.width < 2 * source.width && target.height < 2 * source.height) {
+			const downscale = new lib.Downscale({
+				device,
+				inputTexture: output,
+				targetDimensions: target,
+			});
+			passes.push(downscale);
+			output = downscale.getOutputTexture();
+		}
+	}
+	return {
+		getOutputTexture: () => output,
+		pass: encoder => {
+			for (const stage of passes) {
+				stage.pass(encoder);
+			}
+		},
+	};
+}
+
+// A replacement may configure the same canvas while its predecessor awaits validation.
+const owners = new WeakMap<GPUCanvasContext, GPUDevice>();
+
+export function configureVideoCanvas(
+	context: GPUCanvasContext,
+	device: GPUDevice,
+	format: GPUTextureFormat,
+) {
+	context.configure({ device, format, alphaMode: "premultiplied" });
+	owners.set(context, device);
+	return () => {
+		if (owners.get(context) === device) {
+			owners.delete(context);
+			context.unconfigure();
+		}
+	};
+}
 
 const fullscreenTexturedQuadWGSL = `
 struct VertexOutput {
@@ -70,6 +132,8 @@ export async function startAnime4KRenderer(
 	signal?: AbortSignal,
 ): Promise<UpscaleRenderer> {
 	await waitForDecodedFrame(video, signal);
+	const library = await import("anime4k-webgpu");
+	signal?.throwIfAborted();
 	const width = video.videoWidth;
 	const height = video.videoHeight;
 	if (width <= 0 || height <= 0) {
@@ -86,10 +150,11 @@ export async function startAnime4KRenderer(
 	signal?.throwIfAborted();
 	const device = await adapter.requestDevice();
 	let loop: VideoRenderLoop | undefined;
-	let context: GPUCanvasContext | null = null;
+	let releaseCanvas: (() => void) | undefined;
 	let stopped = false;
 	let frames = 0;
 	const queue = webGpuFrameQueue(device.queue);
+	const model = variant === "smooth" ? "M" : variant === "quality" ? "A+A" : "A";
 	try {
 		signal?.throwIfAborted();
 		// WebGPU reports most setup mistakes through error scopes instead of exceptions. A
@@ -97,15 +162,12 @@ export async function startAnime4KRenderer(
 		// nothing on screen and never let the layer fall back to a tier that works.
 		device.pushErrorScope("validation");
 		// @webgpu/types supplies the WebGPU globals; the DOM lib has no overload for this context id.
-		context = canvas.getContext("webgpu") as GPUCanvasContext | null;
+		const context = canvas.getContext("webgpu") as GPUCanvasContext | null;
 		if (!context) {
 			throw new Error("WebGPU canvas context unavailable");
 		}
 		const presentationFormat = navigator.gpu.getPreferredCanvasFormat();
-		context.configure({ device, format: presentationFormat, alphaMode: "premultiplied" });
-
-		const { ModeA, ModeAA } = await import("anime4k-webgpu");
-		signal?.throwIfAborted();
+		releaseCanvas = configureVideoCanvas(context, device, presentationFormat);
 
 		const videoFrameTexture = device.createTexture({
 			size: [width, height, 1],
@@ -116,14 +178,18 @@ export async function startAnime4KRenderer(
 				GPUTextureUsage.RENDER_ATTACHMENT,
 		});
 
-		// A+A chains a second restore and upscale pass, which is what the "quality" tier sells.
-		const Preset = variant === "quality" ? ModeAA : ModeA;
-		const preset = new Preset({
+		const options = {
 			device,
 			inputTexture: videoFrameTexture,
 			nativeDimensions: { width, height },
 			targetDimensions: { width: canvas.width, height: canvas.height },
-		}) as unknown as Anime4KPipeline;
+		};
+		const preset =
+			variant === "smooth"
+				? buildSmoothPipeline(library, options)
+				: variant === "quality"
+					? new library.ModeAA(options)
+					: new library.ModeA(options);
 
 		const renderBindGroupLayout = device.createBindGroupLayout({
 			entries: [
@@ -157,6 +223,7 @@ export async function startAnime4KRenderer(
 		});
 
 		const validationError = await device.popErrorScope();
+		signal?.throwIfAborted();
 		if (validationError) {
 			throw new Error(`WebGPU rejected the ${variant} pipeline: ${validationError.message}`);
 		}
@@ -215,7 +282,7 @@ export async function startAnime4KRenderer(
 			const passEncoder = commandEncoder.beginRenderPass({
 				colorAttachments: [
 					{
-						view: context!.getCurrentTexture().createView(),
+						view: context.getCurrentTexture().createView(),
 						clearValue: { r: 0, g: 0, b: 0, a: 1 },
 						loadOp: "clear",
 						storeOp: "store",
@@ -227,13 +294,13 @@ export async function startAnime4KRenderer(
 			passEncoder.draw(6);
 			passEncoder.end();
 			device.queue.submit([commandEncoder.finish()]);
-			queue.submitted();
+			queue.submitted(redraw);
 			if (frames === 0) {
 				console.info(
 					`[video-enhancement] Anime4K ${variant} (WebGPU) drawing ${canvas.width}×${canvas.height} from ${width}×${height}`,
 				);
 				reportEnhancementTarget(
-					`Anime4K ${variant} (WebGPU) · ${canvas.width}×${canvas.height}`,
+					`Anime4K ${model} (WebGPU) · ${canvas.width}×${canvas.height}`,
 				);
 			}
 			frames++;
@@ -245,7 +312,7 @@ export async function startAnime4KRenderer(
 			drawFrame,
 			() => {
 				stopped = true;
-				context?.unconfigure();
+				releaseCanvas?.();
 				void drainVideoUploads(device.queue).then(() => device.destroy());
 			},
 			onFatal,
@@ -253,12 +320,13 @@ export async function startAnime4KRenderer(
 	} catch (err) {
 		if (!stopped) {
 			stopped = true;
-			context?.unconfigure();
+			releaseCanvas?.();
 			void drainVideoUploads(device.queue).then(() => device.destroy());
 		}
 		throw err;
 	}
 
 	loop.skippedFrames = queue.skipped;
+	loop.timing = queue.timing;
 	return loop;
 }

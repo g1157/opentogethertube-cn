@@ -4,6 +4,7 @@ import { VCheckbox, VSelect, VSlider } from "vuetify/components";
 import VideoSettings from "@/components/controls/VideoSettings.vue";
 import { useMediaPlayer, type MediaPlayer } from "@/components/composables";
 import { UPSCALE_MODES } from "@/stores/settings";
+import { reportEnhancementTarget } from "@/util/upscale/status";
 import { mountComponent } from "./component-test-utils";
 
 const adapterState = vi.hoisted(() => ({
@@ -39,6 +40,7 @@ describe("video enhancement source support", () => {
 	});
 
 	afterEach(() => {
+		reportEnhancementTarget(null);
 		controls?.setPlayer(null);
 		controls = undefined;
 		vi.unstubAllGlobals();
@@ -149,6 +151,32 @@ describe("video enhancement source support", () => {
 		await settle();
 		expect(store.state.settings.upscaleMode).toBe("off");
 		expect(JSON.parse(saved.get("settings")!).upscaleMode).toBe("off");
+	});
+
+	it("offers 44px tiers and opens details from the actual output instead of a forecast", async () => {
+		const { wrapper, store } = await mountSettings(true);
+		store.commit("settings/UPDATE", { upscaleMode: "anime4k" });
+		await openEnhancement();
+		const menu = wrapper.getComponent(VideoSettings);
+		const tiers = [...document.querySelectorAll<HTMLElement>('[data-cy^="upscale-tier-"]')];
+		expect(tiers).toHaveLength(UPSCALE_MODES.length);
+		for (const button of tiers) {
+			expect(button.style.minHeight).toBe("44px");
+		}
+		expect(
+			document
+				.querySelector('[data-cy="upscale-tier-anime4k"]')
+				?.getAttribute("aria-pressed"),
+		).toBe("true");
+		expect(document.querySelector('[data-cy="upscale-strength"]')).toBeNull();
+		expect(document.querySelector('[data-cy="upscale-live"]')).toBeNull();
+		reportEnhancementTarget("Anime4K M (WebGPU) · 1600×900");
+		await settle();
+		const output = document.querySelector<HTMLButtonElement>('[data-cy="upscale-live"]')!;
+		expect(output.textContent).toContain("1600×900");
+		output.click();
+		await settle();
+		expect(menu.emitted("show-stats")).toHaveLength(1);
 	});
 
 	it("warns that a heavy tier runs on the integrated GPU and offers the tier that fits", async () => {

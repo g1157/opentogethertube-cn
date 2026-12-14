@@ -8,6 +8,7 @@
 			:class="{
 				'toast-list--fullscreen': teleportTarget !== null,
 				'toast-list--expanded': expanded,
+				'toast-list--watching': !!store.state.room.currentSource?.id,
 			}"
 		>
 			<div v-for="(t, index) in visibleToasts" :key="t.id" class="toast-item">
@@ -221,6 +222,42 @@ function closeAll() {
 .toast-list-leave-to {
 	opacity: 0;
 	transform: translateY(24px);
+}
+
+// A windowed landscape player ends at the bottom of the viewport. Keep notifications
+// near the navigation bar and leave its playback buttons and subtitle line usable.
+@media (orientation: landscape) and (max-height: 540px) {
+	.toast-list--watching:not(.toast-list--fullscreen) {
+		--notice-top: max(56px, calc(4px + env(safe-area-inset-top)));
+		top: var(--notice-top);
+		bottom: auto;
+		right: max(4px, env(safe-area-inset-right));
+		max-width: min(360px, calc(100vw - 20px));
+		max-height: calc(100dvh - 100px - var(--notice-top) - env(safe-area-inset-bottom));
+		pointer-events: auto;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+
+		.toast-item {
+			max-width: 100%;
+		}
+		:deep(.toast) {
+			margin: 2px;
+			max-width: calc(100% - 4px);
+			min-width: 0;
+			min-height: 44px;
+			border-radius: 10px;
+			font-size: 0.81rem;
+		}
+		:deep(.toast-content) {
+			padding: 6px 10px;
+			overflow-wrap: anywhere;
+		}
+		:deep(.toast-actions button) {
+			min-width: 44px;
+			min-height: 44px;
+		}
+	}
 }
 
 // Phones: this is a full-width material button by default, which costs a whole toast's
