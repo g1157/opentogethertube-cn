@@ -1,5 +1,10 @@
 <template>
-	<canvas ref="canvasElem" class="danmaku-canvas" aria-hidden="true"></canvas>
+	<canvas
+		ref="canvasElem"
+		class="danmaku-canvas"
+		aria-hidden="true"
+		style="display: none"
+	></canvas>
 </template>
 
 <script lang="ts" setup>
@@ -29,7 +34,7 @@ import {
 import { loadGirigiriTrack } from "@/util/danmaku/girigiri-api";
 import { girigiriProvider } from "@/util/danmaku/girigiri";
 import { findDanmakuProvider, type DanmakuSource } from "@/util/danmaku/provider";
-import { danmakuCanvasDpr } from "@/util/danmaku/canvas-size";
+import { danmakuBandDpr, danmakuCanvasBand, danmakuCanvasDpr } from "@/util/danmaku/canvas-size";
 import { shiftDanmakuTime, type DanmakuItem } from "@/util/danmaku/parse";
 import type { RoomDanmakuSource } from "ott-common/models/types";
 import { useDanmaku } from "../composables";
@@ -74,8 +79,8 @@ let engine: DanmakuEngine | null = null;
 let items: DanmakuItem[] | null = null;
 let loadGeneration = 0;
 let frameRequest = 0;
-/** Media time of the last painted frame; an unchanged clock needs no repaint. */
-let lastDrawnTime = -1;
+/** Last time passed to the engine; a fixed comment can outlive many clock ticks. */
+let lastTickTime = -1;
 /** Track the last "comments loaded" toast was shown for, so moving the offset (which
  * reloads the same track) does not repeat it; a newly bound track still announces itself. */
 let lastToastedTrack: string | null = null;
@@ -88,14 +93,11 @@ const clock = new DanmakuClock();
 let running = false;
 let frameWidth = 0;
 let frameHeight = 0;
-let dpr = 1;
-/**
- * Whether the canvas currently holds anything. An idle overlay is taken out of the
- * compositor (display: none): a transparent full-frame layer above the picture still costs
- * a full-frame composite every frame, and on modest GPUs that alone is enough to drop
- * video frames while no comment is even on screen.
- */
-let canvasPainted = false;
+let frameTop = 0;
+let frameLeft = 0;
+let frameDpr = 1;
+let canvasBand: { top: number; height: number } | null = null;
+let paintedItems: DanmakuRenderItem[] = [];
 let measureContext: CanvasRenderingContext2D | null | undefined;
 
 function fontSizePx(): number {
@@ -163,14 +165,13 @@ function applyConfig() {
 }
 
 /**
- * Sizes the canvas to the picture inside the player box. Letterbox bars are excluded, so
+ * Measures the picture inside the player box. Letterbox bars are excluded, so
  * comments do not run over them; under "cover" the picture fills the box and is cropped
  * instead, and the frame is the whole box.
  */
-function sizeCanvas(video: HTMLVideoElement) {
-	const canvas = canvasElem.value;
+function measureFrame(video: HTMLVideoElement) {
 	const box = video.getBoundingClientRect();
-	if (!canvas || box.width <= 0 || box.height <= 0) {
+	if (!canvasElem.value || box.width <= 0 || box.height <= 0) {
 		return;
 	}
 	let width = box.width;
@@ -188,21 +189,34 @@ function sizeCanvas(video: HTMLVideoElement) {
 		left = (box.width - width) / 2;
 		top = (box.height - height) / 2;
 	}
-	dpr = danmakuCanvasDpr(window.devicePixelRatio || 1, width, height);
-	canvas.style.left = `${left}px`;
-	canvas.style.top = `${top}px`;
-	canvas.style.width = `${width}px`;
-	canvas.style.height = `${height}px`;
-	const pixelWidth = Math.max(1, Math.round(width * dpr));
-	const pixelHeight = Math.max(1, Math.round(height * dpr));
-	if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
-		// Assigning either dimension wipes the backing store; the next draw repaints it.
-		setCanvasPainted(false);
-		canvas.width = pixelWidth;
-		canvas.height = pixelHeight;
-	}
+	frameDpr = danmakuCanvasDpr(window.devicePixelRatio || 1, width, height);
+	frameLeft = left;
+	frameTop = top;
 	frameWidth = width;
 	frameHeight = height;
+	canvasBand = null;
+}
+
+function fitCanvas(canvas: HTMLCanvasElement, band: { top: number; height: number }) {
+	if (canvasBand?.top === band.top && canvasBand.height === band.height) {
+		return;
+	}
+	canvasBand = band;
+	canvas.style.left = `${frameLeft}px`;
+	canvas.style.top = `${frameTop + band.top}px`;
+	canvas.style.width = `${frameWidth}px`;
+	canvas.style.height = `${band.height}px`;
+	// Only the visible surface changes resolution. Keep glyphs at the frame DPR so a
+	// new row cannot flush and rebuild the entire sprite cache in the middle of playback.
+	const dpr = danmakuBandDpr(frameDpr, frameWidth, band.height);
+	const width = Math.max(1, Math.round(frameWidth * dpr));
+	const height = Math.max(1, Math.round(band.height * dpr));
+	if (canvas.width !== width) {
+		canvas.width = width;
+	}
+	if (canvas.height !== height) {
+		canvas.height = height;
+	}
 }
 
 interface DanmakuSprite {
@@ -298,26 +312,32 @@ function getOrCreateSprite(
 	return sprite;
 }
 
-function setCanvasPainted(painted: boolean) {
-	canvasPainted = painted;
-	const canvas = canvasElem.value;
-	if (!canvas) {
-		return;
-	}
-	const display = painted ? "" : "none";
-	if (canvas.style.display !== display) {
-		canvas.style.display = display;
-	}
+function unchanged(rendered: DanmakuRenderItem[]): boolean {
+	return (
+		rendered.length === paintedItems.length &&
+		rendered.every((item, i) => {
+			const previous = paintedItems[i];
+			return (
+				item.x === previous.x &&
+				item.y === previous.y &&
+				item.text === previous.text &&
+				item.color === previous.color
+			);
+		})
+	);
 }
 
 function draw(rendered: DanmakuRenderItem[]) {
 	const canvas = canvasElem.value;
-	if (!canvas) {
+	if (!canvas || !frameWidth || !frameHeight) {
 		return;
 	}
-	if (rendered.length === 0 && !canvasPainted) {
-		// Nothing on screen and nothing to erase: no context lookup, no full-frame clear and
-		// no texture upload this frame.
+	if (rendered.length === 0) {
+		// The next visible frame always clears the entire backing store before showing it.
+		if (paintedItems.length) {
+			canvas.style.display = "none";
+			paintedItems = [];
+		}
 		return;
 	}
 	// The desynchronized (low-latency) hint is deliberately not used: Chromium composites a
@@ -328,20 +348,20 @@ function draw(rendered: DanmakuRenderItem[]) {
 	if (!context) {
 		return;
 	}
-	context.setTransform(dpr, 0, 0, dpr, 0, 0);
-	context.clearRect(0, 0, frameWidth, frameHeight);
-	if (rendered.length === 0) {
-		setCanvasPainted(false);
-		return;
-	}
-	setCanvasPainted(true);
 	const fontPx = fontSizePx();
+	const band = danmakuCanvasBand(rendered, frameHeight, fontPx);
+	fitCanvas(canvas, band);
+	// Clear in backing pixels, then map picture coordinates onto the rounded bitmap.
+	context.setTransform(1, 0, 0, 1, 0, 0);
+	context.clearRect(0, 0, canvas.width, canvas.height);
+	const scaleY = canvas.height / band.height;
+	context.setTransform(canvas.width / frameWidth, 0, 0, scaleY, 0, -band.top * scaleY);
 	context.globalAlpha = store.state.settings.danmakuOpacity;
 	let fallbackPrepared = false;
 	for (const item of rendered) {
 		const sprite =
 			typeof context.drawImage === "function"
-				? getOrCreateSprite(item.text, item.color, fontPx, dpr)
+				? getOrCreateSprite(item.text, item.color, fontPx, frameDpr)
 				: null;
 		if (sprite) {
 			// A slow comment can move less than one CSS pixel per refresh. Snapping x
@@ -368,6 +388,10 @@ function draw(rendered: DanmakuRenderItem[]) {
 		context.fillText(item.text, item.x, item.y);
 	}
 	context.globalAlpha = 1;
+	if (!paintedItems.length) {
+		canvas.style.display = "";
+	}
+	paintedItems = rendered;
 }
 
 function redrawCurrent() {
@@ -386,7 +410,7 @@ function redrawCurrent() {
 	// A resize or settings repaint must not inject a raw sample into a running clock.
 	const time = clock.current ?? video.currentTime;
 	draw(engine.tick(time));
-	lastDrawnTime = time;
+	lastTickTime = time;
 }
 
 // Use the display timestamp, not callback start time (which includes other JS work).
@@ -404,9 +428,13 @@ function onFrame(frameMs: number) {
 		return;
 	}
 	const time = clock.tick(frameMs, video.currentTime, video.playbackRate);
-	if (time !== lastDrawnTime) {
-		draw(engine.tick(time));
-		lastDrawnTime = time;
+	if (time !== lastTickTime) {
+		// Keep scheduling spawns and expiry even when only stationary text is visible.
+		const rendered = engine.tick(time);
+		if (!canvasBand || !unchanged(rendered)) {
+			draw(rendered);
+		}
+		lastTickTime = time;
 	}
 	schedule();
 }
@@ -478,7 +506,7 @@ function onLoadedMetadata() {
 	if (!video) {
 		return;
 	}
-	sizeCanvas(video);
+	measureFrame(video);
 	applyConfig();
 	redrawCurrent();
 }
@@ -486,7 +514,7 @@ function onLoadedMetadata() {
 function onEmptied() {
 	cancelFrame();
 	engine?.reset();
-	lastDrawnTime = -1;
+	lastTickTime = -1;
 	draw([]);
 }
 
@@ -495,9 +523,12 @@ function onViewportChange() {
 	if (!video) {
 		return;
 	}
-	sizeCanvas(video);
+	measureFrame(video);
 	applyConfig();
-	redrawCurrent();
+	// updateRunning already repaints a paused picture once.
+	if (!video.paused) {
+		redrawCurrent();
+	}
 	// A first fit is what makes the frame loop possible at all (frameWidth > 0); without
 	// this, a track that arrived before the first layout would never start drawing.
 	updateRunning();
@@ -750,7 +781,7 @@ watch(
 		detachVideo(oldVideo);
 		attachVideo(video);
 		if (video) {
-			sizeCanvas(video);
+			measureFrame(video);
 			applyConfig();
 		}
 		updateRunning();

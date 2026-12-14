@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+	danmakuBandDpr,
+	danmakuCanvasBand,
 	danmakuCanvasDpr,
 	MAX_DANMAKU_CANVAS_PIXELS,
 	MAX_DANMAKU_DPR,
@@ -51,5 +53,53 @@ describe("danmaku canvas backing-store size", () => {
 
 	it("keeps a plain 1080p desktop box at one device pixel per CSS pixel", () => {
 		expect(danmakuCanvasDpr(1, 1920, 1080)).toBe(1);
+	});
+});
+
+describe("visible danmaku surface", () => {
+	it("preserves sparse detail and spends at most 1080p on supersampling a busy band", () => {
+		expect(danmakuBandDpr(2, 1920, 135)).toBe(2);
+		for (const [width, height] of [
+			[1920, 405],
+			[1919.5, 944.1],
+			[1280, 720],
+			[1920, 1080],
+		]) {
+			const dpr = danmakuBandDpr(2, width, height);
+			expect(dpr).toBeGreaterThanOrEqual(1);
+			expect(pixels(dpr, width, height)).toBeLessThanOrEqual(1920 * 1080);
+		}
+	});
+
+	it("does not downsample a native display or undo the full-picture cap", () => {
+		expect(danmakuBandDpr(1.5, 2560, 1440)).toBe(1);
+		expect(danmakuBandDpr(1, 3840, 2160)).toBe(1);
+		expect(danmakuBandDpr(0.5, 7680, 4320)).toBe(0.5);
+	});
+
+	it("holds the width steady as new rows fill the same resolution tier", () => {
+		expect(danmakuBandDpr(1.25, 1280, 720)).toBe(1.25);
+		expect(danmakuBandDpr(2, 1920, 405)).toBe(1.5);
+		for (const height of [540, 675, 810, 945, 1080]) {
+			expect(danmakuBandDpr(2, 1920, height)).toBe(1);
+		}
+	});
+
+	it("keeps padded sprites inside the band, clamped only at the original picture edges", () => {
+		for (const height of [9, 360, 539.75, 1080, 2160]) {
+			for (const font of [12, 19, 36, 44]) {
+				const pad = Math.ceil(Math.max(1, font * 0.06)) + 2;
+				for (const y of [font * 1.1, height / 2, height - font * 1.1]) {
+					const band = danmakuCanvasBand([{ y }], height, font);
+					const start = Math.round(y - pad);
+					const end = start + Math.ceil(font * 1.35) + 2 * pad;
+					expect(band.top).toBeGreaterThanOrEqual(0);
+					expect(band.height).toBeGreaterThan(0);
+					expect(band.top + band.height).toBeLessThanOrEqual(height);
+					expect(band.top).toBeLessThanOrEqual(Math.max(0, start));
+					expect(band.top + band.height).toBeGreaterThanOrEqual(Math.min(height, end));
+				}
+			}
+		}
 	});
 });

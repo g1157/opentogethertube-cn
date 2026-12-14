@@ -3,14 +3,14 @@ import { nextTick } from "vue";
 import DanmakuLayer from "@/components/players/DanmakuLayer.vue";
 import { useDanmaku } from "@/components/composables";
 import { DanmakuEngine } from "@/util/danmaku/engine";
+import type { DanmakuItem } from "@/util/danmaku/parse";
 import { flush, mountComponent } from "./component-test-utils";
 
+const track = vi.hoisted(() => [] as DanmakuItem[]);
 vi.mock("@/util/danmaku/provider", () => ({
 	findDanmakuProvider: () => ({
 		url: "https://danmu.example/ep01.xml",
-		provider: {
-			load: async () => [{ time: 0, mode: "scroll", color: "#ffffff", text: "hi" }],
-		},
+		provider: { load: async () => track },
 	}),
 }));
 
@@ -28,7 +28,13 @@ const rect = {
 
 function makeVideo() {
 	const video = document.createElement("video");
-	const state = { paused: false, seeking: false, currentTime: 0, readyState: 4 };
+	const state = {
+		paused: false,
+		seeking: false,
+		currentTime: 0,
+		readyState: 4,
+		box: { ...rect },
+	};
 	Object.defineProperties(video, {
 		paused: { configurable: true, get: () => state.paused },
 		seeking: { configurable: true, get: () => state.seeking },
@@ -36,7 +42,7 @@ function makeVideo() {
 		currentTime: { configurable: true, get: () => state.currentTime },
 		videoWidth: { configurable: true, get: () => 640 },
 		videoHeight: { configurable: true, get: () => 360 },
-		getBoundingClientRect: { configurable: true, value: () => rect },
+		getBoundingClientRect: { configurable: true, value: () => state.box },
 	});
 	return { video, state };
 }
@@ -63,6 +69,8 @@ describe("danmaku layer frame loop", () => {
 	};
 
 	beforeEach(() => {
+		track.length = 0;
+		track.push({ time: 0, mode: "scroll", color: "#ffffff", text: "hi" });
 		rafCallbacks = new Map();
 		rafNextId = 0;
 		drawCount = 0;
@@ -132,6 +140,116 @@ describe("danmaku layer frame loop", () => {
 		await nextTick();
 		return { wrapper, video, state, store };
 	}
+
+	it("leaves the canvas hidden and unsized until the first comment arrives", async () => {
+		track[0].time = 1;
+		const { wrapper, state } = await mountLayer();
+		const canvas = wrapper.get("canvas").element;
+		expect(canvas.style.display).toBe("none");
+		expect(canvas.hasAttribute("width")).toBe(false);
+		expect(canvas.hasAttribute("height")).toBe(false);
+		expect(drawCount).toBe(0);
+		state.currentTime = 1;
+		runFrame(1000);
+		expect(canvas.style.display).toBe("");
+		expect(context.clearRect).toHaveBeenLastCalledWith(0, 0, canvas.width, canvas.height);
+	});
+
+	it("allocates only the occupied rows and keeps the surface stable during scrolling", async () => {
+		vi.stubGlobal("devicePixelRatio", 2);
+		const { wrapper, state, video } = await mountLayer();
+		const canvas = wrapper.get("canvas").element;
+		expect(canvas.width).toBe(1280);
+		expect(canvas.height).toBeGreaterThan(2 * 30);
+		expect(canvas.height).toBeLessThanOrEqual(2 * 90);
+		expect(canvas.style.top).toBe("0px");
+		const changes = new MutationObserver(vi.fn());
+		changes.observe(canvas, { attributes: true });
+		const measure = vi.spyOn(video, "getBoundingClientRect");
+		for (let i = 1; i <= 60; i++) {
+			state.currentTime = i / 60;
+			runFrame((1000 * i) / 60);
+		}
+		expect(changes.takeRecords()).toEqual([]);
+		changes.disconnect();
+		expect(measure).not.toHaveBeenCalled();
+		expect(lastDrawnX()).toBeCloseTo(640 - 650 / 8);
+	});
+
+	it("keeps fixed comments without repainting, but updates opacity, replacements and expiry", async () => {
+		track[0].mode = "top";
+		track.push({ ...track[0], time: 5, color: "#ff0000" });
+		const { wrapper, state, store } = await mountLayer();
+		const initial = drawCount;
+		for (let i = 0; i <= 60; i++) {
+			state.currentTime = i / 60;
+			runFrame((1000 * i) / 60);
+		}
+		expect(drawCount).toBe(initial);
+		store.commit("settings/UPDATE_TRANSIENT", { danmakuOpacity: 0.25 });
+		await nextTick();
+		expect(drawCount).toBe(initial + 1);
+		state.currentTime = 5;
+		runFrame(5000);
+		expect(context.fillStyle).toBe("#ff0000");
+		state.currentTime = 10;
+		runFrame(10_000);
+		expect(wrapper.get("canvas").element.style.display).toBe("none");
+	});
+
+	it("positions bottom comments inside the picture after a paused resize, area change and seek", async () => {
+		track[0].mode = "bottom";
+		const { wrapper, state, video, store } = await mountLayer();
+		const canvas = wrapper.get("canvas").element;
+		state.paused = true;
+		video.dispatchEvent(new Event("pause"));
+		state.box.height = 540;
+		vi.stubGlobal("devicePixelRatio", 1.25);
+		const beforeResize = drawCount;
+		window.dispatchEvent(new Event("resize"));
+		expect(drawCount).toBe(beforeResize + 1);
+		const top = Number.parseFloat(canvas.style.top);
+		expect(top).toBeGreaterThan(360);
+		expect(top + Number.parseFloat(canvas.style.height)).toBe(450);
+		expect(canvas.width).toBe(800);
+		// The fallback path must use the same picture-relative transform as sprites.
+		const transform = context.setTransform.mock.calls.at(-1)!;
+		const y = context.fillText.mock.calls.at(-1)![2] as number;
+		expect(top + (y * transform[3] + transform[5]) / transform[3]).toBeCloseTo(450 - 13.2);
+		store.commit("settings/UPDATE_TRANSIENT", { danmakuDisplayArea: "top" });
+		await nextTick();
+		expect(Number.parseFloat(canvas.style.top)).toBeLessThan(270);
+		state.currentTime = 6;
+		video.dispatchEvent(new Event("seeked"));
+		expect(canvas.style.display).toBe("none");
+		state.currentTime = 1;
+		video.dispatchEvent(new Event("seeked"));
+		expect(canvas.style.display).toBe("");
+	});
+
+	it("expands for mixed rows, limits dense HiDPI pixels and reuses the scrolling sprite", async () => {
+		track.push({ ...track[0], mode: "bottom", time: 1, text: "bottom" });
+		const drawImage = vi.fn();
+		context.drawImage = drawImage;
+		vi.stubGlobal("devicePixelRatio", 2);
+		const { wrapper, state } = await mountLayer();
+		state.box.width = 1920;
+		state.box.height = 1080;
+		window.dispatchEvent(new Event("resize"));
+		const canvas = wrapper.get("canvas").element;
+		const sprite = drawImage.mock.calls.at(-1)![0];
+		expect(canvas.width).toBe(3840);
+		state.currentTime = 1;
+		runFrame(1000);
+		expect(canvas.style.height).toBe("1080px");
+		expect(canvas.width * canvas.height).toBe(1920 * 1080);
+		expect(drawImage.mock.calls.at(-1)![0]).toBe(sprite);
+		state.currentTime = 6.1;
+		runFrame(6100);
+		expect(canvas.width).toBe(3840);
+		expect(canvas.height).toBeLessThan(540);
+		expect(drawImage.mock.calls.at(-1)![0]).toBe(sprite);
+	});
 
 	it("takes the idle overlay out of the compositor and brings it back", async () => {
 		// A transparent full-frame canvas above the picture still costs a full-frame
