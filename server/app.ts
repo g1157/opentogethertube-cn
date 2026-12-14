@@ -252,7 +252,8 @@ export async function main() {
 
 	//start our server
 	if (conf.get("env") !== "test") {
-		server.listen(conf.get("port"), () => {
+		const host = conf.get("bind_host") || undefined;
+		server.listen({ port: conf.get("port"), host }, () => {
 			const addr = server.address();
 			if (!addr) {
 				log.error("Failed to start server!");
@@ -261,7 +262,7 @@ export async function main() {
 			if (typeof addr === "string") {
 				log.info(`Server started on ${addr}`);
 			} else {
-				log.info(`Server started on  ${addr.port}`);
+				log.info(`Server started on ${addr.address} port ${addr.port}`);
 			}
 		});
 	}

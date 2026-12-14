@@ -51,6 +51,12 @@ export const conf = convict({
 		default: 3000,
 		env: "PORT",
 	},
+	bind_host: {
+		doc: "Optional address to listen on, independent of the public hostname.",
+		format: String,
+		default: "",
+		env: "OTT_BIND_HOST",
+	},
 	hostname: {
 		doc: "The domain name that the server is running on.",
 		format: String,
