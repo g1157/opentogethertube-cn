@@ -5,6 +5,8 @@ import { mountComponent } from "./component-test-utils";
 function fakeVideo(): HTMLVideoElement {
 	const video = document.createElement("video");
 	Object.defineProperties(video, {
+		requestVideoFrameCallback: { value: () => 0, writable: true, configurable: true },
+		cancelVideoFrameCallback: { value: () => undefined, writable: true, configurable: true },
 		videoWidth: { value: 1280, configurable: true },
 		videoHeight: { value: 720, configurable: true },
 		duration: { value: 600, configurable: true },
@@ -75,11 +77,11 @@ describe("playback details panel", () => {
 
 	it("cancels the old video callback when the player changes even if the first handle is zero", async () => {
 		const first = fakeVideo();
-		first.requestVideoFrameCallback = vi.fn(() => 0);
-		first.cancelVideoFrameCallback = vi.fn();
+		vi.spyOn(first, "requestVideoFrameCallback").mockReturnValue(0);
+		vi.spyOn(first, "cancelVideoFrameCallback");
 		const next = fakeVideo();
-		next.requestVideoFrameCallback = vi.fn(() => 3);
-		next.cancelVideoFrameCallback = vi.fn();
+		vi.spyOn(next, "requestVideoFrameCallback").mockReturnValue(3);
+		vi.spyOn(next, "cancelVideoFrameCallback");
 		const { wrapper } = mountComponent(PlayerStatsPanel, { props: { videoElement: first } });
 		await wrapper.setProps({ videoElement: next });
 		expect(first.cancelVideoFrameCallback).toHaveBeenCalledWith(0);
@@ -95,11 +97,10 @@ describe("playback details panel", () => {
 		try {
 			const video = fakeVideo();
 			let callback!: VideoFrameRequestCallback;
-			video.requestVideoFrameCallback = fn => {
+			vi.spyOn(video, "requestVideoFrameCallback").mockImplementation(fn => {
 				callback = fn;
 				return 0;
-			};
-			video.cancelVideoFrameCallback = vi.fn();
+			});
 			const { wrapper } = mountComponent(PlayerStatsPanel, {
 				props: { videoElement: video },
 			});
