@@ -30,6 +30,7 @@ const AMD_DISCRETE = /radeon\s*(rx|pro)\b/;
 /** The Ryzen iGPUs are named by model number, not by the word "graphics". */
 const AMD_INTEGRATED = /vega|\b\d{3}m\b|radeon\(tm\) graph|graphics/;
 const APPLE_OR_MOBILE = /apple|mali|adreno/;
+const METAL_RENDERER = /Metal Renderer:\s*([^,)]+)/i;
 /** Where the model name ends in an ANGLE renderer string. */
 const MODEL_END = /\(0x[0-9a-f]+\)|,?\s*or similar|direct3d|vs_\d|ps_\d|opengl|metal/i;
 
@@ -73,7 +74,7 @@ export function shortRendererName(renderer: string | null | undefined): string |
 		return null;
 	}
 	// Metal reports the API first ("ANGLE Metal Renderer: Apple M5, ...").
-	const metal = renderer.match(/Metal Renderer:\s*([^,)]+)/i);
+	const metal = renderer.match(METAL_RENDERER);
 	if (metal) {
 		return metal[1].trim();
 	}
