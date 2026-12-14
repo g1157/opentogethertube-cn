@@ -16,6 +16,7 @@ import {
 	useQualities,
 } from "@/components/composables";
 import type { MediaPlayer } from "@/components/composables";
+import { i18n } from "@/i18n";
 import { useStore } from "@/store";
 import { PlayerFullscreenKey } from "@/util/player-fullscreen";
 import { mountComponent } from "./component-test-utils";
@@ -193,6 +194,12 @@ describe("player menu placement", () => {
 	});
 
 	afterEach(() => {
+		const captions = useCaptions();
+		captions.isCaptionsEnabled.value = false;
+		captions.currentTrack.value = null;
+		captions.assPresentation.value = null;
+		captions.canSimplifyAss.value = false;
+		captions.canStyleAss.value = false;
 		menuControls?.setPlayer(null);
 		menuControls = undefined;
 		page?.wrapper.unmount();
@@ -647,6 +654,50 @@ describe("player menu placement", () => {
 			document.querySelector<HTMLInputElement>('[data-cy="largeCaptions"] input')?.checked,
 		).toBe(true);
 		captions.canStyleAss.value = false;
+	});
+
+	it("reserves the landscape seek bar and reports the actual ASS presentation", async () => {
+		viewport.width = 568;
+		viewport.height = 320;
+		vi.stubGlobal("CSS", { ...window.CSS, supports: () => true });
+		const captions = useCaptions();
+		captions.captionsTracks.value = [{ format: "ass" }];
+		captions.currentTrack.value = 0;
+		captions.isCaptionsEnabled.value = true;
+		captions.canSimplifyAss.value = true;
+		captions.assPresentation.value = "preview";
+		page = mountComponent(ClosedCaptionsSwitcher, { props: { controlsHeight: 76 } });
+		await settle();
+		await page.wrapper.get('[data-cy="subtitle-toggle"]').trigger("click");
+		await settle();
+		const menu = page.wrapper.getComponent(VMenu);
+		expect(menu.props()).toMatchObject({ width: 328, offset: 36, maxHeight: 216 });
+		const active = document.querySelector('.caption-pair [data-cy="subtitle-0"]');
+		expect(active?.getAttribute("aria-current")).toBe("true");
+		expect(document.querySelector('.caption-pair [data-cy="subtitle-off"]')).not.toBeNull();
+		const status = () => document.querySelector(".caption-status")?.textContent;
+		const input = () =>
+			document.querySelector<HTMLInputElement>('[data-cy="simpleCaptions"] input');
+		expect(status()).toBe(i18n.global.t("room.caption-preview"));
+		input()!.click();
+		await settle();
+		expect(page.store.state.settings.simpleCaptions).toBe(true);
+		expect(input()?.checked).toBe(true);
+		captions.assPresentation.value = "simple";
+		await settle();
+		expect(status()).toBe(i18n.global.t("room.caption-plain"));
+		captions.assPresentation.value = "fallback";
+		await settle();
+		expect(input()).toBeNull();
+		expect(status()).toBe(i18n.global.t("room.caption-fallback"));
+		captions.assPresentation.value = "original";
+		captions.canSimplifyAss.value = false;
+		viewport.height = 900;
+		viewport.dispatchEvent(new Event("resize"));
+		await settle();
+		expect(menu.props("maxHeight")).toBe(420);
+		expect(input()).toBeNull();
+		expect(status()).toBe(i18n.global.t("room.caption-complex"));
 	});
 
 	it("opens the danmaku settings panel from the control bar", async () => {

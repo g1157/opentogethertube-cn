@@ -12,6 +12,7 @@ import jassubWasmUrl from "jassub/dist/wasm/jassub-worker.wasm?url";
 import jassubModernWasmUrl from "jassub/dist/wasm/jassub-worker-modern.wasm?url";
 import jassubCjkFallbackFontUrl from "@/assets/fonts/vendor/noto-sans-sc-subtitles.woff2?url";
 import { ToastStyle } from "@/models/toast";
+import { assDialogueVtt, mountDialogueTrack } from "@/util/ass-dialogue";
 import { useStore } from "@/store";
 import { useCaptions } from "./media-player";
 import { i18n } from "@/i18n";
@@ -59,7 +60,10 @@ export interface UseJassubSubtitlesOptions {
 export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 	const assVisible = ref(false);
 	const store = useStore();
-	const { canStyleAss } = useCaptions();
+	const { canStyleAss, canSimplifyAss, assPresentation } = useCaptions();
+	let dialogue: { source: string; vtt: string } | undefined;
+	let previewTimer: ReturnType<typeof setTimeout> | undefined;
+	let removeDialogue: (() => void) | undefined;
 	let jassubInstance: InstanceType<JassubConstructor> | null = null;
 	let generation = 0;
 	let disposed = false;
@@ -82,9 +86,24 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 		return canvas;
 	}
 
+	function stopDialogue() {
+		clearTimeout(previewTimer);
+		previewTimer = undefined;
+		removeDialogue?.();
+		removeDialogue = undefined;
+	}
+
 	function stopTracking() {
+		stopDialogue();
+		dialogue = undefined;
+		canSimplifyAss.value = false;
+		assPresentation.value = null;
 		request?.abort();
 		request = undefined;
+		unbindRenderer();
+	}
+
+	function unbindRenderer() {
 		unbind?.();
 		unbind = undefined;
 		canStyleAss.value = false;
@@ -93,11 +112,15 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 	function destroy() {
 		generation++;
 		stopTracking();
-		const inst = jassubInstance;
-		jassubInstance = null;
 		requestedUrl = null;
 		vttIndex.value = null;
 		owner = undefined;
+		releaseRenderer();
+	}
+
+	function releaseRenderer() {
+		const inst = jassubInstance;
+		jassubInstance = null;
 		assVisible.value = false;
 		options.canvasHost.value?.replaceChildren();
 		if (inst) {
@@ -141,6 +164,47 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 		if (added !== previous) {
 			failureNotice = added;
 		}
+	}
+
+	function showDialogue(mode: "preview" | "simple" | "fallback") {
+		if (!dialogue || !owner || !canSimplifyAss.value) {
+			return false;
+		}
+		const selection = dialogue;
+		const onError = () => {
+			if (dialogue !== selection || !owner || options.video.value !== owner) {
+				return;
+			}
+			const current = assPresentation.value;
+			stopDialogue();
+			canSimplifyAss.value = false;
+			dialogue = undefined;
+			assPresentation.value = "loading";
+			if (current === "simple") {
+				// A blocked blob URL must not take down a working original renderer.
+				void renderAss(owner, selection.source, ++generation);
+			} else if (current !== "preview") {
+				fail();
+			}
+		};
+		try {
+			removeDialogue ??= mountDialogueTrack(owner, dialogue.vtt, onError);
+		} catch {
+			canSimplifyAss.value = false;
+			return false;
+		}
+		assPresentation.value = mode;
+		return true;
+	}
+
+	function useFallback() {
+		clearTimeout(previewTimer);
+		if (!showDialogue("fallback")) {
+			fail();
+			return;
+		}
+		unbindRenderer();
+		releaseRenderer();
 	}
 
 	function observeVtt(element: HTMLTrackElement, video: HTMLVideoElement, token: number) {
@@ -192,12 +256,14 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 					},
 					true,
 				);
-				if (token === generation && serial === paint) {
+				if (token === generation && serial === paint && instance === jassubInstance) {
+					stopDialogue();
+					assPresentation.value = "original";
 					canvas.style.visibility = "";
 				}
 			} catch {
-				if (token === generation && serial === paint) {
-					fail();
+				if (token === generation && serial === paint && instance === jassubInstance) {
+					useFallback();
 				}
 			}
 		};
@@ -214,7 +280,7 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 			const dialogue = styles
 				.map((style, index) => ({ style, index }))
 				.filter(({ style }) => style.Alignment === 2);
-			if (token !== generation || !dialogue.length) {
+			if (token !== generation || instance !== jassubInstance || !dialogue.length) {
 				return;
 			}
 			canStyleAss.value = true;
@@ -248,11 +314,15 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 								),
 							),
 						);
-						if (token === generation && current === revision) {
+						if (
+							token === generation &&
+							current === revision &&
+							instance === jassubInstance
+						) {
 							await refresh();
 						}
 					} catch {
-						if (token === generation) {
+						if (token === generation && instance === jassubInstance) {
 							canStyleAss.value = false;
 							stopStyleWatch?.();
 						}
@@ -282,6 +352,27 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 		hide();
 		void refresh();
 	}
+
+	watch(
+		() => store.state.settings.simpleCaptions,
+		simple => {
+			if (!owner || !dialogue || !canSimplifyAss.value || options.video.value !== owner) {
+				return;
+			}
+			if (simple) {
+				if (showDialogue("simple")) {
+					generation++;
+					clearTimeout(previewTimer);
+					unbindRenderer();
+					releaseRenderer();
+				}
+			} else if (assPresentation.value === "simple") {
+				// Keep the existing track and its clock until the original can take over.
+				assPresentation.value = "preview";
+				void renderAss(owner, dialogue.source, ++generation);
+			}
+		},
+	);
 
 	async function apply(selection: SubtitleTrackSelection) {
 		if (disposed) {
@@ -331,24 +422,66 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 		assVisible.value = false;
 		owner = video;
 		requestedUrl = selection.assUrl;
+		assPresentation.value = "loading";
 		const controller = new AbortController();
 		request = controller;
 		try {
-			// The worker waits for its initial subtitle before destroy() can complete.
-			// Fetch alongside the lazy import so a slow URL can be cancelled before
-			// it holds a worker, a WebGL context or the bundled font in memory.
-			const [JASSUB, subContent] = await Promise.all([
-				loadJassub(),
-				loadSubtitleText(selection.assUrl, controller.signal),
-			]);
+			// Let eligible dialogue appear even if the module, WASM or font is slow.
+			// A viewer who prefers plain text need not download the worker at all.
+			const renderer = store.state.settings.simpleCaptions
+				? null
+				: loadJassub().catch(() => null);
+			const subContent = await loadSubtitleText(selection.assUrl, controller.signal);
 			if (myGen !== generation || options.video.value !== video) {
 				return;
 			}
 			request = undefined;
+			const vtt =
+				typeof URL.createObjectURL === "function" ? assDialogueVtt(subContent) : null;
+			if (vtt) {
+				dialogue = { source: subContent, vtt };
+				canSimplifyAss.value = true;
+				if (store.state.settings.simpleCaptions && showDialogue("simple")) {
+					releaseRenderer();
+					return;
+				}
+				previewTimer = setTimeout(() => {
+					if (
+						myGen === generation &&
+						options.video.value === video &&
+						assPresentation.value === "loading"
+					) {
+						showDialogue("preview");
+					}
+				}, 180);
+			}
+			await renderAss(video, subContent, myGen, renderer);
+		} catch (error) {
+			if (myGen === generation && options.video.value === video) {
+				fail();
+				console.error(options.logPrefix, "Failed to fetch subtitles", error);
+			}
+		}
+	}
+
+	async function renderAss(
+		video: HTMLVideoElement,
+		subContent: string,
+		myGen: number,
+		renderer?: Promise<JassubConstructor | null> | null,
+	) {
+		try {
+			const JASSUB = await (renderer ?? loadJassub());
+			if (myGen !== generation || options.video.value !== video) {
+				return;
+			}
+			if (!JASSUB) {
+				throw new Error("Unable to load the ASS renderer");
+			}
 			if (!jassubInstance) {
 				const canvas = createSubtitleCanvas();
 				if (!canvas) {
-					destroy();
+					useFallback();
 					return;
 				}
 				const created = new JASSUB({
@@ -393,10 +526,10 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 				await inst.renderer.setTrack(subContent);
 			}
 		} catch (e) {
-			if (disposed || myGen !== generation) {
+			if (disposed || myGen !== generation || options.video.value !== video) {
 				return;
 			}
-			fail();
+			useFallback();
 			console.error(`${options.logPrefix}: failed to apply subtitle track`, e);
 			return;
 		}

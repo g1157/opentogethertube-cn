@@ -69,6 +69,18 @@ describe("saved settings and default migrations", () => {
 		expect(store.state.settings.danmakuOpacity).toBe(0.5);
 	});
 
+	it("keeps original subtitles by default and remembers an explicit dialogue preference", async () => {
+		const store = newStore();
+		expect(store.state.settings.simpleCaptions).toBe(false);
+		saved.set("settings", JSON.stringify({ simpleCaptions: "true" }));
+		await store.dispatch("settings/load");
+		expect(store.state.settings.simpleCaptions).toBe(false);
+		store.commit("settings/UPDATE", { simpleCaptions: true });
+		const next = newStore();
+		await next.dispatch("settings/load");
+		expect(next.state.settings.simpleCaptions).toBe(true);
+	});
+
 	it("moves the old dark and teal default themes to obsidian once and keeps picked themes", async () => {
 		saved.set("settings", JSON.stringify({ theme: "dark", volume: 37 }));
 		const store = newStore();

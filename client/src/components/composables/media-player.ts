@@ -226,6 +226,10 @@ const isCaptionsSupported: Ref<boolean> = ref(false);
 const isCaptionsEnabled: Ref<boolean> = ref(false);
 const captionsTracks: Ref<CaptionTrack[]> = ref([]);
 const canStyleAss = ref(false);
+const canSimplifyAss = ref(false);
+const assPresentation = ref<"loading" | "preview" | "original" | "simple" | "fallback" | null>(
+	null,
+);
 const currentTrack: Ref<number | null> = ref(null);
 
 export function useCaptions() {
@@ -234,6 +238,8 @@ export function useCaptions() {
 		isCaptionsEnabled,
 		captionsTracks,
 		canStyleAss,
+		canSimplifyAss,
+		assPresentation,
 		currentTrack,
 	};
 }

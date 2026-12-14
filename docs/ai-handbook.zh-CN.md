@@ -1,5 +1,7 @@
 # AI 工作手册（opentogethertube-next）
 
+**共看分支预览十** Windows 拉取、迁移与实机检查见[交接清单](windows-handoff.zh-CN.md)。外挂 ASS / SSA 的入口为 `jassub-subtitles.ts`，`ass-dialogue.ts` 只转换可完整表示的普通对白。区分本机偏好 `simpleCaptions`、本轨能力 `canSimplifyAss` 与实际显示方式 `assPresentation`。改动后核对慢启动、轻量切回原版、浏览器拒绝临时轨和离开时释放资源。菜单由 `SubtitleMenuPanel.vue` 共用。
+
 **共看分支预览八** 全屏容器的 class 由 Vue 重绘，`player-fullscreen.ts` 的 `rotated` 要绑定到 `Room.vue`。网页内旋转时，进度条、滑动和亮度音量共用 `player-coordinates.ts`。Vuetify 的弹窗和菜单会重置默认值，内部选择列表用 `usePlayerMenuProps()`。要实点到二级选项，并在退出全屏后复查。只检查 DOM 存在会漏掉画面背后和视口外的菜单。
 
 **共看分支预览三** 首页入口与邀请生成共同使用 `client/src/util/room-invite.ts`。同源媒体按文件后缀识别，邀请以首次完整同步后的房间名为准。调整房间路由或短链接时同步检查 `router.ts`、`ShareInvite.vue` 和 `Home.vue`。首屏插画分两种尺寸，横屏测试包含 568 × 320 与 844 × 390。公开房间列表的搜索、排序和筛选只处理已加载的分页结果。

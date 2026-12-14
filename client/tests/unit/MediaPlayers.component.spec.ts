@@ -7,7 +7,11 @@ import type { QueueItem } from "ott-common/models/video";
 import DirectPlayer from "@/components/players/DirectPlayer.vue";
 import HlsPlayer from "@/components/players/HlsPlayer.vue";
 import OmniPlayer from "@/components/players/OmniPlayer.vue";
-import type { MediaPlayer, MediaPlayerWithCaptions } from "@/components/composables/media-player";
+import {
+	useCaptions,
+	type MediaPlayer,
+	type MediaPlayerWithCaptions,
+} from "@/components/composables/media-player";
 import { DEFAULT_HLS_BUFFER_SECONDS, HLS_BUFFER_SECONDS_OPTIONS } from "@/stores/settings";
 import { hlsBufferBudget } from "@/util/hls-buffer";
 import { mountComponent } from "./component-test-utils";
@@ -71,6 +75,7 @@ vi.mock("@/components/composables/media-audio-boost", () => ({
 }));
 
 const jassubMock = vi.hoisted(() => ({
+	ready: () => Promise.resolve(),
 	created: [] as Array<{
 		opts: Record<string, unknown>;
 		destroy: ReturnType<typeof vi.fn>;
@@ -83,7 +88,7 @@ const jassubMock = vi.hoisted(() => ({
 
 vi.mock("jassub", () => {
 	class MockJassub {
-		ready = Promise.resolve();
+		ready = jassubMock.ready();
 		manualRender = vi.fn().mockResolvedValue(undefined);
 		renderer = {
 			getStyles: vi.fn().mockResolvedValue([
@@ -140,6 +145,7 @@ describe("native and HLS player reliability", () => {
 		videoStates = new WeakMap();
 		hlsMock.instances.length = 0;
 		jassubMock.created.length = 0;
+		jassubMock.ready = () => Promise.resolve();
 		hlsMock.supported = true;
 		vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(function (
@@ -296,6 +302,168 @@ describe("native and HLS player reliability", () => {
 		expect(video.paused).toBe(false);
 		expect(api.getCaptionsTracks()).toEqual([]);
 		expect(jassubMock.created[0].freeTrack).toHaveBeenCalled();
+	});
+
+	describe("ASS dialogue during renderer startup", () => {
+		const subtitleUrl = "https://media.example/dialogue.ass";
+		const plain = [
+			"[V4+ Styles]",
+			"Format: Name, Alignment",
+			"Style: Default,2",
+			"[Events]",
+			"Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+			"Dialogue: 0,0:00:01.00,0:00:05.00,Default,,0,0,0,,Hello",
+		].join("\n");
+		const original = Object.getOwnPropertyDescriptor(HTMLTrackElement.prototype, "track");
+		const captions = useCaptions();
+
+		beforeEach(() => {
+			const tracks = new WeakMap<HTMLTrackElement, { mode: string }>();
+			Object.defineProperty(HTMLTrackElement.prototype, "track", {
+				configurable: true,
+				get(this: HTMLTrackElement) {
+					if (!tracks.has(this)) {
+						tracks.set(this, { mode: "disabled" });
+					}
+					return tracks.get(this);
+				},
+			});
+			vi.stubGlobal(
+				"URL",
+				class extends URL {
+					static createObjectURL = vi.fn(() => "blob:dialogue");
+					static revokeObjectURL = vi.fn();
+				},
+			);
+		});
+
+		afterEach(() => {
+			if (original) {
+				Object.defineProperty(HTMLTrackElement.prototype, "track", original);
+			} else {
+				Reflect.deleteProperty(HTMLTrackElement.prototype, "track");
+			}
+		});
+
+		async function open(simple: boolean, content = plain) {
+			const request = stubSubtitleFetch().mockResolvedValueOnce(new Response(content));
+			const page = mountComponent(DirectPlayer, { props: directProps });
+			wrapper = page.wrapper;
+			const video = await playable(wrapper);
+			Object.defineProperties(video, {
+				videoWidth: { value: 1280 },
+				videoHeight: { value: 720 },
+			});
+			video.currentTime = 2;
+			const loads = vi.mocked(video.load).mock.calls.length;
+			page.store.commit("settings/UPDATE", { simpleCaptions: simple });
+			await wrapper.setProps({ subtitleUrl });
+			await flushPromises();
+			return { ...page, video, loads, request };
+		}
+
+		it("keeps the same text track until the first original frame without refetching", async () => {
+			const { store, video, request, loads } = await open(true);
+			const track = video.querySelector<HTMLTrackElement>("track[data-ass-dialogue]")!;
+			expect(track.track.mode).toBe("showing");
+			expect(captions.assPresentation.value).toBe("simple");
+			expect(jassubMock.created).toHaveLength(0);
+
+			let finish!: () => void;
+			jassubMock.ready = () =>
+				new Promise(resolve => {
+					finish = resolve;
+				});
+			store.commit("settings/UPDATE", { simpleCaptions: false });
+			await flushPromises();
+			expect(video.querySelector("track")).toBe(track);
+			expect(captions.assPresentation.value).toBe("preview");
+			expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+			video.currentTime = 3;
+			finish();
+			await flushPromises();
+			expect(jassubMock.created[0].manualRender).toHaveBeenCalledWith(
+				expect.objectContaining({ mediaTime: 3 }),
+				true,
+			);
+			expect(captions.assPresentation.value).toBe("original");
+			expect(video.querySelector("track")).toBeNull();
+			expect(track.track.mode).toBe("disabled");
+			expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:dialogue");
+
+			store.commit("settings/UPDATE", { simpleCaptions: true });
+			await flushPromises();
+			expect(jassubMock.created[0].destroy).toHaveBeenCalledOnce();
+			expect(captions.assPresentation.value).toBe("simple");
+			expect(request).toHaveBeenCalledOnce();
+			expect(video.load).toHaveBeenCalledTimes(loads);
+			expect(video.currentTime).toBe(3);
+		});
+
+		it("waits 180 ms before previewing and drops late work after captions are disabled", async () => {
+			let finish!: () => void;
+			jassubMock.ready = () =>
+				new Promise(resolve => {
+					finish = resolve;
+				});
+			const { video, wrapper: player } = await open(false);
+			await vi.advanceTimersByTimeAsync(179);
+			expect(video.querySelector("track")).toBeNull();
+			expect(captions.assPresentation.value).toBe("loading");
+			await vi.advanceTimersByTimeAsync(1);
+			expect(captions.assPresentation.value).toBe("preview");
+			expect(video.querySelector("track")).not.toBeNull();
+			(player.vm.$.exposed as MediaPlayerWithCaptions).setCaptionsEnabled(false);
+			finish();
+			await flushPromises();
+			expect(captions.assPresentation.value).toBeNull();
+			expect(captions.canSimplifyAss.value).toBe(false);
+			expect(video.querySelector("track")).toBeNull();
+			expect(jassubMock.created[0].manualRender).not.toHaveBeenCalled();
+			expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+		});
+
+		it("never allocates a temporary track for a fast renderer", async () => {
+			await open(false);
+			await vi.advanceTimersByTimeAsync(220);
+			expect(captions.assPresentation.value).toBe("original");
+			expect(captions.canSimplifyAss.value).toBe(true);
+			expect(URL.createObjectURL).not.toHaveBeenCalled();
+		});
+
+		it("leaves positioned lines in the source renderer despite the local preference", async () => {
+			await open(true, plain.replace("Hello", "{\\pos(25,40)}Hi"));
+			expect(captions.assPresentation.value).toBe("original");
+			expect(captions.canSimplifyAss.value).toBe(false);
+			expect(URL.createObjectURL).not.toHaveBeenCalled();
+		});
+
+		it("retains readable dialogue on worker failure and frees it on replacement", async () => {
+			vi.spyOn(console, "error").mockImplementation(() => undefined);
+			jassubMock.ready = () => Promise.reject(new Error("Renderer unavailable"));
+			const { wrapper: player, video } = await open(false);
+			expect(captions.assPresentation.value).toBe("fallback");
+			const track = video.querySelector<HTMLTrackElement>("track[data-ass-dialogue]")!;
+			expect(track.track.mode).toBe("showing");
+			expect(jassubMock.created[0].destroy).toHaveBeenCalledOnce();
+			expect(player.find(".jassub-canvas").exists()).toBe(false);
+			await player.setProps({ subtitleUrl: "https://media.example/current.vtt" });
+			await flushPromises();
+			track.dispatchEvent(new Event("error"));
+			expect(player.get("track").attributes("src")).toBe("https://media.example/current.vtt");
+			expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+			expect(captions.assPresentation.value).toBeNull();
+		});
+
+		it("returns to the original if the browser rejects local text tracks", async () => {
+			const { video, request } = await open(true);
+			video.querySelector("track")!.dispatchEvent(new Event("error"));
+			await flushPromises();
+			expect(captions.canSimplifyAss.value).toBe(false);
+			expect(captions.assPresentation.value).toBe("original");
+			expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+			expect(request).toHaveBeenCalledOnce();
+		});
 	});
 
 	it("paints a paused ASS selection at the displayed time and reveals only the completed seek", async () => {

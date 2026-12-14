@@ -33,7 +33,7 @@
 					data-cy="timestamp-display"
 				/>
 				<div class="grow"><!-- Spacer --></div>
-				<ClosedCaptionsSwitcher v-if="!compact" />
+				<ClosedCaptionsSwitcher v-if="!compact" :controls-height="barHeight" />
 				<DanmakuSwitcher :disabled="!hasSource" />
 				<DanmakuSettingsMenu v-if="!condensed" />
 				<QualitySwitcher v-if="!condensed" />

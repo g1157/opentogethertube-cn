@@ -4,18 +4,19 @@
 		v-model="isMenuOpen"
 		location="top end"
 		origin="auto"
-		:offset="8"
-		:width="260"
+		transition="fade-transition"
+		:offset="36"
+		:width="328"
 		:min-width="0"
-		:max-width="260"
-		:max-height="420"
+		:max-width="328"
+		:max-height="menuHeight"
 		:close-on-content-click="true"
 		scroll-strategy="reposition"
 		content-class="subtitle-menu-overlay"
 	>
-		<template #activator="{ props }">
+		<template #activator="{ props: buttonProps }">
 			<v-btn
-				v-bind="props"
+				v-bind="buttonProps"
 				variant="text"
 				icon
 				:disabled="disabled || !supported"
@@ -24,7 +25,7 @@
 				:aria-label="$t('room.subtitles')"
 			>
 				<v-icon :icon="enabled ? mdiClosedCaption : mdiClosedCaptionOutline" />
-				<v-tooltip activator="parent" location="top" :disabled="!canHover">
+				<v-tooltip activator="parent" location="top" :disabled="!canHover || isMenuOpen">
 					{{ $t("room.subtitles") }}
 				</v-tooltip>
 			</v-btn>
@@ -55,20 +56,27 @@
 
 <script lang="ts" setup>
 import { computed, ref } from "vue";
-import { useMediaQuery } from "@vueuse/core";
+import { useMediaQuery, useWindowSize } from "@vueuse/core";
 import { mdiClosedCaption, mdiClosedCaptionOutline } from "@mdi/js";
 import { useCaptions } from "../composables";
 import { useStore } from "@/store";
 import { usePlayerControlsActivity } from "@/util/player-controls";
 import SubtitleMenuPanel from "./SubtitleMenuPanel.vue";
 
-withDefaults(
+const props = withDefaults(
 	defineProps<{
 		disabled?: boolean;
+		controlsHeight?: number;
 	}>(),
 	{
 		disabled: false,
+		controlsHeight: 90,
 	},
+);
+
+const { height } = useWindowSize({ type: "visual" });
+const menuHeight = computed(() =>
+	Math.max(132, Math.min(420, (height.value || window.innerHeight) - props.controlsHeight - 28)),
 );
 
 const store = useStore();
@@ -103,6 +111,10 @@ function toggleCaptions() {
 	background: media-controls.$menu-background;
 	border: 1px solid rgba(var(--v-theme-on-surface), 0.14);
 	border-radius: media-controls.$menu-radius;
-	padding: 4px 0;
+	padding: 4px;
+	min-height: 0;
+	max-height: inherit;
+	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 </style>

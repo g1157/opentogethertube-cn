@@ -157,6 +157,7 @@ export interface SettingsState {
 	videoMirror: boolean;
 	largeCaptions: boolean;
 	boxedCaptions: boolean;
+	simpleCaptions: boolean;
 	/** Desktop only: whether the room notes panel is expanded next to the video. */
 	notesPanelOpen: boolean;
 	/** Desktop only: user-resized companion sidebar width in px, or null for auto default. */
@@ -345,6 +346,9 @@ function normalizeSettings(state: SettingsState) {
 	if (typeof state.largeCaptions !== "boolean") {
 		state.largeCaptions = false;
 	}
+	if (typeof state.simpleCaptions !== "boolean") {
+		state.simpleCaptions = false;
+	}
 	if (typeof state.boxedCaptions !== "boolean") {
 		state.boxedCaptions = false;
 	}
@@ -448,6 +452,7 @@ export const settingsModule: Module<SettingsState, unknown> = {
 		videoMirror: false,
 		largeCaptions: false,
 		boxedCaptions: false,
+		simpleCaptions: false,
 		notesPanelOpen: true,
 		sidebarWidth: null,
 	}),
