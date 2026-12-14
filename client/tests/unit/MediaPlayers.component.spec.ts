@@ -79,6 +79,7 @@ const jassubMock = vi.hoisted(() => ({
 	created: [] as Array<{
 		opts: Record<string, unknown>;
 		destroy: ReturnType<typeof vi.fn>;
+		terminate: ReturnType<typeof vi.fn>;
 		freeTrack: ReturnType<typeof vi.fn>;
 		setTrack: ReturnType<typeof vi.fn>;
 		manualRender: ReturnType<typeof vi.fn>;
@@ -89,6 +90,7 @@ const jassubMock = vi.hoisted(() => ({
 vi.mock("jassub", () => {
 	class MockJassub {
 		ready = jassubMock.ready();
+		_worker = { terminate: vi.fn() };
 		manualRender = vi.fn().mockResolvedValue(undefined);
 		renderer = {
 			getStyles: vi.fn().mockResolvedValue([
@@ -104,6 +106,7 @@ vi.mock("jassub", () => {
 			jassubMock.created.push({
 				opts,
 				destroy: this.destroy,
+				terminate: this._worker.terminate,
 				freeTrack: this.renderer.freeTrack,
 				setTrack: this.renderer.setTrack,
 				manualRender: this.manualRender,
@@ -431,6 +434,38 @@ describe("native and HLS player reliability", () => {
 			expect(URL.createObjectURL).not.toHaveBeenCalled();
 		});
 
+		it("keeps one readable track if startup hangs and ignores the late renderer", async () => {
+			let finish!: () => void;
+			jassubMock.ready = () =>
+				new Promise(resolve => {
+					finish = resolve;
+				});
+			const { video, loads } = await open(false);
+			jassubMock.created[0].destroy.mockReturnValueOnce(new Promise(() => undefined));
+			await vi.advanceTimersByTimeAsync(180);
+			const track = video.querySelector("track");
+			await vi.advanceTimersByTimeAsync(15_000);
+			expect(captions.assPresentation.value).toBe("fallback");
+			expect(jassubMock.created[0].destroy).toHaveBeenCalledOnce();
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(jassubMock.created[0].terminate).toHaveBeenCalledOnce();
+			finish();
+			await flushPromises();
+			expect(jassubMock.created[0].manualRender).not.toHaveBeenCalled();
+			expect(video.querySelector("track")).toBe(track);
+			expect(URL.createObjectURL).toHaveBeenCalledOnce();
+			expect(video.load).toHaveBeenCalledTimes(loads);
+		});
+
+		it("does not replace positioned subtitles with plain text on a hung renderer", async () => {
+			jassubMock.ready = () => new Promise(() => undefined);
+			const { video, store } = await open(false, plain.replace("Hello", "{\\pos(25,40)}Hi"));
+			await vi.advanceTimersByTimeAsync(15_001);
+			expect(captions.isCaptionsEnabled.value).toBe(false);
+			expect(video.querySelector("track")).toBeNull();
+			expect(store.state.toast.notifications.at(-1)?.level).toBe("content");
+		});
+
 		it("leaves positioned lines in the source renderer despite the local preference", async () => {
 			await open(true, plain.replace("Hello", "{\\pos(25,40)}Hi"));
 			expect(captions.assPresentation.value).toBe("original");
@@ -446,6 +481,8 @@ describe("native and HLS player reliability", () => {
 			const track = video.querySelector<HTMLTrackElement>("track[data-ass-dialogue]")!;
 			expect(track.track.mode).toBe("showing");
 			expect(jassubMock.created[0].destroy).toHaveBeenCalledOnce();
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(jassubMock.created[0].terminate).not.toHaveBeenCalled();
 			expect(player.find(".jassub-canvas").exists()).toBe(false);
 			await player.setProps({ subtitleUrl: "https://media.example/current.vtt" });
 			await flushPromises();
@@ -576,6 +613,43 @@ describe("native and HLS player reliability", () => {
 		expect(wrapper.get("track").attributes("src")).toBe("https://media.example/current.vtt");
 	});
 
+	it("aborts a hung ASS download and permits a retry without reloading the movie", async () => {
+		const get = stubSubtitleFetch().mockImplementationOnce(() => new Promise(() => undefined));
+		({ wrapper } = mountComponent(DirectPlayer, {
+			props: { ...directProps, subtitleUrl: "https://media.example/hung.ass" },
+		}));
+		const video = await playable(wrapper);
+		const loads = vi.mocked(video.load).mock.calls.length;
+		const signal = get.mock.calls[0][1]?.signal;
+		await vi.advanceTimersByTimeAsync(15_001);
+		expect(signal?.aborted).toBe(true);
+		expect(useCaptions().isCaptionsEnabled.value).toBe(false);
+		(wrapper.vm.$.exposed as MediaPlayerWithCaptions).setCaptionsEnabled(true);
+		await flushPromises();
+		expect(get).toHaveBeenCalledTimes(2);
+		expect(jassubMock.created).toHaveLength(1);
+		expect(video.load).toHaveBeenCalledTimes(loads);
+	});
+
+	it("times out a silent WebVTT track but leaves a successful retry alone", async () => {
+		({ wrapper } = mountComponent(DirectPlayer, {
+			props: { ...directProps, subtitleUrl: "https://media.example/slow.vtt" },
+		}));
+		const video = await playable(wrapper);
+		const loads = vi.mocked(video.load).mock.calls.length;
+		const old = wrapper.get("track").element;
+		await vi.advanceTimersByTimeAsync(15_001);
+		expect(wrapper.find("track").exists()).toBe(false);
+		(wrapper.vm.$.exposed as MediaPlayerWithCaptions).setCaptionsEnabled(true);
+		await flushPromises();
+		const replacement = wrapper.get("track");
+		expect(replacement.element).not.toBe(old);
+		await replacement.trigger("load");
+		await vi.advanceTimersByTimeAsync(16_000);
+		expect(wrapper.get("track").element).toBe(replacement.element);
+		expect(video.load).toHaveBeenCalledTimes(loads);
+	});
+
 	it("disables a failed VTT, retries the same URL with a new element and ignores stale errors", async () => {
 		const page = mountComponent(DirectPlayer, {
 			props: { ...directProps, subtitleUrl: "https://media.example/missing.vtt" },
@@ -630,6 +704,31 @@ describe("native and HLS player reliability", () => {
 		await flushPromises();
 		expect(api.isCaptionsEnabled()).toBe(false);
 		expect(wrapper.find(".jassub-canvas-host").isVisible()).toBe(false);
+	});
+
+	it("distinguishes a room briefly removing the URL from explicitly switching captions off", async () => {
+		const source = { service: "direct", id: directProps.videoUrl, mime: "video/mp4" };
+		const withVtt = { ...source, subtitleUrl: "https://media.example/one.vtt" };
+		({ wrapper } = mountComponent(OmniPlayer, { props: { source: withVtt } }));
+		await flushPromises();
+		const video = await playable(wrapper.getComponent(DirectPlayer));
+		const loads = vi.mocked(video.load).mock.calls.length;
+		video.currentTime = 43;
+		expect(wrapper.find("track").exists()).toBe(true);
+		await wrapper.setProps({ source });
+		await flushPromises();
+		expect(wrapper.find("track").exists()).toBe(false);
+		await wrapper.setProps({ source: withVtt });
+		await flushPromises();
+		expect(wrapper.find("track").exists()).toBe(true);
+		useCaptions().isCaptionsEnabled.value = false;
+		await nextTick();
+		await wrapper.setProps({ source });
+		await wrapper.setProps({ source: withVtt });
+		await flushPromises();
+		expect(wrapper.find("track").exists()).toBe(false);
+		expect(video.load).toHaveBeenCalledTimes(loads);
+		expect(video.currentTime).toBe(43);
 	});
 
 	it("keeps captions disabled when a subtitle URL is replaced", async () => {

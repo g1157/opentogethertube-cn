@@ -19,6 +19,8 @@ import { i18n } from "@/i18n";
 
 type JassubConstructor = typeof import("jassub")["default"];
 let jassubConstructor: JassubConstructor | null = null;
+// A silent network request or renderer must not leave the subtitle control loading forever.
+const SUBTITLE_STAGE_TIMEOUT_MS = 15_000;
 
 /** Load the renderer on first use so pages without ASS tracks never download it. */
 async function loadJassub(): Promise<JassubConstructor> {
@@ -63,6 +65,7 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 	const { canStyleAss, canSimplifyAss, assPresentation } = useCaptions();
 	let dialogue: { source: string; vtt: string } | undefined;
 	let previewTimer: ReturnType<typeof setTimeout> | undefined;
+	let deadline: ReturnType<typeof setTimeout> | undefined;
 	let removeDialogue: (() => void) | undefined;
 	let jassubInstance: InstanceType<JassubConstructor> | null = null;
 	let generation = 0;
@@ -74,6 +77,20 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 	let failureNotice: symbol | undefined;
 	const failed = ref(false);
 	const vttIndex = ref<number | null>(null);
+
+	function clearDeadline() {
+		clearTimeout(deadline);
+		deadline = undefined;
+	}
+
+	function startDeadline(video: HTMLVideoElement, token: number, onTimeout: () => void) {
+		clearDeadline();
+		deadline = setTimeout(() => {
+			if (token === generation && options.video.value === video) {
+				onTimeout();
+			}
+		}, SUBTITLE_STAGE_TIMEOUT_MS);
+	}
 
 	function createSubtitleCanvas(): HTMLCanvasElement | undefined {
 		const host = options.canvasHost.value;
@@ -104,6 +121,7 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 	}
 
 	function unbindRenderer() {
+		clearDeadline();
 		unbind?.();
 		unbind = undefined;
 		canStyleAss.value = false;
@@ -129,9 +147,15 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 			if (inst.renderer) {
 				void Promise.resolve(inst.renderer.freeTrack()).catch(() => undefined);
 			}
-			inst.destroy().catch(e => {
-				console.error(`${options.logPrefix}: error destroying jassub:`, e);
-			});
+			// JASSUB 2.5 awaits ready and a worker RPC before terminate(). A hung worker
+			// can never acknowledge either. Only force-stop the retired instance.
+			const forceStop = setTimeout(() => inst._worker?.terminate(), 1000);
+			void inst
+				.destroy()
+				.catch(e => {
+					console.error(`${options.logPrefix}: error destroying jassub:`, e);
+				})
+				.finally(() => clearTimeout(forceStop));
 		}
 	}
 
@@ -198,6 +222,8 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 	}
 
 	function useFallback() {
+		// Even a module import that resolves after the timeout must not create a new worker.
+		generation++;
 		clearTimeout(previewTimer);
 		if (!showDialogue("fallback")) {
 			fail();
@@ -218,7 +244,20 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 			fail();
 		};
 		element.addEventListener("error", onError);
-		unbind = () => element.removeEventListener("error", onError);
+		element.addEventListener("load", clearDeadline);
+		unbind = () => {
+			element.removeEventListener("error", onError);
+			element.removeEventListener("load", clearDeadline);
+		};
+		if (element.track) {
+			element.track.mode = "showing";
+		}
+		// An engine can announce its tracks again after the browser has already fired load.
+		if (element.readyState === HTMLTrackElement.ERROR) {
+			onError();
+		} else if (element.readyState !== HTMLTrackElement.LOADED) {
+			startDeadline(video, token, onError);
+		}
 	}
 
 	function observeFrames(
@@ -233,6 +272,8 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 		let paint = 0;
 		let awaitingFrame = false;
 		const hide = () => {
+			// A media seek or an unready video is not a slow subtitle renderer.
+			clearDeadline();
 			awaitingFrame = true;
 			paint++;
 			canvas.style.visibility = "hidden";
@@ -246,6 +287,7 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 			}
 			awaitingFrame = false;
 			const serial = ++paint;
+			startDeadline(video, token, useFallback);
 			try {
 				await instance.manualRender(
 					{
@@ -257,6 +299,7 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 					true,
 				);
 				if (token === generation && serial === paint && instance === jassubInstance) {
+					clearDeadline();
 					stopDialogue();
 					assPresentation.value = "original";
 					canvas.style.visibility = "";
@@ -412,9 +455,6 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 				);
 				if (element) {
 					observeVtt(element, video, myGen);
-					if (element.track) {
-						element.track.mode = "showing";
-					}
 				}
 			}
 			return;
@@ -425,6 +465,7 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 		assPresentation.value = "loading";
 		const controller = new AbortController();
 		request = controller;
+		startDeadline(video, myGen, fail);
 		try {
 			// Let eligible dialogue appear even if the module, WASM or font is slow.
 			// A viewer who prefers plain text need not download the worker at all.
@@ -435,6 +476,7 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 			if (myGen !== generation || options.video.value !== video) {
 				return;
 			}
+			clearDeadline();
 			request = undefined;
 			const vtt =
 				typeof URL.createObjectURL === "function" ? assDialogueVtt(subContent) : null;
@@ -470,6 +512,7 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 		myGen: number,
 		renderer?: Promise<JassubConstructor | null> | null,
 	) {
+		startDeadline(video, myGen, useFallback);
 		try {
 			const JASSUB = await (renderer ?? loadJassub());
 			if (myGen !== generation || options.video.value !== video) {
@@ -534,6 +577,7 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 			return;
 		}
 		if (myGen === generation && jassubInstance && options.video.value === video) {
+			clearDeadline();
 			observeFrames(video, jassubInstance, myGen);
 			assVisible.value = true;
 		}
