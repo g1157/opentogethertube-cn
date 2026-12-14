@@ -11,6 +11,7 @@
 					variant="outlined"
 					:class="copySuccess ? 'text-success' : ''"
 					ref="inviteLinkText"
+					:autofocus="autofocus"
 					:value="inviteLink"
 					:title="inviteLink"
 					:aria-label="$t('share-invite.title')"
@@ -23,6 +24,7 @@
 					data-cy="share-invite-link"
 				/>
 			</v-card-text>
+			<slot />
 		</v-card>
 	</div>
 </template>
@@ -32,18 +34,9 @@ import { mdiClipboardOutline } from "@mdi/js";
 import { ref, computed } from "vue";
 import { useStore } from "@/store";
 import { useCopyFromTextbox } from "./composables";
+import { inviteLink as buildInviteLink } from "@/util/room-invite";
 
-function buildInviteLink(
-	currentLocation: string,
-	roomName: string,
-	shortUrl: string | undefined,
-): string {
-	if (shortUrl !== undefined) {
-		return `https://${shortUrl}/${roomName}`;
-	}
-	return currentLocation.split("?")[0].toLowerCase();
-}
-
+defineProps<{ autofocus?: boolean }>();
 const store = useStore();
 
 const inviteLinkText = ref();

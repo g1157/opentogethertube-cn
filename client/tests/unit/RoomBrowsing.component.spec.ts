@@ -151,6 +151,30 @@ describe("Room browsing", () => {
 		expect(cards[1].find('[data-cy="room-password-badge"]').exists()).toBe(false);
 	});
 
+	it("combines playing, open and text filters, then clears them together", async () => {
+		API.get.mockResolvedValueOnce({
+			data: [
+				room({ name: "open", isPlaying: true, hasPassword: false }),
+				room({ name: "locked", isPlaying: true, hasPassword: true }),
+				room({ name: "idle", isPlaying: false, hasPassword: false }),
+			],
+		});
+		const { wrapper } = mountComponent(RoomList);
+		await flushPromises();
+		const playing = wrapper.get('[data-cy="filter-playing"]');
+		await playing.trigger("click");
+		expect(playing.attributes("aria-pressed")).toBe("true");
+		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(2);
+		await wrapper.get('[data-cy="filter-open"]').trigger("click");
+		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(1);
+		expect(wrapper.get('[data-cy="room-card"]').attributes("href")).toBe("/room/open");
+		await wrapper.get('[data-cy="rooms-search"]').setValue("locked");
+		expect(wrapper.find('[data-cy="rooms-no-match"]').exists()).toBe(true);
+		await wrapper.get('[data-cy="filter-reset"]').trigger("click");
+		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(3);
+		expect(playing.attributes("aria-pressed")).toBe("false");
+	});
+
 	it("marks rooms that are playing right now", async () => {
 		API.get.mockResolvedValueOnce({
 			data: [room({ name: "playing-night", isPlaying: true }), room({ name: "idle-night" })],

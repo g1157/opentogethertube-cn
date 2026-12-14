@@ -722,7 +722,7 @@ export default App;
 	}
 	.nav-brand {
 		gap: 8px;
-		font-size: 26px;
+		font-size: clamp(1rem, 4.3vw, 1.18rem);
 	}
 	.nav-brand img {
 		width: 26px;
@@ -737,12 +737,24 @@ export default App;
 		padding: 0 10px;
 	}
 }
-@media (max-width: 359px) {
+@media (max-width: 389px) {
 	.nav-brand {
-		font-size: 23px;
+		gap: 6px;
+		font-size: 0.92rem;
 	}
 	.nav-brand img {
+		width: 22px;
+		height: 22px;
+	}
+}
+@media (max-width: 349px) {
+	.nav-brand-text {
 		display: none;
+	}
+	.nav-brand {
+		justify-content: center;
+		width: 42px;
+		height: 44px;
 	}
 }
 </style>

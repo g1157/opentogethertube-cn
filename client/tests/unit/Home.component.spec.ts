@@ -33,6 +33,61 @@ describe("home", () => {
 		});
 	});
 
+	it("starts with an empty room only on the explicit button", async () => {
+		const { wrapper } = mountComponent(Home);
+		await wrapper.get('[data-cy="home-create"]').trigger("click");
+		expect(createRoomHelperMock).toHaveBeenCalledOnce();
+		expect(createRoomHelperMock.mock.calls[0][2]).toBeUndefined();
+	});
+
+	it("joins a local invitation without creating a room or forwarding the query", async () => {
+		const { wrapper, router } = mountComponent(Home);
+		const push = vi.spyOn(router, "push").mockResolvedValue(undefined);
+		await wrapper
+			.get(".quickstart-field input")
+			.setValue(window.location.origin + "/r/Evening?from=chat");
+		expect(wrapper.get('[data-cy="home-quickstart-start"]').text()).toContain("进入房间");
+		await wrapper.get("form").trigger("submit");
+		expect(push).toHaveBeenCalledExactlyOnceWith({
+			name: "room",
+			params: { roomId: "Evening" },
+		});
+		expect(createRoomHelperMock).not.toHaveBeenCalled();
+	});
+
+	it("keeps a bad link editable and restores focus on clear", async () => {
+		const { wrapper } = mountComponent(Home);
+		const input = wrapper.get(".quickstart-field input");
+		await input.setValue("not a url");
+		await wrapper.get("form").trigger("submit");
+		expect(input.attributes("aria-invalid")).toBe("true");
+		expect(createRoomHelperMock).not.toHaveBeenCalled();
+		await wrapper.get('[data-cy="home-quickstart-clear"]').trigger("click");
+		expect(input.attributes("aria-invalid")).toBe("false");
+		expect(document.activeElement).toBe(input.element);
+	});
+
+	it("restores removed visits with their original times and reacts to changes from other tabs", async () => {
+		const item = {
+			name: "room",
+			permanent: true,
+			title: "Friday",
+			position: 1458,
+			lastSeen: Date.now() - 60000,
+		};
+		localStorage.setItem("ott:recent-rooms", JSON.stringify([item]));
+		const { wrapper } = mountComponent(Home);
+		expect(wrapper.get(".recent-point").text()).toContain("24:18");
+		await wrapper.get(".recent-forget").trigger("click");
+		expect(wrapper.find(".recent-item").exists()).toBe(false);
+		await wrapper.get('[data-cy="recent-undo"]').trigger("click");
+		expect(JSON.parse(localStorage.getItem("ott:recent-rooms")!)).toEqual([item]);
+		localStorage.removeItem("ott:recent-rooms");
+		window.dispatchEvent(new StorageEvent("storage", { key: "ott:recent-rooms" }));
+		await wrapper.vm.$nextTick();
+		expect(wrapper.find(".recent-item").exists()).toBe(false);
+	});
+
 	it("does not create a room for an empty link", async () => {
 		const { wrapper } = mountComponent(Home);
 		await flushPromises();

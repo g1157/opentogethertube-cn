@@ -44,6 +44,26 @@
 				>
 					{{ headerInviteCopied ? $t("room.invite-copied") : $t("room.copy-invite") }}
 				</v-btn>
+				<v-btn
+					v-if="canShare"
+					variant="text"
+					:icon="mdiShareVariant"
+					:aria-label="$t('share-invite.share')"
+					:title="$t('share-invite.share')"
+					data-cy="room-share"
+					@click="shareRoom"
+				/>
+				<v-dialog
+					v-model="showInvite"
+					max-width="480"
+					:aria-label="$t('share-invite.title')"
+				>
+					<ShareInvite autofocus>
+						<v-card-actions>
+							<v-btn @click="showInvite = false">{{ $t("common.close") }}</v-btn>
+						</v-card-actions>
+					</ShareInvite>
+				</v-dialog>
 				<ClientSettingsDialog ref="clientSettingsDialog" />
 				<div class="grow"><!-- Spacer --></div>
 				<div class="room-status">
@@ -644,6 +664,7 @@ import {
 	mdiCheck,
 	mdiCommentOutline,
 	mdiLinkVariant,
+	mdiShareVariant,
 	mdiPlay,
 	mdiFormatListBulleted,
 	mdiPlus,
@@ -680,6 +701,7 @@ import VideoQueue from "@/components/VideoQueue.vue";
 import { useDisplay, useGoTo } from "vuetify";
 
 import ShareInvite from "@/components/ShareInvite.vue";
+import { inviteLink } from "@/util/room-invite";
 import ClientSettingsDialog from "@/components/ClientSettingsDialog.vue";
 import RoomVisibilityMenu from "@/components/RoomVisibilityMenu.vue";
 import type { QueueItem } from "ott-common/models/video";
@@ -1678,10 +1700,23 @@ export default defineComponent({
 				clearTimeout(headerInviteTimer);
 			}
 		});
+		const showInvite = ref(false);
+		const canShare = typeof navigator.share === "function";
+		function roomLink() {
+			return inviteLink(window.location.href, store.state.room.name, store.state.shortUrl);
+		}
+		async function shareRoom() {
+			try {
+				await navigator.share({ url: roomLink() });
+			} catch (error) {
+				if (!(error instanceof Error && error.name === "AbortError")) {
+					showInvite.value = true;
+				}
+			}
+		}
+
 		async function copyRoomInvite() {
-			const link = store.state.shortUrl
-				? `https://${store.state.shortUrl}/${encodeURIComponent(store.state.room.name)}`
-				: window.location.href.split("?")[0];
+			const link = roomLink();
 			try {
 				await navigator.clipboard.writeText(link);
 				headerInviteCopied.value = true;
@@ -1697,11 +1732,7 @@ export default defineComponent({
 					duration: 3000,
 				});
 			} catch {
-				toast.add({
-					style: ToastStyle.Error,
-					content: t("share-invite.copy-failed"),
-					duration: 5000,
-				});
+				showInvite.value = true;
 			}
 		}
 		function playQueueItem(video: QueueItem) {
@@ -1841,6 +1872,9 @@ export default defineComponent({
 			canToggleSidebar,
 			clientSettingsDialog,
 			copyRoomInvite,
+			canShare,
+			shareRoom,
+			showInvite,
 			playQueueItem,
 			skipVideo,
 			settingsTabLoaded,
@@ -1874,6 +1908,7 @@ export default defineComponent({
 			mdiCheck,
 			mdiCommentOutline,
 			mdiLinkVariant,
+			mdiShareVariant,
 			mdiMagnify,
 			mdiPlay,
 			mdiFormatListBulleted,
@@ -2651,6 +2686,7 @@ $in-video-chat-width-small: 250px;
 }
 
 .header-invite-btn {
+	min-height: 44px;
 	border-radius: 10px;
 	text-transform: none;
 	font-weight: 500;

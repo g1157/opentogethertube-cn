@@ -1,5 +1,7 @@
 # AI 工作手册（opentogethertube-next）
 
+**共看分支预览三** 首页入口与邀请生成共同使用 `client/src/util/room-invite.ts`。调整房间路由或短链接时同步检查 `router.ts`、`ShareInvite.vue` 和 `Home.vue`。首屏插画分两种尺寸，横屏测试包含 568 × 320 与 844 × 390。公开房间列表的搜索、排序和筛选只处理已加载的分页结果。
+
 **共看分支预览二** 先跑 `yarn db:migrate` 更新 `RoomNotes.moment`。共同进度和下次时间沿用便签权限及广播。服务端按房间、服务与视频 ID 派生 `bookmarkSource`，换片和保留房间时随 `sync` 更新。队列快照会改写 `startAt`，不能用它标识片源。客户端 `SharedPlayback.vue` 收到便签广播再清空提交内容，`room-moments.ts` 选择同片最新标记与最近的未来约定。回归用例见 `notes.spec.ts`、`room-sync.spec.ts`、`SharedPlayback.component.spec.ts`、`RoomNotes.component.spec.ts`、`recent-rooms.spec.ts`。使用与隐私边界见[播放器说明](player-interactions.zh-CN.md)。
 
 > 2026-12-14 发布说明：`v1.5.7` 包含 PostgreSQL 索引迁移；升级与回退见 [版本记录](version-notes.zh-CN.md)。

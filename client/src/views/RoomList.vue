@@ -41,6 +41,36 @@
 			</label>
 		</div>
 
+		<div v-if="rooms.length && !loadFailed" class="room-filters">
+			<button
+				type="button"
+				:aria-pressed="playingOnly"
+				data-cy="filter-playing"
+				@click="playingOnly = !playingOnly"
+			>
+				<v-icon :icon="mdiPlayCircleOutline" size="17" />
+				{{ $t("room-list.playing") }}
+			</button>
+			<button
+				type="button"
+				:aria-pressed="openOnly"
+				data-cy="filter-open"
+				@click="openOnly = !openOnly"
+			>
+				{{ $t("room-list.open-only") }}
+			</button>
+			<span role="status">{{
+				$t("room-list.results", { count: displayRooms.length, loaded: rooms.length })
+			}}</span>
+			<button
+				v-if="playingOnly || openOnly || search"
+				type="button"
+				data-cy="filter-reset"
+				@click="resetFilters"
+			>
+				{{ $t("room-list.reset") }}
+			</button>
+		</div>
 		<div
 			v-if="isLoading"
 			class="room-grid"
@@ -209,6 +239,15 @@ const loadMoreFailed = ref(false);
 const hasMore = ref(false);
 const nextOffset = ref(0);
 const search = ref("");
+const playingOnly = ref(false);
+const openOnly = ref(false);
+
+function resetFilters() {
+	search.value = "";
+	playingOnly.value = false;
+	openOnly.value = false;
+}
+
 const sortOrder = ref("default");
 const PAGE_SIZE = 24;
 const rooms = ref<RoomListItem[]>([]);
@@ -218,10 +257,12 @@ const displayRooms = computed(() => {
 	const query = search.value.trim().toLocaleLowerCase();
 	const filtered = roomCards.value.filter(
 		room =>
-			!query ||
-			room.name.toLocaleLowerCase().includes(query) ||
-			room.title?.toLocaleLowerCase().includes(query) ||
-			room.videoTitle.toLocaleLowerCase().includes(query),
+			(!playingOnly.value || room.isPlaying) &&
+			(!openOnly.value || !room.hasPassword) &&
+			(!query ||
+				room.name.toLocaleLowerCase().includes(query) ||
+				room.title?.toLocaleLowerCase().includes(query) ||
+				room.videoTitle.toLocaleLowerCase().includes(query)),
 	);
 	if (sortOrder.value !== "default") {
 		filtered.sort((left, right) => {
@@ -309,6 +350,30 @@ async function createRoom() {
 	width: min(100%, 76rem);
 	margin-inline: auto;
 	padding: clamp(1.5rem, 4vw, 3rem) clamp(1rem, 3vw, 1.5rem) 3rem;
+}
+.room-filters {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	font-size: 0.875rem;
+	margin-block: -12px 18px;
+	color: var(--muted-foreground);
+}
+
+.room-filters button {
+	min-height: 44px;
+	padding: 0 10px;
+	border-bottom: 2px solid transparent;
+}
+.room-filters button:hover,
+.room-filters button:focus-visible,
+.room-filters [aria-pressed="true"] {
+	color: var(--foreground);
+	border-color: var(--primary);
+}
+.room-filters span {
+	margin-inline-start: auto;
 }
 .room-controls {
 	display: flex;

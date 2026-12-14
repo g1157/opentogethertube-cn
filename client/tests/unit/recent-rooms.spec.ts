@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { Visibility } from "ott-common/models/types";
-import { forgetRoom, listRecentRooms, rememberRoom } from "@/util/recent-rooms";
+import { forgetRoom, listRecentRooms, rememberRoom, restoreRecentRoom } from "@/util/recent-rooms";
 
 describe("recent rooms", () => {
 	beforeEach(() => {
@@ -79,6 +79,15 @@ describe("recent rooms", () => {
 		forgetRoom("room-a");
 
 		expect(listRecentRooms().map(r => r.name)).toEqual(["room-b"]);
+	});
+
+	it("does not undo a newer visit from a different tab", () => {
+		rememberRoom({ name: "friday", title: "Before", isTemporary: false });
+		const old = listRecentRooms()[0];
+		forgetRoom("friday");
+		rememberRoom({ name: "friday", title: "After", isTemporary: false });
+		restoreRecentRoom(old);
+		expect(listRecentRooms().map(r => r.title)).toEqual(["After"]);
 	});
 
 	it("survives a corrupted entry instead of throwing", () => {

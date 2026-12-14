@@ -23,7 +23,7 @@ export interface RecentRoom {
 	lastSeen: number;
 }
 
-const STORAGE_KEY = "ott:recent-rooms";
+export const RECENT_ROOMS_KEY = "ott:recent-rooms";
 const MAX_ENTRIES = 6;
 
 /** What a previous version of this file may have written; every field is still suspect. */
@@ -51,7 +51,7 @@ export function listRecentRooms(): RecentRoom[] {
 		return [];
 	}
 	try {
-		const raw = store.getItem(STORAGE_KEY);
+		const raw = store.getItem(RECENT_ROOMS_KEY);
 		if (!raw) {
 			return [];
 		}
@@ -114,24 +114,39 @@ export function rememberRoom(room: {
 			(room.visibility === Visibility.Unlisted || room.visibility === Visibility.Public) &&
 			summary(room.position, room.startsAt)),
 	};
-	const others = listRecentRooms().filter(item => item.name !== entry.name);
-	const next = [entry, ...others].slice(0, MAX_ENTRIES);
+	writeRooms(store, [entry, ...listRecentRooms().filter(item => item.name !== entry.name)]);
+}
+
+function writeRooms(store: Storage, rooms: RecentRoom[]): boolean {
 	try {
-		store.setItem(STORAGE_KEY, JSON.stringify(next));
+		store.setItem(RECENT_ROOMS_KEY, JSON.stringify(rooms.slice(0, MAX_ENTRIES)));
+		return true;
 	} catch {
 		// Quota or a locked-down browser: the list is a convenience, never a requirement.
+		return false;
 	}
 }
 
-export function forgetRoom(name: string): void {
+export function forgetRoom(name: string): boolean {
 	const store = storage();
-	if (!store) {
-		return;
-	}
-	const next = listRecentRooms().filter(item => item.name !== name);
-	try {
-		store.setItem(STORAGE_KEY, JSON.stringify(next));
-	} catch {
-		// See rememberRoom.
+	return (
+		!!store &&
+		writeRooms(
+			store,
+			listRecentRooms().filter(item => item.name !== name),
+		)
+	);
+}
+
+/** Preserve the original visit date and never overwrite a newer visit in another tab. */
+export function restoreRecentRoom(room: RecentRoom) {
+	const store = storage();
+	const rooms = listRecentRooms();
+	if (store && !rooms.some(item => item.name === room.name)) {
+		rooms.push(room);
+		writeRooms(
+			store,
+			rooms.sort((a, b) => b.lastSeen - a.lastSeen),
+		);
 	}
 }
