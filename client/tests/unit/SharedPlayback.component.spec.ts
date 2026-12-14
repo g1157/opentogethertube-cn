@@ -1,0 +1,155 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
+import { Role } from "ott-common/models/types";
+import { RoomRequestType, type RoomNote } from "ott-common/models/messages";
+import SharedPlayback from "@/components/SharedPlayback.vue";
+import { mountComponent } from "./component-test-utils";
+
+const currentSource = { service: "direct", id: "test", length: 3000 };
+const source = "a".repeat(64);
+const mark = {
+	id: 2,
+	text: "",
+	authorName: "Guest",
+	createdAt: "2026-12-14T13:00:00Z",
+	moment: { bookmark: { position: 1458, source } },
+};
+const cy = (id: string) => `[data-cy="moment-${id}"]`;
+
+async function mount(notes: RoomNote[] = []) {
+	const page = mountComponent(SharedPlayback, { props: { position: 1758 } });
+	const { store } = page;
+	store.commit("users/SET_YOU", { info: { id: "guest" } });
+	store.commit("users/INIT_USERS", [{ id: "guest", role: Role.UnregisteredUser }]);
+	store.state.room.grants.setRoleGrants(Role.UnregisteredUser, [
+		"configure-room.set-notes",
+		"playback.seek",
+	]);
+	store.commit("room/SYNC", {
+		name: "club",
+		currentSource,
+		bookmarkSource: source,
+		isTemporary: false,
+	});
+	const sync = (list: RoomNote[], maxNotes = 200) =>
+		store.commit("notes/SET_NOTES", { notes: list, maxNotes, maxLength: 1000 });
+	sync(notes);
+	await nextTick();
+	return { ...page, sync };
+}
+
+describe("shared playback", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("shows both clocks and waits for an explicit seek with the matching source", async () => {
+		const { wrapper, connection } = await mount([mark]);
+		expect(wrapper.text()).toContain("24:18");
+		expect(wrapper.text()).toContain("29:18");
+		expect(connection.sent).toEqual([]);
+		await wrapper.get(cy("resume")).trigger("click");
+		expect(connection.sent).toEqual([
+			{
+				action: "req",
+				request: { type: RoomRequestType.SeekRequest, value: 1458, bookmarkSource: source },
+			},
+		]);
+		await wrapper.setProps({ position: 1458.3 });
+		expect(wrapper.find(cy("resume")).exists()).toBe(false);
+		expect(wrapper.get(cy("save")).attributes("disabled")).toBeDefined();
+	});
+
+	it("keeps read-only marks visible without write or seek controls", async () => {
+		const { wrapper, store } = await mount([mark]);
+		store.state.room.grants.setRoleGrants(Role.UnregisteredUser, []);
+		await nextTick();
+		expect(wrapper.text()).toContain("24:18");
+		expect(wrapper.find("button").exists()).toBe(false);
+	});
+
+	it("cannot restore another film or inherit the capability on legacy or temporary rooms", async () => {
+		const { wrapper, store } = await mount([mark]);
+		store.commit("room/SYNC", {
+			bookmarkSource: "b",
+			currentSource: { ...currentSource, id: "b" },
+		});
+		await nextTick();
+		expect(wrapper.find(cy("resume")).exists()).toBe(false);
+		await store.dispatch("room/sync", { action: "sync", currentSource });
+		expect(wrapper.find("section").exists()).toBe(false);
+		store.commit("room/SYNC", { bookmarkSource: source, isTemporary: true });
+		await nextTick();
+		expect(wrapper.find("section").exists()).toBe(false);
+	});
+
+	it("asks the server for its position once and respects the room's note limit", async () => {
+		const { wrapper, connection, sync } = await mount();
+		await wrapper.get(cy("save")).trigger("click");
+		await wrapper.get(cy("save")).trigger("click");
+		expect(connection.sent).toEqual([
+			{
+				action: "req",
+				request: { type: RoomRequestType.AddNoteRequest, text: "", moment: { source } },
+			},
+		]);
+		sync([mark], 1);
+		await nextTick();
+		expect(wrapper.get(cy("plan")).attributes("disabled")).toBeDefined();
+		expect(wrapper.get(cy("save")).attributes("disabled")).toBeDefined();
+	});
+
+	it("keeps the plan open until a matching new note arrives", async () => {
+		const { wrapper, connection, sync } = await mount();
+		await wrapper.get(cy("plan")).trigger("click");
+		await wrapper.get(cy("time")).setValue("2000-01-01T10:00");
+		expect(wrapper.get(cy("submit")).attributes("disabled")).toBeDefined();
+		await wrapper.get(cy("time")).setValue("2099-12-24T19:30");
+		await wrapper.get(cy("text")).setValue("  finale  ");
+		await wrapper.get(cy("include")).setValue(true);
+		await wrapper.get("form").trigger("submit");
+		const startsAt = new Date(2099, 11, 24, 19, 30).getTime();
+		expect(connection.sent).toEqual([
+			{
+				action: "req",
+				request: {
+					type: RoomRequestType.AddNoteRequest,
+					text: "finale",
+					moment: { source, startsAt },
+				},
+			},
+		]);
+		sync([mark]);
+		await nextTick();
+		expect(wrapper.find("form").exists()).toBe(true);
+		sync([mark, { ...mark, id: 3, text: "finale", moment: { ...mark.moment, startsAt } }]);
+		await nextTick();
+		expect(wrapper.find("form").exists()).toBe(false);
+		expect(wrapper.text()).toContain("finale");
+	});
+
+	it("allows scheduling in an empty room and retains drafts if no confirmation arrives", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const { wrapper, connection, store } = await mount();
+		store.commit("room/SYNC", { currentSource: null, bookmarkSource: null });
+		await nextTick();
+		expect(wrapper.find(cy("save")).exists()).toBe(false);
+		await wrapper.get(cy("plan")).trigger("click");
+		await wrapper.get(cy("time")).setValue("2099-12-24T19:30");
+		await wrapper.get(cy("text")).setValue("finale");
+		await wrapper.get("form").trigger("submit");
+		expect(connection.sent).toEqual([
+			{
+				action: "req",
+				request: {
+					type: RoomRequestType.AddNoteRequest,
+					text: "finale",
+					moment: { startsAt: new Date(2099, 11, 24, 19, 30).getTime() },
+				},
+			},
+		]);
+		await vi.advanceTimersByTimeAsync(8100);
+		expect((wrapper.get(cy("text")).element as HTMLInputElement).value).toBe("finale");
+		expect(wrapper.get(cy("submit")).attributes("disabled")).toBeUndefined();
+	});
+});

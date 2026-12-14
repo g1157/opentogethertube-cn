@@ -60,6 +60,8 @@ export interface ServerMessageSync extends ServerMessageBase {
 	/** The room remains paused while this viewer prepares the saved playback position. */
 	playbackPreparation?: PlaybackPreparation | null;
 	currentSource?: QueueItem | null;
+	/** Derived when a video changes. Null disables bookmarking, absent on older servers. */
+	bookmarkSource?: string | null;
 	queue?: QueueItem[];
 	prevQueue?: QueueItem[] | null;
 	grants?: [Role, number][];
@@ -132,10 +134,24 @@ export interface ServerMessageError extends ServerMessageBase {
 	message?: string;
 }
 
+/** A bookmark uses a room-specific fingerprint. Never copy a signed media URL into notes. */
+export interface RoomMoment {
+	bookmark?: { source: string; position: number };
+	/** UTC Unix milliseconds, displayed in the viewer's local time. */
+	startsAt?: number;
+}
+
+/** The server, not the author, supplies the authoritative position. */
+export interface RoomMomentRequest {
+	source?: string;
+	startsAt?: number;
+}
+
 /**
  * A room note. Notes are append-only: they can be added and removed, never edited.
  */
 export interface RoomNote {
+	moment?: RoomMoment;
 	id: number;
 	authorName: string;
 	text: string;
@@ -476,6 +492,8 @@ export interface SkipRequest extends RoomRequestBase {
 export interface SeekRequest extends RoomRequestBase {
 	type: RoomRequestType.SeekRequest;
 	value: number;
+	/** Reject a bookmark click in flight across a source change. */
+	bookmarkSource?: string;
 }
 
 export interface AddRequest extends RoomRequestBase {
@@ -578,6 +596,7 @@ export interface RestoreQueueRequest extends RoomRequestBase {
 export interface AddNoteRequest extends RoomRequestBase {
 	type: RoomRequestType.AddNoteRequest;
 	text: string;
+	moment?: RoomMomentRequest;
 }
 
 /** Remove one note. Any viewer with the notes permission may delete any note. */

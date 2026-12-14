@@ -1,5 +1,7 @@
 # AI 工作手册（opentogethertube-next）
 
+**共看分支预览二** 先跑 `yarn db:migrate` 更新 `RoomNotes.moment`。共同进度和下次时间沿用便签权限及广播。服务端按房间、服务与视频 ID 派生 `bookmarkSource`，换片和保留房间时随 `sync` 更新。队列快照会改写 `startAt`，不能用它标识片源。客户端 `SharedPlayback.vue` 收到便签广播再清空提交内容，`room-moments.ts` 选择同片最新标记与最近的未来约定。回归用例见 `notes.spec.ts`、`room-sync.spec.ts`、`SharedPlayback.component.spec.ts`、`RoomNotes.component.spec.ts`、`recent-rooms.spec.ts`。使用与隐私边界见[播放器说明](player-interactions.zh-CN.md)。
+
 > 2026-12-14 发布说明：`v1.5.7` 包含 PostgreSQL 索引迁移；升级与回退见 [版本记录](version-notes.zh-CN.md)。
 > 下文历史快照并非线上状态。核对 Git 标签、镜像 revision 和 `/api/status/version`，不要以目录中的 `SOURCE_COMMIT` 代替运行版本。
 
@@ -264,7 +266,7 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 8. `.commandcode/` 整个目录 gitignored（taste 学习数据）；AI 的临时产物放这里或系统 scratchpad，不要进 `docs/`。
 9. **生成物禁手改**：`server/generated.ts`、`packages/ott-vis/generated.ts`（`./scripts/codegen.sh` 重生成）、
    `client/src/util/upscale/anime4k-glsl.ts` 与 `anime4k-ultra-glsl.ts`（脚本生成；Biome 已排除这些文件）。
-10. **迁移在 `server/migrations/`**（27 个）；根目录 `db/` 与 `server/db/*.sqlite` 只是本地 SQLite 产物。
+10. **迁移在 `server/migrations/`**；根目录 `db/` 与 `server/db/*.sqlite` 只是本地 SQLite 产物。
 11. **NODE_ENV=test 的两个坑**见 §6；服务端单测不带它会直接报配置错误。
 12. **locale 只补 `en.ts` 或只补 `zh-CN.ts`** 会导致另一语言回退显示英文键；两个都要改。
 13. **balancer 不在生产 compose 里**；改 Rust 后本机没工具链时 CI 会兜底（`rust.yml`），别宣称已验证。

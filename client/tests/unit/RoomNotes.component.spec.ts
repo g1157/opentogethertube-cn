@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { Role } from "ott-common/models/types";
 import { RoomRequestType } from "ott-common/models/messages";
 import { MAX_NOTE_LENGTH, MAX_NOTES_PER_ROOM } from "ott-common/constants";
 import RoomNotes from "@/components/RoomNotes.vue";
@@ -52,6 +53,48 @@ describe("RoomNotes component", () => {
 				request: { type: RoomRequestType.DeleteNoteRequest, noteId: 1 },
 			},
 		]);
+	});
+
+	it("pins the next plan and only seeks valid bookmarks for the active film", async () => {
+		const { wrapper, store, connection } = mountComponent(RoomNotes);
+		store.commit("room/SYNC", {
+			currentSource: { service: "direct", id: "one", length: 500 },
+			bookmarkSource: "first",
+		});
+		setNotes(store, [
+			{ ...note(1, "elsewhere"), moment: { bookmark: { source: "other", position: 5 } } },
+			{
+				...note(2, "soon"),
+				moment: {
+					startsAt: Date.now() + 3600_000,
+					bookmark: { source: "first", position: 31 },
+				},
+			},
+			{ ...note(3, "end"), moment: { bookmark: { source: "first", position: 500 } } },
+		]);
+		await wrapper.vm.$nextTick();
+		expect(wrapper.findAll("li")[0].text()).toContain("soon");
+		expect(wrapper.get('[data-cy="note-bookmark-1"]').attributes("disabled")).toBeDefined();
+		expect(wrapper.get('[data-cy="note-bookmark-3"]').attributes("disabled")).toBeDefined();
+		await wrapper.get('[data-cy="note-bookmark-2"]').trigger("click");
+		expect(connection.sent).toEqual([
+			{
+				action: "req",
+				request: {
+					type: RoomRequestType.SeekRequest,
+					value: 31,
+					bookmarkSource: "first",
+				},
+			},
+		]);
+		store.commit("users/SET_YOU", { info: { id: "guest" } });
+		store.commit("users/INIT_USERS", [{ id: "guest", role: Role.UnregisteredUser }]);
+		store.state.room.grants.setRoleGrants(Role.UnregisteredUser, []);
+		await wrapper.vm.$nextTick();
+		expect(wrapper.get('[data-cy="note-bookmark-2"]').attributes("disabled")).toBeDefined();
+		expect(wrapper.find('[data-cy="note-delete-1"]').exists()).toBe(false);
+		expect(wrapper.find('[data-cy="note-add"]').exists()).toBe(false);
+		store.commit("users/INIT_USERS", []);
 	});
 
 	it("refuses to add another note once the room is full", async () => {

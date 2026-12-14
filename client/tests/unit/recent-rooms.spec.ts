@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { Visibility } from "ott-common/models/types";
 import { forgetRoom, listRecentRooms, rememberRoom } from "@/util/recent-rooms";
 
 describe("recent rooms", () => {
@@ -29,6 +30,39 @@ describe("recent rooms", () => {
 		const rooms = listRecentRooms();
 		expect(rooms.map(r => r.name)).toEqual(["room-a", "room-b"]);
 		expect(rooms[0]).toMatchObject({ title: "Renamed", permanent: true });
+	});
+
+	it("only saves numeric hints for permanent open rooms and clears them on privacy changes", () => {
+		const startsAt = Date.now() + 30_000;
+		const club = {
+			name: "club",
+			isTemporary: false,
+			hasPassword: false,
+			visibility: Visibility.Unlisted,
+			position: 0,
+			startsAt,
+			text: "message",
+			source: "signature",
+		};
+		for (const visibility of [Visibility.Public, Visibility.Unlisted]) {
+			rememberRoom({ ...club, visibility });
+			expect(listRecentRooms()[0]).toMatchObject({ position: 0, startsAt });
+		}
+		const raw = localStorage.getItem("ott:recent-rooms");
+		expect(raw).not.toContain("message");
+		expect(raw).not.toContain("signature");
+		for (const change of [
+			{ hasPassword: true },
+			{ hasPassword: undefined },
+			{ visibility: Visibility.Private },
+			{ visibility: undefined },
+			{ isTemporary: true },
+			{ startsAt: 1, position: -1 },
+		]) {
+			rememberRoom({ ...club, ...change });
+			expect(listRecentRooms()[0]).not.toHaveProperty("position");
+			expect(listRecentRooms()[0]).not.toHaveProperty("startsAt");
+		}
 	});
 
 	it("caps the list so the note stays a note", () => {

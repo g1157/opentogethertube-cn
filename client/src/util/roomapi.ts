@@ -1,6 +1,7 @@
 import type { OttRoomConnection } from "@/plugins/connection";
 import {
 	type ClientMessageNotify,
+	type RoomMomentRequest,
 	type TemporaryPlaybackSpeedRequest,
 	RoomRequestType,
 } from "ott-common/models/messages";
@@ -50,12 +51,13 @@ export class RoomApi {
 		});
 	}
 
-	seek(position: number) {
+	seek(position: number, bookmarkSource?: string) {
 		this.connection.send({
 			action: "req",
 			request: {
 				type: RoomRequestType.SeekRequest,
 				value: position,
+				...(bookmarkSource && { bookmarkSource }),
 			},
 		});
 	}
@@ -180,12 +182,13 @@ export class RoomApi {
 	}
 
 	/** Append a note to the room's shared list. */
-	addNote(text: string) {
+	addNote(text: string, moment?: RoomMomentRequest) {
 		this.connection.send({
 			action: "req",
 			request: {
 				type: RoomRequestType.AddNoteRequest,
 				text,
+				...(moment && { moment }),
 			},
 		});
 	}

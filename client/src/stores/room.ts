@@ -31,6 +31,7 @@ export interface RoomState {
 	visibility: Visibility;
 	queueMode: QueueMode;
 	currentSource: QueueItem | null;
+	bookmarkSource?: string | null;
 	queue: QueueItem[];
 	isPlaying: boolean;
 	playbackPosition: number;
@@ -192,6 +193,8 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 				stateupdate.playbackStartTime = positionAnchor ?? syncAnchorNow();
 			}
 			if ("currentSource" in message) {
+				// A source from an older server must not inherit another video's bookmark.
+				stateupdate.bookmarkSource = message.bookmarkSource;
 				this.commit("PLAYBACK_BUFFER_RESET");
 			}
 			if (message.voteCounts) {

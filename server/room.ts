@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import permissions, { type GrantMask, Grants } from "ott-common/permissions.js";
 import { redisClient } from "./redisclient.js";
 import { getLogger } from "./logger.js";
@@ -38,6 +39,7 @@ import type {
 	PlaybackPreparation,
 	DeleteNoteRequest,
 	RoomNote,
+	RoomMoment,
 	ServerMessageNotes,
 	ServerMessageEvent,
 } from "ott-common/models/messages.js";
@@ -97,7 +99,7 @@ import { Counter } from "prom-client";
 import roommanager from "./roommanager.js";
 import { calculateCurrentPosition } from "ott-common/timestamp.js";
 import type { RestoreQueueRequest } from "ott-common/models/messages.js";
-import { undoEventSchema } from "./ws-schemas.js";
+import { roomMomentSchema, undoEventSchema } from "./ws-schemas.js";
 import { type Result, countEligibleVoters, err, ok, voteSkipThreshold } from "ott-common";
 import type { ClientManagerCommand } from "./clientmanager.js";
 import { canKickUser } from "ott-common/userutils.js";
@@ -222,7 +224,7 @@ export type RoomStateSyncable = Omit<
 	| "users"
 	| "resumeOnNextJoin"
 	| "permissionsRevision"
->;
+> & { bookmarkSource: string | null };
 
 // Only these should be stored in redis
 export type RoomStateStorable = Omit<
@@ -237,6 +239,7 @@ export type RoomStateStorable = Omit<
 > & { _playbackStart: Dayjs | null };
 
 const syncableProps: (keyof RoomStateSyncable)[] = [
+	"bookmarkSource",
 	"name",
 	"title",
 	"description",
@@ -1240,6 +1243,18 @@ export class Room implements RoomState {
 		return JSON.stringify(state, replacer);
 	}
 
+	// A queue checkpoint rewrites startAt. Only the room and media identity survive
+	// that rewrite, title changes and external subtitle replacements.
+	public get bookmarkSource(): string | null {
+		const video = this.currentSource;
+		if (this.isTemporary || !video?.id || video.isLive) {
+			return null;
+		}
+		return createHash("sha256")
+			.update(JSON.stringify([this.name.toLowerCase(), video.service, video.id]))
+			.digest("hex");
+	}
+
 	public syncableState(): RoomStateSyncable {
 		const sync = _.pick(this, syncableProps);
 		sync.playbackPosition = this.realPlaybackPosition;
@@ -1417,6 +1432,9 @@ export class Room implements RoomState {
 		);
 		const { queue, grants, voteCounts, votesToSkip, ...changes } = values;
 		const msg: ServerMessageSync = { action: "sync", ...changes };
+		if (dirty.has("currentSource") || dirty.has("isTemporary")) {
+			msg.bookmarkSource = this.bookmarkSource;
+		}
 		if (clockProps.some(prop => dirty.has(prop))) {
 			Object.assign(msg, this.playbackClock());
 		}
@@ -1862,6 +1880,9 @@ export class Room implements RoomState {
 	 * Seek to the specified position in the video.
 	 */
 	public async seek(request: SeekRequest, context: RoomRequestContext): Promise<void> {
+		if (request.bookmarkSource !== undefined) {
+			this.checkBookmark(request.bookmarkSource, request.value);
+		}
 		if (request.value === undefined || request.value === null) {
 			this.log.error("seek value was undefined or null");
 			return;
@@ -2336,6 +2357,46 @@ export class Room implements RoomState {
 		await this.publish(this.buildNotesMessage(notes));
 	}
 
+	private checkBookmark(source: string, position: number): void {
+		const video = this.currentSource;
+		if (!source || source !== this.bookmarkSource || !video) {
+			throw new BadApiArgumentException(
+				"bookmarkSource",
+				"The room is playing a different video",
+			);
+		}
+		const end = Math.min(video.endAt || Infinity, video.length || Infinity);
+		if (
+			!Number.isFinite(position) ||
+			position < 0 ||
+			position >= end ||
+			position > MAX_SEEK_SECONDS
+		) {
+			throw new BadApiArgumentException("position", "Invalid bookmark position");
+		}
+	}
+
+	private captureMoment(input: unknown): RoomMoment {
+		const result = roomMomentSchema.safeParse(input);
+		if (!result.success) {
+			throw new BadApiArgumentException("moment", "Expected a bookmark or a screening time");
+		}
+		const { source, startsAt } = result.data;
+		const moment: RoomMoment = {};
+		if (startsAt !== undefined) {
+			if (startsAt <= Date.now() || !Number.isFinite(new Date(startsAt).getTime())) {
+				throw new BadApiArgumentException("startsAt", "Expected a future screening time");
+			}
+			moment.startsAt = startsAt;
+		}
+		if (source) {
+			const position = Math.floor(this.realPlaybackPosition);
+			this.checkBookmark(source, position);
+			moment.bookmark = { source, position };
+		}
+		return moment;
+	}
+
 	public async addNote(request: AddNoteRequest, context: RoomRequestContext): Promise<void> {
 		if (this.isTemporary) {
 			throw new FeatureDisabledException("notes are only available in permanent rooms");
@@ -2344,7 +2405,9 @@ export class Room implements RoomState {
 			throw new Error("context.clientId was undefined");
 		}
 		const text = typeof request.text === "string" ? request.text.trim() : "";
-		if (text.length === 0) {
+		const moment =
+			request.moment === undefined ? undefined : this.captureMoment(request.moment);
+		if (text.length === 0 && !moment) {
 			return;
 		}
 		if (text.length > MAX_NOTE_LENGTH) {
@@ -2354,7 +2417,7 @@ export class Room implements RoomState {
 			throw new TooManyNotesException(MAX_NOTES_PER_ROOM);
 		}
 		const user = this.getUserInfo(context.clientId);
-		await storage.addNote(this.name, user.name, context.clientId, text);
+		await storage.addNote(this.name, user.name, context.clientId, text, moment);
 		await this.publishNotes();
 	}
 

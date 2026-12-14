@@ -71,13 +71,134 @@ describe("room notes", () => {
 			{ username: "tester", role: Role.UnregisteredUser, clientId: "user" },
 		);
 
-		expect(storage.addNote).toHaveBeenCalledWith("test", "tester", "user", "hello");
+		expect(storage.addNote).toHaveBeenCalledWith("test", "tester", "user", "hello", undefined);
 		expect(publish).toHaveBeenCalledWith({
 			action: "notes",
 			notes: [NOTE],
 			maxNotes: MAX_NOTES_PER_ROOM,
 			maxLength: MAX_NOTE_LENGTH,
 		});
+	});
+
+	it("bookmarks the server clock without storing media URLs or following subsequent progress", async () => {
+		const context = { username: "tester", role: Role.UnregisteredUser, clientId: "user" };
+		vi.spyOn(room, "publish").mockResolvedValue(undefined);
+		room.currentSource = {
+			service: "direct",
+			id: "https://media.example/feature?signature=abc",
+			length: 2400,
+		};
+		room.playbackPosition = 1458.83;
+		const source = room.syncableState().bookmarkSource!;
+		expect(source).toHaveLength(64);
+		const startsAt = Date.now() + 3600_000;
+		await room.processRequest(
+			{ type: RoomRequestType.AddNoteRequest, text: "", moment: { source, startsAt } },
+			context,
+		);
+		expect(storage.addNote).toHaveBeenCalledExactlyOnceWith("test", "tester", "user", "", {
+			bookmark: { source, position: 1458 },
+			startsAt,
+		});
+		const saved = vi.mocked(storage.addNote).mock.calls[0][4]!;
+		expect(JSON.stringify(saved)).not.toContain("signature");
+		room.playbackPosition = 1758;
+		room.currentSource = { ...room.currentSource, title: "Renamed", startAt: 1758 };
+		expect(room.syncableState().bookmarkSource).toBe(source);
+		expect(saved.bookmark?.position).toBe(1458);
+		await room.processRequest(
+			{ type: RoomRequestType.SeekRequest, value: 1458, bookmarkSource: source },
+			context,
+		);
+		expect(room.playbackPosition).toBe(1458);
+		expect(room.isPlaying).toBe(false);
+		room.cancelPendingPersistence();
+	});
+
+	it("refuses stale saves and seeks, including equal IDs on another service and live streams", async () => {
+		const ctx = { username: "tester", role: Role.UnregisteredUser, clientId: "user" };
+		room.currentSource = { service: "direct", id: "a" };
+		const source = room.syncableState().bookmarkSource!;
+		const save = () =>
+			room.processRequest(
+				{ type: RoomRequestType.AddNoteRequest, text: "", moment: { source } },
+				ctx,
+			);
+		const seek = () =>
+			room.processRequest(
+				{ type: RoomRequestType.SeekRequest, value: 12, bookmarkSource: source },
+				ctx,
+			);
+		for (const video of [
+			{ service: "hls", id: "a" },
+			{ service: "direct", id: "b" },
+			{ service: "direct", id: "a", isLive: true },
+			null,
+		] as const) {
+			room.currentSource = video;
+			await expect(save()).rejects.toThrow();
+			await expect(seek()).rejects.toThrow();
+			expect(room.playbackPosition).toBe(0);
+		}
+		expect(storage.addNote).not.toHaveBeenCalled();
+		room.cancelPendingPersistence();
+	});
+
+	it("keeps a screening time independent of the video and rejects forged or past moments", async () => {
+		const ctx = { username: "tester", role: Role.UnregisteredUser, clientId: "user" };
+		vi.spyOn(room, "publish").mockResolvedValue(undefined);
+		const startsAt = Date.now() + 86400_000;
+		for (const moment of [
+			{},
+			{ startsAt: -1 },
+			{ startsAt: Date.now() - 100 },
+			{ startsAt, position: 99 },
+			{ source: "bad" },
+		]) {
+			await expect(
+				room.processRequest(
+					{ type: RoomRequestType.AddNoteRequest, text: "hello", moment },
+					ctx,
+				),
+			).rejects.toThrow();
+		}
+		expect(storage.addNote).not.toHaveBeenCalled();
+		await room.processRequest(
+			{ type: RoomRequestType.AddNoteRequest, text: " next week ", moment: { startsAt } },
+			ctx,
+		);
+		expect(storage.addNote).toHaveBeenCalledExactlyOnceWith(
+			"test",
+			"tester",
+			"user",
+			"next week",
+			{ startsAt },
+		);
+	});
+
+	it("requires independent notes and playback permissions for bookmarks", async () => {
+		const ctx = { username: "tester", role: Role.UnregisteredUser, clientId: "user" };
+		room.currentSource = { service: "direct", id: "a" };
+		const source = room.syncableState().bookmarkSource!;
+		room.grants.setRoleGrants(
+			ctx.role,
+			permissions.parseIntoGrantMask(["configure-room.set-notes"]),
+		);
+		await expect(
+			room.processRequest(
+				{ type: RoomRequestType.SeekRequest, value: 1, bookmarkSource: source },
+				ctx,
+			),
+		).rejects.toThrow(PERMISSION_DENIED);
+		room.grants.setRoleGrants(ctx.role, permissions.parseIntoGrantMask(["playback.seek"]));
+		await expect(
+			room.processRequest(
+				{ type: RoomRequestType.AddNoteRequest, text: "", moment: { source } },
+				ctx,
+			),
+		).rejects.toThrow(PERMISSION_DENIED);
+		expect(storage.addNote).not.toHaveBeenCalled();
+		room.cancelPendingPersistence();
 	});
 
 	it("ignores an empty note instead of storing whitespace", async () => {

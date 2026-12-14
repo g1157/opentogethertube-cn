@@ -1,5 +1,5 @@
 import { type Sequelize, Model, DataTypes, type Optional } from "sequelize";
-import type { RoomNote as SharedRoomNote } from "ott-common/models/messages.js";
+import type { RoomMoment, RoomNote as SharedRoomNote } from "ott-common/models/messages.js";
 
 export interface RoomNoteAttributes {
 	id: number;
@@ -7,6 +7,7 @@ export interface RoomNoteAttributes {
 	authorName: string;
 	authorId: string;
 	text: string;
+	moment?: RoomMoment | null;
 }
 
 type RoomNoteCreationAttributes = Optional<RoomNoteAttributes, "id">;
@@ -22,12 +23,14 @@ export class RoomNote
 	declare authorName: string;
 	declare authorId: string;
 	declare text: string;
+	declare moment: RoomMoment | null;
 
 	toShared(): SharedRoomNote {
 		return {
 			id: this.id,
 			authorName: this.authorName,
 			text: this.text,
+			...(this.moment && { moment: this.moment }),
 			createdAt: this.createdAt.toISOString(),
 		};
 	}
@@ -54,6 +57,7 @@ export const createModel = (sequelize: Sequelize) => {
 				type: DataTypes.STRING,
 				allowNull: false,
 			},
+			moment: { type: DataTypes.JSON, allowNull: true },
 			text: {
 				type: DataTypes.TEXT,
 				allowNull: false,

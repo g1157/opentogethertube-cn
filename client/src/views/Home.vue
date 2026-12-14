@@ -142,6 +142,20 @@
 							:to="{ name: 'room', params: { roomId: room.name } }"
 						>
 							<span class="recent-name">{{ room.title || room.name }}</span>
+							<span v-if="room.position !== undefined" class="recent-point">
+								{{
+									$t("room-notes.saved", {
+										time: secondsToTimestamp(room.position),
+									})
+								}}
+							</span>
+							<span v-if="room.startsAt" class="recent-point">
+								{{
+									$t("room-notes.next", {
+										time: screeningTime(room.startsAt, locale),
+									})
+								}}
+							</span>
 							<span class="recent-meta">
 								<span v-if="room.permanent" class="recent-badge">
 									{{ $t("landing.recent.kept") }}
@@ -294,10 +308,12 @@ import AppFooter from "@/components/AppFooter.vue";
 import { isEdgePreview } from "@/edge-preview";
 import { useStore } from "@/store";
 import { createRoomHelper } from "@/util/roomcreator";
+import { screeningTime } from "@/util/room-moments";
+import { secondsToTimestamp } from "@/util/timestamp";
 import { forgetRoom, listRecentRooms, type RecentRoom } from "@/util/recent-rooms";
 
 const store = useStore();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const sourceUrl = import.meta.env.VITE_SOURCE_URL || "https://github.com/g1157/opentogethertube-cn";
 const upstreamUrl = "https://github.com/dyc3/opentogethertube";
 
@@ -436,7 +452,14 @@ function seenLabel(timestamp: number): string {
 	list-style: none;
 }
 
+.recent-point {
+	font-size: 0.82rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--primary);
+}
+
 .recent-item {
+	max-width: 100%;
 	display: flex;
 	align-items: center;
 	gap: 2px;

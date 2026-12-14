@@ -1,3 +1,6 @@
+import { Visibility } from "ott-common/models/types";
+import { MAX_SEEK_SECONDS } from "ott-common/constants";
+
 /**
  * The rooms this browser has been in.
  *
@@ -13,6 +16,9 @@ export interface RecentRoom {
 	title: string;
 	/** Whether the room will still exist when everyone has left. */
 	permanent: boolean;
+	/** Last explicit bookmark for this room's active source. Never the media URL or note text. */
+	position?: number;
+	startsAt?: number;
 	/** Milliseconds since the epoch. */
 	lastSeen: number;
 }
@@ -25,6 +31,8 @@ interface StoredRoom {
 	name: string;
 	title?: unknown;
 	permanent?: unknown;
+	position?: unknown;
+	startsAt?: unknown;
 	lastSeen: number;
 }
 
@@ -64,6 +72,7 @@ export function listRecentRooms(): RecentRoom[] {
 				title: typeof entry.title === "string" ? entry.title : "",
 				permanent: entry.permanent === true,
 				lastSeen: entry.lastSeen,
+				...(entry.permanent === true && summary(entry.position, entry.startsAt)),
 			}))
 			.sort((a, b) => b.lastSeen - a.lastSeen);
 	} catch {
@@ -71,7 +80,26 @@ export function listRecentRooms(): RecentRoom[] {
 	}
 }
 
-export function rememberRoom(room: { name: string; title?: string; isTemporary: boolean }): void {
+function summary(position: unknown, startsAt: unknown) {
+	return {
+		...(typeof position === "number" &&
+			position >= 0 &&
+			position <= MAX_SEEK_SECONDS && { position }),
+		...(typeof startsAt === "number" &&
+			startsAt > Date.now() &&
+			Number.isFinite(new Date(startsAt).getTime()) && { startsAt }),
+	};
+}
+
+export function rememberRoom(room: {
+	name: string;
+	title?: string;
+	isTemporary: boolean;
+	visibility?: Visibility;
+	hasPassword?: boolean;
+	position?: number;
+	startsAt?: number;
+}): void {
 	const store = storage();
 	if (!store || !room.name) {
 		return;
@@ -81,6 +109,10 @@ export function rememberRoom(room: { name: string; title?: string; isTemporary: 
 		title: room.title ?? "",
 		permanent: !room.isTemporary,
 		lastSeen: Date.now(),
+		...(!room.isTemporary &&
+			room.hasPassword === false &&
+			(room.visibility === Visibility.Unlisted || room.visibility === Visibility.Public) &&
+			summary(room.position, room.startsAt)),
 	};
 	const others = listRecentRooms().filter(item => item.name !== entry.name);
 	const next = [entry, ...others].slice(0, MAX_ENTRIES);

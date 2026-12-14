@@ -1,7 +1,7 @@
 import { Sequelize } from "sequelize";
 import { RoomNote as DbRoomNoteModel } from "../models/index.js";
 import { getLogger } from "../logger.js";
-import type { RoomNote } from "ott-common/models/messages.js";
+import type { RoomMoment, RoomNote } from "ott-common/models/messages.js";
 
 const log = getLogger("storage/roomnote");
 
@@ -30,12 +30,14 @@ export async function addNote(
 	authorName: string,
 	authorId: string,
 	text: string,
+	moment?: RoomMoment,
 ): Promise<RoomNote> {
 	const note = await DbRoomNoteModel.create({
 		roomName,
 		authorName,
 		authorId,
 		text,
+		moment,
 	});
 	log.info(`Added note ${note.id} to room ${roomName}`);
 	return note.toShared();

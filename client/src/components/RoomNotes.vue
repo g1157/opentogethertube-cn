@@ -1,6 +1,6 @@
 <template>
 	<div class="room-notes">
-		<div class="notes-compose">
+		<div v-if="canWrite" class="notes-compose">
 			<v-textarea
 				v-model="draft"
 				:label="$t('room-notes.input-label')"
@@ -30,12 +30,42 @@
 			{{ $t("room-notes.empty") }}
 		</p>
 		<ul v-else class="notes-list">
-			<li v-for="note in notes" :key="note.id" class="note" :data-cy="`note-${note.id}`">
-				<p class="note-text">{{ note.text }}</p>
+			<li
+				v-for="note in orderedNotes"
+				:key="note.id"
+				class="note"
+				:data-cy="`note-${note.id}`"
+			>
+				<strong v-if="note.moment?.startsAt" class="note-plan">
+					{{
+						$t("room-notes.screening", {
+							time: screeningTime(note.moment.startsAt, locale),
+						})
+					}}
+				</strong>
+				<v-btn
+					v-if="note.moment?.bookmark"
+					variant="tonal"
+					color="primary"
+					:disabled="!canReturn(note)"
+					:data-cy="`note-bookmark-${note.id}`"
+					@click="returnTo(note)"
+				>
+					{{
+						$t(
+							note.moment.bookmark.source === store.state.room.bookmarkSource
+								? "room-notes.saved"
+								: "room-notes.other",
+							{ time: secondsToTimestamp(note.moment.bookmark.position) },
+						)
+					}}
+				</v-btn>
+				<p v-if="note.text" class="note-text">{{ note.text }}</p>
 				<div class="note-meta">
 					<span class="note-author">{{ note.authorName }}</span>
 					<span class="note-time">{{ noteTime(note.createdAt) }}</span>
 					<v-btn
+						v-if="canWrite"
 						icon
 						size="x-small"
 						variant="text"
@@ -58,13 +88,25 @@ import { mdiTrashCanOutline } from "@mdi/js";
 import { useStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
+import type { RoomNote } from "ott-common/models/messages";
+import { useNow } from "@vueuse/core";
+import { canBookmark, nextScreening, screeningTime } from "@/util/room-moments";
+import { secondsToTimestamp } from "@/util/timestamp";
+import { useGrants } from "./composables/grants";
 
 const store = useStore();
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const granted = useGrants();
+const canWrite = computed(() => granted("configure-room.set-notes"));
 const roomapi = useRoomApi(useConnection());
 
 const draft = ref("");
 const notes = computed(() => store.state.notes.notes);
+const now = useNow({ interval: 30_000 });
+const orderedNotes = computed(() => {
+	const next = nextScreening(notes.value, now.value.getTime());
+	return next ? [next, ...notes.value.filter(note => note !== next)] : notes.value;
+});
 const maxNotes = computed(() => store.state.notes.maxNotes);
 const maxLength = computed(() => store.state.notes.maxLength);
 const isFull = computed(() => notes.value.length >= maxNotes.value);
@@ -72,6 +114,24 @@ const canSubmit = computed(() => !isFull.value && draft.value.trim().length > 0)
 const composeHint = computed(() =>
 	isFull.value ? t("room-notes.full") : t("room-notes.input-hint"),
 );
+
+function canReturn(note: RoomNote) {
+	const mark = note.moment?.bookmark;
+	const room = store.state.room;
+	return (
+		!!mark &&
+		granted("playback.seek") &&
+		mark.source === room.bookmarkSource &&
+		canBookmark(room.currentSource, mark.position)
+	);
+}
+
+function returnTo(note: RoomNote) {
+	const mark = note.moment?.bookmark;
+	if (mark && canReturn(note)) {
+		roomapi.seek(mark.position, mark.source);
+	}
+}
 
 function submit() {
 	if (!canSubmit.value) {

@@ -42,6 +42,33 @@ describe("incremental room synchronization", () => {
 		});
 	});
 
+	it("publishes bookmark identity on promotion, metadata changes and source removal", async () => {
+		room.currentSource = { service: "direct", id: "first", length: 300 };
+		await room.sync();
+		expect(room.publish).toHaveBeenLastCalledWith(
+			expect.objectContaining({ bookmarkSource: null }),
+		);
+		vi.spyOn(storage, "saveRoom").mockResolvedValue(true);
+		vi.spyOn(storage, "listNotes").mockResolvedValue([]);
+		await room.promote();
+		const source = room.syncableState().bookmarkSource;
+		expect(source).toHaveLength(64);
+		expect(room.publish).toHaveBeenCalledWith(
+			expect.objectContaining({ isTemporary: false, bookmarkSource: source }),
+		);
+		room.currentSource = { ...room.currentSource, length: 290 };
+		await room.sync();
+		expect(room.publish).toHaveBeenLastCalledWith(
+			expect.objectContaining({ bookmarkSource: source }),
+		);
+		expect(JSON.parse(room.serializeState())).not.toHaveProperty("bookmarkSource");
+		room.currentSource = null;
+		await room.sync();
+		expect(room.publish).toHaveBeenLastCalledWith(
+			expect.objectContaining({ currentSource: null, bookmarkSource: null }),
+		);
+	});
+
 	it("does not broadcast a content-free message for a private checkpoint", async () => {
 		room._dirty.add("userRoles");
 		await room.sync();

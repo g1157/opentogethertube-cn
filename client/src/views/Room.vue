@@ -451,6 +451,10 @@
 			<div class="banners" v-show="!store.state.fullscreen">
 				<RestoreQueue />
 				<VoteSkip />
+				<SharedPlayback
+					v-if="showNotesTab && store.state.room.bookmarkSource !== undefined"
+					:position="truePosition"
+				/>
 			</div>
 			<div
 				class="under-video-grid"
@@ -674,7 +678,7 @@ import Chat from "@/components/Chat.vue";
 import UserList from "@/components/UserList.vue";
 import VideoQueue from "@/components/VideoQueue.vue";
 import { useDisplay, useGoTo } from "vuetify";
-import RoomNotes from "@/components/RoomNotes.vue";
+
 import ShareInvite from "@/components/ShareInvite.vue";
 import ClientSettingsDialog from "@/components/ClientSettingsDialog.vue";
 import RoomVisibilityMenu from "@/components/RoomVisibilityMenu.vue";
@@ -684,6 +688,8 @@ import type RoomSettingsFormComponent from "@/components/RoomSettingsForm.vue";
 const APPLE_PLATFORM = /(Mac|iPhone|iPad|iPod)/i;
 
 // Rare/modal overlays and secondary tabs: keep them out of the initial room chunk.
+const RoomNotes = defineAsyncComponent(() => import("@/components/RoomNotes.vue"));
+const SharedPlayback = defineAsyncComponent(() => import("@/components/SharedPlayback.vue"));
 const RoomSettingsForm = defineAsyncComponent(() => import("@/components/RoomSettingsForm.vue"));
 const RoomCommandPalette = defineAsyncComponent(
 	() => import("@/components/RoomCommandPalette.vue"),
@@ -708,6 +714,7 @@ import VideoControls from "@/components/controls/VideoControls.vue";
 import RestoreQueue from "@/components/RestoreQueue.vue";
 import KeepRoomBanner from "@/components/KeepRoomBanner.vue";
 import { rememberRoom } from "@/util/recent-rooms";
+import { latestBookmark, nextScreening } from "@/util/room-moments";
 import VoteSkip from "@/components/VoteSkip.vue";
 import { waitForToken } from "@/util/token";
 import { secondsToTimestamp } from "@/util/timestamp";
@@ -753,6 +760,7 @@ export default defineComponent({
 		UserList,
 		RoomSettingsForm,
 		RoomNotes,
+		SharedPlayback,
 		ShareInvite,
 		ClientSettingsDialog,
 		RoomDisconnected,
@@ -1087,12 +1095,25 @@ export default defineComponent({
 					store.state.room.name,
 					store.state.room.title,
 					store.state.room.isTemporary,
+					store.state.room.visibility,
+					store.state.room.hasPassword,
+					store.state.room.bookmarkSource,
+					store.state.notes.notes,
+					hasRoomSync.value,
 				] as const,
-			([name, title, isTemporary]) => {
-				if (!name) {
+			([name, title, isTemporary, visibility, hasPassword, source, notes, joined]) => {
+				if (!name || !joined) {
 					return;
 				}
-				rememberRoom({ name, title, isTemporary });
+				rememberRoom({
+					name,
+					title,
+					isTemporary,
+					visibility,
+					hasPassword,
+					position: latestBookmark(notes, source)?.position,
+					startsAt: nextScreening(notes, Date.now())?.moment?.startsAt,
+				});
 			},
 			{ immediate: true },
 		);

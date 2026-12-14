@@ -160,6 +160,14 @@ export const clientMessageSchema = z.discriminatedUnion("action", [
 	}),
 ]);
 
+export const roomMomentSchema = z
+	.object({
+		source: z.string().length(64).optional(),
+		startsAt: z.number().int().positive().safe().optional(),
+	})
+	.strict()
+	.refine(moment => moment.source !== undefined || moment.startsAt !== undefined);
+
 const undoEventVideoSchema = z
 	.object({
 		service: z.enum(ALL_VIDEO_SERVICES),
