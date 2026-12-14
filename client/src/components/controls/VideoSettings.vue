@@ -782,7 +782,7 @@ import {
 } from "@/stores/settings";
 import VolumeControl from "./VolumeControl.vue";
 import PlaybackRateSwitcher from "./PlaybackRateSwitcher.vue";
-import DanmakuSettingsPanel from "./DanmakuSettingsPanel.vue";
+import { DanmakuSettingsPanel } from "./lazy-danmaku-settings";
 import QualityMenuPanel from "./QualityMenuPanel.vue";
 import SubtitleMenuPanel from "./SubtitleMenuPanel.vue";
 import PictureInPictureButton from "./PictureInPictureButton.vue";

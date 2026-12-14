@@ -43,7 +43,7 @@ import { ref } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import { mdiTuneVariant } from "@mdi/js";
 import { usePlayerControlsActivity } from "@/util/player-controls";
-import DanmakuSettingsPanel from "./DanmakuSettingsPanel.vue";
+import { DanmakuSettingsPanel } from "./lazy-danmaku-settings";
 
 withDefaults(
 	defineProps<{

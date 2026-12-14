@@ -622,6 +622,7 @@ describe("player menu placement", () => {
 
 		await page.wrapper.get('[data-cy="danmaku-settings-toggle"]').trigger("click");
 		await settle();
+		await vi.waitFor(() => expect(document.querySelector(".danmaku-panel")).not.toBeNull());
 		const panel = document.querySelector<HTMLElement>(".danmaku-panel");
 		expect(panel).not.toBeNull();
 		expect(panel!.textContent).toContain("不透明度");
