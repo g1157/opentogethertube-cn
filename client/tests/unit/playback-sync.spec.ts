@@ -1271,6 +1271,105 @@ describe("fine correction below the bend start", () => {
 		return setLocalRate.mock.calls.map(([rate]) => rate);
 	}
 
+	describe("WebKit with an active audio track", () => {
+		beforeEach(async () => {
+			sync.dispose();
+			vi.stubGlobal("navigator", {
+				userAgent:
+					"Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/27.3 Safari/605.1.15",
+			});
+			sync = build();
+			await sync.tick();
+			setPosition.mockClear();
+		});
+		afterEach(() => vi.unstubAllGlobals());
+
+		it.each([1, -1])(
+			"holds one resampled rate for direction %i, even across room updates",
+			async sign => {
+				await observe(sign * 0.12, 5);
+				await observe(-sign * 0.4, 1);
+				await observe(sign * 0.42, 2);
+				expect(rates()).toEqual([]);
+				await observe(sign * 0.42, 1);
+				expect(setPreservesPitch).toHaveBeenCalledExactlyOnceWith(false);
+				expect(setPreservesPitch.mock.invocationCallOrder[0]).toBeLessThan(
+					setLocalRate.mock.invocationCallOrder[0],
+				);
+				await observe(sign * 0.32, 48);
+				await sync.requestSeek("room-sync", { tolerateSmallDrift: true });
+				await observe(sign * 0.08, 32);
+				expect(rates()).toEqual([1 + sign * 0.02]);
+				await observe(sign * 0.035, 1);
+				await observe(sign * 0.17, 40);
+				expect(rates()).toEqual([1 + sign * 0.02, 1]);
+				expect(setPreservesPitch).toHaveBeenLastCalledWith(true);
+				expect(setLocalRate.mock.invocationCallOrder[1]).toBeLessThan(
+					setPreservesPitch.mock.invocationCallOrder[1],
+				);
+				expect(setPosition).not.toHaveBeenCalled();
+			},
+		);
+
+		it("stops a failed correction without periodic sub-second deadline seeks", async () => {
+			await observe(-0.66, 520);
+			expect(rates()).toEqual([0.98, 1]);
+			expect(sync.getMetrics().deadlineSeeks).toBe(0);
+			expect(setPosition).not.toHaveBeenCalled();
+			await observe(0, 1);
+			await observe(0.4, 3);
+			expect(rates().at(-1)).toBe(1.02);
+		});
+
+		it("does not fall back to time stretching if resampling is unavailable", async () => {
+			setPreservesPitch.mockReturnValue(false);
+			await observe(0.65, 80);
+			expect(rates()).toEqual([]);
+			expect(setPosition).not.toHaveBeenCalled();
+			await observe(1.2, 1);
+			expect(setPosition).toHaveBeenCalledExactlyOnceWith(100);
+			await sync.requestSeek("room-sync", { tolerateSmallDrift: true });
+			expect(setPosition).toHaveBeenCalledOnce();
+			await sync.requestSeek("room-seek");
+			expect(setPosition).toHaveBeenCalledTimes(2);
+		});
+
+		it("restores pitch on interruption, keeps the selected rate and still aligns a pause", async () => {
+			await observe(0.4, 3);
+			base = 2;
+			state.temporarySpeed = true;
+			sync.invalidateRate();
+			expect(rates()).toEqual([1.02, 2]);
+			expect(setPreservesPitch).toHaveBeenLastCalledWith(true);
+			base = 1.25;
+			state.temporarySpeed = false;
+			await observe(0.4, 1);
+			expect(rates().at(-1)).toBeCloseTo(1.35);
+			state.playing = false;
+			await observe(0.1, 1);
+			expect(rates().at(-1)).toBe(1.25);
+			expect(setPosition).toHaveBeenCalledExactlyOnceWith(100);
+		});
+
+		it("resets the observation window on buffering and cancels the held rate on opt-out", async () => {
+			let enabled = true;
+			sync.dispose();
+			sync = build({ allowRateBend: () => enabled });
+			await sync.tick();
+			await observe(0.4, 2);
+			state.buffering = true;
+			await observe(0.4, 1);
+			state.buffering = false;
+			await observe(0.4, 2);
+			expect(rates()).toEqual([]);
+			await observe(0.4, 1);
+			enabled = false;
+			await observe(0.4, 4);
+			expect(rates()).toEqual([1.02, 1]);
+			expect(setPreservesPitch).toHaveBeenLastCalledWith(true);
+		});
+	});
+
 	it("leaves a room speed change in place when it ends the band", async () => {
 		await observe(0.1, 3);
 		expect(rates().at(-1)).toBeCloseTo(1.02, 6);

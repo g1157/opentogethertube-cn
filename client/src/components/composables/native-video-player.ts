@@ -133,7 +133,7 @@ export function useNativeVideoPlayer(options: UseNativeVideoPlayerOptions) {
 			return false;
 		}
 		video.preservesPitch = preserve;
-		return true;
+		return video.preservesPitch === preserve;
 	}
 
 	function setAudioBoost(boost: number): void {

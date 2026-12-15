@@ -46,6 +46,9 @@ describe("WebKit element-audio routing guard", () => {
 		expect(elementAudioRoutingSupported(chromeUA)).toBe(true);
 		expect(elementAudioRoutingSupported(firefoxUA)).toBe(true);
 		expect(elementAudioRoutingSupported(safariUA)).toBe(false);
+		expect(elementAudioRoutingSupported("Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15")).toBe(
+			false,
+		);
 		expect(elementAudioRoutingSupported(iosSafariUA)).toBe(false);
 		expect(elementAudioRoutingSupported(iosChromeUA)).toBe(false);
 		// An empty user agent (an environment without one) must not disable the feature.

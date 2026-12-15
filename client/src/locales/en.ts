@@ -1440,7 +1440,7 @@ export default {
 			"rate-bend": "Rate bend",
 			"rate-bend-help": "About rate bending",
 			"rate-bend-help-text":
-				"Rate bending catches up with the room without interrupting playback, usually by changing the playback rate by 8-15%. If the picture judders, the audio changes pitch, or the device is old, turn it off: sync falls back to direct seeks, usually keeping drift under one second. The setting is saved on this device and stays across reloads; the same switch is available here and in the playback details panel.",
+				"Your player briefly speeds up or slows down to match the room. At 1×, Safari adjusts by just 2%, so catching up takes longer and pitch may shift slightly. If playback stutters, turn this off to correct large differences by seeking. This setting is saved on this device.",
 			drift: "Room drift",
 			mode: "Enhancement mode",
 			"render-target": "Render target",
