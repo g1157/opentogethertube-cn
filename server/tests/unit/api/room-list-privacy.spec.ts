@@ -265,6 +265,17 @@ describe("public room list and create input boundaries", () => {
 		expect(room.currentSource.title).toBe(raw);
 	});
 
+	it.each([
+		"//user:secret@media.example/episode",
+		"/episode.mp4?ticket=secret",
+		"//media.example/video?token=secret",
+		"https://media.example/file?X-Amz-Signature=secret",
+	])("drops credentials from legacy or signed identifiers %s", id => {
+		const room = loaded("public", false);
+		room.currentSource = { ...source, id };
+		expect(JSON.stringify(toGossipRoom(room))).not.toContain("secret");
+	});
+
 	it("strips sensitive query parameters like Emby api_key from public room sources and gossip", async () => {
 		const embyRoom = loaded("emby-public", false);
 		embyRoom.currentSource = {

@@ -774,7 +774,7 @@ import {
 	provide,
 	useTemplateRef,
 } from "vue";
-import AddPreview from "@/components/AddPreview.vue";
+import type AddPreviewComponent from "@/components/AddPreview.vue";
 import OmniPlayer from "@/components/players/OmniPlayer.vue";
 import Chat from "@/components/Chat.vue";
 import UserList from "@/components/UserList.vue";
@@ -791,6 +791,7 @@ import type RoomSettingsFormComponent from "@/components/RoomSettingsForm.vue";
 const APPLE_PLATFORM = /(Mac|iPhone|iPad|iPod)/i;
 
 // Rare/modal overlays and secondary tabs: keep them out of the initial room chunk.
+const AddPreview = defineAsyncComponent(() => import("@/components/AddPreview.vue"));
 const RoomNotes = defineAsyncComponent(() => import("@/components/RoomNotes.vue"));
 const SharedPlayback = defineAsyncComponent(() => import("@/components/SharedPlayback.vue"));
 const RoomSettingsForm = defineAsyncComponent(() => import("@/components/RoomSettingsForm.vue"));
@@ -1530,7 +1531,21 @@ export default defineComponent({
 			() => gestures.cancel(),
 		);
 
-		const addpreview = ref<typeof AddPreview | null>(null);
+		const addpreview = ref<InstanceType<typeof AddPreviewComponent> | null>(null);
+		// A first quick-add can arrive before the secondary tab has downloaded.
+		const pendingAdd = ref<{ text: string } | { emby: true } | null>(null);
+		watch([addpreview, pendingAdd, queueTab], ([preview, intent, tab]) => {
+			if (tab !== 1) {
+				pendingAdd.value = null;
+			} else if (preview && intent) {
+				pendingAdd.value = null;
+				if ("text" in intent) {
+					preview.setAddPreviewText(intent.text);
+				} else {
+					preview.openEmby();
+				}
+			}
+		});
 		function onVideoAdded() {
 			queueTab.value = 0;
 			const target = fullscreenContainer.value;
@@ -1544,17 +1559,9 @@ export default defineComponent({
 				});
 			}
 		}
-		async function setAddPreviewText(text: string) {
+		function setAddPreviewText(text: string) {
 			queueTab.value = 1;
-			await nextTick();
-			if (!addpreview.value) {
-				await nextTick();
-			}
-			if (addpreview.value) {
-				addpreview.value.setAddPreviewText(text);
-			} else {
-				console.error("addpreview is not mounted, can't set text");
-			}
+			pendingAdd.value = { text };
 		}
 
 		// small helper aliases
@@ -1800,11 +1807,9 @@ export default defineComponent({
 		function toggleFullscreenCommand() {
 			void fullscreen.toggle();
 		}
-		async function openEmbyFromPalette() {
+		function openEmbyFromPalette() {
 			queueTab.value = 1;
-			await nextTick();
-			await nextTick();
-			addpreview.value?.openEmby?.();
+			pendingAdd.value = { emby: true };
 		}
 		const inviteCard = ref<InstanceType<typeof ShareInvite> | null>(null);
 		const roomLink = computed(() =>

@@ -125,7 +125,9 @@
 						>
 							<v-icon
 								:icon="
-									room.position === undefined ? mdiHistory : mdiBookmarkOutline
+									!points.length || room.position === undefined
+										? mdiHistory
+										: mdiBookmarkOutline
 								"
 								size="23"
 							/>

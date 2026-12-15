@@ -25,13 +25,19 @@ function filename(value: string): string {
 
 // Detect address and credential syntax, not punctuation in names like AC/DC or Q&A.
 const ADDRESS =
-	/https?:|:\/\/|^Full Link:|\\|(?:^|\s)\/\S|\/[^/\s]*\/|\.[a-z\d]{1,63}(?::\d{1,5})?\/|\/\S+\.(?:mp4|m4v|webm|mkv|m3u8|mpd)\b/i;
+	/https?:|:\/\/|^Full Link:|\\|^(?:\.{0,2}|~)\/|\/\/|\.[a-z\d]{1,63}(?::\d{1,5})?\/|\/\S+\.(?:mp4|m4v|webm|mkv|m3u8|mpd)\b/i;
 const CREDENTIAL =
-	/[^\s@]@[^\s@]|[?&#][\w.%-]+=|\b(?:access_token|token|sig|signature|api[_-]?key|auth(?:orization)?|password)\s*[:=]|%(?:2f|3a|3d|3f|40|5c)|[a-z\d_-]{32,}/i;
+	/[^\s@]@[^\s@]|[?&#][\w.%-]+=|\b(?:access_token|token|sig|signature|api[_-]?key|auth(?:orization)?|password)\s*[:=]|%(?:2f|3a|3d|3f|40|5c)/i;
+const LONG_WORD = /[\w-]{32,}/g;
+const OPAQUE_ID = /[\d_-]|[a-f]{32,}/i;
 
 export function safeMediaText(text?: string): string {
 	const value = text?.trim() ?? "";
-	return ADDRESS.test(value) || CREDENTIAL.test(value) ? "" : value;
+	return ADDRESS.test(value) ||
+		CREDENTIAL.test(value) ||
+		value.match(LONG_WORD)?.some(word => OPAQUE_ID.test(word))
+		? ""
+		: value;
 }
 
 export function nowPlayingDetails(video: QueueItem | null) {

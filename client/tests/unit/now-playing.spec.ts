@@ -29,18 +29,27 @@ describe("now-playing episode labels", () => {
 		expect(nowPlayingDetails({ service: "direct", id: url }).title).toBe("04.mp4");
 		expect(nowPlayingDetails({ service: "direct", id: url, title: url }).title).toBe("04.mp4");
 	});
-	it.each(["Law & Order", "AC/DC", "Why?", "2+2=4", "Q&A", "100%", "#1", "某剧"])(
-		"preserves punctuation and the last character of %s in history",
-		title => {
-			const separator = title === "某剧" ? "" : " ";
-			const label = mediaLabel({
-				service: "direct",
-				id: "movie.mp4",
-				title: title + separator + "S01E07",
-			});
-			expect(label).toEqual({ title, season: "1", episode: "7" });
-		},
-	);
+	it.each([
+		"Law & Order",
+		"AC/DC",
+		"AC/DC/Live",
+		"Part 1 /2",
+		"Supercalifragilisticexpialidocious",
+		"Why?",
+		"2+2=4",
+		"Q&A",
+		"100%",
+		"#1",
+		"某剧",
+	])("preserves punctuation and the last character of %s in history", title => {
+		const separator = title === "某剧" ? "" : " ";
+		const label = mediaLabel({
+			service: "direct",
+			id: "movie.mp4",
+			title: title + separator + "S01E07",
+		});
+		expect(label).toEqual({ title, season: "1", episode: "7" });
+	});
 
 	it.each([
 		"user:secret@media.example/private/movie.mp4",

@@ -5,6 +5,8 @@ import { createRoomHelper } from "@/util/roomcreator";
 const post = vi.hoisted(() => vi.fn());
 vi.mock("@/common-http", () => ({ API: { post } }));
 
+type PendingEnqueue = ReturnType<typeof Promise.withResolvers<unknown>>;
+
 describe("room creation requests", () => {
 	beforeEach(() => {
 		post.mockReset();
@@ -34,11 +36,8 @@ describe("room creation requests", () => {
 	});
 
 	it.each([
-		[
-			"success",
-			(queued: PromiseWithResolvers<unknown>) => queued.resolve({ data: { success: true } }),
-		],
-		["failure", (queued: PromiseWithResolvers<unknown>) => queued.reject(new Error("offline"))],
+		["success", (queued: PendingEnqueue) => queued.resolve({ data: { success: true } })],
+		["failure", (queued: PendingEnqueue) => queued.reject(new Error("offline"))],
 	])("ignores a cancelled initial enqueue on %s", async (_label, finish) => {
 		const store = buildNewStore();
 		const mutations: string[] = [];

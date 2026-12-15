@@ -43,28 +43,33 @@ const SENSITIVE_URL_PARAMS = new Set([
 	"signature",
 ]);
 
+const URL_SUFFIX = /[?#]/;
+const SIGNED_QUERY_KEY = /(?:^|[-_])(?:signature|token|credential|key|sig)$/i;
+
 function stripSensitiveQueryParams(raw: string): string {
 	if (!raw.includes("?") && !raw.includes("@") && !raw.includes("#")) {
 		return raw;
 	}
+	// Relative, malformed or legacy provider IDs cannot safely carry URL suffixes.
+	const fallback = raw.includes("@") ? "" : raw.split(URL_SUFFIX, 1)[0];
 	try {
 		const parsed = new URL(raw);
 		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-			return raw;
+			return fallback;
 		}
 		let mutated = !!(parsed.username || parsed.password || parsed.hash);
 		parsed.username = "";
 		parsed.password = "";
 		parsed.hash = "";
 		for (const key of [...parsed.searchParams.keys()]) {
-			if (SENSITIVE_URL_PARAMS.has(key.toLowerCase())) {
+			if (SENSITIVE_URL_PARAMS.has(key.toLowerCase()) || SIGNED_QUERY_KEY.test(key)) {
 				parsed.searchParams.delete(key);
 				mutated = true;
 			}
 		}
 		return mutated ? parsed.toString() : raw;
 	} catch {
-		return raw;
+		return fallback;
 	}
 }
 

@@ -135,6 +135,25 @@ describe("home", () => {
 		expect(wrapper.find(".recent-point").exists()).toBe(false);
 	});
 
+	it("verifies a visit containing only an appointment before showing it", async () => {
+		localStorage.setItem(
+			"ott:recent-rooms",
+			JSON.stringify([
+				{
+					name: "room",
+					permanent: true,
+					startsAt: Date.now() + 60000,
+					lastSeen: Date.now(),
+				},
+			]),
+		);
+		get.mockResolvedValueOnce({ data: [] });
+		const { wrapper } = mountComponent(Home);
+		await flushPromises();
+		expect(get).toHaveBeenCalledOnce();
+		expect(wrapper.find(".recent-point").exists()).toBe(false);
+	});
+
 	it("drops a previously public hint when the page returns and the directory is unavailable", async () => {
 		localStorage.setItem(
 			"ott:recent-rooms",
