@@ -181,8 +181,12 @@ describe("permanent room list projection, pagination and cache", () => {
 		await DbRoom.create(attributes("public-room"));
 		await DbRoom.create(attributes("unlisted-room", Visibility.Unlisted));
 		await DbRoom.create(attributes("private-room", Visibility.Private));
+		// Let any model hooks from the setup writes settle before counting reads.
+		await new Promise(resolve => setImmediate(resolve));
+		vi.restoreAllMocks();
 		const clock = vi.spyOn(Date, "now").mockReturnValue(10000);
 		const find = vi.spyOn(DbRoom, "findAll");
+		find.mockClear();
 		const privileged = await getPermanentRoomList(true, 10, 0);
 		expect(privileged).toHaveLength(3);
 		privileged.splice(0);
