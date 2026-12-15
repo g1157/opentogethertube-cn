@@ -456,6 +456,24 @@ describe("media error recovery", () => {
 		expect(onError).not.toHaveBeenCalled();
 	});
 
+	it("skips redundant playbackRate writes when the element is already at the target rate", () => {
+		let currentRate = 1;
+		const rateSetter = vi.fn((next: number) => {
+			currentRate = next;
+		});
+		Object.defineProperty(media, "playbackRate", {
+			get: () => currentRate,
+			set: rateSetter,
+			configurable: true,
+		});
+		recovery.setPlaybackRate(1);
+		expect(rateSetter).not.toHaveBeenCalled();
+		recovery.setPlaybackRate(1.5);
+		expect(rateSetter).toHaveBeenCalledExactlyOnceWith(1.5);
+		recovery.setPlaybackRate(1.5);
+		expect(rateSetter).toHaveBeenCalledTimes(1);
+	});
+
 	it("ignores media aborts from source changes and classifies native network/decoder failures", () => {
 		const error = (code: number) => ({ code, message: "test" }) as MediaError;
 		expect(nativeMediaError(error(1))).toBeUndefined();

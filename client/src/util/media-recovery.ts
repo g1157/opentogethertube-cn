@@ -324,7 +324,9 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 			) {
 				seek.seek(position);
 			}
-			media.playbackRate = snapshot.rate;
+			if (media.playbackRate !== snapshot.rate) {
+				media.playbackRate = snapshot.rate;
+			}
 			return true;
 		} catch {
 			// Safari can reject a seek until the first playable range is available.
@@ -421,7 +423,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 			snapshot.rate = rate;
 		}
 		const media = options.media();
-		if (media) {
+		if (media && media.playbackRate !== rate) {
 			media.playbackRate = rate;
 		}
 	}

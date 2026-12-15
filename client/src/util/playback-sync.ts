@@ -4,7 +4,7 @@ import {
 	PLAYBACK_INITIAL_SYNC_COOLDOWN_MS,
 	PLAYBACK_MIN_SEEK_BUFFER_SECONDS,
 } from "ott-common/constants";
-import { usesWebKitMedia } from "./webkit-media";
+import { rateBendSupported } from "./webkit-media";
 
 interface PlaybackSyncState {
 	/** A stable identity for the loaded media across room metadata updates. */
@@ -161,12 +161,6 @@ const MICRO_DRIFT_FULL = 4;
 /** Consecutive observations needed before a noisy read may start the micro band. */
 const MICRO_WINDOW = 3;
 
-// Switching between 1x and pitch-corrected playback can rewind AVFoundation's audio
-// and video. Stay on varispeed, with enough hysteresis for the rate change itself.
-const WEBKIT_START = 0.25;
-const WEBKIT_STOP = 0.04;
-const WEBKIT_BEND_MS = 60_000; // 1 second at 2% takes 50 seconds, plus startup slack.
-
 /**
  * The one passive policy shared by the periodic tick and the room-sync path. A paused
  * native element aligns to the frame; during startup grace a playing element tolerates
@@ -261,9 +255,7 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 	let pendingSeekLead: "load" | "seek" | null = null;
 	/** The micro band's rate offset, held until its quantised value changes. */
 	let microActive = false;
-	const webKit = usesWebKitMedia();
-	let webKitDeadline = 0;
-	let webKitTimedOutDirection = 0;
+	const browserSupportsRateBend = rateBendSupported();
 	let microOffset: number | null = null;
 	let microBase: number | null = null;
 	/** Signed drifts of the last consecutive observations, for the micro band's entry rule. */
@@ -288,13 +280,14 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 	let lastObservationSequence = -1;
 	let lastObservationAt = 0;
 
-	// Fixed 2% resampling can handle small errors, but would take minutes to close
-	// multiple seconds. Share the no-bend seek threshold, cooldown and lead cap.
-	function canCatchUp(base: number | null) {
-		return base !== null && !(webKit && base === 1);
-	}
-
 	function getBendBase() {
+		// Live playbackRate changes on WebKit (AVFoundation / MSE) cause ~100–450 ms frame
+		// stalls and intermittent media-clock rewinds even with preservesPitch=false, which
+		// turns rate bending into a recurring ~20s stutter loop. Fall back to the no-bend
+		// dead band and cooldown policy there instead.
+		if (!browserSupportsRateBend) {
+			return null;
+		}
 		// The diagnostic switch in the playback details panel turns the engine into a
 		// player without a rate setter, so an A/B can compare the same clip with and
 		// without the continuous re-timing.
@@ -416,8 +409,6 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 	function cancelCorrections() {
 		cancelBend();
 		cancelMicroBend();
-		webKitDeadline = 0;
-		webKitTimedOutDirection = 0;
 		// A gap, a seek or a reset always restarts the micro band's entry window.
 		microWindow = [];
 		microWindowSequence = -1;
@@ -497,53 +488,16 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		return base === 1 && !pitchUnsupported && options.setPreservesPitch !== undefined;
 	}
 
-	/** Keep a single rate until the target is reached. Each extra write can cost a frame. */
-	function webKitOffset(drift: number, magnitude: number): number {
-		if (magnitude <= WEBKIT_STOP + 1e-9 || magnitude > NO_BEND_SEEK_DRIFT) {
-			webKitDeadline = 0;
-			webKitTimedOutDirection = 0;
-			return 0;
-		}
-		if (microOffset !== null) {
-			if (Date.now() >= webKitDeadline) {
-				// Suppress only the failed direction. A later reversal is a new correction.
-				webKitTimedOutDirection = Math.sign(microOffset);
-				webKitDeadline = 0;
-				return 0;
-			}
-			if (drift * microOffset > 0) {
-				return microOffset;
-			}
-			webKitDeadline = 0;
-			return 0;
-		}
-		if (magnitude < WEBKIT_START) {
-			webKitTimedOutDirection = 0;
-			return 0;
-		}
-		const sign = Math.sign(drift);
-		if (
-			webKitTimedOutDirection === sign ||
-			microWindow.length < MICRO_WINDOW ||
-			!microWindow.every(sample => sample * sign >= WEBKIT_START)
-		) {
-			return 0;
-		}
-		webKitTimedOutDirection = 0;
-		webKitDeadline = Date.now() + WEBKIT_BEND_MS;
-		return sign * MICRO_MAX_OFFSET;
-	}
-
 	/**
 	 * Below the bend start the drift is too small for a bounce in tempo but large enough to keep
 	 * two viewers apart forever. The rate is rewritten only when the quantised offset changes.
 	 */
 	async function regulateMicroBend(base: number, drift: number, magnitude: number) {
-		if (!microBendAvailable(base) || (!webKit && magnitude <= MICRO_STOP)) {
+		if (!microBendAvailable(base) || magnitude <= MICRO_STOP) {
 			cancelMicroBend();
 			return;
 		}
-		if (!microActive && !webKit) {
+		if (!microActive) {
 			// Both the current read and the median have to be in the band: one read is noise,
 			// and a drift already on its way down needs no correction.
 			const median = microMedian();
@@ -551,7 +505,7 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 				return;
 			}
 		}
-		const offset = webKit ? webKitOffset(drift, magnitude) : quantiseMicroOffset(drift);
+		const offset = quantiseMicroOffset(drift);
 		if (offset === 0) {
 			cancelMicroBend();
 			return;
@@ -709,7 +663,7 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		const rawLead = seekLeadSeconds[kind] * (roomSpeed() ?? 1);
 		// Without rate bending nothing smoothly absorbs an overshoot past the dead band, so
 		// cap media lead to half the dead band: even a 0ms in-buffer seek stays inside it.
-		const canBend = !state.temporarySpeed && canCatchUp(getBendBase());
+		const canBend = !state.temporarySpeed && getBendBase() !== null;
 		const maxLead = canBend ? Number.POSITIVE_INFINITY : NO_BEND_SEEK_DRIFT * 0.5;
 		const cappedByNoBend = rawLead > maxLead;
 		const target = state.position + Math.min(rawLead, maxLead);
@@ -769,8 +723,8 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		const policy = catchUpPolicy(latest, delta);
 		maxAbsDrift = Math.max(maxAbsDrift, drift);
 		const base = getBendBase();
-		const canBend = latest.playing && !latest.temporarySpeed && canCatchUp(base);
-		const fixed = latest.playing && webKit && roomSpeed() === 1;
+		const canBend = latest.playing && !latest.temporarySpeed && base !== null;
+		const fixed = latest.playing && !browserSupportsRateBend;
 		if (fixed && !canSeekNow(latest, false)) {
 			return;
 		}
@@ -903,7 +857,6 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 			}
 			const base = getBendBase();
 			const canBend = latest.playing && !latest.temporarySpeed && base !== null;
-			const fullBend = canBend && canCatchUp(base);
 			// A viewer that just joined or switched sources gets a short grace period while
 			// playing. During it, only a very large drift may seek; otherwise we would discard
 			// the buffer that is still filling and start the seek/rebuffer loop.
@@ -912,7 +865,7 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 			// While playing, a rate change absorbs up to HARD_SEEK_DRIFT; without bending the
 			// dead band is 1s, and a paused native element aligns to the frame without waiting
 			// out the cooldown it does not pay for.
-			const seekLimit = passiveSeekLimit(fullBend, initialSync, pausedNative);
+			const seekLimit = passiveSeekLimit(canBend, initialSync, pausedNative);
 			const policy = catchUpPolicy(latest, drift);
 			if (policy === "hold" || (policy === "bend-only" && magnitude > HARD_SEEK_DRIFT)) {
 				// Accelerating toward an unbuffered jump would burn through the newly arrived data.
@@ -922,7 +875,7 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 			const maySeek = () =>
 				policy !== "bend-only" &&
 				hasSeekBuffer(latest) &&
-				(pausedNative ? claimPausedSeek(latest.position) : canSeekNow(latest, fullBend));
+				(pausedNative ? claimPausedSeek(latest.position) : canSeekNow(latest, canBend));
 			if (magnitude > seekLimit && maySeek()) {
 				await seek(
 					latest,
@@ -940,10 +893,6 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 				(microBase !== null && microBase !== base)
 			) {
 				cancelCorrections();
-			}
-			if (!fullBend) {
-				await regulateMicroBend(base, drift, magnitude);
-				return;
 			}
 			// A drift past the bend start belongs to the bend alone: give back pitch preservation
 			// before the bend writes its own rate on this same tick, skipping an extra 1x write.
@@ -1023,13 +972,7 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		pendingSeek = true;
 		pendingSeekToleratesDrift = options?.tolerateSmallDrift ?? false;
 		pendingSeekReason = reason;
-		// A passive clock sample must not stop and restart WebKit's held rate.
-		// An actual seek cancels it in seek(), as do state and source changes in tick().
-		if (!pendingSeekToleratesDrift || !webKit || getBendBase() !== 1) {
-			invalidateRate();
-		}
-		// Supersede an async observation by identity, even when the held rate survives.
-		inFlight = null;
+		invalidateRate();
 		return tick();
 	}
 

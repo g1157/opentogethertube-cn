@@ -1284,109 +1284,57 @@ describe("fine correction below the bend start", () => {
 		});
 		afterEach(() => vi.unstubAllGlobals());
 
-		it.each([1, -1])(
-			"holds one resampled rate for direction %i, even across room updates",
-			async sign => {
-				await observe(sign * 0.12, 5);
-				await observe(-sign * 0.4, 1);
-				await observe(sign * 0.42, 2);
-				expect(rates()).toEqual([]);
-				await observe(sign * 0.42, 1);
-				expect(setPreservesPitch).toHaveBeenCalledExactlyOnceWith(false);
-				expect(setPreservesPitch.mock.invocationCallOrder[0]).toBeLessThan(
-					setLocalRate.mock.invocationCallOrder[0],
-				);
-				await observe(sign * 0.32, 48);
+		it.each([1, 1.25, 1.5])(
+			"skips live playbackRate and preservesPitch writes at %sx to avoid WebKit frame stalls and rewinds",
+			async speed => {
+				base = speed;
+				await observe(0.45, 20);
+				await observe(-0.65, 20);
 				await sync.requestSeek("room-sync", { tolerateSmallDrift: true });
-				await observe(sign * 0.08, 32);
-				expect(rates()).toEqual([1 + sign * 0.02]);
-				await observe(sign * 0.035, 1);
-				await observe(sign * 0.17, 40);
-				expect(rates()).toEqual([1 + sign * 0.02, 1]);
-				expect(setPreservesPitch).toHaveBeenLastCalledWith(true);
-				expect(setLocalRate.mock.invocationCallOrder[1]).toBeLessThan(
-					setPreservesPitch.mock.invocationCallOrder[1],
-				);
+				expect(rates()).toEqual([]);
+				expect(setPreservesPitch).not.toHaveBeenCalled();
 				expect(setPosition).not.toHaveBeenCalled();
+				expect(sync.getMetrics().rateWrites).toBe(0);
 			},
 		);
 
-		it("stops a failed correction without periodic sub-second deadline seeks", async () => {
-			await observe(-0.66, 520);
-			expect(rates()).toEqual([0.98, 1]);
-			expect(sync.getMetrics().deadlineSeeks).toBe(0);
+		it("seeks once when drift exceeds the 1s dead band and enforces the 8s passive seek cooldown", async () => {
+			vi.advanceTimersByTime(15000);
+			await observe(0.85, 5);
 			expect(setPosition).not.toHaveBeenCalled();
-			await observe(0, 1);
-			await observe(0.4, 3);
-			expect(rates().at(-1)).toBe(1.02);
+			await observe(1.2, 1);
+			expect(setPosition).toHaveBeenCalledExactlyOnceWith(100);
+			// Passive room syncs during the 8s cooldown do not trigger another seek.
+			playerPosition = 98;
+			await sync.requestSeek("room-sync", { tolerateSmallDrift: true });
+			await sync.requestSeek("room-sync", { tolerateSmallDrift: true });
+			expect(setPosition).toHaveBeenCalledOnce();
+			// Explicit seeks always execute immediately.
+			await sync.requestSeek("room-seek");
+			expect(setPosition).toHaveBeenCalledTimes(2);
+			expect(rates()).toEqual([]);
+			expect(setPreservesPitch).not.toHaveBeenCalled();
 		});
 
-		it("accepts a confirmed reversal after a timeout without retrying the stuck direction", async () => {
-			await observe(-0.66, 260);
-			await observe(0.4, 3);
-			expect(rates()).toEqual([0.98, 1, 1.02]);
-		});
-
-		it("enforces the passive seek cooldown when rate correction is disabled", async () => {
-			sync.dispose();
-			sync = build({ allowRateBend: () => false });
-			await sync.tick();
-			setPosition.mockClear();
+		it("enforces the passive seek cooldown at non-1x speeds too and still aligns on pause", async () => {
+			base = 1.25;
 			vi.advanceTimersByTime(15000);
 			playerPosition = 98;
 			await sync.requestSeek("room-sync", { tolerateSmallDrift: true });
 			await sync.requestSeek("room-sync", { tolerateSmallDrift: true });
 			expect(setPosition).toHaveBeenCalledOnce();
-			await sync.requestSeek("explicit");
-			expect(setPosition).toHaveBeenCalledTimes(2);
-		});
-
-		it("does not fall back to time stretching if resampling is unavailable", async () => {
-			setPreservesPitch.mockReturnValue(false);
-			await observe(0.65, 80);
-			expect(rates()).toEqual([]);
-			expect(setPosition).not.toHaveBeenCalled();
-			await observe(1.2, 1);
-			expect(setPosition).toHaveBeenCalledExactlyOnceWith(100);
-			await sync.requestSeek("room-sync", { tolerateSmallDrift: true });
-			expect(setPosition).toHaveBeenCalledOnce();
-			await sync.requestSeek("room-seek");
-			expect(setPosition).toHaveBeenCalledTimes(2);
-		});
-
-		it("restores pitch on interruption, keeps the selected rate and still aligns a pause", async () => {
-			await observe(0.4, 3);
-			base = 2;
-			state.temporarySpeed = true;
-			sync.invalidateRate();
-			expect(rates()).toEqual([1.02, 2]);
-			expect(setPreservesPitch).toHaveBeenLastCalledWith(true);
-			base = 1.25;
-			state.temporarySpeed = false;
-			await observe(0.4, 1);
-			expect(rates().at(-1)).toBeCloseTo(1.35);
 			state.playing = false;
 			await observe(0.1, 1);
-			expect(rates().at(-1)).toBe(1.25);
-			expect(setPosition).toHaveBeenCalledExactlyOnceWith(100);
+			expect(setPosition).toHaveBeenCalledTimes(2);
+			expect(setPosition).toHaveBeenLastCalledWith(100);
+			expect(rates()).toEqual([]);
 		});
 
-		it("resets the observation window on buffering and cancels the held rate on opt-out", async () => {
-			let enabled = true;
-			sync.dispose();
-			sync = build({ allowRateBend: () => enabled });
-			await sync.tick();
-			await observe(0.4, 2);
-			state.buffering = true;
-			await observe(0.4, 1);
-			state.buffering = false;
-			await observe(0.4, 2);
+		it("respects the initial 8s startup grace on passive room syncs", async () => {
+			playerPosition = 96;
+			await sync.requestSeek("room-sync", { tolerateSmallDrift: true });
+			expect(setPosition).not.toHaveBeenCalled();
 			expect(rates()).toEqual([]);
-			await observe(0.4, 1);
-			enabled = false;
-			await observe(0.4, 4);
-			expect(rates()).toEqual([1.02, 1]);
-			expect(setPreservesPitch).toHaveBeenLastCalledWith(true);
 		});
 	});
 

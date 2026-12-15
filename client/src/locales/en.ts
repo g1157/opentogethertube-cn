@@ -1457,7 +1457,10 @@ export default {
 			"rate-bend": "Rate bend",
 			"rate-bend-help": "About rate bending",
 			"rate-bend-help-text":
-				"Your player briefly speeds up or slows down to match the room. At 1×, Safari adjusts by just 2%, so catching up takes longer and pitch may shift slightly. If playback stutters, turn this off to correct large differences by seeking. This setting is saved on this device.",
+				"Your player briefly speeds up or slows down to match the room. If playback stutters, turn this off to correct differences over 1 second by seeking instead. This setting is saved on this device.",
+			"rate-bend-help-webkit":
+				"Safari (WebKit) pauses or rewinds frames when playbackRate changes mid-playback, so rate bending is automatically disabled on WebKit. Playback stays at steady room speed and seeks directly if drift exceeds 1 second.",
+			"rate-bend-unsupported": "Disabled (Safari)",
 			drift: "Room drift",
 			mode: "Enhancement mode",
 			"render-target": "Render target",

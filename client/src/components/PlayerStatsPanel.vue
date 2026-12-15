@@ -33,9 +33,20 @@
 		<!-- The A/B step: bending off makes the same clip play without the continuous rate
 		     re-timing. The choice is saved on this device, so it stays off after a reload. -->
 		<div class="player-stats-row player-stats-action-row">
-			<button type="button" class="player-stats-bend-toggle" @click="toggleRateBend">
+			<button
+				type="button"
+				class="player-stats-bend-toggle"
+				:disabled="!rateBendBrowserSupported"
+				@click="toggleRateBend"
+			>
 				{{ $t("player.stats.rate-bend") }}：{{
-					$t(rateBendEnabled ? "common.on" : "common.off")
+					$t(
+						!rateBendBrowserSupported
+							? "player.stats.rate-bend-unsupported"
+							: rateBendEnabled
+								? "common.on"
+								: "common.off",
+					)
 				}}
 			</button>
 		</div>
@@ -45,6 +56,7 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useStore } from "@/store";
+import { rateBendSupported } from "@/util/webkit-media";
 import { usePlayerStats } from "./composables/player-stats";
 
 const props = defineProps<{
@@ -65,9 +77,15 @@ onBeforeUnmount(() => {
 		opener.focus({ preventScroll: true });
 	}
 });
-const rateBendEnabled = computed(() => store.state.settings.rateBendEnabled);
+const rateBendBrowserSupported = rateBendSupported();
+const rateBendEnabled = computed(
+	() => rateBendBrowserSupported && store.state.settings.rateBendEnabled,
+);
 
 function toggleRateBend() {
+	if (!rateBendBrowserSupported) {
+		return;
+	}
 	store.commit("settings/UPDATE", { rateBendEnabled: !rateBendEnabled.value });
 }
 
@@ -150,6 +168,11 @@ const { sections } = usePlayerStats(
 .player-stats-bend-toggle {
 	width: 100%;
 	font: inherit;
+
+	&:disabled {
+		opacity: 0.65;
+		cursor: not-allowed;
+	}
 }
 .player-stats button:hover {
 	background: rgb(255 255 255 / 12%);

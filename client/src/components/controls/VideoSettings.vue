@@ -239,7 +239,15 @@
 												</v-btn>
 											</template>
 											<div class="settings-help">
-												<p>{{ $t("player.stats.rate-bend-help-text") }}</p>
+												<p>
+													{{
+														$t(
+															rateBendBrowserSupported
+																? "player.stats.rate-bend-help-text"
+																: "player.stats.rate-bend-help-webkit",
+														)
+													}}
+												</p>
 											</div>
 										</v-menu>
 									</div>
@@ -247,6 +255,7 @@
 								<div class="rate-bend-controls">
 									<v-switch
 										v-model="rateBendEnabled"
+										:disabled="!rateBendBrowserSupported"
 										density="compact"
 										hide-details
 										color="primary"
@@ -804,6 +813,7 @@ import { isCnnUpscaleTier } from "@/util/upscale/scale";
 import { enhancementBackend, enhancementTarget } from "@/util/upscale/status";
 import { qualityTierFromHeight } from "@/util/quality-display";
 import { elementAudioRoutingSupported } from "@/util/audio-eq";
+import { rateBendSupported } from "@/util/webkit-media";
 import { type VideoTrack, captionLabel } from "@/models/media-tracks";
 import { ToastStyle } from "@/models/toast";
 import toast from "@/util/toast";
@@ -1028,9 +1038,16 @@ const seekSeconds = computed({
 	get: () => store.state.settings.seekSeconds,
 	set: value => store.commit("settings/UPDATE", { seekSeconds: value }),
 });
+/** WebKit stalls and rewinds audio/video on live playbackRate writes; rate bending stays off there. */
+const rateBendBrowserSupported = rateBendSupported();
 const rateBendEnabled = computed({
-	get: () => store.state.settings.rateBendEnabled,
-	set: enabled => store.commit("settings/UPDATE", { rateBendEnabled: enabled }),
+	get: () => rateBendBrowserSupported && store.state.settings.rateBendEnabled,
+	set: enabled => {
+		if (!rateBendBrowserSupported) {
+			return;
+		}
+		store.commit("settings/UPDATE", { rateBendEnabled: enabled });
+	},
 });
 const sfxEnabled = computed({
 	get: () => store.state.settings.sfxEnabled,

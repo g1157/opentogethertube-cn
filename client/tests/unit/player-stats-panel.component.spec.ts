@@ -63,6 +63,27 @@ describe("playback details panel", () => {
 		expect(store.state.settings.rateBendEnabled).toBe(false);
 	});
 
+	it("disables the rate-bend toggle on WebKit without overwriting the stored preference", async () => {
+		vi.stubGlobal("navigator", {
+			userAgent:
+				"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+		});
+		try {
+			const { wrapper, store } = mountComponent(PlayerStatsPanel, {
+				props: { videoElement: fakeVideo() },
+			});
+			await Promise.resolve();
+
+			const button = wrapper.get(".player-stats-bend-toggle");
+			expect(button.attributes("disabled")).toBeDefined();
+			expect(button.text()).toContain("已停用（Safari）");
+			await button.trigger("click");
+			expect(store.state.settings.rateBendEnabled).toBe(true);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("focuses docked details, puts playback above metadata and returns keyboard focus", async () => {
 		const opener = document.createElement("button");
 		document.body.appendChild(opener);
