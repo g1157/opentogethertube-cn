@@ -1,41 +1,45 @@
 <template>
-	<v-sheet class="video" hover>
-		<div class="img-container">
-			<v-img
-				:src="thumbnailSource"
-				:lazy-src="placeholderUrl"
-				aspect-ratio="1.8"
-				alt=""
-				@error="onThumbnailError"
+	<div class="video" :class="{ preview: isPreview }">
+		<div v-if="!isPreview && !hideAllButtons" class="queue-number">
+			<span
+				class="drag-handle"
+				v-if="canReorder"
+				role="button"
+				tabindex="0"
+				:aria-label="
+					$t('video-queue-item.reorder', {
+						position: (index ?? 0) + 1,
+						total: store.state.room.queue.length,
+					})
+				"
+				aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+				@keydown.alt.up.prevent="moveUp"
+				@keydown.alt.down.prevent="moveDown"
 			>
-				<span
-					class="drag-handle"
-					v-if="
-						!isPreview &&
-						store.state.room.queueMode !== QueueMode.Vote &&
-						granted('manage-queue.order')
-					"
-					role="button"
-					tabindex="0"
-					:aria-label="
-						$t('video-queue-item.reorder', {
-							position: (index ?? 0) + 1,
-							total: store.state.room.queue.length,
-						})
-					"
-					aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-					@keydown.alt.up.prevent="moveUp"
-					@keydown.alt.down.prevent="moveDown"
-				>
-					<v-icon :icon="mdiFormatAlignJustify" />
-				</span>
-				<span class="video-length">{{ videoLength }}</span>
-			</v-img>
+				<span aria-hidden="true">{{ order }}</span>
+				<v-icon :icon="mdiDragVertical" size="20" />
+			</span>
+			<span v-else>{{ order }}</span>
 		</div>
+		<v-img
+			v-if="item.thumbnail && !thumbnailHasError"
+			class="queue-cover"
+			:src="item.thumbnail"
+			alt=""
+			cover
+			@error="onThumbnailError"
+		/>
 		<div class="meta-container">
 			<div>
-				<div class="video-title" no-gutters>{{ item.title }}</div>
-				<div class="description" no-gutters>{{ localizedDescription }}</div>
+				<div class="video-title" :title="displayTitle">{{ displayTitle }}</div>
+				<div class="video-meta">
+					<span v-if="localizedDescription" class="description">{{
+						localizedDescription
+					}}</span>
+					<span v-if="item.startAt" class="video-start-at">
+						{{ $t("video-queue-item.start-at", { timestamp: videoStartAt }) }}
+					</span>
+				</div>
 				<div v-if="renderedTarget" class="render-target" data-cy="preview-render-target">
 					{{
 						$t("add-preview.render-target", {
@@ -54,18 +58,19 @@
 				>
 					{{ $t("video-queue-item.media-access-warning") }}
 				</div>
-				<span v-if="item.startAt !== undefined" class="video-start-at">
-					{{ $t("video-queue-item.start-at", { timestamp: videoStartAt }) }}
-				</span>
 			</div>
 		</div>
-		<div style="display: flex; justify-content: center; flex-direction: column">
-			<div class="button-container" v-if="!hideAllButtons">
+		<span class="video-length">{{ videoLength }}</span>
+		<div v-if="!hideAllButtons" class="queue-actions">
+			<div class="button-container">
 				<v-btn
 					class="button-with-icon"
 					@click="vote"
 					:loading="isLoadingVote"
-					:color="voted ? 'red' : 'green'"
+					variant="text"
+					:color="voted ? 'primary' : undefined"
+					:aria-label="$t(voted ? 'common.unvote' : 'common.vote')"
+					:aria-pressed="voted"
 					v-if="!isPreview && store.state.room.queueMode === QueueMode.Vote"
 					data-cy="btn-vote"
 				>
@@ -77,7 +82,7 @@
 				</v-btn>
 				<v-btn
 					icon
-					variant="flat"
+					variant="text"
 					@click="playNow"
 					v-if="store.state.room.queueMode !== QueueMode.Vote"
 					:disabled="!granted('manage-queue.play-now')"
@@ -91,7 +96,7 @@
 				</v-btn>
 				<v-btn
 					icon
-					variant="flat"
+					variant="text"
 					:loading="isLoadingAdd"
 					@click="addToQueue"
 					v-if="isPreview && store.state.room.queueMode !== QueueMode.Dj"
@@ -110,9 +115,13 @@
 						<span v-bind="tipProps" class="queue-action-hint">
 							<v-btn
 								icon
-								variant="flat"
+								variant="text"
 								:loading="isLoadingAdd"
-								v-if="!isPreview && store.state.room.queueMode !== QueueMode.Dj"
+								v-if="
+									!isPreview &&
+									!compact &&
+									store.state.room.queueMode !== QueueMode.Dj
+								"
 								:disabled="!granted('manage-queue.remove')"
 								@click="removeFromQueue"
 								:aria-label="$t('common.remove')"
@@ -136,7 +145,7 @@
 					<template v-slot:activator="{ props: p }">
 						<v-btn
 							icon
-							variant="flat"
+							variant="text"
 							v-bind="p"
 							data-cy="btn-menu"
 							:aria-label="$t('video-queue.item-actions')"
@@ -228,9 +237,17 @@
 						<v-list-item
 							class="button-with-icon"
 							@click="removeFromQueue"
-							v-if="!isPreview && store.state.room.queueMode === QueueMode.Dj"
+							v-if="
+								!isPreview &&
+								(compact || store.state.room.queueMode === QueueMode.Dj)
+							"
 							:disabled="!granted('manage-queue.remove')"
 							data-cy="menu-btn-remove-from-queue"
+							:subtitle="
+								!granted('manage-queue.remove')
+									? $t('video-queue-item.remove-needs-account')
+									: undefined
+							"
 						>
 							<v-icon :icon="mdiTrashCan" />
 							<span>{{ $t("common.remove") }}</span>
@@ -269,14 +286,14 @@
 				</v-card-actions>
 			</v-card>
 		</v-dialog>
-	</v-sheet>
+	</div>
 </template>
 
 <script lang="ts" setup>
 import {
 	mdiArrowDownBold,
 	mdiArrowUpBold,
-	mdiFormatAlignJustify,
+	mdiDragVertical,
 	mdiThumbUp,
 	mdiPlay,
 	mdiExclamation,
@@ -297,7 +314,7 @@ import type { QueueItem } from "ott-common/models/video";
 import { QueueMode } from "ott-common/models/types";
 import { useStore } from "@/store";
 import toast from "@/util/toast";
-import placeholderUrl from "@/assets/placeholder.svg";
+import { useVideoTitle, videoHost } from "@/util/now-playing";
 import { useI18n } from "vue-i18n";
 import axios, { type AxiosResponse } from "axios";
 import { useRoomApi } from "@/util/roomapi";
@@ -312,6 +329,8 @@ import { computeRenderedTarget, measurePlayerBox } from "@/util/upscale/target-p
 interface VideoQueueItemProps {
 	item: QueueItem;
 	isPreview?: boolean;
+	compact?: boolean;
+	sharedHost?: string;
 	hideAllButtons?: boolean;
 	index?: number;
 }
@@ -355,7 +374,11 @@ const hasError = ref(false);
 const voted = ref(false);
 const showEditDialog = ref(false);
 const editedSubtitleUrl = props.isPreview ? ref("") : ref(item.value.subtitleUrl);
-const videoLength = computed(() => secondsToTimestamp(item.value?.length ?? 0));
+const order = computed(() => String((index.value ?? 0) + 1).padStart(2, "0"));
+const videoLength = computed(() => {
+	if (item.value.isLive) return t("video-queue.live");
+	return item.value.length && item.value.length > 0 ? secondsToTimestamp(item.value.length) : "—";
+});
 /**
  * The resolution the enhancement would render this source at, so a link can be judged
  * before it is added. The player box is measured on mount and on resize; without a
@@ -398,16 +421,14 @@ const renderedTarget = computed(() => {
 	});
 	return target && target.scale > 1.01 ? target : null;
 });
-/** Direct/HLS/DASH descriptions are server-written as "Full Link: <url>"; localize the label. */
-const FULL_LINK_PREFIX = "Full Link: ";
+const videoTitle = useVideoTitle();
+const displayTitle = computed(() => videoTitle(item.value));
 const localizedDescription = computed(() => {
-	const description = item.value.description ?? "";
-	if (
-		["direct", "hls", "dash"].includes(item.value.service) &&
-		description.startsWith(FULL_LINK_PREFIX)
-	) {
-		const url = description.slice(FULL_LINK_PREFIX.length).trim();
-		return t("video.full-link", { url }) as string;
+	const description = item.value.description?.trim() ?? "";
+	// The server's "Full Link" may include userinfo, private paths and a signed query.
+	if (!description || /https?:|^Full Link:/i.test(description)) {
+		const host = videoHost(item.value);
+		return host === displayTitle.value || host === props.sharedHost ? "" : host;
 	}
 	return description;
 });
@@ -420,9 +441,12 @@ const videoStartAt = computed(() => secondsToTimestamp(item.value?.startAt ?? 0)
 const requiresOriginReferer = computed(
 	() => item.value.mediaAccess?.requiresOriginReferer === true,
 );
-const thumbnailSource = computed(() => {
-	return !thumbnailHasError.value && item.value.thumbnail ? item.value.thumbnail : placeholderUrl;
-});
+watch(
+	() => item.value.thumbnail,
+	() => {
+		thumbnailHasError.value = false;
+	},
+);
 const votes = computed(() => {
 	return store.state.room.voteCounts?.get(item.value.service + item.value.id) ?? 0;
 });
@@ -627,231 +651,208 @@ function onThumbnailError() {
 </script>
 
 <style lang="scss" scoped>
-@use "../variables.scss";
-
 .video {
 	display: flex;
-	flex-direction: row;
-	flex-wrap: nowrap;
-	align-items: stretch;
-	justify-content: space-between;
+	align-items: center;
+	min-width: 0;
 	width: 100%;
-	max-height: 111px;
-	margin-top: 8px;
-	padding: 8px;
-	border: 1px solid var(--line);
-	border-radius: var(--r-md);
-	background: var(--card);
-	box-shadow: var(--surface-highlight);
-	transition:
-		background-color 0.18s ease,
-		border-color 0.18s ease;
+	gap: 12px;
+	padding-block: 8px;
+	min-height: 64px;
+	color: var(--foreground);
+	border-bottom: 1px solid var(--line);
 
-	> * {
-		display: flex;
+	&:last-child {
+		border-bottom-color: transparent;
 	}
+	&:hover,
+	&:focus-within {
+		background: color-mix(in srgb, var(--foreground) 3%, transparent);
+	}
+}
 
-	/* The disabled remove button needs a wrapper to carry its tooltip. */
-	.queue-action-hint {
+.queue-number,
+.video-length {
+	flex: none;
+	font: 500 0.8125rem var(--font-mono);
+	color: var(--muted-foreground);
+	font-variant-numeric: tabular-nums;
+}
+.queue-number,
+.drag-handle {
+	display: inline-grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+}
+.drag-handle {
+	cursor: grab;
+	touch-action: none;
+	border-radius: 6px;
+	.v-icon {
+		display: none;
+	}
+	&:focus-visible {
+		outline: 2px solid var(--primary);
+		outline-offset: -3px;
+	}
+}
+.video:is(:hover, :focus-within) .drag-handle {
+	color: var(--primary);
+	> span {
+		display: none;
+	}
+	.v-icon {
 		display: inline-flex;
 	}
-
-	.meta-container {
-		flex-grow: 1;
-		margin: 0 10px;
-
-		> div {
-			flex-direction: column;
-			width: 100%;
-		}
-		min-width: 20%;
-		width: 30%;
-		justify-content: center;
-
-		.video-title,
-		.experimental {
-			font-size: 1rem;
-			font-weight: 600;
-			line-height: 1.6;
-			color: var(--foreground);
-			@media (max-width: variables.$sm-max) {
-				font-size: 0.8rem;
-			}
-			white-space: nowrap;
-			overflow: hidden;
-			text-overflow: ellipsis;
-		}
-
-		.description {
-			flex-grow: 1;
-			font-size: 0.9rem;
-			color: var(--muted-foreground);
-			white-space: nowrap;
-			overflow: hidden;
-			text-overflow: ellipsis;
-			@media (max-width: variables.$sm-max) {
-				display: none;
-			}
-		}
-
-		.render-target {
-			flex-grow: 1;
-			font-size: 0.8rem;
-			color: rgb(var(--v-theme-primary));
-			opacity: 0.8;
-		}
-
-		.media-access-warning {
-			flex-grow: 1;
-			font-size: 0.8rem;
-			color: rgb(var(--v-theme-warning));
-		}
-	}
-
-	.img-container {
-		width: 200px;
-		max-width: 200px;
-		border-radius: 3px;
-		overflow: hidden;
-		@media (max-width: variables.$sm-max) {
-			max-width: 80px;
-		}
-	}
-
-	.button-container {
-		display: flex;
-		flex-direction: row;
-		justify-content: center;
-		flex-wrap: nowrap;
-
-		@media (max-width: variables.$sm-max) {
-			.vote-text {
-				display: none;
-			}
-		}
-
-		> button {
-			margin: 0 5px;
-		}
-	}
-
-	.drag-handle {
-		position: absolute;
-		top: 50%;
-		transform: translateY(-50%);
-		width: 40%;
-		height: 100.5%;
-		background: linear-gradient(
-			90deg,
-			rgba(0, 0, 0, 0.8) 0%,
-			rgba(0, 0, 0, 0.7) 40%,
-			rgba(0, 0, 0, 0) 100%
-		);
-		cursor: move;
-
-		opacity: 0;
-
-		/* The handle is a tab stop: a keyboard user has to see where focus went. */
-		&:focus-visible {
-			opacity: 1;
-			outline: 2px solid #fff;
-			outline-offset: -6px;
-		}
-
-		transition: opacity 0.2s ease;
-
-		@media (hover: none), (pointer: coarse) {
-			opacity: 0.55;
-		}
-
-		* {
-			position: absolute;
-			top: 50%;
-			left: 12px;
-			transform: translateY(-50%);
-		}
-	}
-
-	&:hover {
-		background: var(--surface-2);
-		border-color: var(--line-strong);
-		.drag-handle {
-			opacity: 1;
-		}
+}
+.queue-cover {
+	flex: 0 0 80px;
+	height: 45px;
+	border-radius: 5px;
+}
+.meta-container {
+	min-width: 0;
+	flex: 1 1 auto;
+	overflow-wrap: anywhere;
+}
+.video-title,
+.description {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.video-title {
+	font-size: 0.9375rem;
+	font-weight: 600;
+	line-height: 1.5;
+}
+.video-meta,
+.render-target,
+.media-access-warning,
+.experimental {
+	color: var(--muted-foreground);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+}
+.video-meta {
+	display: flex;
+	gap: 8px;
+	.video-start-at {
+		flex-shrink: 0;
 	}
 }
-
-.button-with-icon {
-	.v-icon {
-		font-size: 18px;
-		margin: 0 5px;
-	}
+.media-access-warning {
+	color: rgb(var(--v-theme-warning));
 }
-
+.render-target {
+	color: var(--primary);
+}
 .video-length {
-	background: rgba(0, 0, 0, 0.82);
-	color: #fff;
-	font-family: var(--font-mono);
-	font-variant-numeric: tabular-nums;
-	font-size: 0.7rem;
-	padding: 2px 6px;
-	border-top-left-radius: var(--r-sm);
-	position: absolute;
-	bottom: 0;
-	right: 0;
-	z-index: 1000;
+	min-width: 5ch;
+	text-align: end;
 }
-
-.video-start-at {
-	font-size: 1rem;
-	@media (max-width: variables.$sm-max) {
-		font-size: 0.8rem;
+.queue-actions,
+.queue-action-hint,
+.button-container {
+	display: flex;
+	align-items: center;
+}
+.queue-actions .v-btn {
+	min-height: 44px;
+	color: var(--muted-foreground);
+	&.v-btn--icon {
+		width: 44px;
+		height: 44px;
+		.v-icon {
+			font-size: 20px;
+		}
 	}
-	font-style: italic;
+	&:is(:hover, :focus-visible),
+	&[data-cy="btn-play-now"],
+	&[data-cy="btn-add-to-queue"] {
+		color: var(--foreground);
+	}
+	&[data-cy="btn-remove-from-queue"]:hover {
+		color: rgb(var(--v-theme-error));
+	}
+	&:focus-visible {
+		outline-offset: -3px;
+	}
+}
+.button-with-icon .v-icon {
+	font-size: 18px;
+	margin: 0 5px;
 }
 
-@media (max-width: variables.$xs-max) {
+@container room-tools (max-width: 650px) {
+	.video {
+		gap: 6px;
+	}
+	.video-title {
+		font-size: 0.875rem;
+	}
+	.video-meta,
+	.video-length {
+		font-size: 0.75rem;
+	}
+	.vote-text {
+		display: none;
+	}
+	.button-container .button-with-icon {
+		min-width: 44px;
+		padding-inline: 4px;
+	}
+	.queue-cover {
+		display: none;
+	}
+	.drag-handle {
+		display: flex;
+		justify-content: center;
+		gap: 1px;
+		.v-icon {
+			display: inline-flex;
+			width: 14px;
+		}
+	}
+	.video:is(:hover, :focus-within) .drag-handle > span {
+		display: inline;
+	}
+}
+@container room-tools (max-width: 460px) {
 	.video {
 		display: grid;
-		grid-template-columns: 64px minmax(0, 1fr);
-		gap: 6px 8px;
-		max-height: none;
-		padding: 8px;
-
-		.img-container {
-			grid-column: 1;
-			grid-row: 1 / span 2;
-			width: 64px;
-			max-width: 64px;
-			align-self: stretch;
+		grid-template-columns: 44px minmax(0, 1fr) auto;
+		gap: 0 6px;
+		&.preview {
+			grid-template-columns: minmax(0, 1fr) auto;
 		}
-
-		.meta-container {
-			grid-column: 2;
-			min-width: 0;
-			width: auto;
-			margin: 0;
-
-			.video-title {
-				font-size: 14px;
-			}
-		}
-
-		.button-container {
-			grid-column: 2;
-			flex-wrap: wrap;
-			justify-content: flex-start;
-			gap: 4px;
-
-			> button {
-				margin: 0;
-				max-width: 100%;
-			}
-			> .v-btn--icon {
-				width: 40px;
-				height: 40px;
-			}
-		}
+	}
+	.queue-number,
+	.queue-actions {
+		grid-row: 1 / 3;
+	}
+	.queue-actions {
+		grid-column: -2;
+	}
+	.meta-container {
+		align-self: end;
+	}
+	.video-length {
+		align-self: start;
+		text-align: start;
+	}
+	.description {
+		display: none;
+	}
+	.video-meta {
+		flex-wrap: wrap;
+	}
+	.video-title {
+		white-space: normal;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
 	}
 }
 </style>

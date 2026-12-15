@@ -50,6 +50,19 @@ describe("VideoQueueItem component", () => {
 		expect(wrapper.get(".video-length").text()).toBe("01:40");
 	});
 
+	it("retains a real cover and moves remove into the compact menu", async () => {
+		const { wrapper, store } = mountItem({
+			compact: true,
+			item: { ...video, thumbnail: "/test-frame.jpg" },
+		});
+		store.commit("room/SYNC", { queueMode: QueueMode.Manual });
+		await flush();
+		expect(wrapper.find(".queue-cover").exists()).toBe(true);
+		expect(wrapper.find('[data-cy="btn-remove-from-queue"]').exists()).toBe(false);
+		await openMenu(wrapper);
+		expect(selectorExists(wrapper, '[data-cy="menu-btn-remove-from-queue"]')).toBe(true);
+	});
+
 	it("closes a queue menu when fullscreen hides the queue", async () => {
 		const { wrapper, store, router } = mountItem();
 		await router.isReady();

@@ -1,96 +1,98 @@
 <template>
-	<div class="video-add">
-		<v-row>
-			<v-sheet class="add-preview-sheet" width="100%">
-				<v-textarea
-					clearable
-					auto-grow
-					variant="underlined"
-					rows="1"
-					:label="$t(isEdgePreview ? 'edge-preview.add-label' : 'add-preview.label')"
-					:placeholder="
-						$t(
-							isEdgePreview
-								? 'edge-preview.add-placeholder'
-								: searchEnabled
-									? 'add-preview.placeholder'
-									: 'add-preview.placeholder-no-search',
-						)
-					"
-					v-model="inputAddPreview"
-					@keydown="onInputAddPreviewKeyDown"
-					@focus="onFocusHighlightText"
-					:loading="isLoadingAddPreview"
-					:prepend-inner-icon="mdiMagnify"
-					base-color="primary"
-					color="primary"
-					persistent-clear
-					data-cy="add-preview-input"
+	<div class="video-add" data-player-shortcuts="off">
+		<div class="add-preview-sheet">
+			<v-textarea
+				:max-rows="5"
+				clearable
+				auto-grow
+				variant="outlined"
+				hide-details
+				density="comfortable"
+				rows="1"
+				:label="$t(isEdgePreview ? 'edge-preview.add-label' : 'add-preview.label')"
+				:placeholder="
+					$t(
+						isEdgePreview
+							? 'edge-preview.add-placeholder'
+							: searchEnabled
+								? 'add-preview.placeholder'
+								: 'add-preview.placeholder-no-search',
+					)
+				"
+				v-model="inputAddPreview"
+				@keydown="onInputAddPreviewKeyDown"
+				@focus="onFocusHighlightText"
+				:loading="isLoadingAddPreview"
+				:prepend-inner-icon="mdiMagnify"
+				color="primary"
+				data-cy="add-preview-input"
+			/>
+			<div class="add-source-actions">
+				<v-select
+					v-if="showAdapterSelector"
+					v-model="selectedAdapter"
+					:items="adapterOptions"
+					item-title="text"
+					item-value="value"
+					:label="$t('add-preview.adapter-selector.label')"
+					density="compact"
+					variant="outlined"
+					class="adapter-select"
+					hide-details
+					data-cy="adapter-selector"
 				/>
-				<div class="add-source-actions">
-					<v-select
-						v-if="showAdapterSelector"
-						v-model="selectedAdapter"
-						:items="adapterOptions"
-						item-title="text"
-						item-value="value"
-						:label="$t('add-preview.adapter-selector.label')"
-						density="compact"
-						variant="outlined"
-						class="adapter-select"
-						data-cy="adapter-selector"
-					/>
-					<v-btn
-						variant="tonal"
-						:prepend-icon="mdiServerNetwork"
-						class="emby-open"
-						data-cy="emby-open"
-						@click="showEmby = true"
+				<v-btn
+					variant="text"
+					:prepend-icon="mdiServerNetwork"
+					class="emby-open"
+					data-cy="emby-open"
+					@click="showEmby = true"
+				>
+					{{ $t("emby-browser.open") }}
+				</v-btn>
+			</div>
+		</div>
+		<details v-if="!production" class="test-videos-container">
+			<summary>{{ $t("add-preview.test-sources") }}</summary>
+			<v-chip-group v-model="selectedTestVideo" column mandatory>
+				<v-row>
+					<v-col
+						v-for="(group, groupName) in testVideos"
+						:key="groupName"
+						cols="12"
+						sm="6"
+						md="4"
+						lg="3"
 					>
-						{{ $t("emby-browser.open") }}
-					</v-btn>
-				</div>
-			</v-sheet>
-		</v-row>
-		<v-row>
-			<v-container v-if="!production" class="test-videos-container">
-				<v-chip-group v-model="selectedTestVideo" column mandatory>
-					<v-row>
-						<v-col
-							v-for="(group, groupName) in testVideos"
-							:key="groupName"
-							cols="12"
-							sm="6"
-							md="4"
-							lg="3"
+						<div class="video-group-title">{{ groupName }}</div>
+						<v-chip
+							v-for="(v, idx) in group"
+							:key="`${groupName}-${idx}`"
+							:value="`${groupName}-${idx}`"
+							@click="inputAddPreview = v[1]"
+							data-cy="test-video"
+							color="primary"
+							variant="outlined"
 						>
-							<div class="video-group-title">{{ groupName }}</div>
-							<v-chip
-								v-for="(v, idx) in group"
-								:key="`${groupName}-${idx}`"
-								:value="`${groupName}-${idx}`"
-								@click="inputAddPreview = v[1]"
-								data-cy="test-video"
-								color="primary"
-								variant="outlined"
-							>
-								{{ v[0] }}
-							</v-chip>
-						</v-col>
-					</v-row>
-				</v-chip-group>
-			</v-container>
-			<v-btn
-				v-if="videos.length > 1"
-				@click="addAllToQueue()"
-				:loading="isLoadingAddAll"
-				:disabled="isLoadingAddAll"
-				:prepend-icon="mdiPlus"
-			>
-				{{ $t("add-preview.add-all") }}
-			</v-btn>
-		</v-row>
-		<v-row
+							{{ v[0] }}
+						</v-chip>
+					</v-col>
+				</v-row>
+			</v-chip-group>
+		</details>
+		<v-btn
+			v-if="videos.length > 1"
+			class="add-all"
+			variant="tonal"
+			color="primary"
+			@click="addAllToQueue()"
+			:loading="isLoadingAddAll"
+			:disabled="isLoadingAddAll"
+			:prepend-icon="mdiPlus"
+		>
+			{{ $t("add-preview.add-all") }}
+		</v-btn>
+		<div
 			class="video-list"
 			v-if="isLoadingAddPreview"
 			role="status"
@@ -108,8 +110,8 @@
 			>
 				{{ $t("common.cancel") }}
 			</v-btn>
-		</v-row>
-		<v-row class="video-list" v-if="!isLoadingAddPreview">
+		</div>
+		<div class="video-list" v-if="!isLoadingAddPreview">
 			<div
 				v-if="hasAddPreviewFailed"
 				data-cy="add-preview-error"
@@ -126,7 +128,8 @@
 					{{ $t("add-preview.retry") }}
 				</v-btn>
 			</div>
-			<v-container
+			<div
+				class="manual-search"
 				v-if="
 					videos.length === 0 &&
 					inputAddPreview.length > 0 &&
@@ -135,37 +138,33 @@
 					!isEdgePreview
 				"
 			>
-				<v-row>
-					<v-col>
-						{{ $t("add-preview.search-for", { search: inputAddPreview }) }}<br />
-						<v-btn
-							@click="requestAddPreviewExplicit"
-							data-cy="add-preview-manual-search"
-						>
-							{{ $t("common.search") }}
-						</v-btn>
-					</v-col>
-				</v-row>
-			</v-container>
-			<v-container v-else-if="inputAddPreview.length === 0">
-				<v-row style="justify-content: center">
-					<div v-if="isEdgePreview" class="py-4">
-						<p>{{ $t("edge-preview.media-help") }}</p>
-						<v-btn
-							variant="text"
-							@click="setAddPreviewText('https://vjs.zencdn.net/v/oceans.mp4')"
-						>
-							{{ $t("edge-preview.try-video") }}
-						</v-btn>
-					</div>
-					<AddPreviewHelper
-						v-else
-						:search-enabled="searchEnabled"
-						@link-click="setAddPreviewText"
-					/>
-				</v-row>
-			</v-container>
-		</v-row>
+				<span>{{ $t("add-preview.search-for", { search: inputAddPreview }) }}</span>
+				<v-btn
+					color="primary"
+					variant="tonal"
+					@click="requestAddPreviewExplicit"
+					data-cy="add-preview-manual-search"
+				>
+					{{ $t("common.search") }}
+				</v-btn>
+			</div>
+			<div v-else-if="inputAddPreview.length === 0" class="add-help">
+				<div v-if="isEdgePreview" class="py-4">
+					<p>{{ $t("edge-preview.media-help") }}</p>
+					<v-btn
+						variant="text"
+						@click="setAddPreviewText('https://vjs.zencdn.net/v/oceans.mp4')"
+					>
+						{{ $t("edge-preview.try-video") }}
+					</v-btn>
+				</div>
+				<AddPreviewHelper
+					v-else
+					:search-enabled="searchEnabled"
+					@link-click="setAddPreviewText"
+				/>
+			</div>
+		</div>
 		<div v-if="highlightedAddPreviewItem">
 			<VideoQueueItem
 				:item="highlightedAddPreviewItem"
@@ -217,7 +216,7 @@
 				<v-checkbox
 					v-for="video in seriesEpisodes"
 					:key="videoKey(video)"
-					:label="video.title"
+					:label="videoTitle(video)"
 					:model-value="seriesSelected.has(videoKey(video))"
 					density="compact"
 					hide-details
@@ -262,6 +261,7 @@ import VideoQueueItem from "@/components/VideoQueueItem.vue";
 import { ToastStyle } from "@/models/toast";
 import toast from "@/util/toast";
 import type { Video } from "ott-common/models/video";
+import { useVideoTitle } from "@/util/now-playing";
 import type { OttResponseBody, OttApiResponseAddPreview } from "ott-common/models/rest-api";
 import axios from "axios";
 import AddPreviewHelper from "./AddPreviewHelper.vue";
@@ -318,6 +318,7 @@ function addSelectedToQueue(): void {
 	void addAllToQueue(selected);
 }
 const hasAddPreviewFailed = ref(false);
+const videoTitle = useVideoTitle();
 const inputAddPreview = ref("");
 const searchEnabled = ref(true);
 onMounted(async () => {
@@ -741,8 +742,9 @@ function onInputAddPreviewChange() {
 	highlightedAddPreviewItem.value = undefined;
 	requestAddPreviewDebounced();
 }
-function onInputAddPreviewKeyDown(e) {
-	if (e.keyCode === 13) {
+function onInputAddPreviewKeyDown(e: KeyboardEvent) {
+	if (e.isComposing || e.keyCode === 229) return;
+	if (e.key === "Enter" || e.keyCode === 13) {
 		e.preventDefault();
 	}
 
@@ -750,7 +752,7 @@ function onInputAddPreviewKeyDown(e) {
 		return;
 	}
 
-	if (e.keyCode === 13 && videos.value.length === 0) {
+	if ((e.key === "Enter" || e.keyCode === 13) && videos.value.length === 0) {
 		requestAddPreviewExplicit();
 	}
 }
@@ -765,15 +767,28 @@ function setAddPreviewText(text: string) {
 
 <style lang="scss" scoped>
 .video-add {
-	margin: 20px 30px;
-	min-height: 500px;
+	padding-block: 20px;
+	overflow-wrap: anywhere;
+	.v-btn {
+		min-height: 44px;
+	}
 }
-
-.video-list {
-	margin-top: 24px;
-	justify-content: center;
+.video-list,
+.manual-search {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	color: var(--muted-foreground);
+	font-size: 0.875rem;
 }
-
+.video-list:not(:empty),
+.add-all {
+	margin-block: 12px;
+}
+.add-help {
+	width: 100%;
+}
 /* Failure text and its retry read as one sentence instead of stacking the button under it. */
 .add-preview-error {
 	display: flex;
@@ -787,8 +802,12 @@ function setAddPreviewText(text: string) {
 }
 
 .test-videos-container {
-	margin-bottom: 12px;
-	padding: 12px;
+	padding-block: 6px;
+	summary {
+		cursor: pointer;
+		line-height: 44px;
+		color: var(--muted-foreground);
+	}
 
 	:deep(.v-chip) {
 		cursor: pointer;
@@ -811,30 +830,45 @@ function setAddPreviewText(text: string) {
 }
 
 .add-preview-sheet {
-	margin: 12px 0;
-	padding: 8px 18px 14px;
-	border: 1px solid var(--line);
-	border-radius: var(--r-lg);
-	background: var(--card);
-	box-shadow: var(--surface-highlight);
+	display: flex;
+	align-items: flex-start;
+	flex-wrap: wrap;
+	gap: 8px;
+	:deep(.v-textarea) {
+		flex: 1 1 320px;
+		min-width: 0;
+	}
 }
-
 .add-source-actions {
 	display: flex;
 	align-items: center;
-	gap: 12px;
 	flex-wrap: wrap;
-	padding: 2px 0 6px;
+	gap: 8px;
+	min-height: 48px;
+	max-width: 100%;
 }
-
 .adapter-select {
-	max-width: 200px;
+	width: 180px;
 }
-
 .emby-open {
-	margin-left: auto;
+	color: var(--foreground);
 }
-
+@container room-tools (max-width: 540px) {
+	.add-preview-sheet :deep(.v-textarea) {
+		flex-basis: 100%;
+	}
+	.add-source-actions {
+		width: 100%;
+		justify-content: space-between;
+	}
+	.adapter-select {
+		flex: 1 1 130px;
+		min-width: 0;
+	}
+	.emby-open {
+		padding-inline: 8px;
+	}
+}
 /* A quiet suggestion of the neighbouring episodes of the link that was just resolved. */
 .same-series {
 	display: flex;
@@ -842,10 +876,8 @@ function setAddPreviewText(text: string) {
 	align-items: flex-start;
 	gap: 6px;
 	margin-top: 12px;
-	padding: 10px 12px;
-	border: 1px solid var(--line-strong);
-	border-radius: 8px;
-	background: var(--card);
+	padding: 12px 0;
+	border-top: 1px solid var(--line);
 }
 
 .same-series-label {

@@ -6,7 +6,9 @@
 		item-value="value"
 		:loading="loading"
 		:disabled="disabled"
-		:label="$t('room-settings.auto-skip-text')"
+		:label="$t('room-settings.auto-skip-label')"
+		:hint="$t('room-settings.auto-skip-text')"
+		persistent-hint
 		chips
 		multiple
 		data-cy="input-auto-skip"

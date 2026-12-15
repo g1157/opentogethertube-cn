@@ -516,43 +516,94 @@
 				v-show="!store.state.fullscreen"
 			>
 				<div class="under-video-tabs">
-					<v-tabs fixed-tabs v-model="queueTab" color="primary">
-						<v-tab :aria-label="queueTabAriaLabel">
+					<v-tabs
+						v-model="queueTab"
+						class="room-tabs"
+						height="46"
+						color="primary"
+						:aria-label="$t('room.tabs.label')"
+					>
+						<v-tab
+							id="room-tab-queue"
+							aria-controls="room-panel-queue"
+							:aria-label="queueTabAriaLabel"
+						>
 							<v-icon :icon="mdiFormatListBulleted" />
 							<span class="tab-text">{{ $t("room.tabs.queue") }}</span>
-							<v-chip size="x-small" class="room-tab-count">
-								{{ queuePendingText }}
-							</v-chip>
+							<span v-if="queueCount" class="room-tab-count" aria-hidden="true">{{
+								queueCount > 99 ? "99+" : $n(queueCount)
+							}}</span>
 						</v-tab>
-						<v-tab :aria-label="$t('common.add')">
+						<v-tab
+							id="room-tab-add"
+							aria-controls="room-panel-add"
+							:aria-label="$t('common.add')"
+						>
 							<v-icon :icon="mdiPlus" />
 							<span class="tab-text">{{ $t("common.add") }}</span>
 						</v-tab>
-						<v-tab :aria-label="$t('room.tabs.settings')">
-							<v-icon :icon="mdiWrench" />
+						<v-tab
+							id="room-tab-settings"
+							aria-controls="room-panel-settings"
+							:aria-label="$t('room.tabs.settings')"
+						>
+							<v-icon :icon="mdiTuneVariant" />
 							<span class="tab-text">{{ $t("room.tabs.settings") }}</span>
 						</v-tab>
 						<v-tab
 							v-if="showNotesTabButton"
+							id="room-tab-notes"
+							aria-controls="room-panel-notes"
 							data-cy="notes-tab"
 							:aria-label="`${$t('room.tabs.notes')} ${notesCount}`"
 						>
 							<v-icon :icon="mdiNoteTextOutline" />
 							<span class="tab-text">{{ $t("room.tabs.notes") }}</span>
-							<v-chip size="x-small" class="room-tab-count">{{ notesCount }}</v-chip>
+							<span v-if="notesCount" class="room-tab-count" aria-hidden="true">{{
+								notesCount
+							}}</span>
 						</v-tab>
 					</v-tabs>
 					<v-window v-model="queueTab" class="queue-tab-content">
-						<v-window-item>
+						<v-window-item
+							id="room-panel-queue"
+							role="tabpanel"
+							aria-labelledby="room-tab-queue"
+							:transition="false"
+							:reverse-transition="false"
+						>
 							<VideoQueue @switchtab="queueTab = 1" />
 						</v-window-item>
-						<v-window-item>
+						<v-window-item
+							id="room-panel-add"
+							role="tabpanel"
+							aria-labelledby="room-tab-add"
+							:transition="false"
+							:reverse-transition="false"
+						>
 							<AddPreview ref="addpreview" @video-added="onVideoAdded" />
 						</v-window-item>
-						<v-window-item>
-							<RoomSettingsForm v-if="settingsTabLoaded" ref="settings" />
+						<v-window-item
+							id="room-panel-settings"
+							role="tabpanel"
+							aria-labelledby="room-tab-settings"
+							:transition="false"
+							:reverse-transition="false"
+						>
+							<RoomSettingsForm
+								v-if="settingsTabLoaded"
+								:key="store.state.room.name"
+								ref="settings"
+							/>
 						</v-window-item>
-						<v-window-item v-if="showNotesTabButton">
+						<v-window-item
+							v-if="showNotesTabButton"
+							id="room-panel-notes"
+							role="tabpanel"
+							aria-labelledby="room-tab-notes"
+							:transition="false"
+							:reverse-transition="false"
+						>
 							<RoomNotes />
 						</v-window-item>
 					</v-window>
@@ -698,7 +749,7 @@ import {
 	mdiPlay,
 	mdiFormatListBulleted,
 	mdiPlus,
-	mdiWrench,
+	mdiTuneVariant,
 	mdiChevronDoubleRight,
 	mdiChevronLeft,
 	mdiChevronRight,
@@ -797,7 +848,7 @@ import { PHONE_MAX_QUERY } from "@/util/breakpoints";
 import { PlayerControlsActivityKey, usePlayerControls } from "@/util/player-controls";
 import { usePlayerBrightness } from "@/util/player-brightness";
 import AppFooter from "@/components/AppFooter.vue";
-import { nowPlayingDetails } from "@/util/now-playing";
+import { mediaLabel, nowPlayingDetails } from "ott-common/media-label";
 import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "@/stores/settings";
 import { subscribeServerClock } from "@/util/connection-latency";
 import { attachServerClock } from "@/stores/room";
@@ -846,14 +897,12 @@ export default defineComponent({
 					? t("room.title-temp")
 					: store.state.room.name,
 		);
-		const queuePendingText = computed(() =>
-			t("room.tabs.queue-pending", {
-				count:
-					store.state.room.queue.length <= 99 ? n(store.state.room.queue.length) : "99+",
-			}),
-		);
+		const queueCount = computed(() => store.state.room.queue.length);
 		const queueTabAriaLabel = computed(
-			() => `${t("room.tabs.queue")} ${queuePendingText.value}`,
+			() =>
+				t("room.tabs.queue") +
+				" " +
+				t("room.tabs.queue-pending", { count: n(queueCount.value) }),
 		);
 		// The shared store survives navigation. Never start its previous video before
 		// this visit receives the room's current source and playback state.
@@ -974,7 +1023,11 @@ export default defineComponent({
 			});
 		}
 		const notesCount = computed(() => store.state.notes.notes.length);
-		const nowPlaying = computed(() => nowPlayingDetails(currentSource.value));
+		const nowPlaying = computed(() => {
+			const details = nowPlayingDetails(currentSource.value);
+			if (!details.episode) return details;
+			return { ...details, title: mediaLabel(currentSource.value)?.title ?? "" };
+		});
 		const episodeLabel = computed(() =>
 			nowPlaying.value.episode
 				? t(
@@ -1337,6 +1390,14 @@ export default defineComponent({
 		const commandPaletteShortcut = isApplePlatform ? "⌘K" : "Ctrl K";
 		const orientation = useScreenOrientation();
 		const queueTab = ref(0);
+		watch(showNotesTabButton, visible => {
+			if (!visible && queueTab.value === 3) {
+				queueTab.value = 0;
+				if (showNotesSidebar.value && showNotesTab.value) {
+					sidebarTab.value = "notes";
+				}
+			}
+		});
 		const settingsTabLoaded = ref(false);
 		const pendingOpenVisibility = ref(false);
 		let fullscreenHintShown = false;
@@ -1971,7 +2032,7 @@ export default defineComponent({
 			onVideoAdded,
 			setAddPreviewText,
 			roomDisplayTitle,
-			queuePendingText,
+			queueCount,
 			queueTabAriaLabel,
 
 			currentSource,
@@ -2001,7 +2062,7 @@ export default defineComponent({
 			mdiPlay,
 			mdiFormatListBulleted,
 			mdiPlus,
-			mdiWrench,
+			mdiTuneVariant,
 			mdiChevronDoubleRight,
 			mdiChevronLeft,
 			mdiChevronRight,
@@ -2489,27 +2550,65 @@ $in-video-chat-width-small: 250px;
 	}
 }
 
-.queue-tab-content {
-	// Clip the entering/leaving panel without creating a scroll container: the settings
-	// action bar still needs to stick to the viewport, not the window component.
+.under-video-tabs .queue-tab-content.v-window {
+	// Keep the queue tools beside the tabs and the settings footer sticky to the viewport.
 	overflow: clip visible;
 }
 
-.room-tab-count {
-	height: 18px;
-	background: var(--secondary);
-	color: var(--secondary-foreground);
-	font-family: var(--font-mono);
-	font-size: 11px;
-}
+.room-tabs.v-tabs {
+	@media (prefers-reduced-motion: reduce) {
+		.v-tab__slider,
+		.v-btn__overlay {
+			transition: none;
+		}
+	}
+	border-bottom: 1px solid var(--line);
+	color: var(--muted-foreground);
 
-.tab-text {
-	margin: 0 8px;
+	.v-tab.v-btn {
+		min-width: 0;
+		padding-inline: 14px;
+		border-radius: 6px 6px 0 0;
+		font-size: 0.9rem;
+		font-weight: 600;
 
-	/* Below the phone breakpoint the tabs are icon only; the name stays in the aria-label
-	   so screen readers still announce them. */
-	@media (max-width: variables.$phone-max) {
-		display: none;
+		&:focus-visible {
+			outline-offset: -3px;
+		}
+	}
+	.v-btn__content {
+		gap: 7px;
+	}
+	.v-icon {
+		font-size: 18px;
+	}
+	.v-tab__slider {
+		height: 2px;
+		border-radius: 2px;
+	}
+	.room-tab-count {
+		font: 500 0.78rem var(--font-mono);
+		font-variant-numeric: tabular-nums;
+	}
+
+	@container room-tools (max-width: 520px) {
+		.v-tab.v-btn {
+			flex: 1 1 auto;
+			padding-inline: 4px;
+			font-size: 0.8125rem;
+		}
+		.v-btn__content {
+			gap: 4px;
+		}
+		.v-icon {
+			display: none;
+		}
+	}
+
+	@container room-tools (max-width: 345px) {
+		.room-tab-count {
+			display: none;
+		}
 	}
 }
 
@@ -2857,14 +2956,17 @@ $in-video-chat-width-small: 250px;
 }
 
 .under-video-tabs {
+	container: room-tools / inline-size;
 	flex: 1 1 0;
 	min-width: 0;
-	border: 1px solid var(--line);
-	border-radius: var(--radius-lg);
-	background: var(--card);
+	--panel-gutter: clamp(4px, 1.25cqi, 18px);
 
-	> .v-tabs {
-		border-bottom: 1px solid var(--line-strong);
+	.queue-tab-content > .v-window__container > .v-window-item {
+		padding-inline: var(--panel-gutter);
+	}
+
+	:where(.v-btn, summary):focus-visible {
+		outline-offset: -3px;
 	}
 
 	@media screen and (max-width: variables.$sm-max) {
@@ -2900,15 +3002,6 @@ $in-video-chat-width-small: 250px;
 	}
 }
 
-@media (max-width: variables.$xs-max) {
-	.tab-text {
-		margin: 0 4px;
-		font-size: 12px;
-	}
-	.under-video-tabs .v-tab {
-		padding: 0 10px;
-	}
-}
 // A phone in landscape is wide enough for a film, but not for two headers and a 16:9 row.
 // Keep the invitation, room settings and any save prompt immediately below the stage.
 @media (orientation: landscape) and (max-height: 540px) {

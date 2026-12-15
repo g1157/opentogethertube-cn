@@ -78,6 +78,26 @@ describe("AddPreview component", () => {
 		expect(wrapper.findAll(".video")).toHaveLength(1);
 	});
 
+	it("offers keyboard-accessible sample links and leaves composition Enter to the IME", async () => {
+		const { wrapper, store } = mountComponent(AddPreview);
+		store.state.production = true;
+		await flush();
+		const samples = wrapper.findAll(".samples button");
+		expect(samples).toHaveLength(5);
+		expect(samples[2].text()).toBe("MP4");
+		const textarea = wrapper.get('[data-cy="add-preview-input"] textarea');
+		await textarea.setValue("测试");
+		await textarea.trigger("keydown", { key: "Enter", keyCode: 229 });
+		expect(API.get).not.toHaveBeenCalled();
+		await textarea.setValue("");
+		await flush();
+		await wrapper.findAll(".samples button")[2].trigger("click");
+		expect((textarea.element as HTMLTextAreaElement).value).toBe(
+			"https://vjs.zencdn.net/v/oceans.mp4",
+		);
+		wrapper.unmount();
+	});
+
 	it("does not show test videos in prod environment", async () => {
 		const { wrapper, store } = mountComponent(AddPreview);
 		store.state.production = true;

@@ -20,9 +20,14 @@
 				<span class="notes-count">{{
 					$t("room-notes.counter", { count: notes.length, max: maxNotes })
 				}}</span>
-				<v-btn color="primary" :disabled="!canSubmit" data-cy="note-add" @click="submit">{{
-					$t("room-notes.add")
-				}}</v-btn>
+				<v-btn
+					color="primary"
+					:disabled="!canSubmit"
+					variant="tonal"
+					data-cy="note-add"
+					@click="submit"
+					>{{ $t("room-notes.add") }}</v-btn
+				>
 			</div>
 			<p v-if="pending || unconfirmed" class="notes-status" role="status">
 				{{ $t(pending ? "room-notes.saving" : "room-notes.unconfirmed") }}
@@ -189,6 +194,10 @@ function noteTime(createdAt: string): string {
 <style lang="scss" scoped>
 .room-notes {
 	padding: 16px;
+	@container room-tools (min-width: 0px) {
+		padding: 20px 0;
+	}
+	min-width: 0;
 }
 
 .notes-compose-actions {
@@ -225,8 +234,7 @@ function noteTime(createdAt: string): string {
 .notes-list {
 	display: flex;
 	flex-direction: column;
-	gap: 10px;
-	margin: 16px 0 0;
+	margin: 8px 0 0;
 	padding: 0;
 	list-style: none;
 }
@@ -235,10 +243,8 @@ function noteTime(createdAt: string): string {
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
-	border: 1px solid var(--line);
-	border-radius: 8px;
-	padding: 10px 12px;
-	background: var(--card);
+	border-top: 1px solid var(--line);
+	padding-block: 14px 6px;
 }
 
 .note-media {
@@ -269,12 +275,11 @@ function noteTime(createdAt: string): string {
 	color: var(--foreground);
 }
 
-// Signature line sits at the bottom right and stays visually quieter than the note itself.
 .note-meta {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
-	justify-content: flex-end;
+	justify-content: flex-start;
 	gap: 8px;
 	color: var(--muted-foreground);
 	font-family: var(--font-mono);
@@ -284,7 +289,7 @@ function noteTime(createdAt: string): string {
 
 .note-author {
 	max-width: 60%;
-	font-style: italic;
+
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
@@ -295,6 +300,6 @@ function noteTime(createdAt: string): string {
 }
 
 .note-meta .v-btn {
-	margin-left: 2px;
+	margin-inline-start: auto;
 }
 </style>

@@ -116,6 +116,14 @@ describe("room tab names", () => {
 		expect(names.some(name => name?.includes("队列") && name?.includes("待播"))).toBe(true);
 		expect(names).toContain("添加");
 		expect(names).toContain("设置");
+		const tools = page.wrapper.get(".under-video-tabs");
+		expect(tools.getComponent({ name: "VTabs" }).props("height")).toBe("46");
+		for (const tab of tools.findAll('[role="tab"]')) {
+			const panel = tools.get("#" + tab.attributes("aria-controls"));
+			expect(panel.attributes("role")).toBe("tabpanel");
+			expect(panel.attributes("aria-labelledby")).toBe(tab.attributes("id"));
+			expect(tab.get(".tab-text").text()).not.toBe("");
+		}
 	});
 });
 

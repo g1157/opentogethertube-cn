@@ -1,100 +1,76 @@
 <template>
 	<div class="add-video-helper">
-		<h1>{{ $t("add-preview.title") }}</h1>
-		<h3>{{ $t("add-preview.single-videos") }}</h3>
-		<ul>
-			<li>
-				<ProcessedText
-					:text="
-						$t('add-preview.platforms.youtube-videos', {
-							url: 'https://youtube.com/watch?v=LP8GRjv6AIo',
-						})
-					"
-					@link-click="setAddPreviewText"
-				/>
-			</li>
-			<li>
-				<ProcessedText
-					:text="
-						$t('add-preview.platforms.vimeo-videos', {
-							url: 'https://vimeo.com/94338566',
-						})
-					"
-					@link-click="setAddPreviewText"
-				/>
-			</li>
-			<li>
-				<ProcessedText
-					:text="
-						$t('add-preview.platforms.any-mp4-videos', {
-							url: 'https://vjs.zencdn.net/v/oceans.mp4',
-						})
-					"
-					@link-click="setAddPreviewText"
-				/>
-			</li>
-		</ul>
-		<h3>{{ $t("add-preview.playlists") }}</h3>
-		<ul>
-			<li>
-				<ProcessedText
-					:text="
-						$t('add-preview.platforms.youtube-playlists', {
-							url: 'https://youtube.com/playlist?list=PLv-kM7bcufALqOQvMsrVCQCEL1pIWScoQ',
-						})
-					"
-					@link-click="setAddPreviewText"
-				/>
-			</li>
-			<li>
-				<ProcessedText
-					:text="
-						$t('add-preview.platforms.youtube-channels', {
-							url: 'https://youtube.com/channel/UCI1XS_GkLGDOgf8YLaaXNRA',
-						})
-					"
-					@link-click="setAddPreviewText"
-				/>
-			</li>
-		</ul>
-		<span>{{ $t(searchEnabled ? "add-preview.text" : "add-preview.text-no-search") }}</span>
+		<p>{{ $t(searchEnabled ? "add-preview.quick-help" : "add-preview.link-help") }}</p>
+		<div class="samples" role="group" :aria-label="$t('add-preview.choose-sample')">
+			<span>{{ $t("add-preview.examples") }}</span>
+			<button
+				v-for="sample in samples"
+				:key="sample.url"
+				type="button"
+				@click="emit('link-click', sample.url)"
+				:title="sample.url"
+			>
+				{{ $t(sample.label) }}
+			</button>
+		</div>
 	</div>
 </template>
 
 <script lang="ts" setup>
-import ProcessedText from "./ProcessedText.vue";
-
 withDefaults(defineProps<{ searchEnabled?: boolean }>(), { searchEnabled: true });
-
 const emit = defineEmits<{
 	"link-click": [url: string];
 }>();
-
-function setAddPreviewText(url: string) {
-	emit("link-click", url);
-}
+const samples = [
+	{
+		label: "add-preview.platforms.youtube-videos",
+		url: "https://youtube.com/watch?v=LP8GRjv6AIo",
+	},
+	{ label: "add-preview.platforms.vimeo-videos", url: "https://vimeo.com/94338566" },
+	{ label: "add-preview.platforms.any-mp4-videos", url: "https://vjs.zencdn.net/v/oceans.mp4" },
+	{
+		label: "add-preview.platforms.youtube-playlists",
+		url: "https://youtube.com/playlist?list=PLv-kM7bcufALqOQvMsrVCQCEL1pIWScoQ",
+	},
+	{
+		label: "add-preview.platforms.youtube-channels",
+		url: "https://youtube.com/channel/UCI1XS_GkLGDOgf8YLaaXNRA",
+	},
+] as const;
 </script>
 
-<!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
-<style lang="scss">
-@use "../variables.scss";
-
+<style scoped lang="scss">
 .add-video-helper {
-	width: 400px;
-	@media (max-width: variables.$sm-max) {
-		width: 80%;
+	font-size: 0.8125rem;
+	color: var(--muted-foreground);
+}
+.samples {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	column-gap: 4px;
+	margin-top: 14px;
+	padding-block: 8px;
+	border-top: 1px solid var(--line);
+	span {
+		margin-inline-end: 8px;
 	}
-
-	h1 {
-		width: 100%;
-		text-align: center;
-	}
-
-	li {
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		-webkit-line-clamp: 1;
+	button {
+		min-height: 44px;
+		min-width: 44px;
+		padding-inline: 10px;
+		border-radius: 6px;
+		color: var(--foreground);
+		font-weight: 500;
+		&:hover,
+		&:focus-visible {
+			background: var(--surface-2);
+			color: var(--primary);
+		}
+		&:focus-visible {
+			outline: 2px solid var(--ring);
+			outline-offset: -2px;
+		}
 	}
 }
 </style>

@@ -486,6 +486,7 @@ export default {
 		"voice-error-too-many-rooms": "同时语音的房间已达上限",
 		"voice-error-budget": "本月语音中继额度已用尽",
 		tabs: {
+			label: "房间操作",
 			queue: "队列",
 			"queue-pending": "待播 {count}",
 			notes: "便签",
@@ -843,6 +844,11 @@ export default {
 		},
 	},
 	"add-preview": {
+		examples: "示例链接",
+		"choose-sample": "选择示例可预览视频",
+		"quick-help": "粘贴链接，或按回车搜索 YouTube",
+		"link-help": "粘贴视频或播放列表链接即可预览",
+		"test-sources": "开发测试片源",
 		label: "链接或搜索",
 		canceled: "已取消读取视频信息。",
 		loading: "正在读取视频信息…",
@@ -859,11 +865,11 @@ export default {
 		"text-no-search": "搜索功能未启用，请直接粘贴视频网址。",
 		"search-for": "按回车或点击搜索，在 YouTube 上搜索“{search}”。",
 		platforms: {
-			"youtube-videos": "Youtube 视频：{url}",
-			"vimeo-videos": "Vimeo 视频：{url}",
-			"any-mp4-videos": "任何公开的 .mp4 视频：{url}",
-			"youtube-playlists": "Youtube 播放列表：{url}",
-			"youtube-channels": "Youtube 频道：{url}",
+			"youtube-videos": "YouTube",
+			"vimeo-videos": "Vimeo",
+			"any-mp4-videos": "MP4",
+			"youtube-playlists": "YouTube 播放列表",
+			"youtube-channels": "YouTube 频道",
 		},
 		messages: {
 			"invalid-url-no-search":
@@ -892,7 +898,11 @@ export default {
 	},
 	"video-queue": {
 		label: "视频队列",
-		"no-videos": "还没有待播视频。正在播放的视频显示在播放器上方。",
+		total: "待播 {time}",
+		"shuffle-short": "打乱",
+		"no-videos": "暂无待播视频",
+		live: "直播",
+		untitled: "未命名视频",
 		"add-video": "添加视频",
 		shuffle: "随机排序队列",
 		"item-actions": "视频操作菜单",
@@ -927,6 +937,9 @@ export default {
 		},
 	},
 	"room-settings": {
+		details: "基本信息",
+		playback: "播放与队列",
+		access: "访问与权限",
 		"read-only-hint": "当前角色仅可查看房间设置，修改需要房主或管理员权限。",
 		title: "@:create-room-form.title",
 		description: "@:create-room-form.description",
@@ -943,6 +956,7 @@ export default {
 		"loop-hint": "视频结束时，把它放到队列末尾。",
 		dj: "DJ",
 		"dj-hint": "视频结束时，从头开始播放同一视频。适合循环播放背景音乐。",
+		"auto-skip-label": "自动跳过的片段",
 		"auto-skip-text": "使用 SponsorBlock 数据自动跳过不需要的视频片段。",
 		"auto-skip-text-sponsor": "赞助",
 		"auto-skip-text-intro": "片头",

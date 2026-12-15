@@ -34,6 +34,48 @@ describe("VideoQueue component", () => {
 		expect(items[1].text()).toContain("Second");
 	});
 
+	it("counts playable time after trims, including totals above a day, and suppresses partial sums", async () => {
+		const { wrapper, store } = mountQueue([
+			{ ...queued("1", "Long"), length: 86400 },
+			{ ...queued("2", "Short"), startAt: 10, endAt: 40 },
+		]);
+		await flush();
+		expect(wrapper.get(".queue-total").text()).toContain("24:00:30");
+		store.commit("room/SYNC", { queue: [{ ...queued("3", "Live"), isLive: true }] });
+		await flush();
+		expect(wrapper.find(".queue-total").exists()).toBe(false);
+		expect(wrapper.get(".video-length").text()).toBe("直播");
+		store.commit("room/SYNC", { queue: [{ ...queued("4", "Unknown"), length: undefined }] });
+		await flush();
+		expect(wrapper.find(".queue-total").exists()).toBe(false);
+		expect(wrapper.get(".video-length").text()).toBe("—");
+	});
+
+	it("groups repeated hosts and never prints signed addresses in rows", async () => {
+		const { wrapper } = mountQueue(
+			["08", "09"].map(title => {
+				const id = "https://user:secret@media.example/show/" + title + ".mp4?token=private";
+				return {
+					service: "direct",
+					id,
+					title,
+					description: "Full Link: " + id,
+					length: 100,
+				};
+			}),
+		);
+		await flush();
+		expect(wrapper.get(".queue-host").text()).toBe("media.example");
+		expect(wrapper.findAll(".video-title").map(row => row.text())).toEqual([
+			"第 8 集",
+			"第 9 集",
+		]);
+		expect(wrapper.find(".description").exists()).toBe(false);
+		expect(wrapper.find(".queue-cover").exists()).toBe(false);
+		expect(wrapper.text()).not.toContain("private");
+		expect(wrapper.text()).not.toContain("secret");
+	});
+
 	it("keeps the list and its name when the queue is empty", async () => {
 		const { wrapper } = mountQueue([]);
 		await flush();

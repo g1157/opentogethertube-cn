@@ -1,5 +1,7 @@
 # AI 工作手册（opentogethertube-next）
 
+**小版本推送前审查** 每个小版本合并本批改动后，在推送前请 Pi Agent 集中审查一次。比较本批起点与待推送提交（例如 `git diff origin/feat/shared-cinema...HEAD`），只提供本次变更，排除私有文件、密钥和本地配置。用只读方式审查，核实并处理有效发现，复测通过后再推送。日常单次编辑和中间提交可一起送审。
+
 **共看分支预览十三** 弹幕开启后视频也不流畅时，先做[覆盖层对照](windows-preview13.zh-CN.md)。`DanmakuLayer.vue` 按完整画面排道，`canvas-size.ts` 只裁剪显示画布，不改排道高度。字形缓存跟随画面 DPR，不跟随显示画布换档。固定弹幕仍要推进引擎以处理过期和新条目。复测要看视频丢帧、页面帧率和实际文字位移，尤其要测分批涌入，不能只测固定条数。
 
 **共看分支预览十二** 滚动弹幕看 `DanmakuLayer.vue`、`util/danmaku/clock.ts` 和[逐帧对照](windows-preview12.zh-CN.md)。不要从片源帧率推定 `currentTime` 的更新频率。改动后检查缓存位图 `drawImage` 的小数横坐标，不能只测 `strokeText` 或数绘制次数。房间跳转时 `pause` 可能已读到目标时间；定位中等待 `seeked` 再重排。

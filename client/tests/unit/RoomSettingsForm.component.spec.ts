@@ -100,6 +100,24 @@ describe("RoomSettingsForm component", () => {
 		expect(wrapper.get('[data-cy="select-buffer-gate"]').text()).toContain("关闭");
 	});
 
+	it("coalesces concurrent loads and keeps unsaved fields across tab reactivation", async () => {
+		const { wrapper } = mountRoomSettings();
+		const form = wrapper.vm as unknown as { loadRoomSettings: () => Promise<void> };
+		await form.loadRoomSettings();
+		await flush();
+		expect(API.get).toHaveBeenCalledTimes(1);
+		expect(wrapper.findAll(".setting-section h3").map(h => h.text())).toEqual([
+			"基本信息",
+			"播放与队列",
+			"访问与权限",
+		]);
+		const field = wrapper.get('[data-cy="input-title"] input');
+		await field.setValue("Draft");
+		await form.loadRoomSettings();
+		expect(API.get).toHaveBeenCalledTimes(1);
+		expect((field.element as HTMLInputElement).value).toBe("Draft");
+	});
+
 	it("submits modified values", async () => {
 		API.patch.mockResolvedValue({ data: { success: true } });
 		const { wrapper } = mountRoomSettings();
@@ -110,6 +128,7 @@ describe("RoomSettingsForm component", () => {
 		await flush();
 
 		expect(API.patch).toHaveBeenCalled();
+		expect(API.patch.mock.calls.at(-1)![1]).not.toHaveProperty("grants");
 	});
 
 	it("hides and omits the unsupported buffer setting on the Cloudflare preview", async () => {

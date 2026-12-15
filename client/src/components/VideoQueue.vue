@@ -1,27 +1,35 @@
 <template>
 	<div class="video-queue">
 		<div class="empty-queue" v-if="store.state.room.queue.length === 0">
-			<v-container style="height: 100%">
-				<v-row class="center-shit" style="height: 100%">
-					<div>
-						<div class="msg">
-							{{ $t("video-queue.no-videos") }}
-						</div>
-						<v-btn size="x-large" block @click="$emit('switchtab')">
-							<v-icon style="margin-right: 8px" :icon="mdiPlus" />
-							{{ $t("video-queue.add-video") }}
-						</v-btn>
-					</div>
-				</v-row>
-			</v-container>
+			<span>{{ $t("video-queue.no-videos") }}</span>
+			<v-btn
+				v-if="granted('manage-queue.add')"
+				variant="tonal"
+				color="primary"
+				:prepend-icon="mdiPlus"
+				@click="$emit('switchtab')"
+			>
+				{{ $t("video-queue.add-video") }}
+			</v-btn>
 		</div>
-		<div class="queue-controls" v-if="store.state.room.queue.length > 0">
-			<v-btn icon :aria-label="$t('video-queue.shuffle')" @click="roomapi.shuffle()">
-				<v-icon :icon="mdiShuffleVariant" />
+		<div v-else class="queue-controls">
+			<span v-if="sharedHost" class="queue-host">{{ sharedHost }}</span>
+			<span class="queue-total" v-if="totalTime">{{
+				$t("video-queue.total", { time: totalTime })
+			}}</span>
+			<v-btn
+				v-if="store.state.room.queue.length > 1 && granted('manage-queue.order')"
+				variant="text"
+				:aria-label="$t('video-queue.shuffle')"
+				@click="roomapi.shuffle()"
+			>
+				<v-icon :icon="mdiShuffleVariant" size="18" />
+				{{ $t("video-queue.shuffle-short") }}
 			</v-btn>
 			<v-dialog v-model="exportDialog" width="600">
 				<template v-slot:activator="{ props }">
-					<v-btn v-bind="props">
+					<v-btn v-bind="props" variant="text"
+						><v-icon :icon="mdiExportVariant" size="18" />
 						{{ $t("video-queue.export") }}
 					</v-btn>
 				</template>
@@ -55,21 +63,31 @@
 			:list="store.state.room.queue"
 			@move.capture="() => granted('manage-queue.order')"
 			@end="onQueueDragDrop"
-			:options="{ animation: 200, handle: '.drag-handle' }"
+			:options="{ animation: reducedMotion ? 0 : 200, handle: '.drag-handle' }"
 			item-key="id"
 			role="list"
 			:aria-label="$t('video-queue.label')"
 		>
 			<template #item="{ element, index }">
-				<VideoQueueItem :key="element.id" :item="element" :index="index" role="listitem" />
+				<VideoQueueItem
+					:key="element.id"
+					:item="element"
+					:index="index"
+					:compact="compact"
+					:shared-host="sharedHost"
+					role="listitem"
+				/>
 			</template>
 		</Sortable>
 	</div>
 </template>
 
 <script lang="ts" setup>
-import { mdiPlus, mdiShuffleVariant } from "@mdi/js";
+import { mdiPlus, mdiShuffleVariant, mdiExportVariant } from "@mdi/js";
 import { ref, computed } from "vue";
+import { useMediaQuery } from "@vueuse/core";
+import { videoHost } from "@/util/now-playing";
+import { PHONE_MAX_QUERY } from "@/util/breakpoints";
 import VideoQueueItem from "@/components/VideoQueueItem.vue";
 import { useStore } from "@/store";
 import { Sortable } from "sortablejs-vue3";
@@ -82,12 +100,36 @@ import { useGrants } from "./composables/grants";
 defineEmits(["switchtab"]);
 
 const store = useStore();
+const compact = useMediaQuery(PHONE_MAX_QUERY);
+const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 const roomapi = useRoomApi(useConnection());
 const granted = useGrants();
 
 function onQueueDragDrop(e: { oldIndex: number; newIndex: number }) {
 	roomapi.queueMove(e.oldIndex, e.newIndex);
 }
+
+const sharedHost = computed(() => {
+	const queue = store.state.room.queue;
+	if (queue.length < 2) return "";
+	const host = videoHost(queue[0]);
+	return host && queue.slice(1).every(item => videoHost(item) === host) ? host : "";
+});
+
+// A partial runtime would mislead the room when a live or unprobed source is queued.
+const totalTime = computed(() => {
+	let total = 0;
+	for (const item of store.state.room.queue) {
+		const end = Math.min(item.endAt || Infinity, item.length || Infinity);
+		const duration = end - (item.startAt ?? 0);
+		if (item.isLive || !Number.isFinite(duration) || duration <= 0) return null;
+		total += duration;
+	}
+	const seconds = Math.ceil(total);
+	return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+		.map(value => String(value).padStart(2, "0"))
+		.join(":");
+});
 
 const exportDialog = ref(false);
 const exportedQueue = computed(() => {
@@ -107,40 +149,77 @@ const {
 
 <style lang="scss" scoped>
 .video-queue {
-	margin: 0 12px;
-	padding-bottom: 12px;
-	min-height: 320px;
+	padding-bottom: 8px;
 }
-
-.empty-queue {
-	height: 300px;
-
-	.msg {
-		color: var(--muted-foreground);
-		font-size: 16px;
-		line-height: 1.8;
-		margin-bottom: 16px;
-	}
-}
-
+.empty-queue,
 .queue-controls {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	margin: 10px 0;
+	flex-wrap: wrap;
+	color: var(--muted-foreground);
+	font-size: 0.8125rem;
+	.v-btn {
+		min-height: 44px;
+	}
 }
-
-// Transition animation
-.video-queue-enter-active,
-.video-queue-leave-active {
-	transition: all 0.2s;
+.empty-queue {
+	justify-content: center;
+	padding-block: 32px;
+	gap: 12px;
 }
-.video-queue-enter-from,
-.video-queue-leave-to {
-	opacity: 0;
-	transform: translateX(-30px) scaleY(0);
+.queue-controls {
+	min-height: 52px;
+	justify-content: flex-end;
+	border-bottom: 1px solid var(--line);
+	.v-btn {
+		padding-inline: 10px;
+		font-size: inherit;
+	}
+	.v-icon {
+		margin-inline-end: 6px;
+	}
 }
-.video-queue-move {
-	transition: transform 0.2s;
+.queue-total {
+	margin-inline-end: auto;
+	font-variant-numeric: tabular-nums;
+}
+.queue-host {
+	margin-inline-end: 18px;
+	max-width: 30%;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+}
+@container room-tools (max-width: 560px) or (820px <= width < 1024px) {
+	.queue-host {
+		display: none;
+	}
+}
+@container room-tools (min-width: 820px) {
+	.video-queue {
+		position: relative;
+	}
+	.queue-controls {
+		position: absolute;
+		inset: -46px 0 auto auto;
+		z-index: 1;
+		min-height: 46px;
+		border: 0;
+		flex-wrap: nowrap;
+		max-width: calc(100% - 410px);
+		white-space: nowrap;
+	}
+	.queue-total {
+		margin-inline-end: 12px;
+	}
+	.queue-host {
+		flex-shrink: 1;
+	}
+}
+@container room-tools (max-width: 400px) {
+	.queue-controls .v-btn {
+		padding-inline: 5px;
+		min-width: 44px;
+	}
 }
 </style>

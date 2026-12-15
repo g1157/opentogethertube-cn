@@ -502,6 +502,7 @@ export default {
 		"voice-error-too-many-rooms": "Too many rooms are using voice",
 		"voice-error-budget": "This month's relay budget is used up",
 		tabs: {
+			label: "Room tools",
 			queue: "Queue",
 			"queue-pending": "Up next {count}",
 			notes: "Notes",
@@ -868,6 +869,11 @@ export default {
 		},
 	},
 	"add-preview": {
+		examples: "Examples",
+		"choose-sample": "Choose a sample to preview",
+		"quick-help": "Paste a link or press Enter to search YouTube",
+		"link-help": "Paste a video or playlist link to preview it",
+		"test-sources": "Development samples",
 		label: "Link or Search",
 		canceled: "Reading video information was canceled.",
 		loading: "Reading video information…",
@@ -884,11 +890,11 @@ export default {
 		"text-no-search": "Search is disabled; paste a video URL instead.",
 		"search-for": 'Search YouTube for "{search}" by pressing enter, or by clicking search.',
 		platforms: {
-			"youtube-videos": "Youtube videos: {url}",
-			"vimeo-videos": "Vimeo videos: {url}",
-			"any-mp4-videos": "Any public .mp4 videos: {url}",
-			"youtube-playlists": "Youtube playlists: {url}",
-			"youtube-channels": "Youtube channels: {url}",
+			"youtube-videos": "YouTube",
+			"vimeo-videos": "Vimeo",
+			"any-mp4-videos": "MP4",
+			"youtube-playlists": "YouTube playlist",
+			"youtube-channels": "YouTube channel",
 		},
 		messages: {
 			"invalid-url-no-search":
@@ -920,7 +926,11 @@ export default {
 	},
 	"video-queue": {
 		label: "Video queue",
-		"no-videos": "Nothing is up next. The video playing now is shown above the player.",
+		total: "Up next {time}",
+		"shuffle-short": "Shuffle",
+		"no-videos": "Nothing queued yet",
+		live: "Live",
+		untitled: "Untitled video",
 		"add-video": "Add a video",
 		shuffle: "Shuffle the queue",
 		"item-actions": "Video actions menu",
@@ -958,6 +968,9 @@ export default {
 		},
 	},
 	"room-settings": {
+		details: "Room details",
+		playback: "Playback and queue",
+		access: "Access and permissions",
 		"read-only-hint":
 			"Your current role can only view room settings. Editing requires room owner or moderator permissions.",
 		title: "@:create-room-form.title",
@@ -977,6 +990,7 @@ export default {
 		dj: "DJ",
 		"dj-hint":
 			"When the video ends, start the same video from the beginning. Good for looping background music.",
+		"auto-skip-label": "Skip segments",
 		"auto-skip-text": "Auto-skip undesirable video segments using SponsorBlock data.",
 		"auto-skip-text-sponsor": "sponsor",
 		"auto-skip-text-intro": "intro",

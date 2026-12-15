@@ -1,272 +1,327 @@
 <template>
-	<div class="room-settings" style="margin: 12px">
-		<v-alert
+	<div class="room-settings" data-player-shortcuts="off">
+		<p
 			v-if="!canEditAnySetting"
-			type="info"
-			variant="tonal"
-			density="compact"
-			class="mb-3"
+			class="settings-readonly"
 			data-cy="room-settings-readonly-hint"
 		>
+			<v-icon :icon="mdiLockOutline" size="16" />
 			{{ $t("room-settings.read-only-hint") }}
-		</v-alert>
+		</p>
 		<v-form @submit.prevent="submitRoomSettings">
-			<v-text-field
-				:label="$t('room-settings.title')"
-				v-model="settings.title.value"
-				:loading="isLoadingRoomSettings || dirtySettings.includes('title')"
-				:disabled="!granted('configure-room.set-title')"
-				data-cy="input-title"
-			/>
-			<v-text-field
-				:label="$t('room-settings.description')"
-				v-model="settings.description.value"
-				:loading="isLoadingRoomSettings || dirtySettings.includes('description')"
-				:disabled="!granted('configure-room.set-description')"
-				data-cy="input-description"
-			/>
-			<v-select
-				:label="$t('room-settings.visibility')"
-				:items="[
-					{ title: $t('room-settings.public'), value: Visibility.Public },
-					{ title: $t('room-settings.unlisted'), value: Visibility.Unlisted },
-				]"
-				v-model="settings.visibility.value"
-				:menu="visibilityMenuOpen"
-				@update:menu="visibilityMenuOpen = $event"
-				:loading="isLoadingRoomSettings || dirtySettings.includes('visibility')"
-				:disabled="!granted('configure-room.set-visibility')"
-				data-cy="select-visibility"
-			>
-				<template #item="{ props }">
-					<v-list-item v-bind="props" />
-				</template>
-			</v-select>
-			<v-select
-				:label="$t('room-settings.queue-mode')"
-				:items="[
-					{
-						title: $t('room-settings.manual'),
-						value: QueueMode.Manual,
-						description: $t('room-settings.manual-hint'),
-					},
-					{
-						title: $t('room-settings.vote'),
-						value: QueueMode.Vote,
-						description: $t('room-settings.vote-hint'),
-					},
-					{
-						title: $t('room-settings.loop'),
-						value: QueueMode.Loop,
-						description: $t('room-settings.loop-hint'),
-					},
-					...(!isEdgePreview
-						? [
-								{
-									title: $t('room-settings.dj'),
-									value: QueueMode.Dj,
-									description: $t('room-settings.dj-hint'),
-								},
-							]
-						: []),
-				]"
-				v-model="settings.queueMode.value"
-				:loading="isLoadingRoomSettings || dirtySettings.includes('queueMode')"
-				:disabled="!granted('configure-room.set-queue-mode')"
-				data-cy="select-queueMode"
-			>
-				<template #item="{ props, item }">
-					<v-list-item v-bind="props">
-						<span class="text-grey text-caption">{{ item.raw.description }}</span>
-					</v-list-item>
-				</template>
-			</v-select>
-			<AutoSkipSegmentSettings
-				v-if="!isEdgePreview"
-				:loading="
-					isLoadingRoomSettings || dirtySettings.includes('autoSkipSegmentCategories')
-				"
-				:disabled="!granted('configure-room.other')"
-				v-model="settings.autoSkipSegmentCategories.value"
-			/>
-			<v-select
-				v-if="!isEdgePreview"
-				:label="$t('room-settings.restore-queue')"
-				:items="[
-					{
-						title: $t(`behavior.${BehaviorOption.Always}`),
-						value: BehaviorOption.Always,
-					},
-					{
-						title: $t(`behavior.${BehaviorOption.Prompt}`),
-						value: BehaviorOption.Prompt,
-					},
-					{
-						title: $t(`behavior.${BehaviorOption.Never}`),
-						value: BehaviorOption.Never,
-					},
-				]"
-				v-model="settings.restoreQueueBehavior.value"
-				:loading="isLoadingRoomSettings || dirtySettings.includes('restoreQueueBehavior')"
-				:disabled="!granted('configure-room.other')"
-				data-cy="select-restore-queue"
-			>
-				<template #item="{ props }">
-					<v-list-item v-bind="props" />
-				</template>
-			</v-select>
-			<v-checkbox
-				v-model="settings.enableVoteSkip.value"
-				:label="$t('room-settings.enable-vote-skip')"
-				:disabled="!granted('configure-room.other')"
-				data-cy="input-vote-skip"
-			/>
-			<v-select
-				v-if="!isEdgePreview"
-				v-model="settings.bufferGateMode.value"
-				:label="$t('room-settings.buffer-gate')"
-				:hint="$t('room-settings.buffer-gate-hint')"
-				persistent-hint
-				:items="[
-					{ title: $t('room-settings.buffer-gate-off'), value: BufferGateMode.Off },
-					{ title: $t('room-settings.buffer-gate-pause'), value: BufferGateMode.Pause },
-				]"
-				:loading="isLoadingRoomSettings || dirtySettings.includes('bufferGateMode')"
-				:disabled="!granted('configure-room.other')"
-				data-cy="select-buffer-gate"
-			/>
-			<PermissionsEditor
-				v-if="
-					store.state.room.hasOwner &&
-					(isEdgePreview
-						? store.getters['users/self']?.role === Role.Owner
-						: store.state.user)
-				"
-				v-model="settings.grants.value as Grants"
-				:current-role="store.getters['users/self']?.role ?? Role.Owner"
-			/>
-			<div v-else-if="!store.state.room.hasOwner">
-				{{ $t("room-settings.room-needs-owner") }}
-				<span v-if="!store.state.user">
-					{{ $t("room-settings.login-to-claim") }}
-				</span>
-			</div>
-			<div v-else>
-				{{ $t("room-settings.arent-able-to-modify-permissions") }}
-			</div>
-			<v-divider class="my-4" />
-			<div v-if="isOwner" class="room-password-settings">
-				<div class="password-title-row">
-					<v-icon
-						:icon="hasPassword ? mdiLockOutline : mdiLockOpenOutline"
-						color="primary"
-						size="small"
+			<section class="setting-section">
+				<h3>{{ $t("room-settings.details") }}</h3>
+				<div class="setting-fields">
+					<v-text-field
+						density="comfortable"
+						hide-details="auto"
+						variant="outlined"
+						:label="$t('room-settings.title')"
+						v-model="settings.title.value"
+						:loading="isLoadingRoomSettings || dirtySettings.includes('title')"
+						:disabled="!granted('configure-room.set-title')"
+						data-cy="input-title"
 					/>
-					<span class="password-title">{{ $t("room-password.title") }}</span>
-					<v-spacer />
-					<v-chip
-						size="small"
-						:color="hasPassword ? 'primary' : undefined"
-						:variant="hasPassword ? 'tonal' : 'outlined'"
+					<v-select
+						density="comfortable"
+						hide-details="auto"
+						variant="outlined"
+						:label="$t('room-settings.visibility')"
+						:items="[
+							{ title: $t('room-settings.public'), value: Visibility.Public },
+							{ title: $t('room-settings.unlisted'), value: Visibility.Unlisted },
+						]"
+						v-model="settings.visibility.value"
+						:menu="visibilityMenuOpen"
+						@update:menu="visibilityMenuOpen = $event"
+						:loading="isLoadingRoomSettings || dirtySettings.includes('visibility')"
+						:disabled="!granted('configure-room.set-visibility')"
+						data-cy="select-visibility"
 					>
-						{{ hasPassword ? $t("room-password.set") : $t("room-password.not-set") }}
-					</v-chip>
+						<template #item="{ props }">
+							<v-list-item v-bind="props" />
+						</template>
+					</v-select>
+					<v-text-field
+						density="comfortable"
+						hide-details="auto"
+						variant="outlined"
+						:label="$t('room-settings.description')"
+						v-model="settings.description.value"
+						:loading="isLoadingRoomSettings || dirtySettings.includes('description')"
+						:disabled="!granted('configure-room.set-description')"
+						data-cy="input-description"
+						class="settings-description"
+					/>
 				</div>
-				<div class="password-hint">{{ $t("room-password.hint") }}</div>
-				<div class="password-actions">
-					<v-btn
-						size="small"
-						:variant="hasPassword ? 'text' : 'tonal'"
-						color="primary"
-						:prepend-icon="mdiKeyOutline"
-						@click="openPasswordDialog"
-						data-cy="btn-set-password"
+			</section>
+			<section class="setting-section">
+				<h3>{{ $t("room-settings.playback") }}</h3>
+				<div class="setting-fields">
+					<v-select
+						density="comfortable"
+						hide-details="auto"
+						variant="outlined"
+						:label="$t('room-settings.queue-mode')"
+						:items="[
+							{
+								title: $t('room-settings.manual'),
+								value: QueueMode.Manual,
+								description: $t('room-settings.manual-hint'),
+							},
+							{
+								title: $t('room-settings.vote'),
+								value: QueueMode.Vote,
+								description: $t('room-settings.vote-hint'),
+							},
+							{
+								title: $t('room-settings.loop'),
+								value: QueueMode.Loop,
+								description: $t('room-settings.loop-hint'),
+							},
+							...(!isEdgePreview
+								? [
+										{
+											title: $t('room-settings.dj'),
+											value: QueueMode.Dj,
+											description: $t('room-settings.dj-hint'),
+										},
+									]
+								: []),
+						]"
+						v-model="settings.queueMode.value"
+						:loading="isLoadingRoomSettings || dirtySettings.includes('queueMode')"
+						:disabled="!granted('configure-room.set-queue-mode')"
+						data-cy="select-queueMode"
 					>
-						{{
-							hasPassword
-								? $t("room-password.change")
-								: $t("room-password.set-action")
-						}}
-					</v-btn>
-					<v-btn
-						v-if="hasPassword"
-						size="small"
-						variant="text"
-						color="error"
-						:prepend-icon="mdiTrashCanOutline"
-						:loading="passwordBusy"
-						@click="clearPassword"
-						data-cy="btn-clear-password"
+						<template #item="{ props, item }">
+							<v-list-item v-bind="props">
+								<span class="text-grey text-caption">{{
+									item.raw.description
+								}}</span>
+							</v-list-item>
+						</template>
+					</v-select>
+					<AutoSkipSegmentSettings
+						density="comfortable"
+						hide-details="auto"
+						variant="outlined"
+						v-if="!isEdgePreview"
+						:loading="
+							isLoadingRoomSettings ||
+							dirtySettings.includes('autoSkipSegmentCategories')
+						"
+						:disabled="!granted('configure-room.other')"
+						v-model="settings.autoSkipSegmentCategories.value"
+					/>
+					<v-select
+						density="comfortable"
+						hide-details="auto"
+						variant="outlined"
+						v-if="!isEdgePreview"
+						:label="$t('room-settings.restore-queue')"
+						:items="[
+							{
+								title: $t(`behavior.${BehaviorOption.Always}`),
+								value: BehaviorOption.Always,
+							},
+							{
+								title: $t(`behavior.${BehaviorOption.Prompt}`),
+								value: BehaviorOption.Prompt,
+							},
+							{
+								title: $t(`behavior.${BehaviorOption.Never}`),
+								value: BehaviorOption.Never,
+							},
+						]"
+						v-model="settings.restoreQueueBehavior.value"
+						:loading="
+							isLoadingRoomSettings || dirtySettings.includes('restoreQueueBehavior')
+						"
+						:disabled="!granted('configure-room.other')"
+						data-cy="select-restore-queue"
 					>
-						{{ $t("room-password.clear") }}
-					</v-btn>
+						<template #item="{ props }">
+							<v-list-item v-bind="props" />
+						</template>
+					</v-select>
+					<v-checkbox
+						density="comfortable"
+						hide-details="auto"
+						v-model="settings.enableVoteSkip.value"
+						:label="$t('room-settings.enable-vote-skip')"
+						:disabled="!granted('configure-room.other')"
+						data-cy="input-vote-skip"
+					/>
+					<v-select
+						density="comfortable"
+						hide-details="auto"
+						variant="outlined"
+						v-if="!isEdgePreview"
+						v-model="settings.bufferGateMode.value"
+						:label="$t('room-settings.buffer-gate')"
+						:hint="$t('room-settings.buffer-gate-hint')"
+						persistent-hint
+						:items="[
+							{
+								title: $t('room-settings.buffer-gate-off'),
+								value: BufferGateMode.Off,
+							},
+							{
+								title: $t('room-settings.buffer-gate-pause'),
+								value: BufferGateMode.Pause,
+							},
+						]"
+						:loading="isLoadingRoomSettings || dirtySettings.includes('bufferGateMode')"
+						:disabled="!granted('configure-room.other')"
+						data-cy="select-buffer-gate"
+						class="settings-buffer"
+					/>
 				</div>
-				<v-dialog v-model="passwordDialogVisible" max-width="420">
-					<v-card>
-						<v-card-title class="password-dialog-title">
-							<v-icon :icon="mdiLockOutline" color="primary" />
-							<span>
+			</section>
+			<section class="setting-section">
+				<h3>{{ $t("room-settings.access") }}</h3>
+				<div class="setting-access">
+					<PermissionsEditor
+						v-if="
+							store.state.room.hasOwner &&
+							(isEdgePreview
+								? store.getters['users/self']?.role === Role.Owner
+								: store.state.user)
+						"
+						v-model="settings.grants.value as Grants"
+						:current-role="store.getters['users/self']?.role ?? Role.Owner"
+					/>
+					<div v-else-if="!store.state.room.hasOwner">
+						{{ $t("room-settings.room-needs-owner") }}
+						<span v-if="!store.state.user">
+							{{ $t("room-settings.login-to-claim") }}
+						</span>
+					</div>
+					<div v-else>
+						{{ $t("room-settings.arent-able-to-modify-permissions") }}
+					</div>
+					<v-divider v-if="isOwner" class="my-4" />
+					<div v-if="isOwner" class="room-password-settings">
+						<div class="password-title-row">
+							<v-icon
+								:icon="hasPassword ? mdiLockOutline : mdiLockOpenOutline"
+								color="primary"
+								size="small"
+							/>
+							<span class="password-title">{{ $t("room-password.title") }}</span>
+							<v-spacer />
+							<v-chip
+								size="small"
+								:color="hasPassword ? 'primary' : undefined"
+								:variant="hasPassword ? 'tonal' : 'outlined'"
+							>
 								{{
 									hasPassword
-										? $t("room-password.dialog-change")
-										: $t("room-password.dialog-set")
+										? $t("room-password.set")
+										: $t("room-password.not-set")
 								}}
-							</span>
-						</v-card-title>
-						<v-card-text>
-							<v-text-field
-								v-model="newPassword"
-								:type="showPassword ? 'text' : 'password'"
-								:label="$t('room-password.field-label')"
-								:hint="$t('room-password.field-hint')"
-								persistent-hint
-								autocomplete="new-password"
-								data-cy="input-room-password"
+							</v-chip>
+						</div>
+						<div class="password-hint">{{ $t("room-password.hint") }}</div>
+						<div class="password-actions">
+							<v-btn
+								size="small"
+								:variant="hasPassword ? 'text' : 'tonal'"
+								color="primary"
+								:prepend-icon="mdiKeyOutline"
+								@click="openPasswordDialog"
+								data-cy="btn-set-password"
 							>
-								<template #append-inner>
-									<v-btn
-										:icon="showPassword ? mdiEyeOffOutline : mdiEyeOutline"
-										variant="text"
-										size="x-small"
-										:aria-label="
-											$t(
-												showPassword
-													? 'room-password.hide'
-													: 'room-password.show',
-											)
-										"
-										@click="showPassword = !showPassword"
-										data-cy="btn-toggle-password"
-									/>
-								</template>
-							</v-text-field>
-						</v-card-text>
-						<v-card-actions>
-							<v-spacer />
-							<v-btn variant="text" @click="passwordDialogVisible = false">
-								{{ $t("common.cancel") }}
+								{{
+									hasPassword
+										? $t("room-password.change")
+										: $t("room-password.set-action")
+								}}
 							</v-btn>
 							<v-btn
-								variant="flat"
-								color="primary"
+								v-if="hasPassword"
+								size="small"
+								variant="text"
+								color="error"
+								:prepend-icon="mdiTrashCanOutline"
 								:loading="passwordBusy"
-								:disabled="newPassword.length < 4"
-								@click="savePassword"
-								data-cy="btn-save-password"
+								@click="clearPassword"
+								data-cy="btn-clear-password"
 							>
-								{{ $t("common.save") }}
+								{{ $t("room-password.clear") }}
 							</v-btn>
-						</v-card-actions>
-					</v-card>
-				</v-dialog>
-			</div>
-			<div class="submit">
+						</div>
+						<v-dialog v-model="passwordDialogVisible" max-width="420">
+							<v-card>
+								<v-card-title class="password-dialog-title">
+									<v-icon :icon="mdiLockOutline" color="primary" />
+									<span>
+										{{
+											hasPassword
+												? $t("room-password.dialog-change")
+												: $t("room-password.dialog-set")
+										}}
+									</span>
+								</v-card-title>
+								<v-card-text>
+									<v-text-field
+										v-model="newPassword"
+										:type="showPassword ? 'text' : 'password'"
+										:label="$t('room-password.field-label')"
+										:hint="$t('room-password.field-hint')"
+										persistent-hint
+										autocomplete="new-password"
+										data-cy="input-room-password"
+									>
+										<template #append-inner>
+											<v-btn
+												:icon="
+													showPassword ? mdiEyeOffOutline : mdiEyeOutline
+												"
+												variant="text"
+												size="x-small"
+												:aria-label="
+													$t(
+														showPassword
+															? 'room-password.hide'
+															: 'room-password.show',
+													)
+												"
+												@click="showPassword = !showPassword"
+												data-cy="btn-toggle-password"
+											/>
+										</template>
+									</v-text-field>
+								</v-card-text>
+								<v-card-actions>
+									<v-spacer />
+									<v-btn variant="text" @click="passwordDialogVisible = false">
+										{{ $t("common.cancel") }}
+									</v-btn>
+									<v-btn
+										variant="flat"
+										color="primary"
+										:loading="passwordBusy"
+										:disabled="newPassword.length < 4"
+										@click="savePassword"
+										data-cy="btn-save-password"
+									>
+										{{ $t("common.save") }}
+									</v-btn>
+								</v-card-actions>
+							</v-card>
+						</v-dialog>
+					</div>
+				</div>
+			</section>
+			<div
+				class="submit"
+				v-if="canEditAnySetting || (!store.state.room.hasOwner && store.state.user)"
+			>
 				<v-btn
-					size="large"
-					block
-					color="primary"
-					v-if="!store.state.room.hasOwner"
-					:disabled="!store.state.user"
+					variant="text"
+					v-if="!store.state.room.hasOwner && store.state.user"
 					type="button"
 					@click="claimOwnership"
 					data-cy="claim"
@@ -274,8 +329,8 @@
 					{{ $t("room-settings.claim") }}
 				</v-btn>
 				<v-btn
-					size="x-large"
-					block
+					v-if="canEditAnySetting"
+					variant="flat"
 					color="primary"
 					type="submit"
 					@click.prevent="submitRoomSettings"
@@ -336,6 +391,9 @@ const canEditAnySetting = computed(
 		granted("configure-room.set-visibility") ||
 		granted("configure-room.set-queue-mode") ||
 		granted("configure-room.set-permissions.for-all-unregistered-users") ||
+		granted("configure-room.set-permissions.for-all-registered-users") ||
+		granted("configure-room.set-permissions.for-trusted-users") ||
+		granted("configure-room.set-permissions.for-moderator") ||
 		granted("configure-room.other"),
 );
 const route = useRoute();
@@ -381,16 +439,31 @@ function intoSettings(obj: OttApiResponseGetRoom): RoomSettings {
 	};
 }
 
+let loadingRoom: Promise<void> | undefined;
 async function loadRoomSettings() {
+	// Mount, the visibility shortcut and tab activation may all request the same load.
+	// Never overwrite edits when the viewer briefly visits another panel.
+	if (loadingRoom) return loadingRoom;
+	if (dirtySettings.value.length || isLoadingRoomSettings.value) return;
+	loadingRoom = fetchSettings();
+	try {
+		await loadingRoom;
+	} finally {
+		loadingRoom = undefined;
+	}
+}
+async function fetchSettings() {
 	// we have to make an API request because visibility is not sent in sync messages.
 	isLoadingRoomSettings.value = true;
 	try {
 		const res = await API.get<OttApiResponseGetRoom>(
 			`/room/${route.params.roomId ?? store.state.room.name}`,
 		);
-		Object.assign(inputRoomSettings, intoSettings(res.data));
+		// The user may have started editing while a refresh was in flight.
+		Object.assign(inputRoomSettings, omit(intoSettings(res.data), dirtySettings.value));
+		const edited = [...dirtySettings.value];
 		await nextTick();
-		dirtySettings.value = [];
+		dirtySettings.value = edited;
 	} catch (err) {
 		console.error(err);
 		toast.add({
@@ -414,6 +487,8 @@ function getRoomSettingsSubmit(): Partial<RoomSettings> {
 		bufferGateMode: "other",
 	};
 	const blocked: (keyof RoomSettings)[] = [];
+	// Reopening a draft must not submit an old permissions snapshot alongside a title edit.
+	if (!dirtySettings.value.includes("grants")) blocked.push("grants");
 	if (isEdgePreview) {
 		blocked.push("bufferGateMode");
 	}
@@ -550,20 +625,98 @@ defineExpose({
 <!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->
 <style lang="scss">
 .room-settings {
-	/* The action bar sticks to the bottom of the screen and floats over the form, so the
-	   last rows need room to scroll clear of it. */
-	padding-bottom: 88px;
-
+	padding-top: 4px;
+	.settings-readonly {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-top: 12px;
+		font-size: 0.8125rem;
+		color: var(--muted-foreground);
+	}
+	.setting-fields .v-field--disabled {
+		opacity: 0.78;
+	}
+	.setting-section {
+		display: grid;
+		grid-template-columns: minmax(132px, 16%) minmax(0, 1fr);
+		gap: 18px;
+		padding-block: 20px;
+		border-bottom: 1px solid var(--line);
+		h3 {
+			font-size: 0.9375rem;
+			padding-top: 10px;
+			color: var(--foreground);
+		}
+	}
+	.setting-fields {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 16px;
+		align-items: start;
+		.v-input {
+			min-width: 0;
+		}
+		.v-input__details {
+			padding: 6px 0 0;
+		}
+		.v-messages {
+			line-height: 1.5;
+		}
+	}
+	@container room-tools (min-width: 641px) {
+		.setting-fields .settings-description {
+			grid-column: 1 / -1;
+			grid-row: 2;
+		}
+		.setting-fields .settings-buffer {
+			grid-column: 1 / -1;
+		}
+	}
+	.setting-access {
+		min-width: 0;
+		padding-block: 8px;
+		color: var(--muted-foreground);
+		font-size: 0.875rem;
+		> .v-container {
+			padding: 0;
+		}
+	}
 	.submit {
-		position: -webkit-sticky;
+		display: flex;
+		justify-content: flex-end;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 8px;
 		position: sticky;
-		bottom: 20px;
-		/* Without a background the form shows through the bar and the last row looks
-		   cut in half. */
-		background: var(--card);
-
+		z-index: 2;
+		bottom: 0;
+		padding-block: 10px max(10px, env(safe-area-inset-bottom));
+		background: var(--background);
 		.v-btn {
-			margin: 10px 0;
+			min-width: 104px;
+			min-height: 44px;
+		}
+	}
+	.password-actions .v-btn {
+		min-height: 44px;
+	}
+	@container room-tools (max-width: 950px) {
+		.setting-section {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 14px;
+			h3 {
+				padding-top: 0;
+			}
+		}
+	}
+	@container room-tools (max-width: 640px) {
+		.setting-fields {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 14px;
+		}
+		.setting-access {
+			padding-block: 0;
 		}
 	}
 }
