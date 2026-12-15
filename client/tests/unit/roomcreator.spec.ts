@@ -33,7 +33,13 @@ describe("room creation requests", () => {
 		expect(store.state.misc.isLoadingCreateRoom).toBe(false);
 	});
 
-	it.each([true, false])("ignores a cancelled initial enqueue (success: %s)", async success => {
+	it.each([
+		[
+			"success",
+			(queued: PromiseWithResolvers<unknown>) => queued.resolve({ data: { success: true } }),
+		],
+		["failure", (queued: PromiseWithResolvers<unknown>) => queued.reject(new Error("offline"))],
+	])("ignores a cancelled initial enqueue on %s", async (_label, finish) => {
 		const store = buildNewStore();
 		const mutations: string[] = [];
 		store.subscribe(mutation => mutations.push(mutation.type));
@@ -46,11 +52,7 @@ describe("room creation requests", () => {
 		});
 		await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2));
 		store.commit("misc/CANCELLED_ROOM_CREATION");
-		if (success) {
-			queued.resolve({ data: { success: true } });
-		} else {
-			queued.reject(new Error("offline"));
-		}
+		finish(queued);
 		await expect(first).resolves.toBeUndefined();
 		expect(mutations).toEqual(["misc/CREATING_ROOM", "misc/CANCELLED_ROOM_CREATION"]);
 	});
