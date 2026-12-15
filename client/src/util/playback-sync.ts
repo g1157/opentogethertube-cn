@@ -263,6 +263,7 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 	let microActive = false;
 	const webKit = usesWebKitMedia();
 	let webKitDeadline = 0;
+	let webKitTimedOutDirection = 0;
 	let microOffset: number | null = null;
 	let microBase: number | null = null;
 	/** Signed drifts of the last consecutive observations, for the micro band's entry rule. */
@@ -416,6 +417,7 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		cancelBend();
 		cancelMicroBend();
 		webKitDeadline = 0;
+		webKitTimedOutDirection = 0;
 		// A gap, a seek or a reset always restarts the micro band's entry window.
 		microWindow = [];
 		microWindowSequence = -1;
@@ -499,11 +501,14 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 	function webKitOffset(drift: number, magnitude: number): number {
 		if (magnitude <= WEBKIT_STOP + 1e-9 || magnitude > NO_BEND_SEEK_DRIFT) {
 			webKitDeadline = 0;
+			webKitTimedOutDirection = 0;
 			return 0;
 		}
 		if (microOffset !== null) {
 			if (Date.now() >= webKitDeadline) {
-				// A player ignoring the rate must not loop through bends and deadline seeks.
+				// Suppress only the failed direction. A later reversal is a new correction.
+				webKitTimedOutDirection = Math.sign(microOffset);
+				webKitDeadline = 0;
 				return 0;
 			}
 			if (drift * microOffset > 0) {
@@ -513,17 +518,18 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 			return 0;
 		}
 		if (magnitude < WEBKIT_START) {
-			webKitDeadline = 0;
+			webKitTimedOutDirection = 0;
 			return 0;
 		}
 		const sign = Math.sign(drift);
 		if (
-			webKitDeadline ||
+			webKitTimedOutDirection === sign ||
 			microWindow.length < MICRO_WINDOW ||
 			!microWindow.every(sample => sample * sign >= WEBKIT_START)
 		) {
 			return 0;
 		}
+		webKitTimedOutDirection = 0;
 		webKitDeadline = Date.now() + WEBKIT_BEND_MS;
 		return sign * MICRO_MAX_OFFSET;
 	}
@@ -764,7 +770,7 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		maxAbsDrift = Math.max(maxAbsDrift, drift);
 		const base = getBendBase();
 		const canBend = latest.playing && !latest.temporarySpeed && canCatchUp(base);
-		const fixed = latest.playing && webKit && base === 1;
+		const fixed = latest.playing && webKit && roomSpeed() === 1;
 		if (fixed && !canSeekNow(latest, false)) {
 			return;
 		}
@@ -1022,6 +1028,7 @@ export function createPlaybackSync(options: PlaybackSyncOptions) {
 		if (!pendingSeekToleratesDrift || !webKit || getBendBase() !== 1) {
 			invalidateRate();
 		}
+		// Supersede an async observation by identity, even when the held rate survives.
 		inFlight = null;
 		return tick();
 	}

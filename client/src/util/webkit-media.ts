@@ -1,6 +1,6 @@
-const IOS_USER_AGENT = /iPhone|iPad|iPod/;
+const IOS_USER_AGENT = /iPhone|iPad|iPod|CriOS|EdgiOS|FxiOS/;
 const SAFARI_USER_AGENT = /Safari\//;
-const NON_SAFARI_BRAND = /(Chrome|Chromium|CriOS|Edg|EdgiOS|FxiOS|OPR)/;
+const NON_SAFARI_BRAND = /(Chrome|Chromium|Edg|OPR)/;
 
 /** macOS WKWebView omits the Safari token. Chromium also advertises AppleWebKit. */
 export function usesWebKitMedia(

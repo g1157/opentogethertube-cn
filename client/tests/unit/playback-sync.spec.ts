@@ -1321,6 +1321,26 @@ describe("fine correction below the bend start", () => {
 			expect(rates().at(-1)).toBe(1.02);
 		});
 
+		it("accepts a confirmed reversal after a timeout without retrying the stuck direction", async () => {
+			await observe(-0.66, 260);
+			await observe(0.4, 3);
+			expect(rates()).toEqual([0.98, 1, 1.02]);
+		});
+
+		it("enforces the passive seek cooldown when rate correction is disabled", async () => {
+			sync.dispose();
+			sync = build({ allowRateBend: () => false });
+			await sync.tick();
+			setPosition.mockClear();
+			vi.advanceTimersByTime(15000);
+			playerPosition = 98;
+			await sync.requestSeek("room-sync", { tolerateSmallDrift: true });
+			await sync.requestSeek("room-sync", { tolerateSmallDrift: true });
+			expect(setPosition).toHaveBeenCalledOnce();
+			await sync.requestSeek("explicit");
+			expect(setPosition).toHaveBeenCalledTimes(2);
+		});
+
 		it("does not fall back to time stretching if resampling is unavailable", async () => {
 			setPreservesPitch.mockReturnValue(false);
 			await observe(0.65, 80);

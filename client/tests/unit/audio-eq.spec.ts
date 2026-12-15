@@ -51,6 +51,9 @@ describe("WebKit element-audio routing guard", () => {
 		);
 		expect(elementAudioRoutingSupported(iosSafariUA)).toBe(false);
 		expect(elementAudioRoutingSupported(iosChromeUA)).toBe(false);
+		for (const brand of ["CriOS", "EdgiOS", "FxiOS"]) {
+			expect(elementAudioRoutingSupported(safariUA.replace("Version", brand))).toBe(false);
+		}
 		// An empty user agent (an environment without one) must not disable the feature.
 		expect(elementAudioRoutingSupported("")).toBe(true);
 	});
