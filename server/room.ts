@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import permissions, { type GrantMask, Grants } from "ott-common/permissions.js";
 import { redisClient } from "./redisclient.js";
 import { getLogger } from "./logger.js";
@@ -56,7 +55,6 @@ import {
 	type ClientId,
 	PlayerStatus,
 	type RoomEventContext,
-	type RoomSettings,
 	type RoomDanmakuSource,
 	type AuthToken,
 	BehaviorOption,
@@ -72,7 +70,6 @@ import { replacer } from "ott-common/serialize.js";
 import {
 	ClientNotFoundInRoomException,
 	FeatureDisabledException,
-	ImpossiblePromotionException,
 	NoteNotFoundException,
 	NoteTooLongException,
 	TooManyNotesException,
@@ -99,6 +96,34 @@ import {
 	prepareQueueRequest,
 	resolveAddedVideos,
 } from "./queue-admission.js";
+import {
+	assertAssignableRole,
+	authorizeRoleChange,
+	prepareAuthorizedSettingsUpdate,
+	reassignUserRole,
+	resolveRoomRole,
+	SETTINGS_PROP_PERMISSIONS,
+	SETTINGS_ROLE_PERMISSIONS,
+} from "./room-permissions.js";
+import {
+	buildDirtySyncMessage,
+	buildPersistentChanges,
+	buildQueueSnapshot,
+	buildSyncableState,
+	computeBookmarkFingerprint,
+	playbackCheckpointProps,
+	redisProps,
+	serializeRoomState,
+	type RoomDirtyProp,
+	type RoomProjectionSource,
+	type RoomState,
+	type RoomStateComputed,
+	type RoomStateFromRedis,
+	type RoomStatePersistable,
+	type RoomStateStorable,
+	type RoomStateSyncable,
+} from "./room-projection.js";
+import { findMatchingRecentEvent } from "./room-undo.js";
 import { conf } from "./ott-config.js";
 import {
 	ALL_SKIP_CATEGORIES,
@@ -176,165 +201,16 @@ export class RoomUser {
 	}
 }
 
-/**
- * Things that Rooms need to remember, but can safely be forgotten when the room is unloaded.
- * This rule does not necessarily apply to inherited fields.
- */
-export interface RoomState extends RoomOptions, RoomStateComputed {
-	currentSource: QueueItem | null;
-	queue: VideoQueue;
-	isPlaying: boolean;
-	playbackPosition: number;
-	/** Monotonic id for explicit seeks; lets clients seek hard instead of bending. */
-	seekId: number;
-	playbackSpeed: number;
-	temporaryPlaybackSpeed: TemporaryPlaybackSpeed | null;
-	playbackPreparation: PlaybackPreparation | null;
-	resumeOnNextJoin: boolean;
-	users: RoomUserInfo[];
-	votes: Map<string, Set<ClientId>>;
-	votesToSkip: Set<ClientId>;
-	videoSegments: Segment[];
-}
-
-export type RoomStateFromRedis = Omit<RoomState, "userRoles" | "grants"> & {
-	grants: [Role, GrantMask][];
-	userRoles: [Role, number[]][];
+export type {
+	RoomState,
+	RoomStateComputed,
+	RoomStateFromRedis,
+	RoomStatePersistable,
+	RoomStateStorable,
+	RoomStateSyncable,
 };
 
-export interface RoomStateComputed {
-	hasOwner: boolean;
-	hasPassword: boolean;
-	voteCounts: Map<string, number>;
-}
-
-// Only these should be sent to clients, all others should be considered unsafe
-export type RoomStateSyncable = Omit<
-	RoomState,
-	| "owner"
-	| "passwordHash"
-	| "votes"
-	| "userRoles"
-	| "users"
-	| "resumeOnNextJoin"
-	| "permissionsRevision"
-> & { bookmarkSource: string | null };
-
-// Only these should be stored in redis
-export type RoomStateStorable = Omit<
-	RoomState,
-	| "hasOwner"
-	| "votes"
-	| "voteCounts"
-	| "users"
-	| "votesToSkip"
-	| "temporaryPlaybackSpeed"
-	| "playbackPreparation"
-> & { _playbackStart: Dayjs | null };
-
-const syncableProps: (keyof RoomStateSyncable)[] = [
-	"bookmarkSource",
-	"name",
-	"title",
-	"description",
-	"isTemporary",
-	"visibility",
-	"queueMode",
-	"currentSource",
-	"queue",
-	"isPlaying",
-	"playbackPosition",
-	"seekId",
-	"playbackSpeed",
-	"temporaryPlaybackSpeed",
-	"playbackPreparation",
-	"grants",
-	"hasOwner",
-	"hasPassword",
-	"voteCounts",
-	"videoSegments",
-	"autoSkipSegmentCategories",
-	"prevQueue",
-	"restoreQueueBehavior",
-	"enableVoteSkip",
-	"bufferGateMode",
-	"danmakuSource",
-	"votesToSkip",
-];
-
-const storableProps: (keyof RoomStateStorable)[] = [
-	"name",
-	"title",
-	"description",
-	"isTemporary",
-	"visibility",
-	"queueMode",
-	"currentSource",
-	"queue",
-	"isPlaying",
-	"playbackPosition",
-	"playbackSpeed",
-	"resumeOnNextJoin",
-	"grants",
-	"userRoles",
-	"owner",
-	"_playbackStart",
-	"videoSegments",
-	"autoSkipSegmentCategories",
-	"prevQueue",
-	"restoreQueueBehavior",
-	"enableVoteSkip",
-	"bufferGateMode",
-	"danmakuSource",
-	"permissionsRevision",
-	"hasPassword",
-];
-
-/** Only these should be stored in persistent storage */
-export type RoomStatePersistable = Omit<
-	RoomState,
-	| "isTemporary"
-	| "currentSource"
-	| "queue"
-	| "isPlaying"
-	| "playbackPosition"
-	| "playbackSpeed"
-	| "temporaryPlaybackSpeed"
-	| "playbackPreparation"
-	| "resumeOnNextJoin"
-	| "users"
-	| "votes"
-	| "videoSegments"
-	| "hasOwner"
-	| "voteCounts"
-	| "votesToSkip"
->;
-
-type RoomDirtyProp = keyof RoomStateSyncable | "userRoles";
-
-const persistentSettings: (keyof RoomStatePersistable & RoomDirtyProp)[] = [
-	"title",
-	"description",
-	"visibility",
-	"queueMode",
-	"autoSkipSegmentCategories",
-	"grants",
-	"userRoles",
-	"restoreQueueBehavior",
-	"enableVoteSkip",
-	"bufferGateMode",
-	"danmakuSource",
-];
-const clockProps: RoomDirtyProp[] = [
-	"currentSource",
-	"isPlaying",
-	"playbackSpeed",
-	"playbackPosition",
-];
-const queueStructureCheckpointProps: RoomDirtyProp[] = ["queue", "currentSource", "prevQueue"];
-const playbackCheckpointProps: RoomDirtyProp[] = ["isPlaying", "playbackPosition"];
 const PREV_QUEUE_SAVE_DELAY_MS = 30_000;
-const redisProps = new Set<string>([...storableProps, "hasOwner"]);
 const REDIS_SAVE_DELAY_MS = 5000;
 
 /** Only managed rooms deliver events. Detached snapshots never talk to the live registry. */
@@ -992,21 +868,7 @@ export class Room implements RoomState {
 		if (!user) {
 			return Role.UnregisteredUser;
 		}
-		if (this.isOwner(user)) {
-			return Role.Owner;
-		}
-		if (user.user) {
-			for (let i = Role.Administrator; i >= Role.TrustedUser; i--) {
-				if (this.userRoles.get(i)?.has(user.user.id)) {
-					return i;
-				}
-			}
-		}
-		if (user.isLoggedIn) {
-			return Role.RegisteredUser;
-		} else {
-			return Role.UnregisteredUser;
-		}
+		return resolveRoomRole(this.owner?.id, this.userRoles, user.user?.id, user.isLoggedIn);
 	}
 
 	async getRoleFromToken(token: AuthToken): Promise<Role> {
@@ -1015,19 +877,8 @@ export class Room implements RoomState {
 	}
 
 	getRoleFromSession(session: SessionInfo): Role {
-		if (session && "user_id" in session) {
-			if (this.owner && this.owner.id === session.user_id) {
-				return Role.Owner;
-			}
-			for (let i = Role.Administrator; i >= Role.TrustedUser; i--) {
-				if (this.userRoles.get(i)?.has(session.user_id)) {
-					return i;
-				}
-			}
-			return Role.RegisteredUser;
-		} else {
-			return Role.UnregisteredUser;
-		}
+		const userId = session && "user_id" in session ? session.user_id : undefined;
+		return resolveRoomRole(this.owner?.id, this.userRoles, userId, userId !== undefined);
 	}
 
 	getUser(client: ClientId): RoomUser | undefined {
@@ -1102,12 +953,16 @@ export class Room implements RoomState {
 		return this.playbackPositionAt(Date.now());
 	}
 
-	private playbackPositionAt(now: number): number {
+	public playbackPositionAt(now: number): number {
 		if (this._playbackStart && this.isPlaying) {
 			return this.playbackPosition + this.calcDurationFromPlaybackStart(now);
 		} else {
 			return this.playbackPosition;
 		}
+	}
+
+	public temporaryPlaybackPreviousSpeed(): number | null {
+		return this.temporarySpeed?.previousSpeed ?? null;
 	}
 
 	get voteCounts(): Map<string, number> {
@@ -1215,37 +1070,7 @@ export class Room implements RoomState {
 	 * Serialize the room's state so that it can be stored in redis
 	 */
 	public serializeState(): string {
-		const state: RoomStateStorable = _.pick(this, ...storableProps);
-		// The stored `playbackPosition` is only re-anchored by flushPlaybackPosition (pause,
-		// seek, speed change), so a snapshot taken while playing carried the position from the
-		// last pause. A process killed by the OOM killer then restored the room minutes behind.
-		// Always write where the room actually is, the same way syncableState does.
-		const now = dayjs();
-		state.playbackPosition = this.playbackPositionAt(now.valueOf());
-		if (this.isPlaying) {
-			// A restored room adds everything between `_playbackStart` and load time to the
-			// stored position. The position above is sampled now, so the anchor has to be now
-			// too; keeping the anchor of the last pause/seek counted that span twice.
-			state._playbackStart = now;
-		}
-		if (this.bufferingGateHeld) {
-			// Preserve playback intent through a crash without persisting the transient hold.
-			state.resumeOnNextJoin = true;
-		}
-		if (this.temporarySpeed) {
-			// A crash/restart must never turn a held gesture into a permanent speed setting.
-			state.playbackSpeed = this.temporarySpeed.previousSpeed;
-			state._playbackStart = this.isPlaying ? now : null;
-		}
-		if (state.owner) {
-			// The owner row includes the argon2 hash and salt. Redundant in Redis (the
-			// room only needs the id to re-link the owner), and Redis leaks are far more
-			// common than Postgres leaks; never store password material here.
-			state.owner = { id: state.owner.id } as typeof state.owner;
-		}
-		state.hasPassword = this.hasPassword;
-
-		return JSON.stringify(state, replacer);
+		return serializeRoomState(this as unknown as RoomProjectionSource);
 	}
 
 	// A queue checkpoint rewrites startAt. Only the room and media identity survive
@@ -1255,18 +1080,11 @@ export class Room implements RoomState {
 	}
 
 	private bookmarkFingerprint(video: QueueItem | null): string | null {
-		if (this.isTemporary || !video?.id || video.isLive) {
-			return null;
-		}
-		return createHash("sha256")
-			.update(JSON.stringify([this.name.toLowerCase(), video.service, video.id]))
-			.digest("hex");
+		return computeBookmarkFingerprint(this.name, this.isTemporary, video);
 	}
 
 	public syncableState(): RoomStateSyncable {
-		const sync = _.pick(this, syncableProps);
-		sync.playbackPosition = this.realPlaybackPosition;
-		return sync;
+		return buildSyncableState(this as unknown as RoomProjectionSource);
 	}
 
 	/**
@@ -1311,14 +1129,7 @@ export class Room implements RoomState {
 
 	/** Save the current item with its position, followed by the remaining queue. */
 	public queueSnapshot(): QueueItem[] | null {
-		const items = this.queue.items.map(item => ({ ...item }));
-		if (this.currentSource) {
-			items.unshift({ ...this.currentSource, startAt: this.realPlaybackPosition });
-		}
-		if (items.length > 0) {
-			return items;
-		}
-		return this.prevQueue?.map(item => ({ ...item })) ?? null;
+		return buildQueueSnapshot(this);
 	}
 
 	public async sync(): Promise<void> {
@@ -1370,23 +1181,7 @@ export class Room implements RoomState {
 	}
 
 	private persistentChanges(dirty: Set<RoomDirtyProp>): Partial<RoomStatePersistable> {
-		if (this.isTemporary) {
-			return {};
-		}
-		const settings: Partial<RoomStatePersistable> = _.pick(
-			this,
-			persistentSettings.filter(prop => dirty.has(prop)),
-		);
-		if (dirty.has("grants")) {
-			settings.permissionsRevision = this.permissionsRevision;
-		}
-		if (dirty.has("hasOwner")) {
-			settings.owner = this.owner;
-		}
-		if (queueStructureCheckpointProps.some(prop => dirty.has(prop))) {
-			settings.prevQueue = this.queueSnapshot();
-		}
-		return settings;
+		return buildPersistentChanges(this as unknown as RoomProjectionSource, dirty);
 	}
 
 	/**
@@ -1431,46 +1226,7 @@ export class Room implements RoomState {
 		dirty: Set<RoomDirtyProp>,
 		settings: Partial<RoomStatePersistable>,
 	): ServerMessageSync | null {
-		const props = syncableProps.filter(prop => dirty.has(prop));
-		if (props.length === 0) {
-			return null;
-		}
-		const values: Partial<RoomStateSyncable> = Object.fromEntries(
-			props.map(prop => [prop, this[prop]]),
-		);
-		const { queue, grants, voteCounts, votesToSkip, ...changes } = values;
-		const msg: ServerMessageSync = { action: "sync", ...changes };
-		if (dirty.has("currentSource") || dirty.has("isTemporary")) {
-			msg.bookmarkSource = this.bookmarkSource;
-		}
-		if (clockProps.some(prop => dirty.has(prop))) {
-			Object.assign(msg, this.playbackClock());
-		}
-		if (queue) {
-			msg.queue = queue.items;
-			if (!this.isTemporary) {
-				msg.queue =
-					queue.length && settings.prevQueue
-						? settings.prevQueue.slice(-queue.length)
-						: [];
-			}
-		}
-		if (grants) {
-			msg.grants = grants.toJSON();
-		}
-		if (voteCounts) {
-			msg.voteCounts = [...voteCounts];
-		}
-		if (votesToSkip) {
-			msg.votesToSkip = [...votesToSkip];
-		}
-		if (msg.currentSource) {
-			msg.currentSource = { ...msg.currentSource };
-		}
-		if (msg.playbackPreparation) {
-			msg.playbackPreparation = { ...msg.playbackPreparation };
-		}
-		return msg;
+		return buildDirtySyncMessage(this as unknown as RoomProjectionSource, dirty, settings);
 	}
 
 	private async syncDirty(): Promise<void> {
@@ -2439,20 +2195,8 @@ export class Room implements RoomState {
 		}
 	}
 
-	/**
-	 * Match a client-echoed undo event against the recent events this room published.
-	 * Only the fields undo applies are compared; an echo that adds or alters fields
-	 * misses every candidate rather than slipping through, because the recorded copy
-	 * (not the echo) is what a matching undo applies.
-	 */
 	private findRecentEvent(echo: ServerMessageEvent): ServerMessageEvent | undefined {
-		const fields = (event: ServerMessageEvent) => ({
-			type: event.request.type,
-			additional: _.pick(event.additional, ["video", "videos", "prevPosition", "queueIdx"]),
-			video: (event.request as { video?: unknown }).video,
-		});
-		const wanted = fields(echo);
-		return this.recentEvents.find(candidate => _.isEqual(fields(candidate), wanted));
+		return findMatchingRecentEvent(this.recentEvents, echo);
 	}
 
 	public async vote(request: VoteRequest, context: RoomRequestContext): Promise<void> {
@@ -2485,16 +2229,7 @@ export class Room implements RoomState {
 	}
 
 	public async promoteUser(request: PromoteRequest, context: RoomRequestContext): Promise<void> {
-		if (
-			!Number.isInteger(request.role) ||
-			request.role < Role.RegisteredUser ||
-			request.role > Role.Administrator
-		) {
-			throw new BadApiArgumentException(
-				"role",
-				"Expected an assignable registered-user role",
-			);
-		}
+		assertAssignableRole(request.role);
 		const targetUser = this.getUser(request.targetClientId);
 		if (!targetUser) {
 			throw new OttException("Client not found.");
@@ -2503,64 +2238,9 @@ export class Room implements RoomState {
 			`${context.username} is attempting to promote ${targetUser.username} to role ${request.role}`,
 		);
 
-		let perm: string | undefined;
-		switch (request.role) {
-			case Role.Administrator:
-				perm = "manage-users.promote-admin";
-				break;
-			case Role.Moderator:
-				perm = "manage-users.promote-moderator";
-				break;
-			case Role.TrustedUser:
-				perm = "manage-users.promote-trusted-user";
-				break;
-			default:
-				break;
-		}
-		if (perm) {
-			this.grants.check(context.role, perm);
-		}
-		const targetCurrentRole = this.getRole(targetUser);
-		if (request.role < targetCurrentRole) {
-			let demotePerm;
-			switch (targetCurrentRole) {
-				case Role.Administrator:
-					demotePerm = "manage-users.demote-admin";
-					break;
-				case Role.Moderator:
-					demotePerm = "manage-users.demote-moderator";
-					break;
-				case Role.TrustedUser:
-					demotePerm = "manage-users.demote-trusted-user";
-					break;
-				default:
-					this.log.error(`Can't demote ${permissions.ROLE_NAMES[targetCurrentRole]}`);
-					throw new ImpossiblePromotionException();
-			}
-			this.grants.check(context.role, demotePerm);
-		}
-
-		if (targetCurrentRole === Role.UnregisteredUser || targetCurrentRole === Role.Owner) {
-			throw new ImpossiblePromotionException();
-		}
-		if (request.role === targetCurrentRole) {
-			// A no-op role assignment has no permission branch above; reject it so guests
-			// cannot trigger DB writes or user-update broadcasts.
-			throw new ImpossiblePromotionException();
-		}
+		authorizeRoleChange(this.grants, context.role, this.getRole(targetUser), request.role);
 		if (targetUser.user_id !== undefined) {
-			for (let i = Role.Administrator; i >= Role.TrustedUser; i--) {
-				const set = this.userRoles.get(i);
-				if (set) {
-					if (set.has(targetUser.user_id)) {
-						set.delete(targetUser.user_id);
-					}
-					this.userRoles[i] = Array.from(set);
-				}
-			}
-			if (request.role >= Role.TrustedUser) {
-				this.userRoles.get(request.role)?.add(targetUser.user_id);
-			}
+			reassignUserRole(this.userRoles, targetUser.user_id, request.role);
 			this.markDirty("userRoles");
 		}
 		await this.syncUser(this.getUserInfo(targetUser.id));
@@ -2584,97 +2264,15 @@ export class Room implements RoomState {
 		request: ApplySettingsRequest,
 		context: RoomRequestContext,
 	): Promise<void> {
-		const propsToPerms: Record<keyof Omit<RoomSettings, "grants">, string> = {
-			title: "configure-room.set-title",
-			description: "configure-room.set-description",
-			visibility: "configure-room.set-visibility",
-			queueMode: "configure-room.set-queue-mode",
-			autoSkipSegmentCategories: "configure-room.other",
-			restoreQueueBehavior: "configure-room.other",
-			enableVoteSkip: "configure-room.other",
-			bufferGateMode: "configure-room.other",
-			danmakuSource: "configure-room.set-danmaku-source",
-		};
-		const roleToPerms: Record<Exclude<Role, Role.Owner | Role.Administrator>, string> = {
-			[Role.UnregisteredUser]: "configure-room.set-permissions.for-all-unregistered-users",
-			[Role.RegisteredUser]: "configure-room.set-permissions.for-all-registered-users",
-			[Role.TrustedUser]: "configure-room.set-permissions.for-trusted-users",
-			[Role.Moderator]: "configure-room.set-permissions.for-moderator",
-		};
-
-		// TODO: have clients only send properties that they actually intend to change.
-		// For now, we'll determine what the request is trying to change here, and delete the identical fields from the request.
-		for (const prop in request.settings) {
-			if (Object.hasOwn(propsToPerms, prop)) {
-				if (this[prop] === request.settings[prop]) {
-					this.log.silly(`deleting ${prop} from request because it did not change`);
-					delete request.settings[prop];
-				}
-			}
-		}
-		if (request.settings.grants) {
-			for (const role of request.settings.grants.getRoles()) {
-				if (Object.hasOwn(roleToPerms, role)) {
-					if (request.settings.grants.getMask(role) === this.grants.getMask(role)) {
-						this.log.silly(
-							`deleting permissions for role ${role} from request because it did not change`,
-						);
-						request.settings.grants.deleteRole(role);
-					}
-				} else {
-					this.log.silly(
-						`deleting permissions for role ${role} from request because that role's permissions can't change`,
-					);
-					request.settings.grants.deleteRole(role);
-				}
-			}
-			if (request.settings.grants.isEmpty) {
-				this.log.silly(`deleting grants prop from request because it is empty`);
-				delete request.settings.grants;
-			}
-		}
-
-		// check permissions
-		for (const prop in request.settings) {
-			if (Object.hasOwn(propsToPerms, prop)) {
-				this.grants.check(context.role, propsToPerms[prop]);
-			}
-		}
-
-		if (request.settings.grants) {
-			const newGrants = request.settings.grants;
-			for (const role of newGrants.getRoles()) {
-				if (Object.hasOwn(roleToPerms, role)) {
-					this.grants.check(context.role, roleToPerms[role]);
-				}
-			}
-		}
-
-		let autoSkipSegmentCategoriesChanged = false;
-		if (request.settings.autoSkipSegmentCategories) {
-			const autoSkipSegmentCategoriesSet = new Set(
-				request.settings.autoSkipSegmentCategories,
-			);
-			if (
-				!_.isEqual(autoSkipSegmentCategoriesSet, new Set(this._autoSkipSegmentCategories))
-			) {
-				request.settings.autoSkipSegmentCategories = ALL_SKIP_CATEGORIES.filter(category =>
-					autoSkipSegmentCategoriesSet.has(category),
-				);
-				autoSkipSegmentCategoriesChanged = true;
-			}
-		}
-
-		// Now that we've checked permissions, it's now safe to apply the settings.
-		if (request.settings.visibility === Visibility.Private && !this.passwordHash) {
-			// Keep the "private" badge honest for newly configured rooms; legacy rooms
-			// created before this rule keep their current access until changed.
-			throw new BadApiArgumentException("visibility", "Private rooms require a password");
-		}
+		const { autoSkipSegmentCategoriesChanged } = prepareAuthorizedSettingsUpdate(
+			this,
+			context.role,
+			request.settings,
+		);
 
 		// apply the simple ones
 		for (const prop in request.settings) {
-			if (Object.hasOwn(propsToPerms, prop)) {
+			if (Object.hasOwn(SETTINGS_PROP_PERMISSIONS, prop)) {
 				this[prop] = request.settings[prop];
 			}
 		}
@@ -2682,7 +2280,7 @@ export class Room implements RoomState {
 		// special handling required for permissions
 		if (request.settings.grants) {
 			for (const role of request.settings.grants.getRoles()) {
-				if (Object.hasOwn(roleToPerms, role)) {
+				if (Object.hasOwn(SETTINGS_ROLE_PERMISSIONS, role)) {
 					this.grants.setRoleGrants(role, request.settings.grants.getMask(role));
 					this.markDirty("grants");
 				}
