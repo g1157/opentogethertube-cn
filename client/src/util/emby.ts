@@ -1109,12 +1109,18 @@ export function embyItemToVideoAdd(options: EmbyVideoOptions): VideoAdd {
 		isPublicSubtitleUrl(subtitleUrl)
 			? subtitleUrl
 			: undefined;
+	const code = item.Type === "Episode" ? formatEmbyEpisodeCode(item) : "";
+	const title = code
+		? [item.SeriesName, item.Name?.includes(code) ? "" : code, item.Name]
+				.filter(Boolean)
+				.join(" ")
+		: item.Name;
 	return {
 		service: source.service,
 		id: source.url,
 		...(usableSubtitle ? { subtitleUrl: usableSubtitle } : {}),
 		metadata: {
-			title: item.Name || "Emby",
+			title: title || "Emby",
 			description: `Emby · ${serverName}`,
 			mime: source.mime,
 			length,

@@ -46,23 +46,32 @@
 						})
 					}}
 				</strong>
-				<v-btn
-					v-if="note.moment?.bookmark"
-					variant="tonal"
-					color="primary"
-					:disabled="!canReturn(note)"
-					:data-cy="`note-bookmark-${note.id}`"
-					@click="returnTo(note)"
-				>
-					{{
-						$t(
-							note.moment.bookmark.source === store.state.room.bookmarkSource
-								? "room-notes.saved"
-								: "room-notes.other",
-							{ time: secondsToTimestamp(note.moment.bookmark.position) },
-						)
-					}}
-				</v-btn>
+				<div v-if="note.moment?.bookmark" class="note-bookmark">
+					<strong class="note-media">{{
+						labelFor(note.moment.bookmark) || $t("room-notes.unknown-title")
+					}}</strong>
+					<div class="note-progress">
+						<span>{{
+							$t("room-notes.saved", {
+								time: secondsToTimestamp(note.moment.bookmark.position),
+							})
+						}}</span>
+						<v-btn
+							v-if="canReturn(note)"
+							variant="text"
+							color="primary"
+							:data-cy="`note-bookmark-${note.id}`"
+							@click="returnTo(note)"
+						>
+							{{ $t("room-notes.return") }}
+						</v-btn>
+					</div>
+					<span
+						v-if="note.moment.bookmark.source !== store.state.room.bookmarkSource"
+						class="note-other"
+						>{{ $t("room-notes.other") }}</span
+					>
+				</div>
 				<p v-if="note.text" class="note-text">{{ note.text }}</p>
 				<div class="note-meta">
 					<span class="note-author">{{ note.authorName }}</span>
@@ -91,7 +100,9 @@ import { mdiTrashCanOutline } from "@mdi/js";
 import { useStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
-import type { RoomNote } from "ott-common/models/messages";
+import type { RoomMoment, RoomNote } from "ott-common/models/messages";
+import { mediaLabel } from "ott-common/media-label";
+import { useMediaLabel } from "@/util/now-playing";
 import { useScreeningClock } from "./composables/screening-clock";
 import { canBookmark, nextScreening, screeningTime } from "@/util/room-moments";
 import { secondsToTimestamp } from "@/util/timestamp";
@@ -120,6 +131,15 @@ const canSubmit = computed(
 const composeHint = computed(() =>
 	isFull.value ? t("room-notes.full") : t("room-notes.input-hint"),
 );
+
+const formatLabel = useMediaLabel();
+function labelFor(mark: NonNullable<RoomMoment["bookmark"]>) {
+	const room = store.state.room;
+	return formatLabel(
+		mark.media ??
+			(mark.source === room.bookmarkSource ? mediaLabel(room.currentSource) : undefined),
+	);
+}
 
 function canReturn(note: RoomNote) {
 	const mark = note.moment?.bookmark;
@@ -180,7 +200,7 @@ function noteTime(createdAt: string): string {
 }
 
 .notes-compose-actions .v-btn,
-.note > .v-btn {
+.note-progress .v-btn {
 	min-height: 44px;
 }
 
@@ -221,6 +241,26 @@ function noteTime(createdAt: string): string {
 	background: var(--card);
 }
 
+.note-media {
+	display: block;
+	overflow-wrap: anywhere;
+	font-size: 0.9375rem;
+	color: var(--foreground);
+}
+.note-progress {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+	font-variant-numeric: tabular-nums;
+	font-size: 0.875rem;
+	color: var(--primary);
+}
+.note-other {
+	font-size: 0.8125rem;
+	color: var(--muted-foreground);
+}
 .note-text {
 	margin: 0;
 	white-space: pre-wrap;

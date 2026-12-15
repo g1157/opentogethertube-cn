@@ -485,6 +485,20 @@ describe("Emby client", () => {
 			},
 		});
 		expect(video.metadata?.thumbnail).toContain("api_key=token");
+		const episode = embyItemToVideoAdd({
+			server: "https://example.com",
+			serverName: "Home",
+			token: "token",
+			source,
+			item: {
+				...ITEM,
+				Type: "Episode",
+				SeriesName: "Journey",
+				ParentIndexNumber: 2,
+				IndexNumber: 3,
+			},
+		});
+		expect(episode.metadata?.title).toBe("Journey S02E03 The Film");
 		expect(video.metadata?.description).not.toContain("token");
 	});
 

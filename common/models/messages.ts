@@ -1,4 +1,5 @@
 import type { Category, Segment } from "sponsorblock-api";
+import type { MediaLabel } from "../media-label.js";
 import type {
 	ClientId,
 	ClientInfo,
@@ -136,7 +137,7 @@ export interface ServerMessageError extends ServerMessageBase {
 
 /** A bookmark uses a room-specific fingerprint. Never copy a signed media URL into notes. */
 export interface RoomMoment {
-	bookmark?: { source: string; position: number };
+	bookmark?: { source: string; position: number; media?: MediaLabel };
 	/** UTC Unix milliseconds, displayed in the viewer's local time. */
 	startsAt?: number;
 }

@@ -72,6 +72,7 @@ import type {
 	VideoAdd,
 	VideoId,
 } from "ott-common/models/video.js";
+import { mediaLabel, type MediaLabel } from "ott-common/media-label.js";
 import dayjs, { type Dayjs } from "dayjs";
 import type { PickFunctions } from "ott-common/typeutils.js";
 import { replacer } from "ott-common/serialize.js";
@@ -1248,7 +1249,10 @@ export class Room implements RoomState {
 	// A queue checkpoint rewrites startAt. Only the room and media identity survive
 	// that rewrite, title changes and external subtitle replacements.
 	public get bookmarkSource(): string | null {
-		const video = this.currentSource;
+		return this.bookmarkFingerprint(this.currentSource);
+	}
+
+	private bookmarkFingerprint(video: QueueItem | null): string | null {
 		if (this.isTemporary || !video?.id || video.isLive) {
 			return null;
 		}
@@ -2346,10 +2350,42 @@ export class Room implements RoomState {
 
 	/** The full note list: sent on join and after every change instead of riding in `sync`. */
 	private async readNotes(submissionId: string | null = null): Promise<ServerMessageNotes> {
+		const notes = this.isTemporary ? [] : await storage.listNotes(this.name);
+		// Older notes have only the fingerprint. Enrich a snapshot without rewriting history.
+		const missing = notes.filter(note => note.moment?.bookmark && !note.moment.bookmark.media);
+		if (missing.length) {
+			const labels = new Map<string, MediaLabel>();
+			for (const note of notes) {
+				const mark = note.moment?.bookmark;
+				if (mark?.media) {
+					labels.set(mark.source, mark.media);
+				}
+			}
+			for (const video of [
+				this.currentSource,
+				...this.queue.items,
+				...(this.prevQueue ?? []),
+			]) {
+				const key = this.bookmarkFingerprint(video);
+				if (key && !labels.has(key)) {
+					const label = mediaLabel(video);
+					if (label) {
+						labels.set(key, label);
+					}
+				}
+			}
+			for (const note of missing) {
+				const mark = note.moment!.bookmark!;
+				const media = labels.get(mark.source);
+				if (media) {
+					note.moment = { ...note.moment, bookmark: { ...mark, media } };
+				}
+			}
+		}
 		return {
 			action: "notes",
 			submissionId,
-			notes: this.isTemporary ? [] : await storage.listNotes(this.name),
+			notes,
 			maxNotes: MAX_NOTES_PER_ROOM,
 			maxLength: MAX_NOTE_LENGTH,
 		};
@@ -2399,7 +2435,8 @@ export class Room implements RoomState {
 		if (source) {
 			const position = Math.floor(this.realPlaybackPosition);
 			this.checkBookmark(source, position);
-			moment.bookmark = { source, position };
+			const media = mediaLabel(this.currentSource);
+			moment.bookmark = { source, position, ...(media && { media }) };
 		}
 		return moment;
 	}

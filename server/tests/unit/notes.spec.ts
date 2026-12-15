@@ -148,6 +148,59 @@ describe("room notes", () => {
 		room.cancelPendingPersistence();
 	});
 
+	it("retains a readable episode across source changes without the signed address", async () => {
+		const ctx = { username: "tester", role: Role.UnregisteredUser, clientId: "user" };
+		vi.spyOn(room, "publish").mockResolvedValue(undefined);
+		room.currentSource = {
+			service: "direct",
+			id: "https://media.example/private/07.mp4?token=secret",
+			title: "Journey S02E07",
+			length: 200,
+		};
+		const source = room.bookmarkSource!;
+		room.playbackPosition = 9;
+		await room.processRequest(
+			{ type: RoomRequestType.AddNoteRequest, text: "", moment: { source } },
+			ctx,
+		);
+		const saved = vi.mocked(storage.addNote).mock.calls[0][4]!;
+		room.currentSource = null;
+		expect(saved.bookmark).toEqual({
+			source,
+			position: 9,
+			media: { title: "Journey", season: "2", episode: "7" },
+		});
+		vi.mocked(storage.listNotes).mockResolvedValue([
+			{ ...NOTE, moment: { bookmark: { source, position: 1 } } },
+			{ ...NOTE, id: 2, moment: saved },
+		]);
+		expect((await room.notesSnapshot()).notes[0].moment?.bookmark?.media).toEqual(
+			saved.bookmark?.media,
+		);
+		room.cancelPendingPersistence();
+	});
+
+	it("matches legacy marks only against known sources and rejects credentials embedded in titles", async () => {
+		const video = {
+			service: "direct" as const,
+			id: "https://media.example/ExampleShow/08.mp4?token=secret",
+			title: "Full Link: https://media.example/08.mp4?token=secret",
+		};
+		room.currentSource = video;
+		const source = room.bookmarkSource!;
+		room.currentSource = null;
+		room.queue.items.push(video);
+		vi.mocked(storage.listNotes).mockResolvedValue([
+			{ ...NOTE, moment: { bookmark: { source, position: 9 } } },
+			{ ...NOTE, id: 2, moment: { bookmark: { source: "other", position: 9 } } },
+		]);
+		const { notes } = await room.notesSnapshot();
+		expect(notes[0].moment?.bookmark?.media).toEqual({ episode: "8" });
+		expect(notes[1].moment?.bookmark?.media).toBeUndefined();
+		expect(JSON.stringify(notes)).not.toContain("secret");
+		room.cancelPendingPersistence();
+	});
+
 	it("refuses stale saves and seeks, including equal IDs on another service and live streams", async () => {
 		const ctx = { username: "tester", role: Role.UnregisteredUser, clientId: "user" };
 		room.currentSource = { service: "direct", id: "a" };

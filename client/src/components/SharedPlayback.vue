@@ -9,6 +9,7 @@
 			<div class="moment-summary">
 				<div v-if="bookmark" class="moment-row">
 					<v-icon :icon="mdiBookmark" size="19" />
+					<span v-if="bookmarkTitle" class="screening-note">{{ bookmarkTitle }}</span>
 					<strong>{{
 						$t("room-notes.saved", { time: stamp(bookmark.position) })
 					}}</strong>
@@ -23,6 +24,9 @@
 							time: upcomingTime,
 						})
 					}}</strong>
+					<span v-if="upcoming.moment?.bookmark?.media" class="screening-note">{{
+						formatLabel(upcoming.moment.bookmark.media)
+					}}</span>
 					<span v-if="upcoming.text" class="screening-note">{{ upcoming.text }}</span>
 				</div>
 				<span v-if="!bookmark && !upcoming">{{
@@ -123,6 +127,8 @@ import { useI18n } from "vue-i18n";
 import { useScreeningClock } from "./composables/screening-clock";
 import { mdiBookmark, mdiBookmarkPlusOutline, mdiCalendarClock, mdiCalendarPlus } from "@mdi/js";
 import { useStore } from "@/store";
+import { mediaLabel } from "ott-common/media-label";
+import { useMediaLabel } from "@/util/now-playing";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 import { secondsToTimestamp as stamp } from "@/util/timestamp";
@@ -151,6 +157,10 @@ const upcomingTime = computed(() => {
 	return start ? screeningTime(start, locale.value) : "";
 });
 const bookmark = computed(() => latestBookmark(notes.value, room.value.bookmarkSource));
+const formatLabel = useMediaLabel();
+const bookmarkTitle = computed(() =>
+	formatLabel(bookmark.value?.media ?? mediaLabel(room.value.currentSource)),
+);
 const canWrite = computed(() => granted("configure-room.set-notes"));
 const canSave = computed(
 	() =>
@@ -269,6 +279,7 @@ watch(
 }
 
 .screening-note {
+	max-width: 100%;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;

@@ -119,6 +119,43 @@ describe("RoomNotes component", () => {
 		]);
 	});
 
+	it("keeps a different episode readable and only infers labels for the matching fingerprint", async () => {
+		const { wrapper, store, connection } = mountComponent(RoomNotes);
+		store.commit("room/SYNC", {
+			currentSource: {
+				service: "direct",
+				id: "https://media.example/08.mp4?token=secret",
+				title: "08",
+				length: 500,
+			},
+			bookmarkSource: "active",
+		});
+		setNotes(store, [
+			{
+				...note(1, ""),
+				moment: {
+					bookmark: {
+						source: "old",
+						position: 9,
+						media: { title: "长夜", season: "2", episode: "7" },
+					},
+				},
+			},
+			{ ...note(2, ""), moment: { bookmark: { source: "active", position: 39 } } },
+			{ ...note(3, ""), moment: { bookmark: { source: "unknown", position: 5 } } },
+		]);
+		await nextTick();
+		const old = wrapper.get('[data-cy="note-1"]');
+		expect(old.text()).toContain("第 2 季 · 第 7 集 · 长夜");
+		expect(old.text()).toContain("00:09");
+		expect(old.text()).toContain("切回该片源");
+		expect(wrapper.get('[data-cy="note-2"] .note-media').text()).toBe("第 8 集");
+		expect(wrapper.get('[data-cy="note-3"]').text()).toContain("未记录片名");
+		expect(wrapper.text()).not.toContain("secret");
+		await old.get(".note-progress").trigger("click");
+		expect(connection.sent).toEqual([]);
+	});
+
 	it("pins the next plan and only seeks valid bookmarks for the active film", async () => {
 		const { wrapper, store, connection } = mountComponent(RoomNotes);
 		store.commit("room/SYNC", {
@@ -138,8 +175,8 @@ describe("RoomNotes component", () => {
 		]);
 		await wrapper.vm.$nextTick();
 		expect(wrapper.findAll("li")[0].text()).toContain("soon");
-		expect(wrapper.get('[data-cy="note-bookmark-1"]').attributes("disabled")).toBeDefined();
-		expect(wrapper.get('[data-cy="note-bookmark-3"]').attributes("disabled")).toBeDefined();
+		expect(wrapper.find('[data-cy="note-bookmark-1"]').exists()).toBe(false);
+		expect(wrapper.find('[data-cy="note-bookmark-3"]').exists()).toBe(false);
 		await wrapper.get('[data-cy="note-bookmark-2"]').trigger("click");
 		expect(connection.sent).toEqual([
 			{
@@ -155,7 +192,7 @@ describe("RoomNotes component", () => {
 		store.commit("users/INIT_USERS", [{ id: "guest", role: Role.UnregisteredUser }]);
 		store.state.room.grants.setRoleGrants(Role.UnregisteredUser, []);
 		await wrapper.vm.$nextTick();
-		expect(wrapper.get('[data-cy="note-bookmark-2"]').attributes("disabled")).toBeDefined();
+		expect(wrapper.find('[data-cy="note-bookmark-2"]').exists()).toBe(false);
 		expect(wrapper.find('[data-cy="note-delete-1"]').exists()).toBe(false);
 		expect(wrapper.find('[data-cy="note-add"]').exists()).toBe(false);
 		store.commit("users/INIT_USERS", []);
