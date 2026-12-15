@@ -13,6 +13,8 @@ export interface DanmakuEngineConfig {
 	/** Video content box size in CSS pixels (letterbox bars excluded). */
 	width: number;
 	height: number;
+	/** Keep text below the player title even as the controls appear and disappear. */
+	topInset?: number;
 	/** Destination font size in CSS pixels; lane geometry is derived from it. */
 	fontPx: number;
 	/** Seconds for a comment to cross the full width at speed 1. */
@@ -57,12 +59,6 @@ const SEEK_GAP_SECONDS = 1;
  */
 const BACKWARD_TOLERANCE_SECONDS = 0.5;
 
-interface ScrollOccupant {
-	startTime: number;
-	textW: number;
-	v: number;
-}
-
 interface ActiveItem {
 	item: DanmakuItem;
 	startTime: number;
@@ -70,9 +66,6 @@ interface ActiveItem {
 	/** Scroll velocity in px/s; 0 for fixed comments. */
 	v: number;
 	y: number;
-	/** Lane (scroll) or slot (fixed) index, kept so a geometry change can re-place it. */
-	lane: number;
-	/** Fixed comments only: when their slot frees up. */
 	expireAt: number;
 }
 
@@ -89,12 +82,10 @@ export class DanmakuEngine {
 	private scheduleIndex = 0;
 	private lastTime: number | null = null;
 	private laneHeight = 1;
-	/** Top edge and height of the band the lanes may use, in CSS pixels. */
-	private bandTop = 0;
-	private bandHeight = 0;
-	private scrollLanes: (ScrollOccupant | null)[] = [];
-	private topSlots: (number | null)[] = [];
-	private bottomSlots: (number | null)[] = [];
+	private firstY = 0;
+	private lastY = 0;
+	/** Fixed and scrolling text share the same physical rows. */
+	private lanes: (ActiveItem | null)[] = [];
 	/** Media times of the comments accepted in the last second, for the density limit. */
 	private spawnTimes: number[] = [];
 
@@ -133,7 +124,9 @@ export class DanmakuEngine {
 			this.config.width !== previous.width ||
 			this.config.height !== previous.height ||
 			this.config.fontPx !== previous.fontPx ||
-			this.config.area !== previous.area
+			this.config.area !== previous.area ||
+			this.config.topInset !== previous.topInset ||
+			(this.config.antiCollision && !previous.antiCollision)
 		) {
 			this.rebuildLanes();
 			this.remapActive();
@@ -172,7 +165,7 @@ export class DanmakuEngine {
 		this.clearScreen();
 		this.scheduleIndex = lowerBound(this.items, now - this.primeWindow());
 		this.lastTime = now;
-		this.prime(now);
+		this.spawn(now);
 	}
 
 	reset() {
@@ -183,9 +176,7 @@ export class DanmakuEngine {
 
 	private clearScreen() {
 		this.active = [];
-		this.scrollLanes.fill(null);
-		this.topSlots.fill(null);
-		this.bottomSlots.fill(null);
+		this.lanes.fill(null);
 		this.spawnTimes = [];
 	}
 
@@ -193,83 +184,6 @@ export class DanmakuEngine {
 	private primeWindow(): number {
 		const duration = this.config.scrollDuration / Math.max(this.config.speed, 0.1);
 		return Math.max(duration, FIXED_DURATION);
-	}
-
-	/**
-	 * Fills the screen with the comments that are still in flight at `now`, each at the
-	 * offset its age gives it. They are scheduled from their own media times, so the lane
-	 * and slot bookkeeping stays consistent with the comments normal playback spawns next.
-	 */
-	private prime(now: number) {
-		const { width, fontPx, blockScroll, blockTop, blockBottom, blockColored, maxOnScreen } =
-			this.config;
-		const duration = this.config.scrollDuration / Math.max(this.config.speed, 0.1);
-		let index = this.scheduleIndex;
-		while (index < this.items.length) {
-			const item = this.items[index];
-			if (item.time > now) {
-				break;
-			}
-			index++;
-			if (this.active.length >= maxOnScreen) {
-				continue;
-			}
-			if (item.mode === "scroll" && blockScroll) {
-				continue;
-			}
-			if (item.mode === "top" && blockTop) {
-				continue;
-			}
-			if (item.mode === "bottom" && blockBottom) {
-				continue;
-			}
-			if (blockColored && item.color.toLowerCase() !== "#ffffff") {
-				continue;
-			}
-			const age = now - item.time;
-			const textW = this.measure(item.text, fontPx);
-			if (item.mode === "scroll") {
-				const v = (width + textW) / duration;
-				if (width - v * age + textW <= 0) {
-					// It has already left the left edge.
-					continue;
-				}
-				const lane = this.findScrollLane(now, textW, v);
-				if (lane === null) {
-					continue;
-				}
-				this.scrollLanes[lane] = { startTime: item.time, textW, v };
-				this.active.push({
-					item,
-					startTime: item.time,
-					textW,
-					v,
-					y: this.laneY(lane),
-					lane,
-					expireAt: Number.POSITIVE_INFINITY,
-				});
-				continue;
-			}
-			if (age >= FIXED_DURATION) {
-				continue;
-			}
-			const slots = item.mode === "top" ? this.topSlots : this.bottomSlots;
-			const slot = slots.findIndex(expireAt => expireAt === null || expireAt <= now);
-			if (slot === -1) {
-				continue;
-			}
-			slots[slot] = item.time + FIXED_DURATION;
-			this.active.push({
-				item,
-				startTime: item.time,
-				textW,
-				v: 0,
-				y: this.slotY(item.mode, slot),
-				lane: slot,
-				expireAt: item.time + FIXED_DURATION,
-			});
-		}
-		this.scheduleIndex = index;
 	}
 
 	get activeCount(): number {
@@ -280,164 +194,107 @@ export class DanmakuEngine {
 		const { height, fontPx, area } = this.config;
 		this.laneHeight = Math.max(1, fontPx * LANE_HEIGHT_RATIO);
 		const [from, to] = AREA_BANDS[area] ?? AREA_BANDS.full;
-		this.bandTop = height * from;
-		// At least one lane has to fit, or a half-height picture would show nothing.
-		this.bandHeight = Math.max(this.laneHeight, height * (to - from));
-		// The first lane sits one lane-height down, matching the upstream player's layout.
-		const lanes = Math.max(1, Math.floor(this.bandHeight / this.laneHeight) - 1);
-		this.scrollLanes = new Array(lanes).fill(null);
-		this.topSlots = new Array(lanes).fill(null);
-		this.bottomSlots = new Array(lanes).fill(null);
+		const pitch = this.laneHeight;
+		this.lastY = Math.max(0, height * to - pitch);
+		this.firstY = Math.min(
+			this.lastY,
+			Math.max(height * from + pitch, this.config.topInset ?? 0),
+		);
+		const count = 1 + Math.floor((this.lastY - this.firstY) / pitch);
+		this.lanes = new Array(count).fill(null);
 	}
 
-	/**
-	 * Re-places the comments already on screen after the lane grid changed: text widths
-	 * are re-measured, scroll speeds re-derived from the new width, and the occupancy
-	 * tables rebuilt, so the no-overlap invariant holds again from the new geometry on
-	 * while the running comments keep flying.
-	 */
+	/** Re-admit only the visible track, in launch order. Clamping a lost row would stack
+	 * every overflow comment on the same baseline when exiting fullscreen. */
 	private remapActive() {
-		if (this.active.length === 0) {
-			return;
-		}
-		this.scrollLanes.fill(null);
-		this.topSlots.fill(null);
-		this.bottomSlots.fill(null);
-		const scrollDuration = this.config.scrollDuration / Math.max(this.config.speed, 0.1);
-		for (const active of this.active) {
-			if (active.item.mode === "scroll") {
-				active.textW = this.measure(active.item.text, this.config.fontPx);
-				active.v = (this.config.width + active.textW) / scrollDuration;
-				active.lane = Math.min(active.lane, this.scrollLanes.length - 1);
-				active.y = this.laneY(active.lane);
-				const current = this.scrollLanes[active.lane];
-				if (!current || active.startTime > current.startTime) {
-					this.scrollLanes[active.lane] = {
-						startTime: active.startTime,
-						textW: active.textW,
-						v: active.v,
-					};
-				}
-			} else {
-				const slots = active.item.mode === "top" ? this.topSlots : this.bottomSlots;
-				active.lane = Math.min(active.lane, slots.length - 1);
-				active.y = this.slotY(active.item.mode, active.lane);
-				slots[active.lane] = Math.max(slots[active.lane] ?? 0, active.expireAt);
-			}
+		const previous = this.active;
+		this.active = [];
+		for (const { item, startTime } of previous) {
+			this.place(item, startTime, this.lastTime ?? startTime);
 		}
 	}
 
 	private spawn(now: number) {
-		const {
-			maxOnScreen,
-			blockScroll,
-			blockTop,
-			blockBottom,
-			blockColored,
-			fontPx,
-			width,
-			maxPerSecond,
-		} = this.config;
-		// Density: only the comments accepted in the last second count against the limit, so
-		// a burst thins out while a calm stretch is left untouched.
-		while (this.spawnTimes.length > 0 && now - this.spawnTimes[0] >= 1) {
-			this.spawnTimes.shift();
-		}
-		const withinDensity = () =>
-			!Number.isFinite(maxPerSecond) || this.spawnTimes.length < maxPerSecond;
+		const { maxOnScreen, blockScroll, blockTop, blockBottom, blockColored, maxPerSecond } =
+			this.config;
 		while (this.scheduleIndex < this.items.length) {
 			const item = this.items[this.scheduleIndex];
 			if (item.time > now) {
 				break;
 			}
 			this.scheduleIndex++;
-			if (this.active.length >= maxOnScreen || !withinDensity()) {
+			if (
+				this.active.length >= maxOnScreen ||
+				(item.mode === "scroll" && blockScroll) ||
+				(item.mode === "top" && blockTop) ||
+				(item.mode === "bottom" && blockBottom) ||
+				(blockColored && item.color.toLowerCase() !== "#ffffff")
+			) {
 				continue;
 			}
-			if (item.mode === "scroll" && blockScroll) {
+			// Seek replay and ordinary frames advance the same sliding window in media time.
+			while (this.spawnTimes.length && item.time - this.spawnTimes[0] >= 1) {
+				this.spawnTimes.shift();
+			}
+			if (this.spawnTimes.length >= maxPerSecond) {
 				continue;
 			}
-			if (item.mode === "top" && blockTop) {
-				continue;
+			if (this.place(item, item.time, now)) {
+				this.spawnTimes.push(item.time);
 			}
-			if (item.mode === "bottom" && blockBottom) {
-				continue;
-			}
-			if (blockColored && item.color.toLowerCase() !== "#ffffff") {
-				continue;
-			}
-			const textW = this.measure(item.text, fontPx);
-			if (item.mode === "scroll") {
-				const duration = this.config.scrollDuration / Math.max(this.config.speed, 0.1);
-				const v = (width + textW) / duration;
-				const lane = this.findScrollLane(now, textW, v);
-				// No lane has room: the comment is dropped, same as the upstream player.
-				if (lane === null) {
-					continue;
-				}
-				this.scrollLanes[lane] = { startTime: now, textW, v };
-				this.active.push({
-					item,
-					startTime: now,
-					textW,
-					v,
-					y: this.laneY(lane),
-					lane,
-					expireAt: Number.POSITIVE_INFINITY,
-				});
-			} else {
-				const slots = item.mode === "top" ? this.topSlots : this.bottomSlots;
-				const index = slots.findIndex(expireAt => expireAt === null || expireAt <= now);
-				if (index === -1) {
-					continue;
-				}
-				slots[index] = now + FIXED_DURATION;
-				this.active.push({
-					item,
-					startTime: now,
-					textW,
-					v: 0,
-					y: this.slotY(item.mode, index),
-					lane: index,
-					expireAt: now + FIXED_DURATION,
-				});
-			}
-			this.spawnTimes.push(now);
 		}
 	}
 
-	private findScrollLane(t: number, textW: number, v: number): number | null {
-		let oldestLane: number | null = null;
-		for (let i = 0; i < this.scrollLanes.length; i++) {
-			const occupant = this.scrollLanes[i];
-			if (!occupant) {
-				return i;
+	private place(item: DanmakuItem, startTime: number, now: number): boolean {
+		const { width, fontPx, speed, scrollDuration } = this.config;
+		const scrolling = item.mode === "scroll";
+		const duration = scrolling ? scrollDuration / Math.max(speed, 0.1) : FIXED_DURATION;
+		const expireAt = startTime + duration;
+		if (expireAt <= now) {
+			return false;
+		}
+		const textW = this.measure(item.text, fontPx);
+		const v = scrolling ? (width + textW) / duration : 0;
+		const lane = this.findLane(item.mode, startTime, v);
+		if (lane === null) {
+			return false;
+		}
+		const y =
+			lane === this.lanes.length - 1 && (lane > 0 || item.mode === "bottom")
+				? this.lastY
+				: this.firstY + lane * this.laneHeight;
+		const entry = { item, startTime, textW, v, y, expireAt };
+		this.lanes[lane] = entry;
+		this.active.push(entry);
+		return true;
+	}
+
+	private findLane(mode: DanmakuItem["mode"], start: number, v: number): number | null {
+		let oldest: number | null = null;
+		for (let i = 0; i < this.lanes.length; i++) {
+			const lane = mode === "bottom" ? this.lanes.length - 1 - i : i;
+			const previous = this.lanes[lane];
+			if (!previous || previous.expireAt <= start) {
+				return lane;
+			}
+			if (!v || !previous.v) {
+				continue;
 			}
 			if (!this.config.antiCollision) {
-				const oldest = oldestLane === null ? null : this.scrollLanes[oldestLane];
-				if (!oldest || occupant.startTime < oldest.startTime) {
-					oldestLane = i;
+				if (oldest === null || previous.startTime < this.lanes[oldest]!.startTime) {
+					oldest = lane;
 				}
 				continue;
 			}
-			const tail = this.config.width - occupant.v * (t - occupant.startTime) + occupant.textW;
-			// The previous comment's trailing edge must sit far enough left that this one
-			// cannot reach it before it leaves the screen. Derived from the closing speed:
-			// tail <= width * vPrev / vNew.
-			if (tail <= this.config.width * (occupant.v / v)) {
-				return i;
+			const width = this.config.width;
+			const tail = width + previous.textW - previous.v * (start - previous.startTime);
+			// The previous tail must be inside the picture at launch AND clear the left
+			// edge before the new head reaches it. Check both ends of the linear motion.
+			if (tail + 4 <= width * Math.min(1, previous.v / v)) {
+				return lane;
 			}
 		}
-		return this.config.antiCollision ? null : oldestLane;
-	}
-
-	private laneY(index: number): number {
-		return this.bandTop + (index + 1) * this.laneHeight;
-	}
-
-	private slotY(mode: "top" | "bottom", index: number): number {
-		const pitch = (index + 1) * this.laneHeight;
-		return mode === "top" ? this.bandTop + pitch : this.bandTop + this.bandHeight - pitch;
+		return oldest;
 	}
 
 	private render(now: number): DanmakuRenderItem[] {

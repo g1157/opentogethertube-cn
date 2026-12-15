@@ -139,6 +139,9 @@ function engineConfig() {
 	return {
 		width: frameWidth,
 		height: frameHeight,
+		// 12px title padding, a 24px line and 6px clearance. Letterboxing already
+		// provides some or all of it. Do not move every lane on a pointer movement.
+		topInset: Math.max(0, 42 - frameTop),
 		fontPx: fontSizePx(),
 		scrollDuration: SCROLL_DURATION_SECONDS,
 		speed: settings.danmakuSpeed,

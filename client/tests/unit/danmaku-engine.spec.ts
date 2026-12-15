@@ -194,6 +194,49 @@ describe("DanmakuEngine scheduling", () => {
 		expect(expired.tick(9.1)).toHaveLength(0);
 	});
 
+	it("replays a burst at its launch times and carries density into subsequent frames", () => {
+		const engine = new DanmakuEngine(makeConfig({ maxPerSecond: 3 }), measure);
+		engine.setItems(
+			[10, 10, 10, 10, 10.95, 11].map((time, i) => makeItem({ time, text: String(i) })),
+		);
+		engine.seekTo(10.9);
+		const burst = engine.tick(10.9);
+		expect(burst).toHaveLength(3);
+		expect(new Set(burst.map(row => row.y)).size).toBe(3);
+		expect(engine.tick(10.95)).toHaveLength(3);
+		expect(engine.tick(11)).toHaveLength(4);
+	});
+
+	it("prevents a short comment entering under a long tail in playback and replay", () => {
+		const engine = new DanmakuEngine(makeConfig({ width: 320 }), measure);
+		engine.setItems([
+			makeItem({ text: "wide".repeat(10) }),
+			makeItem({ time: 0.5, text: "i" }),
+		]);
+		engine.tick(0);
+		const live = engine.tick(0.5);
+		expect(live[0].y).not.toBe(live[1].y);
+		engine.seekTo(1);
+		const replay = engine.tick(1);
+		expect(replay.map(row => row.y)).toEqual(live.map(row => row.y));
+	});
+
+	it("shares lanes with fixed text, respects the title and drops overflow on shrink", () => {
+		const engine = new DanmakuEngine(makeConfig({ topInset: 42 }), measure);
+		engine.setItems([
+			makeItem({ mode: "top" }),
+			makeItem({ mode: "bottom" }),
+			...Array.from({ length: 6 }, () => makeItem()),
+		]);
+		engine.seekTo(2);
+		const rows = engine.tick(2).map(row => row.y);
+		expect(new Set(rows).size).toBe(8);
+		expect(Math.min(...rows)).toBe(42);
+		engine.configure({ height: 108 });
+		const smaller = engine.tick(2).map(row => row.y);
+		expect(smaller.sort((a, b) => a - b)).toEqual([42, 64, 86]);
+	});
+
 	it("holds fixed comments centered in a slot for their full duration", () => {
 		const engine = new DanmakuEngine(makeConfig(), measure);
 		engine.setItems([makeItem({ time: 0, mode: "top", text: "顶部" })]);

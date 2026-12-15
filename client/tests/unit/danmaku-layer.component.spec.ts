@@ -163,6 +163,7 @@ describe("danmaku layer frame loop", () => {
 		expect(canvas.height).toBeGreaterThan(2 * 30);
 		expect(canvas.height).toBeLessThanOrEqual(2 * 90);
 		expect(canvas.style.top).toBe("0px");
+		expect(context.fillText.mock.calls.at(-1)![2]).toBe(42);
 		const changes = new MutationObserver(vi.fn());
 		changes.observe(canvas, { attributes: true });
 		const measure = vi.spyOn(video, "getBoundingClientRect");
