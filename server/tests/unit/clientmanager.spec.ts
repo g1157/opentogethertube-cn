@@ -108,6 +108,7 @@ describe("ClientManager", () => {
 		["/api/room/foo/", "foo"],
 		["/api/room/foo/bar", "foo"],
 		["/api/room/foo?reconnect=true", "foo"],
+		["/api/room/%E5%91%A8%E6%9C%AB%E8%A7%82%E5%BD%B1", "周末观影"],
 	])(`should parse room name from %s`, (path, roomName) => {
 		const got = parseWebsocketConnectionUrl({ url: path, headers: {} } as Request);
 		expect(got).toEqual(roomName);

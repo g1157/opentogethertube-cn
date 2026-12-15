@@ -168,6 +168,13 @@ export type RoomUserInfo = {
 	isLoggedIn: boolean;
 	status: PlayerStatus;
 	role: Role;
+	/** Versioned public URL for a registered user's uploaded avatar. */
+	avatarUrl?: string | null;
+	bio?: string | null;
+	/** Account creation time, in epoch milliseconds. */
+	memberSince?: number | null;
+	/** When this viewer joined the current room, in epoch milliseconds. */
+	joinedAt?: number | null;
 };
 
 export enum Role {
@@ -192,6 +199,8 @@ export interface RoomEventContext {
 export interface ChatMessage {
 	from: RoomUserInfo;
 	text: string;
+	/** Server clock when the message was broadcast; absent on older servers. */
+	timestamp?: number;
 }
 
 export interface UserAccountAttributes {
@@ -201,4 +210,6 @@ export interface UserAccountAttributes {
 	salt: Buffer | null;
 	hash: Buffer | null;
 	discordId: string | null;
+	avatarVersion?: string | null;
+	bio?: string | null;
 }

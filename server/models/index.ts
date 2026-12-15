@@ -6,6 +6,8 @@ import { createModel as createModelRoom } from "./room.js";
 import { createModel as createModelUser } from "./user.js";
 import { createModel as createModelCachedVideo } from "./cachedvideo.js";
 import { createModel as createModelRoomNote } from "./roomnote.js";
+import { createModel as createModelSubtitleUpload } from "./subtitleupload.js";
+import { createModel as createModelUserAvatar } from "./useravatar.js";
 
 const log = getLogger("db");
 
@@ -98,11 +100,15 @@ export let Room: ReturnType<typeof createModelRoom>;
 export let User: ReturnType<typeof createModelUser>;
 export let CachedVideo: ReturnType<typeof createModelCachedVideo>;
 export let RoomNote: ReturnType<typeof createModelRoomNote>;
+export let SubtitleUpload: ReturnType<typeof createModelSubtitleUpload>;
+export let UserAvatar: ReturnType<typeof createModelUserAvatar>;
 function buildModels(sequelize: Sequelize.Sequelize) {
 	Room = createModelRoom(sequelize);
 	User = createModelUser(sequelize);
 	CachedVideo = createModelCachedVideo(sequelize);
 	RoomNote = createModelRoomNote(sequelize);
+	SubtitleUpload = createModelSubtitleUpload(sequelize);
+	UserAvatar = createModelUserAvatar(sequelize);
 
 	Room.belongsTo(User, { foreignKey: "ownerId", as: "owner" });
 }

@@ -41,6 +41,20 @@ describe("Chat component", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 	});
+	it("shows resize handles on floating chat and hides them when docked", async () => {
+		const { wrapper } = mountComponent(Chat);
+		await wrapper.get('[data-cy="chat-activate"]').trigger("click");
+		expect(wrapper.find('[data-cy="chat-resize-width"]').exists()).toBe(true);
+		expect(wrapper.find('[data-cy="chat-resize-height"]').exists()).toBe(true);
+		await wrapper.get('[data-cy="chat-resize-width"]').trigger("keydown", { key: "ArrowLeft" });
+		expect(wrapper.emitted("chat-resize-keydown")?.[0]?.[1]).toBe("width");
+		await wrapper.get('[data-cy="chat-resize-height"]').trigger("dblclick");
+		expect(wrapper.emitted("reset-chat-size")).toHaveLength(1);
+
+		const docked = mountComponent(Chat, { props: { docked: true } });
+		expect(docked.wrapper.find('[data-cy="chat-resize-width"]').exists()).toBe(false);
+	});
+
 	it("opens without focus, permits deliberate input focus, and preserves a closed draft", async () => {
 		const { wrapper } = mountComponent(Chat);
 		await wrapper.get('[data-cy="chat-activate"]').trigger("click");

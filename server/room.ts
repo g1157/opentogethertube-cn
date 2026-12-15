@@ -45,6 +45,7 @@ import _ from "lodash";
 import InfoExtract from "./infoextractor.js";
 import { videoFromClientMetadata } from "./client-media-metadata.js";
 import usermanager from "./usermanager.js";
+import { avatarUrlForUser } from "./avatar.js";
 import {
 	type ClientInfo,
 	QueueMode,
@@ -62,7 +63,13 @@ import {
 	type PlaybackDiagnostics,
 } from "ott-common/models/types.js";
 import type { User } from "./models/user.js";
-import type { QueueItem, QueueItemExtras, Video, VideoId } from "ott-common/models/video.js";
+import type {
+	QueueItem,
+	QueueItemExtras,
+	Video,
+	VideoId,
+	VideoSourceAdd,
+} from "ott-common/models/video.js";
 import { mediaLabel, type MediaLabel } from "ott-common/media-label.js";
 import dayjs, { type Dayjs } from "dayjs";
 import { roomRequests } from "./room-requests.js";
@@ -159,6 +166,8 @@ export class RoomUser {
 	unregisteredUsername = "";
 	user: User | null;
 	playerStatus: PlayerStatus = PlayerStatus.none;
+	/** When this viewer joined the room, in epoch milliseconds. */
+	joinedAt: number = Date.now();
 	/** Latest ephemeral health snapshot; logged when this viewer holds the gate. */
 	diagnostics?: PlaybackDiagnostics;
 
@@ -697,6 +706,11 @@ export class Room implements RoomState {
 				isLoggedIn: user.isLoggedIn,
 				status: user.playerStatus,
 				role: this.getRole(user),
+				avatarUrl: user.isLoggedIn && user.user ? avatarUrlForUser(user.user) : null,
+				bio: user.isLoggedIn && user.user ? (user.user.bio ?? null) : null,
+				memberSince:
+					user.isLoggedIn && user.user?.createdAt ? user.user.createdAt.getTime() : null,
+				joinedAt: user.joinedAt,
 			};
 			infos.push(info);
 		}
@@ -1700,6 +1714,75 @@ export class Room implements RoomState {
 		}
 	}
 
+	private async resolveReplacementVideo(source: VideoSourceAdd): Promise<Video> {
+		assertUsableVideoId(source);
+		const supplied = source.metadata
+			? videoFromClientMetadata({
+					service: source.service,
+					id: source.id,
+					metadata: source.metadata,
+				})
+			: undefined;
+		return supplied ?? (await InfoExtract.getVideoInfo(source.service, source.id));
+	}
+
+	private buildReplacementItem(
+		oldItem: QueueItem,
+		video: Video,
+		update: Partial<QueueItemExtras>,
+		hasSubtitleUpdate: boolean,
+	): QueueItem {
+		const next: QueueItem = { ...video };
+		if (oldItem.startAt !== undefined) {
+			next.startAt = oldItem.startAt;
+		}
+		if (oldItem.endAt !== undefined) {
+			next.endAt = oldItem.endAt;
+		}
+		if (oldItem.subtitleUrl !== undefined) {
+			next.subtitleUrl = oldItem.subtitleUrl;
+		}
+		if (hasSubtitleUpdate) {
+			if (update.subtitleUrl === undefined) {
+				delete next.subtitleUrl;
+			} else {
+				next.subtitleUrl = update.subtitleUrl;
+			}
+		}
+		return next;
+	}
+
+	private clampReplacementPosition(position: number, item: QueueItem): number {
+		if (item.isLive) {
+			return 0;
+		}
+		const max = item.endAt ?? item.length;
+		if (!Number.isFinite(max) || !max || max <= 0) {
+			return Math.max(0, position);
+		}
+		return Math.max(0, Math.min(position, Math.max(0, max - 0.1)));
+	}
+
+	private async migrateReplacedBookmarks(oldItem: QueueItem, newItem: QueueItem): Promise<void> {
+		const oldSource = this.bookmarkFingerprint(oldItem);
+		const newSource = this.bookmarkFingerprint(newItem);
+		if (!oldSource || !newSource || oldSource === newSource) {
+			return;
+		}
+		const media = mediaLabel(newItem);
+		await this.notesLock.protect(async () => {
+			const changed = await storage.migrateBookmarkSource(
+				this.name,
+				oldSource,
+				newSource,
+				media,
+			);
+			if (changed > 0) {
+				await this.publishNotes();
+			}
+		});
+	}
+
 	public async updateQueueItem(
 		request: UpdateQueueItemRequest,
 		context: RoomRequestContext,
@@ -1707,7 +1790,8 @@ export class Room implements RoomState {
 		// The WS envelope is passthrough, so this is the only gate between a client and
 		// Object.assign on a queue item. Never spread the patch: build the allowed fields.
 		const update: Partial<QueueItemExtras> = {};
-		if (Object.hasOwn(request.update, "subtitleUrl")) {
+		const hasSubtitleUpdate = Object.hasOwn(request.update, "subtitleUrl");
+		if (hasSubtitleUpdate) {
 			const subtitleUrl = (request.update as { subtitleUrl?: string | null }).subtitleUrl;
 			if (typeof subtitleUrl === "string" && subtitleUrl !== "") {
 				await assertUsableSubtitleUrl(subtitleUrl);
@@ -1718,14 +1802,85 @@ export class Room implements RoomState {
 				update.subtitleUrl = undefined;
 			}
 		}
-		const target = await this.queue.update(request.video, update, () => this.currentSource);
-		if (target === this.currentSource) {
-			// Extras do not select a new source: keep the clock and preparation generation.
-			this.markDirty("currentSource");
+
+		const sourceUpdate = request.update.source;
+		const replacesSource =
+			sourceUpdate !== undefined &&
+			(sourceUpdate.service !== request.video.service ||
+				sourceUpdate.id !== request.video.id);
+		if (!replacesSource) {
+			const target = await this.queue.update(request.video, update, () => this.currentSource);
+			if (target === this.currentSource) {
+				// Extras do not select a new source: keep the clock and preparation generation.
+				this.markDirty("currentSource");
+			}
+			// Same reason as addToQueue: the id may be a token-bearing playback URL.
+			this.log.info(
+				`Queue item updated: ${request.video.service} (${request.video.id.length} chars)`,
+			);
+			await this.publishRoomEvent(request, context);
+			return;
 		}
+
+		assertUsableVideoId(sourceUpdate);
+		if (this.isVideoInQueue(sourceUpdate)) {
+			throw new VideoAlreadyQueuedException();
+		}
+		const replacementVideo = await this.resolveReplacementVideo(sourceUpdate);
+
+		const queueIndex = this.queue.findIndex(request.video);
+		if (queueIndex >= 0) {
+			const oldItem = this.queue.items[queueIndex];
+			const nextItem = this.buildReplacementItem(
+				oldItem,
+				replacementVideo,
+				update,
+				hasSubtitleUpdate,
+			);
+			await this.queue.replace(request.video, nextItem);
+			await this.migrateReplacedBookmarks(oldItem, nextItem);
+		} else if (
+			this.currentSource !== null &&
+			this.currentSource.service === request.video.service &&
+			this.currentSource.id === request.video.id
+		) {
+			const oldItem = this.currentSource;
+			const nextItem = this.buildReplacementItem(
+				oldItem,
+				replacementVideo,
+				update,
+				hasSubtitleUpdate,
+			);
+			const previousPosition = this.realPlaybackPosition;
+			const wasPlaying = this.isPlaying;
+			if (wasPlaying) {
+				this.pausePlaybackClock();
+			}
+			this.currentSource = nextItem;
+			this.playbackPosition = this.clampReplacementPosition(previousPosition, nextItem);
+			this._playbackStart = null;
+			this.videoSegments = [];
+			this.wantSponsorBlock = false;
+			await this.migrateReplacedBookmarks(oldItem, nextItem);
+			if (wasPlaying) {
+				if (this.canHoldPlaybackForPreparation()) {
+					this.holdPlaybackForPreparation();
+				} else {
+					await this.play();
+				}
+			} else if (
+				conf.get("video.sponsorblock.enabled") &&
+				this.autoSkipSegmentCategories.length > 0
+			) {
+				this.wantSponsorBlock = true;
+			}
+		} else {
+			throw new VideoNotFoundException();
+		}
+
 		// Same reason as addToQueue: the id may be a token-bearing playback URL.
 		this.log.info(
-			`Queue item updated: ${request.video.service} (${request.video.id.length} chars)`,
+			`Queue item source replaced: ${request.video.service} -> ${replacementVideo.service} (${replacementVideo.id.length} chars)`,
 		);
 		await this.publishRoomEvent(request, context);
 	}
@@ -1959,6 +2114,7 @@ export class Room implements RoomState {
 			action: "chat",
 			from: user,
 			text: request.text,
+			timestamp: Date.now(),
 		});
 	}
 

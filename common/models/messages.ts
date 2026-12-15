@@ -16,7 +16,7 @@ import type {
 	BufferGateMode,
 	PlaybackDiagnostics,
 } from "./types.js";
-import type { QueueItem, QueueItemExtras, VideoId, VideoAdd } from "./video.js";
+import type { QueueItem, QueueItemExtras, VideoId, VideoAdd, VideoSourceAdd } from "./video.js";
 
 export type ServerMessage =
 	| ServerMessageSync
@@ -93,6 +93,7 @@ export interface ServerMessageChat extends ServerMessageBase {
 	action: "chat";
 	from: RoomUserInfo;
 	text: string;
+	timestamp?: number;
 }
 
 export interface ServerMessageEvent extends ServerMessageBase {
@@ -514,7 +515,7 @@ export interface RemoveRequest extends RoomRequestBase {
 export interface UpdateQueueItemRequest extends RoomRequestBase {
 	type: RoomRequestType.UpdateQueueItemRequest;
 	video: VideoId;
-	update: QueueItemExtras;
+	update: QueueItemExtras & { source?: VideoSourceAdd };
 }
 
 export interface OrderRequest extends RoomRequestBase {

@@ -11,6 +11,8 @@ import { conf } from "./ott-config.js";
 import announceapi from "./api/announce.js";
 import dataapi from "./api/data.js";
 import danmakuapi from "./api/danmaku.js";
+import subtitleapi from "./api/subtitle.js";
+import avatarapi from "./api/avatar.js";
 import { apiErrorHandler } from "./api/error-handler.js";
 import { asyncHandler } from "./util/async-handler.js";
 
@@ -35,6 +37,10 @@ export function buildApiRouter(): express.Router {
 	router.use("/data", dataapi);
 	// External danmaku search and proxying; guests watch too, so this stays outside auth.
 	router.use("/danmaku", danmakuapi);
+	// Uploaded subtitles use an unguessable id and must load via <track> without auth headers.
+	router.use("/subtitle", subtitleapi);
+	// Public profile avatars are served as <img> sources, including to guests in a room.
+	router.use("/user/avatar", avatarapi);
 
 	router.use((req, res, next) => {
 		// eslint-disable-next-line no-unused-vars

@@ -107,6 +107,10 @@ export type VideoFillMode = (typeof VIDEO_FILL_MODES)[number];
 /** Desktop companion sidebar width bounds (pixels); null means responsive default. */
 export const MIN_SIDEBAR_WIDTH = 260;
 export const MAX_SIDEBAR_WIDTH = 520;
+export const MIN_CHAT_WIDTH = 240;
+export const MAX_CHAT_WIDTH = 720;
+export const MIN_CHAT_HEIGHT = 180;
+export const MAX_CHAT_HEIGHT = 900;
 
 export interface SettingsState {
 	volume: number;
@@ -160,6 +164,9 @@ export interface SettingsState {
 	simpleCaptions: boolean;
 	/** Desktop only: whether the room notes panel is expanded next to the video. */
 	notesPanelOpen: boolean;
+	/** Floating chat panel size in pixels; null keeps the responsive default. */
+	chatWidth: number | null;
+	chatHeight: number | null;
 	/** Desktop only: user-resized companion sidebar width in px, or null for auto default. */
 	sidebarWidth: number | null;
 }
@@ -367,6 +374,20 @@ function normalizeSettings(state: SettingsState) {
 			);
 		}
 	}
+	for (const [key, min, max] of [
+		["chatWidth", MIN_CHAT_WIDTH, MAX_CHAT_WIDTH],
+		["chatHeight", MIN_CHAT_HEIGHT, MAX_CHAT_HEIGHT],
+	] as const) {
+		const value = state[key];
+		if (value === null) {
+			continue;
+		}
+		if (typeof value !== "number" || !Number.isFinite(value)) {
+			state[key] = null;
+		} else {
+			state[key] = Math.round(Math.min(max, Math.max(min, value)));
+		}
+	}
 }
 
 function persistSettings(state: SettingsState) {
@@ -455,6 +476,8 @@ export const settingsModule: Module<SettingsState, unknown> = {
 		simpleCaptions: false,
 		notesPanelOpen: true,
 		sidebarWidth: null,
+		chatWidth: null,
+		chatHeight: null,
 	}),
 	mutations: {
 		UPDATE(state, settings: Partial<SettingsState>) {

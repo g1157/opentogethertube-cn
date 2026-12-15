@@ -33,6 +33,10 @@ import { conf } from "../../../../server/ott-config.js";
 import type { User } from "../../../models/user.js";
 import { UnloadReason } from "../../../generated.js";
 
+const UPLOADED_VTT_URL = /^\/api\/subtitle\/[a-f0-9]{32}\.vtt$/;
+const VTT_EXTENSION = /\.vtt$/;
+const ASS_EXTENSION = /\.ass$/;
+
 const JSON_CONTENT_TYPE_REGEX = /json/;
 // Narrow lookup to the overload used by the media guard, keeping the same module object.
 const mediaDns: {
@@ -782,6 +786,154 @@ describe("Room API", () => {
 			expect(resp.body.error).toMatchObject({
 				name: "ZodValidationError",
 			});
+		});
+
+		it("replaces a queue item's source in place through PATCH", async () => {
+			await roommanager.createRoom({ name: "testqueue", isTemporary: true });
+			const room = (await roommanager.getRoom("testqueue")).unwrap();
+			room.currentSource = { service: "youtube", id: "current", length: 600 };
+			await room.queue.set([
+				{
+					service: "direct",
+					id: "https://old.example/episode.mp4",
+					title: "Old title",
+					mime: "video/mp4",
+					length: 10,
+				},
+			]);
+
+			await request(app)
+				.patch("/api/room/testqueue/queue")
+				.auth(token, { type: "bearer" })
+				.send({
+					service: "direct",
+					id: "https://old.example/episode.mp4",
+					source: {
+						service: "direct",
+						id: "https://new.example/episode.mp4",
+						metadata: {
+							title: "New title",
+							mime: "video/mp4",
+							length: 20,
+						},
+					},
+				})
+				.expect(200);
+
+			const updated = (await roommanager.getRoom("testqueue")).unwrap();
+			expect(updated.queue.items).toHaveLength(1);
+			expect(updated.queue.items[0]).toMatchObject({
+				service: "direct",
+				id: "https://new.example/episode.mp4",
+				title: "New title",
+				length: 20,
+			});
+		});
+	});
+
+	describe("POST /api/room/:name/subtitle", () => {
+		let getSessionInfoSpy: MockInstance;
+		let validateSpy: MockInstance;
+
+		beforeAll(() => {
+			getSessionInfoSpy = vi.spyOn(tokens, "getSessionInfo").mockResolvedValue({
+				isLoggedIn: false,
+				username: "test",
+			});
+			validateSpy = vi.spyOn(tokens, "validate").mockResolvedValue(true);
+		});
+
+		afterAll(() => {
+			getSessionInfoSpy.mockRestore();
+			validateSpy.mockRestore();
+		});
+
+		afterEach(async () => {
+			try {
+				await roommanager.unloadRoom("testsubtitle", UnloadReason.Admin);
+			} catch (e) {
+				if (!(e instanceof RoomNotFoundException)) {
+					throw e;
+				}
+			}
+		});
+
+		it("uploads a VTT file, serves it, and accepts its path on a queue item", async () => {
+			await roommanager.createRoom({ name: "testsubtitle", isTemporary: true });
+			const room = (await roommanager.getRoom("testsubtitle")).unwrap();
+			room.currentSource = { service: "youtube", id: "current", length: 600 };
+			await room.queue.set([{ service: "direct", id: "foo", length: 10 }]);
+
+			const upload = await request(app)
+				.post("/api/room/testsubtitle/subtitle")
+				.auth(token, { type: "bearer" })
+				.query({ filename: "subs.vtt" })
+				.set("Content-Type", "text/plain")
+				.send("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n")
+				.expect(200);
+			expect(upload.body.success).toBe(true);
+			expect(upload.body.url).toMatch(UPLOADED_VTT_URL);
+
+			const served = await request(app).get(upload.body.url).expect(200);
+			expect(served.headers["content-type"]).toContain("text/vtt");
+			expect(served.text).toContain("Hello");
+
+			await request(app)
+				.patch("/api/room/testsubtitle/queue")
+				.auth(token, { type: "bearer" })
+				.send({
+					service: "direct",
+					id: "foo",
+					subtitleUrl: upload.body.url,
+				})
+				.expect(200);
+			expect(room.queue.items[0].subtitleUrl).toBe(upload.body.url);
+		});
+
+		it("converts SRT to VTT and accepts ASS", async () => {
+			await roommanager.createRoom({ name: "testsubtitle", isTemporary: true });
+
+			const srt = await request(app)
+				.post("/api/room/testsubtitle/subtitle")
+				.auth(token, { type: "bearer" })
+				.query({ filename: "subs.srt" })
+				.set("Content-Type", "text/plain")
+				.send("1\n00:00:01,500 --> 00:00:03,000\nHello\n")
+				.expect(200);
+			expect(srt.body.url).toMatch(VTT_EXTENSION);
+			const served = await request(app).get(srt.body.url).expect(200);
+			expect(served.text).toContain("WEBVTT");
+			expect(served.text).toContain("00:00:01.500 --> 00:00:03.000");
+
+			const ass = await request(app)
+				.post("/api/room/testsubtitle/subtitle")
+				.auth(token, { type: "bearer" })
+				.query({ filename: "subs.ass" })
+				.set("Content-Type", "text/plain")
+				.send("[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hello\n")
+				.expect(200);
+			expect(ass.body.url).toMatch(ASS_EXTENSION);
+		});
+
+		it("rejects unsupported extensions and invalid subtitle content", async () => {
+			await roommanager.createRoom({ name: "testsubtitle", isTemporary: true });
+			const badExt = await request(app)
+				.post("/api/room/testsubtitle/subtitle")
+				.auth(token, { type: "bearer" })
+				.query({ filename: "subs.txt" })
+				.set("Content-Type", "text/plain")
+				.send("hello")
+				.expect(400);
+			expect(badExt.body.error.name).toBe("BadApiArgumentException");
+
+			const badContent = await request(app)
+				.post("/api/room/testsubtitle/subtitle")
+				.auth(token, { type: "bearer" })
+				.query({ filename: "subs.vtt" })
+				.set("Content-Type", "text/plain")
+				.send("not a subtitle")
+				.expect(400);
+			expect(badContent.body.error.name).toBe("BadApiArgumentException");
 		});
 	});
 

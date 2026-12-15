@@ -42,4 +42,18 @@ describe("ProcessedText component", () => {
 
 		expect(wrapper.emitted("link-click")).toHaveLength(1);
 	});
+
+	it("highlights @mentions only when requested", async () => {
+		const { wrapper } = mountComponent(ProcessedText, {
+			props: { text: "hello @alice and @bob", highlightMentions: true },
+		});
+		await flush();
+		expect(wrapper.findAll(".mention").map(node => node.text())).toEqual(["@alice", "@bob"]);
+
+		const plain = mountComponent(ProcessedText, {
+			props: { text: "hello @alice" },
+		});
+		await flush();
+		expect(plain.wrapper.findAll(".mention")).toHaveLength(0);
+	});
 });

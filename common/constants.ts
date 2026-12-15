@@ -1,7 +1,7 @@
 import type { Category } from "sponsorblock-api";
 
 export const ANNOUNCEMENT_CHANNEL = "announcement";
-export const ROOM_NAME_REGEX = /^[a-z0-9_-]+$/i;
+export const ROOM_NAME_REGEX = /^[\p{L}\p{N}_-]+$/u;
 export const USERNAME_LENGTH_MAX = 48;
 export const TEMPORARY_PLAYBACK_SPEED = 2;
 export const TEMPORARY_PLAYBACK_SPEED_LEASE_MS = 5000;
@@ -104,6 +104,8 @@ export const ADD_PREVIEW_HTTP_TIMEOUT_MS = 15000;
 export const MAX_VIDEO_ID_LENGTH = 2048;
 /** Upper bound for a room-clock seek; longer sources can still seek within this. */
 export const MAX_SEEK_SECONDS = 24 * 60 * 60;
+/** Uploaded subtitle files are small text assets; cap them before parsing or storing. */
+export const MAX_SUBTITLE_UPLOAD_BYTES = 2 * 1024 * 1024;
 /**
  * Metadata a browser learned from a source only it can reach (a LAN Emby server, a
  * short-lived signed URL). It is display and planning data, never a reason to fetch the

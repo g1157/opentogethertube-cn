@@ -2,6 +2,7 @@
 	<span data-cy="processed-text">
 		<span v-for="(item, index) in content" :key="index">
 			<span v-if="item.type === 'text'">{{ item.text }}</span>
+			<span v-else-if="item.type === 'mention'" class="mention">{{ item.text }}</span>
 			<a
 				v-else-if="item.type === 'link'"
 				class="link text-primary"
@@ -24,9 +25,10 @@
 import { ref, onMounted, watch, type Ref, toRefs } from "vue";
 
 const urlRegex = /(https?:\/\/[^\s]+)/;
+const mentionRegex = /(@[^\s@]+)/;
 
 interface ContentItem {
-	type: "text" | "link";
+	type: "text" | "link" | "mention";
 	text: string;
 }
 
@@ -34,9 +36,11 @@ const props = withDefaults(
 	defineProps<{
 		text: string;
 		showAddQueueTooltip?: boolean;
+		highlightMentions?: boolean;
 	}>(),
 	{
 		showAddQueueTooltip: true,
+		highlightMentions: false,
 	},
 );
 
@@ -55,6 +59,26 @@ function onLinkClick(e: Event, link: string) {
 	}
 }
 
+function pushText(text: string) {
+	if (!props.highlightMentions) {
+		content.value.push({ type: "text", text });
+		return;
+	}
+	let lastIndex = 0;
+	const matches = text.matchAll(new RegExp(mentionRegex.source, "g"));
+	for (const match of matches) {
+		const index = match.index ?? 0;
+		if (index > lastIndex) {
+			content.value.push({ type: "text", text: text.slice(lastIndex, index) });
+		}
+		content.value.push({ type: "mention", text: match[0] });
+		lastIndex = index + match[0].length;
+	}
+	if (lastIndex < text.length) {
+		content.value.push({ type: "text", text: text.slice(lastIndex) });
+	}
+}
+
 function processText() {
 	content.value = [];
 	if (!text.value) {
@@ -67,10 +91,7 @@ function processText() {
 	while ((match = urlRegex.exec(text.value.substring(index))) !== null) {
 		// console.log("msg:", this.text, "match", match, "content", this.content);
 		if (match.index > 0) {
-			content.value.push({
-				type: "text",
-				text: text.value.slice(index, index + match.index),
-			});
+			pushText(text.value.slice(index, index + match.index));
 		}
 		content.value.push({ type: "link", text: match[0] });
 		index += match.index + match[0].length;
@@ -80,7 +101,7 @@ function processText() {
 		}
 	}
 	if (index < text.value.length) {
-		content.value.push({ type: "text", text: text.value.substring(index) });
+		pushText(text.value.substring(index));
 	}
 }
 
@@ -95,4 +116,9 @@ watch(text, () => {
 
 <style lang="scss" scoped>
 @use "../variables.scss";
+
+.mention {
+	color: rgb(var(--v-theme-primary));
+	font-weight: 600;
+}
 </style>

@@ -383,8 +383,12 @@ export function parseWebsocketConnectionUrl(req: express.Request): string {
 	const connectUrl = new URL(req.url, `ws://${req.headers.host ?? "localhost"}`);
 	const baseUrl = conf.get("base_url");
 	const adjustedPath = baseUrl ? connectUrl.pathname.replace(baseUrl, "") : connectUrl.pathname;
-	const roomName = adjustedPath.split("/").slice(3)[0];
-	return roomName;
+	const rawRoomName = adjustedPath.split("/").slice(3)[0] ?? "";
+	try {
+		return decodeURIComponent(rawRoomName);
+	} catch {
+		return rawRoomName;
+	}
 }
 
 /**
@@ -456,6 +460,7 @@ async function onClientReauth(client: Client, token: AuthToken, session: Session
 		user_id: replacement.user_id,
 		user: replacement.user,
 		unregisteredUsername: replacement.unregisteredUsername,
+		joinedAt: user.joinedAt,
 	});
 	log.info(`Client ${client.id} re-authenticated in room ${room.name}`);
 	// The room's own view of this viewer changed: publish it so the name and role in the
@@ -1078,9 +1083,32 @@ function onAnnouncement(text: string) {
 
 async function onUserModified(token: AuthToken): Promise<void> {
 	log.debug(`User was modified, pulling info and telling rooms`);
+	const tokenClients: Client[] = [];
+	let modifiedUserId: number | undefined;
 	for (const client of [...connections]) {
 		if (client.token === token) {
 			client.session = await tokens.getSessionInfo(token);
+			tokenClients.push(client);
+			if (client.session?.isLoggedIn) {
+				modifiedUserId = client.session.user_id;
+			}
+		}
+	}
+	for (const client of tokenClients) {
+		await makeRoomRequest(client, {
+			type: RoomRequestType.UpdateUser,
+			info: client.getClientInfo(),
+		});
+	}
+	if (modifiedUserId === undefined) {
+		return;
+	}
+	for (const client of [...connections]) {
+		if (
+			client.token !== token &&
+			client.session?.isLoggedIn &&
+			client.session.user_id === modifiedUserId
+		) {
 			await makeRoomRequest(client, {
 				type: RoomRequestType.UpdateUser,
 				info: client.getClientInfo(),

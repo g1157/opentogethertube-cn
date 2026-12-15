@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AddPreview from "@/components/AddPreview.vue";
 import { flush, mountComponent } from "./component-test-utils";
 import { i18n } from "@/i18n";
+import { MAX_PREVIEW_LINES } from "ott-common/constants";
 
 const { API, searchStatus } = vi.hoisted(() => ({
 	API: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
@@ -360,6 +361,117 @@ describe("AddPreview component", () => {
 
 		expect(wrapper.emitted("video-added")).toHaveLength(1);
 		expect((input.element as HTMLTextAreaElement).value).toBe("");
+	});
+
+	it("previews a pasted multi-line queue even when search is disabled", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		searchStatus.enabled = false;
+		const urls = ["https://example.com/one.mp4", "https://example.com/two.mp4"];
+		API.get.mockResolvedValueOnce({
+			data: {
+				success: true,
+				result: urls.map(url => ({ service: "direct", id: url, title: url })),
+			},
+		});
+		const { wrapper, store } = mountComponent(AddPreview);
+		store.state.production = true;
+		await flush();
+
+		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(urls.join("\n"));
+		await vi.advanceTimersByTimeAsync(1000);
+		await flush();
+		await wrapper.vm.$nextTick();
+
+		expect(API.get).toHaveBeenCalledWith(
+			`/data/previewAdd?input=${encodeURIComponent(urls.join("\n"))}`,
+			expect.objectContaining({ timeout: 45000, signal: expect.any(AbortSignal) }),
+		);
+		expect(wrapper.findAll(".video")).toHaveLength(2);
+		expect(wrapper.find('[data-cy="add-preview-manual-search"]').exists()).toBe(false);
+	});
+
+	it("splits an exported queue longer than the per-request line cap and keeps order", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		searchStatus.enabled = false;
+		const urls = Array.from(
+			{ length: MAX_PREVIEW_LINES + 1 },
+			(_, index) => `https://example.com/${index}.mp4`,
+		);
+		API.get.mockImplementation((request: string) => {
+			const input = new URLSearchParams(request.split("?")[1] ?? "").get("input") ?? "";
+			return Promise.resolve({
+				data: {
+					success: true,
+					result: input.split("\n").map(id => ({ service: "direct", id, title: id })),
+				},
+			});
+		});
+		const { wrapper, store } = mountComponent(AddPreview);
+		store.state.production = true;
+		await flush();
+
+		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(urls.join("\n"));
+		await vi.advanceTimersByTimeAsync(1000);
+		await flush();
+		await vi.advanceTimersByTimeAsync(0);
+		await flush();
+		await wrapper.vm.$nextTick();
+
+		expect(API.get).toHaveBeenCalledTimes(2);
+		const inputs = API.get.mock.calls.map(
+			([request]) =>
+				new URLSearchParams((request as string).split("?")[1] ?? "").get("input") ?? "",
+		);
+		expect(inputs[0].split("\n")).toHaveLength(MAX_PREVIEW_LINES);
+		expect(inputs[1]).toBe(urls[MAX_PREVIEW_LINES]);
+		expect(wrapper.findAll(".video")).toHaveLength(MAX_PREVIEW_LINES + 1);
+	});
+
+	it("shows server and local line failures while keeping successful previews", async () => {
+		const urls = ["https://example.com/good.mp4", "https://example.com/bad.mp4", "not a url"];
+		API.get.mockResolvedValueOnce({
+			data: {
+				success: true,
+				result: [{ service: "direct", id: urls[0], title: "Good" }],
+				failures: [
+					{
+						line: 2,
+						error: {
+							name: "UnsupportedServiceException",
+							message: "unsupported",
+						},
+					},
+				],
+			},
+		});
+		const { wrapper, store } = mountComponent(AddPreview);
+		store.state.production = true;
+
+		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(urls.join("\n"));
+		await new Promise(resolve => setTimeout(resolve, 1100));
+		await flush();
+
+		expect(API.get).toHaveBeenCalledWith(
+			`/data/previewAdd?input=${encodeURIComponent(`${urls[0]}\n${urls[1]}`)}`,
+			expect.any(Object),
+		);
+		const failures = wrapper.get('[data-cy="add-preview-failures"]');
+		expect(failures.text()).toContain(
+			i18n.global.t("add-preview.messages.partial-failures", { count: 2 }),
+		);
+		expect(failures.text()).toContain(
+			i18n.global.t("add-preview.messages.line-failure", {
+				line: 2,
+				message: i18n.global.t("errors.UnsupportedServiceException"),
+			}),
+		);
+		expect(failures.text()).toContain(
+			i18n.global.t("add-preview.messages.line-failure", {
+				line: 3,
+				message: i18n.global.t("errors.InvalidVideoIdException"),
+			}),
+		);
+		expect(wrapper.findAll(".video")).toHaveLength(1);
 	});
 
 	it("explains invalid URLs instead of repeating the placeholder when search is disabled", async () => {

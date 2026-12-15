@@ -29,6 +29,8 @@ export interface TranscoderSessionRequest {
 	durationSeconds?: number;
 	videoCodec?: string;
 	audioCodec?: string;
+	/** Absolute ffprobe/Emby stream index of the audio track to include. */
+	audioStreamIndex?: number;
 	mode?: TranscoderMode;
 	subtitleUrl?: string;
 }

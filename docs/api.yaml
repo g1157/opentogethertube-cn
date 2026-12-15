@@ -73,12 +73,28 @@ paths:
         patch:
             tags:
                 - room
-            summary: Update a video in the queue.
+            summary: Update a video in the queue, optionally replacing its source.
             requestBody:
                 content:
                     application/json:
                         schema:
-                            $ref: "#/components/schemas/VideoAdd"
+                            allOf:
+                                - $ref: "#/components/schemas/VideoAdd"
+                                - type: object
+                                  properties:
+                                      source:
+                                          type: object
+                                          description: New source identity and optional metadata; preserves queue position, progress, and shared bookmarks.
+                                          properties:
+                                              service:
+                                                  type: string
+                                              id:
+                                                  type: string
+                                              metadata:
+                                                  type: object
+                                          required:
+                                              - service
+                                              - id
             responses:
                 "200":
                     $ref: "#/components/responses/Success"
@@ -94,6 +110,36 @@ paths:
             responses:
                 "200":
                     $ref: "#/components/responses/Success"
+    "/api/room/{RoomName}/subtitle":
+        parameters:
+            - $ref: "#/components/parameters/RoomName"
+        post:
+            tags:
+                - room
+            summary: Upload a plain-text subtitle file (.vtt, .ass, .ssa, or .srt).
+            parameters:
+                - name: filename
+                  in: query
+                  required: true
+                  schema:
+                      type: string
+            requestBody:
+                content:
+                    text/plain:
+                        schema:
+                            type: string
+            responses:
+                "200":
+                    description: Uploaded subtitle URL
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    success:
+                                        type: boolean
+                                    url:
+                                        type: string
     "/api/room/{RoomName}":
         parameters:
             - $ref: "#/components/parameters/RoomName"
@@ -403,6 +449,28 @@ paths:
                                             required:
                                                 - service
                                                 - id
+                                    failures:
+                                        type: array
+                                        description: Per-line failures for multi-line queue imports.
+                                        items:
+                                            type: object
+                                            properties:
+                                                line:
+                                                    type: integer
+                                                    description: 1-based line number in the submitted input.
+                                                error:
+                                                    type: object
+                                                    properties:
+                                                        name:
+                                                            type: string
+                                                        message:
+                                                            type: string
+                                                    required:
+                                                        - name
+                                                        - message
+                                            required:
+                                                - line
+                                                - error
                 "400":
                     $ref: "#/components/responses/Error"
     /api/user/auth/discord:

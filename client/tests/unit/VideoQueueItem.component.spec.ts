@@ -482,4 +482,95 @@ describe("VideoQueueItem component", () => {
 			subtitleUrl: null,
 		});
 	});
+
+	it("exposes the current video URL and sends a source replacement", async () => {
+		API.patch.mockResolvedValue({ data: { success: true } });
+		const directVideo = {
+			...video,
+			service: "direct",
+			id: "https://old.example/episode.mp4",
+			mime: "video/mp4",
+		};
+		const { wrapper, store } = mountComponent(VideoQueueItem, {
+			props: { item: directVideo, isPreview: false },
+		});
+		store.state.room.name = "foo";
+		store.commit("users/INIT_USERS", [
+			{ id: "owner", name: "owner", isLoggedIn: true, status: 1, role: Role.Owner },
+		]);
+		store.commit("users/SET_YOU", { info: { id: "owner" } });
+
+		await openMenu(wrapper);
+		(document.querySelector('[data-cy="menu-btn-edit-preview"]') as HTMLElement).click();
+		await flush();
+		const input = document.querySelector(
+			'[data-cy="edit-video-url"] input',
+		) as HTMLInputElement;
+		expect(input.value).toBe("https://old.example/episode.mp4");
+		input.value = "https://new.example/episode.mp4";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		(document.querySelector('[data-cy="edit-save"]') as HTMLElement).click();
+		await flush();
+
+		expect(API.patch).toHaveBeenCalledWith(
+			"/room/foo/queue",
+			expect.objectContaining({
+				service: "direct",
+				id: "https://old.example/episode.mp4",
+				source: {
+					service: "direct",
+					id: "https://new.example/episode.mp4",
+					metadata: expect.objectContaining({
+						title: "Foo",
+						mime: "video/mp4",
+						length: 100,
+					}),
+				},
+			}),
+		);
+	});
+
+	it("uploads a subtitle file and fills the subtitle URL", async () => {
+		const uploadedUrl = `/api/subtitle/${"a".repeat(32)}.vtt`;
+		API.post.mockResolvedValue({ data: { success: true, url: uploadedUrl } });
+		const directVideo = { ...video, service: "direct", id: "https://example.com/video.mp4" };
+		const { wrapper, store } = mountComponent(VideoQueueItem, {
+			props: { item: directVideo, isPreview: false },
+		});
+		store.state.room.name = "foo";
+		store.commit("users/INIT_USERS", [
+			{ id: "owner", name: "owner", isLoggedIn: true, status: 1, role: Role.Owner },
+		]);
+		store.commit("users/SET_YOU", { info: { id: "owner" } });
+
+		await openMenu(wrapper);
+		(document.querySelector('[data-cy="menu-btn-edit-preview"]') as HTMLElement).click();
+		await vi.waitFor(() => {
+			expect(document.querySelector('[data-cy="edit-subtitle-file"]')).not.toBeNull();
+		});
+		const fileInput = document.querySelector(
+			'[data-cy="edit-subtitle-file"]',
+		) as HTMLInputElement;
+		const file = new File(["WEBVTT\n"], "subs.vtt", { type: "text/vtt" });
+		Object.defineProperty(file, "text", {
+			value: vi.fn().mockResolvedValue("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n"),
+		});
+		Object.defineProperty(fileInput, "files", { value: [file], configurable: true });
+		fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+		await flush();
+		await flush();
+
+		expect(API.post).toHaveBeenCalledWith(
+			"/room/foo/subtitle",
+			"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n",
+			expect.objectContaining({
+				params: { filename: "subs.vtt" },
+				headers: { "Content-Type": "text/plain" },
+			}),
+		);
+		const subtitleInput = document.querySelector(
+			'[data-cy="edit-subtitle-url"] input',
+		) as HTMLInputElement;
+		expect(subtitleInput.value).toBe(uploadedUrl);
+	});
 });

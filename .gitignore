@@ -66,6 +66,4 @@ yarn-error.log*
 /AUDIT-REPORT.md
 /PLAYER-INTERACTION-PLAN.md
 
-# Command Code session state (taste, scratch)
-.commandcode/
 .ace-tool/

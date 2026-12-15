@@ -184,6 +184,23 @@ export class VideoQueue extends Dirtyable {
 		});
 	}
 
+	/** Replace a queued item's source in place, preserving its position in the queue. */
+	async replace(
+		video: VideoId,
+		replacement: QueueItem,
+	): Promise<{ index: number; previous: QueueItem; replacement: QueueItem }> {
+		return this.lock.protect(() => {
+			const matchIdx = this.findIndex(video);
+			if (matchIdx < 0) {
+				throw new VideoNotFoundException();
+			}
+			const previous = this._items[matchIdx];
+			this._items.splice(matchIdx, 1, replacement);
+			this.markDirty();
+			return { index: matchIdx, previous, replacement };
+		});
+	}
+
 	/** Update extras in the queue, or on a matching current item during a handoff. */
 	async update(
 		video: VideoId,

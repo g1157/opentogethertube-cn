@@ -92,6 +92,17 @@ export interface EmbySubtitleTrack {
 	isExternal: boolean;
 }
 
+export interface EmbyAudioTrack {
+	key: string;
+	/** Absolute Emby/ffprobe stream index used by the transcode gateway. */
+	index: number;
+	codec: string;
+	label: string;
+	language?: string;
+	channels?: number;
+	isDefault: boolean;
+}
+
 export interface EmbyMediaSource {
 	Id?: string;
 	Container?: string;
@@ -911,6 +922,42 @@ function formatSubtitleLabel(
  * an Emby MediaSource. Only URLs accepted by the room's public-subtitle guard are returned
  * so LAN Emby servers never cause queue requests to fail validation.
  */
+/** Extract audio tracks that the transcode gateway can select by absolute stream index. */
+export function extractEmbyAudioTracks(mediaSource: EmbyMediaSource | undefined): EmbyAudioTrack[] {
+	if (!mediaSource?.MediaStreams?.length) {
+		return [];
+	}
+	const tracks: EmbyAudioTrack[] = [];
+	let ordinal = 0;
+	for (const stream of mediaSource.MediaStreams) {
+		if (stream.Type !== "Audio" || typeof stream.Index !== "number") {
+			continue;
+		}
+		ordinal++;
+		const codec = stream.Codec?.trim().toLowerCase() ?? "";
+		const base =
+			stream.DisplayTitle?.trim() ||
+			stream.Title?.trim() ||
+			stream.Language?.trim().toUpperCase() ||
+			`Track ${ordinal}`;
+		const codecTag = codec.toUpperCase();
+		const label =
+			codecTag !== "" && !base.toUpperCase().includes(codecTag)
+				? `${base} · ${codecTag}`
+				: base;
+		tracks.push({
+			key: `audio-${stream.Index}`,
+			index: stream.Index,
+			codec,
+			label,
+			language: stream.Language?.trim().toLowerCase() || undefined,
+			channels: typeof stream.Channels === "number" ? stream.Channels : undefined,
+			isDefault: stream.IsDefault === true,
+		});
+	}
+	return tracks;
+}
+
 export function extractEmbySubtitles(
 	server: string,
 	token: string,

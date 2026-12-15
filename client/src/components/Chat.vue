@@ -22,6 +22,42 @@
 			</v-btn>
 			<h4>{{ $t("chat.title") }}</h4>
 		</div>
+		<template v-if="activated && !docked && !belowVideo">
+			<div
+				class="chat-resize-handle chat-resize-handle--width"
+				role="separator"
+				aria-orientation="vertical"
+				:aria-label="$t('chat.resize-width')"
+				:title="$t('chat.resize')"
+				tabindex="0"
+				data-cy="chat-resize-width"
+				@pointerdown="onResizeStart($event, 'width')"
+				@pointermove="onResizeMove"
+				@pointerup="onResizeEnd"
+				@pointercancel="onResizeEnd"
+				@dblclick="emit('reset-chat-size')"
+				@keydown="onResizeKeydown($event, 'width')"
+			>
+				<span class="chat-resize-grip" aria-hidden="true"></span>
+			</div>
+			<div
+				class="chat-resize-handle chat-resize-handle--height"
+				role="separator"
+				aria-orientation="horizontal"
+				:aria-label="$t('chat.resize-height')"
+				:title="$t('chat.resize')"
+				tabindex="0"
+				data-cy="chat-resize-height"
+				@pointerdown="onResizeStart($event, 'height')"
+				@pointermove="onResizeMove"
+				@pointerup="onResizeEnd"
+				@pointercancel="onResizeEnd"
+				@dblclick="emit('reset-chat-size')"
+				@keydown="onResizeKeydown($event, 'height')"
+			>
+				<span class="chat-resize-grip" aria-hidden="true"></span>
+			</div>
+		</template>
 		<!-- A log region announces new messages to screen readers, but only while chat is
 		     open: the floating overlay fires on every message of a busy room. -->
 		<div
@@ -44,6 +80,7 @@
 					v-for="entry in chatMessages"
 					:key="entry.id"
 					:msg="entry.message"
+					:sent-at="entry.message.timestamp ?? entry.receivedAt"
 					:recent="isRecent(entry)"
 					@link-click="emit('link-click', $event)"
 				/>
@@ -214,7 +251,39 @@ const props = withDefaults(
 		keyboardOpen: false,
 	},
 );
-const emit = defineEmits(["link-click", "activation-change", "update:draft"]);
+type ChatResizeAxis = "width" | "height";
+const emit = defineEmits<{
+	"link-click": [text: string];
+	"activation-change": [activated: boolean];
+	"update:draft": [draft: string];
+	"chat-resize-start": [event: PointerEvent, axis: ChatResizeAxis];
+	"chat-resize-move": [event: PointerEvent];
+	"chat-resize-end": [event: PointerEvent];
+	"chat-resize-keydown": [event: KeyboardEvent, axis: ChatResizeAxis];
+	"reset-chat-size": [];
+}>();
+
+function onResizeStart(event: PointerEvent, axis: ChatResizeAxis) {
+	if (event.button !== 0) {
+		return;
+	}
+	(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
+	emit("chat-resize-start", event, axis);
+	event.preventDefault();
+}
+
+function onResizeMove(event: PointerEvent) {
+	emit("chat-resize-move", event);
+}
+
+function onResizeEnd(event: PointerEvent) {
+	(event.currentTarget as HTMLElement | null)?.releasePointerCapture?.(event.pointerId);
+	emit("chat-resize-end", event);
+}
+
+function onResizeKeydown(event: KeyboardEvent, axis: ChatResizeAxis) {
+	emit("chat-resize-keydown", event, axis);
+}
 
 const connection = useConnection();
 const roomapi = useRoomApi(connection);
@@ -613,6 +682,64 @@ watch(
 	.messages {
 		overflow-y: auto;
 		pointer-events: auto;
+	}
+}
+
+.chat-resize-handle {
+	position: absolute;
+	z-index: 6;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	opacity: 0.4;
+	touch-action: none;
+	transition:
+		opacity 150ms ease,
+		background-color 150ms ease;
+
+	&:hover,
+	&:focus-visible {
+		background: color-mix(in srgb, var(--primary) 18%, transparent);
+		opacity: 1;
+		outline: none;
+	}
+}
+
+.chat-resize-handle--width {
+	top: 36px;
+	bottom: 8px;
+	left: 0;
+	width: 12px;
+	cursor: col-resize;
+}
+
+.chat-resize-handle--height {
+	top: 0;
+	right: 8px;
+	left: 36px;
+	height: 12px;
+	cursor: row-resize;
+}
+
+.chat-resize-grip {
+	display: block;
+	border-radius: 999px;
+	background: var(--line-strong);
+}
+
+.chat-resize-handle--width .chat-resize-grip {
+	width: 3px;
+	height: 34px;
+}
+
+.chat-resize-handle--height .chat-resize-grip {
+	width: 34px;
+	height: 3px;
+}
+
+@media screen and (max-width: 959px) {
+	.chat-resize-handle {
+		display: none;
 	}
 }
 

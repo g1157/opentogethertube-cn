@@ -1,5 +1,70 @@
 import type { QueueItem } from "./models/video.js";
 
+const QUEUE_IMPORT_LINE_BREAK = /\r?\n/;
+const HTTP_URL_PREFIX = /^https?:\/\//i;
+
+export interface QueueImportLine {
+	/** 1-based line number in the original input. */
+	line: number;
+	value: string;
+}
+
+export interface ParsedQueueImport {
+	/** Non-empty trimmed lines, with their original line numbers. */
+	lines: QueueImportLine[];
+	/** Unique http(s) URL lines in first-seen order. */
+	urls: QueueImportLine[];
+	/** Non-empty lines that are not http(s) URLs. */
+	invalid: QueueImportLine[];
+	/** Number of duplicate URL lines skipped. */
+	duplicates: number;
+}
+
+export function isQueueImportUrl(value: string): boolean {
+	if (!HTTP_URL_PREFIX.test(value)) {
+		return false;
+	}
+	try {
+		const parsed = new URL(value);
+		return Boolean(parsed.host);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Shared by the client and server so an exported queue pastes back with the same
+ * line splitting, URL validation, deduplication and line numbers on both sides.
+ */
+export function parseQueueImportInput(input: string): ParsedQueueImport {
+	const lines: QueueImportLine[] = [];
+	const urls: QueueImportLine[] = [];
+	const invalid: QueueImportLine[] = [];
+	const seen = new Set<string>();
+	let duplicates = 0;
+
+	input.split(QUEUE_IMPORT_LINE_BREAK).forEach((raw, index) => {
+		const value = raw.trim();
+		if (!value) {
+			return;
+		}
+		const entry = { line: index + 1, value };
+		lines.push(entry);
+		if (!isQueueImportUrl(value)) {
+			invalid.push(entry);
+			return;
+		}
+		if (seen.has(value)) {
+			duplicates++;
+			return;
+		}
+		seen.add(value);
+		urls.push(entry);
+	});
+
+	return { lines, urls, invalid, duplicates };
+}
+
 export function exportQueue(queue: QueueItem[]): string {
 	return queue.map(buildUrlForQueueItem).join("\n");
 }

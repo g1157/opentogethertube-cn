@@ -10,7 +10,11 @@ import {
 } from "ott-common/constants.js";
 import { BehaviorOption, BufferGateMode, Role } from "ott-common/models/types.js";
 import { Visibility, QueueMode } from "ott-common/models/types.js";
-import { MAX_SUBTITLE_URL_LENGTH, isPublicSubtitleUrl } from "ott-common/subtitles.js";
+import {
+	MAX_SUBTITLE_URL_LENGTH,
+	isPublicSubtitleUrl,
+	isUploadedSubtitleUrl,
+} from "ott-common/subtitles.js";
 import { z } from "zod";
 
 // These strings are not allowed to be used as room names.
@@ -72,8 +76,10 @@ const VideoIdSchema = z.object({
 const SubtitleUrlSchema = z
 	.string()
 	.max(MAX_SUBTITLE_URL_LENGTH, "subtitle URL is too long")
-	.url("subtitle URL must be a valid URL")
-	.refine(isPublicSubtitleUrl, "subtitle URL must be a public HTTP(S) link");
+	.refine(
+		value => isPublicSubtitleUrl(value) || isUploadedSubtitleUrl(value),
+		"subtitle URL must be a public HTTP(S) link or an uploaded subtitle path",
+	);
 
 const QueueItemExtrasSchema = z.object({
 	// startAt: z.number().nonnegative().optional(),
@@ -87,6 +93,14 @@ const QueueItemExtrasSchema = z.object({
  * playNow request never passes through this schema. Keeping the limits here too gives
  * REST callers a clear 400 before a request reaches the room.
  */
+const MediaAccessSchema = z
+	.object({
+		referrerPolicy: z.literal("no-referrer").optional(),
+		requiresOriginReferer: z.boolean().optional(),
+		containerMismatch: z.boolean().optional(),
+	})
+	.optional();
+
 const ClientVideoMetadataSchema = z.object({
 	title: z.string().min(1).max(MAX_CLIENT_METADATA_TITLE_LENGTH),
 	description: z.string().max(MAX_CLIENT_METADATA_DESCRIPTION_LENGTH).optional(),
@@ -97,16 +111,14 @@ const ClientVideoMetadataSchema = z.object({
 	height: z.number().int().min(1).max(16384).optional(),
 	isLive: z.boolean().optional(),
 	cors: z.boolean().optional(),
-	mediaAccess: z
-		.object({
-			referrerPolicy: z.literal("no-referrer").optional(),
-			requiresOriginReferer: z.boolean().optional(),
-			containerMismatch: z.boolean().optional(),
-		})
-		.optional(),
+	mediaAccess: MediaAccessSchema,
 });
 
 const VideoAddSchema = VideoIdSchema.extend(QueueItemExtrasSchema.shape).extend({
+	metadata: ClientVideoMetadataSchema.optional(),
+});
+
+const VideoSourceAddSchema = VideoIdSchema.extend({
 	metadata: ClientVideoMetadataSchema.optional(),
 });
 
@@ -128,7 +140,11 @@ export const OttApiRequestRemoveFromQueueSchema = z.object({
 	...VideoIdSchema.shape,
 });
 
-export const OttApiRequestUpdateQueueItemSchema = VideoIdSchema.extend(QueueItemExtrasSchema.shape);
+export const OttApiRequestUpdateQueueItemSchema = VideoIdSchema.extend(
+	QueueItemExtrasSchema.shape,
+).extend({
+	source: VideoSourceAddSchema.optional(),
+});
 
 export const OttApiRequestAccountRecoveryStartSchema = z.union([
 	z.object({
@@ -149,10 +165,15 @@ export const OttApiRequestAccountUpdateSchema = z
 		email: z.string().email().min(3).optional(),
 		currentPassword: z.string().optional(),
 		newPassword: z.string().optional(),
+		bio: z.string().max(160).optional(),
 	})
-	.refine(body => body.email !== undefined || body.newPassword !== undefined, {
-		message: "At least one field must be provided",
-	});
+	.refine(
+		body =>
+			body.email !== undefined || body.newPassword !== undefined || body.bio !== undefined,
+		{
+			message: "At least one field must be provided",
+		},
+	);
 
 const GrantSchema = z.tuple([z.nativeEnum(Role), z.number().int().min(0).max(0xffffffff)]);
 

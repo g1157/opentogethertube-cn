@@ -1,4 +1,5 @@
-import express, { type RequestHandler } from "express";
+import crypto from "node:crypto";
+import express, { type Request, type RequestHandler } from "express";
 import type {
 	OttApiResponseAccount,
 	OttApiRequestAccountUpdate,
@@ -8,8 +9,16 @@ import type {
 } from "ott-common/models/rest-api.js";
 import type { QueueMode, Visibility } from "ott-common/models/types.js";
 import { OttApiRequestAccountUpdateSchema } from "ott-common/models/zod-schemas.js";
+import {
+	AVATAR_CONTENT_TYPES,
+	AVATAR_MAX_BYTES,
+	avatarUrlForUser,
+	detectAvatarContentType,
+	isAvatarContentType,
+} from "../avatar.js";
 import { Room as DbRoomModel } from "../models/index.js";
 import { consumeRateLimitPoints } from "../rate-limit.js";
+import storage from "../storage.js";
 import usermanager from "../usermanager.js";
 import { asyncHandler } from "../util/async-handler.js";
 
@@ -31,6 +40,17 @@ function unauthorized(res: express.Response) {
 	});
 }
 
+function accountPayload(user: NonNullable<Request["user"]>): OttApiResponseAccount {
+	return {
+		username: user.username,
+		email: user.email,
+		discordLinked: !!user.discordId,
+		hasPassword: !!(user.hash && user.salt),
+		avatarUrl: avatarUrlForUser(user),
+		bio: user.bio ?? null,
+	};
+}
+
 // GET /api/user/account
 const getAccount: RequestHandler<never, OttResponseBody<OttApiResponseAccount>> = async (
 	req,
@@ -46,10 +66,7 @@ const getAccount: RequestHandler<never, OttResponseBody<OttApiResponseAccount>> 
 
 	res.json({
 		success: true,
-		username: req.user.username,
-		email: req.user.email,
-		discordLinked: !!req.user.discordId,
-		hasPassword: !!(req.user.hash && req.user.salt),
+		...accountPayload(req.user),
 	});
 };
 
@@ -79,8 +96,17 @@ const patchAccount: RequestHandler<
 		return;
 	}
 
-	const { email, newPassword } = parsed.data;
+	const { email, newPassword, bio } = parsed.data;
 	const { currentPassword } = parsed.data;
+	let profileChanged = false;
+
+	if (bio !== undefined) {
+		const nextBio = bio.trim() || null;
+		if (nextBio !== (req.user.bio ?? null)) {
+			req.user.bio = nextBio;
+			profileChanged = true;
+		}
+	}
 
 	if (email !== undefined) {
 		if (req.user.email !== email && (await usermanager.isEmailTaken(email))) {
@@ -139,12 +165,92 @@ const patchAccount: RequestHandler<
 			});
 			return;
 		}
-	} else if (email !== undefined) {
+	} else if (email !== undefined || profileChanged) {
 		await req.user.save();
+	}
+
+	if (profileChanged && req.token) {
+		usermanager.notifyUserModified(req.token);
 	}
 
 	res.json({
 		success: true,
+	});
+};
+
+// PUT /api/user/account/avatar
+const putAvatar: RequestHandler = async (req, res) => {
+	if (!req.user) {
+		unauthorized(res);
+		return;
+	}
+	if (!(await consumeRateLimitPoints(res, req.ip, ACCOUNT_WRITE_RATE_LIMIT_POINTS))) {
+		return;
+	}
+
+	const contentType = req.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+	if (!isAvatarContentType(contentType)) {
+		res.status(415).json({
+			success: false,
+			error: {
+				name: "UnsupportedMediaType",
+				message: "Avatar must be a JPEG, PNG or WebP image.",
+			},
+		});
+		return;
+	}
+	const body = req.body;
+	if (!Buffer.isBuffer(body) || body.length === 0) {
+		res.status(400).json({
+			success: false,
+			error: {
+				name: "InvalidAvatar",
+				message: "Avatar image is empty.",
+			},
+		});
+		return;
+	}
+	if (detectAvatarContentType(body) !== contentType) {
+		res.status(400).json({
+			success: false,
+			error: {
+				name: "InvalidAvatar",
+				message: "Avatar must be a valid JPEG, PNG or WebP image.",
+			},
+		});
+		return;
+	}
+
+	const version = crypto.randomBytes(8).toString("hex");
+	await storage.saveAvatar(req.user.id, contentType, body, version);
+	req.user.avatarVersion = version;
+	if (req.token) {
+		usermanager.notifyUserModified(req.token);
+	}
+	res.json({
+		success: true,
+		...accountPayload(req.user),
+	});
+};
+
+// DELETE /api/user/account/avatar
+const deleteAvatar: RequestHandler = async (req, res) => {
+	if (!req.user) {
+		unauthorized(res);
+		return;
+	}
+	if (!(await consumeRateLimitPoints(res, req.ip, ACCOUNT_WRITE_RATE_LIMIT_POINTS))) {
+		return;
+	}
+
+	await storage.deleteAvatar(req.user.id);
+	req.user.avatarVersion = null;
+	if (req.token) {
+		usermanager.notifyUserModified(req.token);
+	}
+	res.json({
+		success: true,
+		...accountPayload(req.user),
 	});
 };
 
@@ -227,6 +333,12 @@ const getOwnedRooms: RequestHandler<never, OttResponseBody<{ data: RoomListItem[
 
 router.get("/account", asyncHandler(getAccount));
 router.patch("/account", asyncHandler(patchAccount));
+router.put(
+	"/account/avatar",
+	express.raw({ type: [...AVATAR_CONTENT_TYPES], limit: AVATAR_MAX_BYTES }),
+	asyncHandler(putAvatar),
+);
+router.delete("/account/avatar", asyncHandler(deleteAvatar));
 router.delete("/account/discord", asyncHandler(deleteDiscordLink));
 router.get("/owned-rooms", asyncHandler(getOwnedRooms));
 

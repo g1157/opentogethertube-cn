@@ -57,7 +57,8 @@ describe("websocket boundary", () => {
 		["/api/room/abc?reconnect=true", "abc"],
 		["/api/room/ABC-123_x", "ABC-123_x"],
 		["/api/room/", ""],
-		["/api/room/..%2f..%2fetc", "..%2f..%2fetc"],
+		["/api/room/..%2f..%2fetc", "../../etc"],
+		["/api/room/%E6%88%BF%E9%97%B4", "房间"],
 	])("parses the room from %s", (url, expected) => {
 		const req = { url, headers: { host: "localhost" } } as any;
 		expect(parseWebsocketConnectionUrl(req)).toBe(expected);
@@ -79,10 +80,10 @@ describe("websocket boundary", () => {
 	});
 
 	it("rejects room names outside the shared regex", () => {
-		for (const name of ["", "a b", "a/b", "a.b", "房间", "a:b"]) {
+		for (const name of ["", "a b", "a/b", "a.b", "a:b", "房间/一"]) {
 			expect(ROOM_NAME_REGEX.test(name), name).toBe(false);
 		}
-		for (const name of ["a", "A-1_x", "-", "_", "0"]) {
+		for (const name of ["a", "A-1_x", "-", "_", "0", "房间", "我的房间-1"]) {
 			expect(ROOM_NAME_REGEX.test(name), name).toBe(true);
 		}
 	});

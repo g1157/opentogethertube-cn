@@ -6,6 +6,7 @@ import {
 	isAuthorized,
 	isPrivateIp,
 	resolvePublicBase,
+	selectAudioStream,
 	validateDurationSeconds,
 } from "../../deploy/transcoder/server.mjs";
 
@@ -86,6 +87,18 @@ it("validateDurationSeconds and buildVodPlaylist reject non-finite or excessive 
 			pipeline: { segmentType: "mpegts", segmentExt: "ts" },
 		}),
 	);
+});
+
+it("selectAudioStream honors an explicit stream index or falls back to the default track", () => {
+	const streams = [
+		{ index: 1, codec: "aac", channels: 2, isDefault: false },
+		{ index: 3, codec: "ac3", channels: 6, isDefault: true },
+	];
+	assert.equal(selectAudioStream(streams, null)?.index, 3);
+	assert.equal(selectAudioStream(streams, 1)?.index, 1);
+	assert.equal(selectAudioStream(streams, 9), null);
+	assert.equal(selectAudioStream([], null), null);
+	assert.equal(selectAudioStream(null, 1), null);
 });
 
 it("resolvePublicBase sanitizes X-Forwarded-Proto and X-Forwarded-Host", () => {

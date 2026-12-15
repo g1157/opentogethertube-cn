@@ -128,11 +128,14 @@ describe("transcoder gateway client", () => {
 			{
 				sourceUrl: "https://emby.example.com/Videos/1/stream.mkv?Static=true",
 				durationSeconds: 1372.5,
+				audioStreamIndex: 3,
 				mode: "auto",
 				subtitleUrl: "https://emby.example.com/Videos/1/sub.ass",
 			},
 			fetchMock as unknown as typeof fetch,
 		);
+		const requestBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+		expect(requestBody.audioStreamIndex).toBe(3);
 		expect(session.hlsUrl).toBe(
 			"https://gw.example.com/hls/abcdef0123456789abcdef01/index.m3u8",
 		);

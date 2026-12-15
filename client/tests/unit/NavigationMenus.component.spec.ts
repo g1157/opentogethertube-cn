@@ -135,6 +135,28 @@ describe("Navigation and user menus", () => {
 		expect(document.getElementById(menuId)).toBeNull();
 	});
 
+	it("renders registered members as avatar cards and keeps guests compact", async () => {
+		const guest: RoomUserInfo = {
+			id: "guest",
+			name: "访客",
+			role: Role.UnregisteredUser,
+			status: PlayerStatus.none,
+			isLoggedIn: false,
+		};
+		const { wrapper, router } = mountComponent(UserList, {
+			props: { users: [viewer("alice"), guest] },
+		});
+		await router.isReady();
+
+		const registered = wrapper.get('[data-user-kind="registered"]');
+		expect(registered.classes()).toContain("registered");
+		expect(registered.find(".user-avatar").exists()).toBe(true);
+		expect(registered.text()).toContain("注册用户");
+		const guestRow = wrapper.get('[data-user-kind="guest"]');
+		expect(guestRow.classes()).not.toContain("registered");
+		expect(guestRow.find(".user-avatar").exists()).toBe(false);
+	});
+
 	it("does not transfer an open user menu to another person when someone leaves", async () => {
 		const { wrapper, router } = mountComponent(UserList, {
 			props: { users: [viewer("alice"), viewer("bob")] },

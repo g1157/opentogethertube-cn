@@ -247,6 +247,7 @@ describe("REST request boundaries", () => {
 		expect(OttApiRequestRoomCreateSchema.safeParse({ name: "valid-room_1" }).success).toBe(
 			true,
 		);
+		expect(OttApiRequestRoomCreateSchema.safeParse({ name: "周末观影室" }).success).toBe(true);
 		expect(
 			OttApiRequestRoomCreateSchema.safeParse({ name: "valid-room", password: "123" })
 				.success,

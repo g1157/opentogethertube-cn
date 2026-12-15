@@ -216,6 +216,8 @@ describe("User API", () => {
 				email: "forced@localhost",
 				discordLinked: false,
 				hasPassword: true,
+				avatarUrl: null,
+				bio: null,
 			});
 		});
 
@@ -242,6 +244,8 @@ describe("User API", () => {
 				email: null,
 				discordLinked: true,
 				hasPassword: false,
+				avatarUrl: null,
+				bio: null,
 			});
 		});
 	});
@@ -299,6 +303,32 @@ describe("User API", () => {
 
 			await forcedUser.reload();
 			expect(forcedUser.email).toBe("forced-changed@example.com");
+		});
+
+		it("should update and clear a profile bio", async () => {
+			const loginResp = await request(app)
+				.get("/api/user/test/forceLogin")
+				.set("Authorization", `Bearer ${token}`)
+				.expect(200);
+			const cookies = loginResp.header["set-cookie"];
+
+			await request(app)
+				.patch("/api/user/account")
+				.set("Authorization", `Bearer ${token}`)
+				.set("Cookie", cookies)
+				.send({ bio: "  Movie night regular  " })
+				.expect(200);
+			await forcedUser.reload();
+			expect(forcedUser.bio).toBe("Movie night regular");
+
+			await request(app)
+				.patch("/api/user/account")
+				.set("Authorization", `Bearer ${token}`)
+				.set("Cookie", cookies)
+				.send({ bio: "" })
+				.expect(200);
+			await forcedUser.reload();
+			expect(forcedUser.bio).toBeNull();
 		});
 
 		it("should reject duplicate emails", async () => {

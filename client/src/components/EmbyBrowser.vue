@@ -601,6 +601,24 @@
 										<v-select
 											v-if="
 												!preparing &&
+												transcoderConfigured &&
+												selectedRawDirectUrl &&
+												availableAudioTracks.length > 1
+											"
+											v-model="selectedAudioIndex"
+											:items="audioTrackSelectItems"
+											item-title="title"
+											item-value="value"
+											:label="t('emby-browser.audio-track')"
+											density="compact"
+											variant="outlined"
+											hide-details
+											class="emby-audio-select"
+											data-cy="emby-audio-select"
+										/>
+										<v-select
+											v-if="
+												!preparing &&
 												(selectedSource?.service === 'direct' ||
 													canUseTranscoderForSelection) &&
 												availableSubtitles.length > 0
@@ -704,6 +722,7 @@ import {
 	embyDeviceId,
 	embyItemImageUrl,
 	embyItemToVideoAdd,
+	extractEmbyAudioTracks,
 	extractEmbySubtitles,
 	formatEmbyEpisodeCode,
 	formatEmbyRuntime,
@@ -719,6 +738,7 @@ import {
 	rememberEmbyUsername,
 	summarizeEmbyItemMedia,
 	summarizeEmbyPlaybackMedia,
+	type EmbyAudioTrack,
 	type EmbyItem,
 	type EmbyMediaSource,
 	type EmbyMediaSummary,
@@ -868,6 +888,8 @@ const selectedMediaSource = ref<EmbyMediaSource>();
 const selectedReason = ref("");
 const selectedDirectOnly = ref(false);
 const availableSubtitles = ref<EmbySubtitleTrack[]>([]);
+const availableAudioTracks = ref<EmbyAudioTrack[]>([]);
+const selectedAudioIndex = ref<number | undefined>();
 const selectedSubtitleUrl = ref("");
 const preparing = ref(false);
 const busy = ref(false);
@@ -1207,6 +1229,29 @@ function subtitleTracksToOptions(tracks: EmbySubtitleTrack[], noneLabel: string)
 const subtitleSelectItems = computed(() =>
 	subtitleTracksToOptions(availableSubtitles.value, t("emby-browser.subtitle-none")),
 );
+const audioTrackSelectItems = computed(() =>
+	availableAudioTracks.value.map(track => ({ title: track.label, value: track.index })),
+);
+const defaultAudioIndex = computed(
+	() =>
+		(availableAudioTracks.value.find(track => track.isDefault) ?? availableAudioTracks.value[0])
+			?.index,
+);
+watch(selectedAudioIndex, value => {
+	if (
+		value !== undefined &&
+		transcoderConfigured.value &&
+		selectedRawDirectUrl.value &&
+		value !== defaultAudioIndex.value
+	) {
+		useTranscoder.value = true;
+	}
+});
+watch(useTranscoder, enabled => {
+	if (!enabled && defaultAudioIndex.value !== undefined) {
+		selectedAudioIndex.value = defaultAudioIndex.value;
+	}
+});
 
 function resetLibrary(): void {
 	listGeneration++;
@@ -1220,6 +1265,8 @@ function resetLibrary(): void {
 	selectedReason.value = "";
 	selectedDirectOnly.value = false;
 	availableSubtitles.value = [];
+	availableAudioTracks.value = [];
+	selectedAudioIndex.value = undefined;
 	selectedSubtitleUrl.value = "";
 	useTranscoder.value = false;
 	playbackSummary.value = undefined;
@@ -1397,6 +1444,8 @@ async function select(item: EmbyItem): Promise<void> {
 	selectedReason.value = "";
 	selectedDirectOnly.value = false;
 	availableSubtitles.value = [];
+	availableAudioTracks.value = [];
+	selectedAudioIndex.value = undefined;
 	selectedSubtitleUrl.value = "";
 	useTranscoder.value = false;
 	playbackSummary.value = undefined;
@@ -1424,6 +1473,11 @@ async function select(item: EmbyItem): Promise<void> {
 			availableSubtitles.value = tracks;
 			selectedSubtitleUrl.value =
 				pickDefaultEmbySubtitle(tracks, String(locale.value))?.url ?? "";
+			const audioTracks = extractEmbyAudioTracks(mediaSource);
+			availableAudioTracks.value = audioTracks;
+			selectedAudioIndex.value = (
+				audioTracks.find(track => track.isDefault) ?? audioTracks[0]
+			)?.index;
 		}
 		if (result.source) {
 			selectedSource.value = result.source;
@@ -1468,7 +1522,11 @@ async function add(playNow: boolean): Promise<void> {
 					? ticks / 10_000_000
 					: undefined;
 			const videoStream = mediaSource?.MediaStreams?.find(s => s.Type === "Video");
-			const audioStream = mediaSource?.MediaStreams?.find(s => s.Type === "Audio");
+			const audioTracks = availableAudioTracks.value;
+			const selectedAudio =
+				audioTracks.find(track => track.index === selectedAudioIndex.value) ??
+				audioTracks.find(track => track.isDefault) ??
+				audioTracks[0];
 			const session = await createTranscoderSession(
 				transcoderUrlInput.value,
 				transcoderTokenInput.value,
@@ -1476,7 +1534,8 @@ async function add(playNow: boolean): Promise<void> {
 					sourceUrl: rawDirectUrl,
 					durationSeconds,
 					videoCodec: videoStream?.Codec,
-					audioCodec: audioStream?.Codec,
+					audioCodec: selectedAudio?.codec,
+					audioStreamIndex: selectedAudio?.index,
 					mode: transcoderModeInput.value,
 					subtitleUrl: selectedSubtitleUrl.value || undefined,
 				},
@@ -1489,7 +1548,8 @@ async function add(playNow: boolean): Promise<void> {
 				typeof videoStream?.Height === "number" && videoStream.Height > 0
 					? videoStream.Height
 					: undefined;
-			const finalSubtitle = session.subtitleUrl || selectedSubtitleUrl.value || undefined;
+			// Gateway mode must not fall back to the token-bearing Emby subtitle URL.
+			const finalSubtitle = session.subtitleUrl || undefined;
 			video = {
 				service: "hls",
 				id: session.hlsUrl,
@@ -1504,7 +1564,8 @@ async function add(playNow: boolean): Promise<void> {
 							: durationSeconds
 								? Math.ceil(durationSeconds)
 								: undefined,
-					thumbnail: embyItemImageUrl(server.value, token.value, item),
+					// The poster URL carries the Emby api_key; omit it in gateway mode so the
+					// room never receives the token through shared metadata.
 					width,
 					height,
 					cors: true,
@@ -1538,6 +1599,8 @@ async function add(playNow: boolean): Promise<void> {
 		selectedMediaSource.value = undefined;
 		availableSubtitles.value = [];
 		selectedSubtitleUrl.value = "";
+		availableAudioTracks.value = [];
+		selectedAudioIndex.value = undefined;
 		useTranscoder.value = false;
 	} catch (value) {
 		console.error("Could not add the Emby item:", value);

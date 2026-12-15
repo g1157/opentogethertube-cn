@@ -430,6 +430,17 @@ export function validateDurationSeconds(raw) {
 	return value;
 }
 
+/** Pick the requested absolute audio stream index, or the default/first audio stream. */
+export function selectAudioStream(audioStreams, requestedIndex) {
+	if (!Array.isArray(audioStreams)) {
+		return null;
+	}
+	if (requestedIndex === null || requestedIndex === undefined) {
+		return audioStreams.find(stream => stream.isDefault) ?? audioStreams[0] ?? null;
+	}
+	return audioStreams.find(stream => stream.index === requestedIndex) ?? null;
+}
+
 async function readJsonBody(req) {
 	const chunks = [];
 	let total = 0;
@@ -570,7 +581,16 @@ function runFfprobe(sourceUrl) {
 						const parsed = JSON.parse(stdout);
 						const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
 						const video = streams.find(s => s.codec_type === "video");
-						const audio = streams.find(s => s.codec_type === "audio");
+						const audioStreams = streams
+							.filter(s => s.codec_type === "audio")
+							.map(s => ({
+								index: Number(s.index),
+								codec: String(s.codec_name || "").toLowerCase(),
+								channels: Number(s.channels || 0),
+								isDefault: s.disposition?.default === 1,
+							}))
+							.filter(s => Number.isInteger(s.index) && s.index >= 0);
+						const audio = audioStreams.find(s => s.isDefault) ?? audioStreams[0];
 						const rawDuration = validateDurationSeconds(
 							parsed.format?.duration ?? video?.duration ?? 0,
 						);
@@ -590,7 +610,8 @@ function runFfprobe(sourceUrl) {
 							pixFmt: String(video?.pix_fmt || "").toLowerCase(),
 							width: Number(video?.width || 0),
 							height: Number(video?.height || 0),
-							audioCodec: String(audio?.codec_name || "").toLowerCase(),
+							audioStreams,
+							audioCodec: String(audio?.codec || "").toLowerCase(),
 							audioChannels: Number(audio?.channels || 0),
 						});
 					} catch (err) {
@@ -807,7 +828,9 @@ function startWorker(session, startSeg) {
 	if (startSec > 0) {
 		args.push("-ss", String(startSec));
 	}
-	args.push("-i", session.sourceUrl, "-map", "0:v:0", "-map", "0:a:0?");
+	const audioStreamIndex = session.probe?.audioStreamIndex;
+	const audioMap = Number.isInteger(audioStreamIndex) ? `0:${audioStreamIndex}?` : "0:a:0?";
+	args.push("-i", session.sourceUrl, "-map", "0:v:0", "-map", audioMap);
 
 	if (pipeline.copyVideo) {
 		args.push("-c:v", "copy");
@@ -1248,9 +1271,35 @@ async function handleCreateSession(req, res) {
 		return;
 	}
 
+	const requestedAudioStreamIndex =
+		body.audioStreamIndex === undefined || body.audioStreamIndex === null
+			? null
+			: Number(body.audioStreamIndex);
+	if (
+		requestedAudioStreamIndex !== null &&
+		(!Number.isInteger(requestedAudioStreamIndex) ||
+			requestedAudioStreamIndex < 0 ||
+			requestedAudioStreamIndex > 1024)
+	) {
+		sendError(res, 400, "Invalid audioStreamIndex", "INVALID_AUDIO_STREAM");
+		return;
+	}
+
 	let probe;
+	let audioStreams = [];
 	try {
 		const probed = await runFfprobe(parsedSource.href);
+		audioStreams = probed.audioStreams ?? [];
+		const selectedAudio = selectAudioStream(audioStreams, requestedAudioStreamIndex);
+		if (requestedAudioStreamIndex !== null && !selectedAudio) {
+			sendError(
+				res,
+				400,
+				"Requested audio stream is not available",
+				"AUDIO_STREAM_NOT_FOUND",
+			);
+			return;
+		}
 		probe = {
 			duration: probed.duration || callerDuration || 0,
 			demuxer: probed.demuxer,
@@ -1258,8 +1307,10 @@ async function handleCreateSession(req, res) {
 			pixFmt: probed.pixFmt,
 			width: probed.width,
 			height: probed.height,
-			audioCodec: probed.audioCodec || String(body.audioCodec || "").toLowerCase(),
-			audioChannels: probed.audioChannels,
+			audioStreamIndex: selectedAudio?.index ?? null,
+			audioStreams,
+			audioCodec: selectedAudio?.codec || String(body.audioCodec || "").toLowerCase(),
+			audioChannels: selectedAudio?.channels ?? probed.audioChannels,
 		};
 	} catch (err) {
 		log("warn", "Failed to probe source media", {
@@ -1333,6 +1384,13 @@ async function handleCreateSession(req, res) {
 		segmentType: pipeline.segmentType,
 		videoCodec: probe.videoCodec || undefined,
 		audioCodec: probe.audioCodec || undefined,
+		audioStreamIndex: probe.audioStreamIndex ?? undefined,
+		audioStreams: audioStreams.map(s => ({
+			index: s.index,
+			codec: s.codec,
+			channels: s.channels,
+			isDefault: s.isDefault,
+		})),
 		width: probe.width || undefined,
 		height: probe.height || undefined,
 	});

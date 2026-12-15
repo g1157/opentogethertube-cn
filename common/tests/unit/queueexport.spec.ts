@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { exportQueue } from "../../queueexport.js";
+import { exportQueue, parseQueueImportInput } from "../../queueexport.js";
 import type { QueueItem } from "../../models/video.js";
 import { ALL_VIDEO_SERVICES } from "../../constants.js";
 
@@ -83,5 +83,46 @@ describe("exportQueue", () => {
 			"https://odysee.com/@channel:abc/video:def",
 			"https://www.bilibili.com/video/BV1xx411c7mD/?p=3",
 		]);
+	});
+});
+
+describe("parseQueueImportInput", () => {
+	it("splits CRLF and blank lines, keeps original line numbers, and rejects non-URLs", () => {
+		const parsed = parseQueueImportInput(
+			"https://example.com/a.mp4\r\n\r\n  not a url  \r\nhttps://example.com/b.mp4\n",
+		);
+
+		expect(parsed.lines.map(line => line.line)).toEqual([1, 3, 4]);
+		expect(parsed.urls).toEqual([
+			{ line: 1, value: "https://example.com/a.mp4" },
+			{ line: 4, value: "https://example.com/b.mp4" },
+		]);
+		expect(parsed.invalid).toEqual([{ line: 3, value: "not a url" }]);
+		expect(parsed.duplicates).toBe(0);
+	});
+
+	it("deduplicates URL lines in first-seen order", () => {
+		const parsed = parseQueueImportInput(
+			[
+				"https://example.com/a.mp4",
+				"https://example.com/b.mp4",
+				"https://example.com/a.mp4",
+			].join("\n"),
+		);
+
+		expect(parsed.urls).toEqual([
+			{ line: 1, value: "https://example.com/a.mp4" },
+			{ line: 2, value: "https://example.com/b.mp4" },
+		]);
+		expect(parsed.duplicates).toBe(1);
+	});
+
+	it("only accepts http(s) URLs with a host", () => {
+		const parsed = parseQueueImportInput(
+			["ftp://example.com/video.mp4", "https://", "http://example.com/video.mp4"].join("\n"),
+		);
+
+		expect(parsed.urls).toEqual([{ line: 3, value: "http://example.com/video.mp4" }]);
+		expect(parsed.invalid.map(line => line.line)).toEqual([1, 2]);
 	});
 });

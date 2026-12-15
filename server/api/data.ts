@@ -109,7 +109,7 @@ const addPreview: RequestHandler<
 		// ffprobe failed on it. The same-series probe is strict (only 2xx/3xx counts); a
 		// normal preview still accepts a host that refuses the check, because that refusal
 		// may be anti-hotlink protection on a file that is there.
-		if (result.videos.length === 1) {
+		if (!input.includes("\n") && result.videos.length === 1) {
 			const video = result.videos[0];
 			if (video.service === "direct") {
 				const status = await mediaFileStatus(video.id);
@@ -142,6 +142,7 @@ const addPreview: RequestHandler<
 			success: true,
 			result: result.videos,
 			highlighted: result.highlighted,
+			...(result.failures.length > 0 ? { failures: result.failures } : {}),
 		});
 		log.info(`Sent add preview response with ${result.videos.length} items`);
 	} catch (err) {

@@ -82,9 +82,19 @@ export type OttApiRequestRemoveFromQueue = z.infer<typeof OttApiRequestRemoveFro
 
 export type OttApiRequestUpdateQueueItem = z.infer<typeof OttApiRequestUpdateQueueItemSchema>;
 
+export interface AddPreviewFailure {
+	/** 1-based line number in the submitted input. */
+	line: number;
+	error: {
+		name: string;
+		message: string;
+	};
+}
+
 export type OttApiResponseAddPreview = {
 	result: Video[];
 	highlighted?: Video;
+	failures?: AddPreviewFailure[];
 };
 
 export type OttApiRequestVote = z.infer<typeof OttApiRequestVoteSchema>;
@@ -104,6 +114,8 @@ export interface OttApiResponseAccount {
 	email: string | null;
 	discordLinked: boolean;
 	hasPassword: boolean;
+	avatarUrl: string | null;
+	bio: string | null;
 }
 
 export type OttClaimRequest = z.infer<typeof ClaimSchema>;

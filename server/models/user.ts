@@ -16,6 +16,8 @@ export class User
 	declare salt: Buffer | null;
 	declare hash: Buffer | null;
 	declare discordId: string | null;
+	declare avatarVersion: string | null;
+	declare bio: string | null;
 }
 
 export const createModel = (sequelize: Sequelize) => {
@@ -64,6 +66,16 @@ export const createModel = (sequelize: Sequelize) => {
 			discordId: {
 				type: DataTypes.STRING,
 				allowNull: true,
+			},
+			avatarVersion: {
+				type: DataTypes.STRING(32),
+				allowNull: true,
+				defaultValue: null,
+			},
+			bio: {
+				type: DataTypes.STRING(160),
+				allowNull: true,
+				defaultValue: null,
 			},
 		},
 		{

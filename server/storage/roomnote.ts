@@ -2,6 +2,7 @@ import { Sequelize } from "sequelize";
 import { RoomNote as DbRoomNoteModel } from "../models/index.js";
 import { getLogger } from "../logger.js";
 import type { RoomMoment, RoomNote } from "ott-common/models/messages.js";
+import type { MediaLabel } from "ott-common/media-label.js";
 
 const log = getLogger("storage/roomnote");
 
@@ -60,4 +61,43 @@ export async function deleteAllNotes(roomName: string): Promise<void> {
 	if (deleted > 0) {
 		log.info(`Deleted ${deleted} note(s) with room ${roomName}`);
 	}
+}
+
+/**
+ * A source replacement changes the room's bookmark fingerprint. Move existing bookmarks to
+ * the new fingerprint so they stay usable; returns how many notes were touched.
+ */
+export async function migrateBookmarkSource(
+	roomName: string,
+	oldSource: string,
+	newSource: string,
+	media?: MediaLabel,
+): Promise<number> {
+	if (oldSource === newSource) {
+		return 0;
+	}
+	const notes = await DbRoomNoteModel.findAll({
+		where: roomNameCaseInsensitiveWhere(roomName),
+	});
+	let changed = 0;
+	for (const note of notes) {
+		const bookmark = note.moment?.bookmark;
+		if (!bookmark || bookmark.source !== oldSource) {
+			continue;
+		}
+		const moment: RoomMoment = {
+			...note.moment,
+			bookmark: {
+				...bookmark,
+				source: newSource,
+				...(media !== undefined ? { media } : {}),
+			},
+		};
+		await note.update({ moment });
+		changed++;
+	}
+	if (changed > 0) {
+		log.info(`Migrated ${changed} bookmark(s) in room ${roomName} to a replaced source`);
+	}
+	return changed;
 }

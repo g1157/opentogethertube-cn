@@ -6,6 +6,7 @@ import {
 	embyDeviceId,
 	embyItemImageUrl,
 	embyItemToVideoAdd,
+	extractEmbyAudioTracks,
 	extractEmbySubtitles,
 	formatEmbyEpisodeCode,
 	formatEmbyRuntime,
@@ -409,6 +410,46 @@ describe("Emby client", () => {
 		expect(
 			extractEmbySubtitles("http://192.168.1.10:8096", "tok-1", ITEM, mediaSource),
 		).toEqual([]);
+	});
+
+	it("extracts selectable audio tracks with stable stream indices", () => {
+		const tracks = extractEmbyAudioTracks({
+			MediaStreams: [
+				{ Type: "Video", Codec: "h264", Index: 0 },
+				{
+					Type: "Audio",
+					Codec: "aac",
+					Index: 1,
+					Language: "jpn",
+					DisplayTitle: "Japanese",
+					IsDefault: true,
+					Channels: 2,
+				},
+				{
+					Type: "Audio",
+					Codec: "ac3",
+					Index: 3,
+					Language: "chi",
+					DisplayTitle: "国语",
+					Channels: 6,
+				},
+			],
+		});
+		expect(tracks).toHaveLength(2);
+		expect(tracks[0]).toMatchObject({
+			index: 1,
+			codec: "aac",
+			label: "Japanese · AAC",
+			isDefault: true,
+			channels: 2,
+		});
+		expect(tracks[1]).toMatchObject({
+			index: 3,
+			codec: "ac3",
+			label: "国语 · AC3",
+			isDefault: false,
+			channels: 6,
+		});
 	});
 
 	it("detects Safari, Firefox, and iOS WebKit browsers as non-Chromium, while allowing Android/desktop Chrome and Edge", () => {

@@ -289,7 +289,7 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 6. `room-sync:<name>` 是遗留键，当前只删不写；别把它当活跃机制。
 7. `env/*.toml` 默认 gitignored（只有 `example.toml`、`docker.base.toml`、`heroku.base.toml`、
    `balancer.example.toml` 入库）；不要提交真实配置/密钥。
-8. `.commandcode/` 整个目录 gitignored（taste 学习数据）；AI 的临时产物放这里或系统 scratchpad，不要进 `docs/`。
+8. AI 的临时产物放系统 scratchpad 或已 gitignore 的本地临时目录，不要进 `docs/`。
 9. **生成物禁手改**：`server/generated.ts`、`packages/ott-vis/generated.ts`（`./scripts/codegen.sh` 重生成）、
    `client/src/util/upscale/anime4k-glsl.ts` 与 `anime4k-ultra-glsl.ts`（脚本生成；Biome 已排除这些文件）。
 10. **迁移在 `server/migrations/`**；根目录 `db/` 与 `server/db/*.sqlite` 只是本地 SQLite 产物。

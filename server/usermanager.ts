@@ -896,6 +896,11 @@ function onUserModified(token: AuthToken) {
 	bus.emit("userModified", token);
 }
 
+/** Clear cached profile data and tell connected rooms to refresh this account. */
+export function notifyUserModified(token: AuthToken): void {
+	onUserModified(token);
+}
+
 async function isUsernameTaken(username: string): Promise<boolean> {
 	const existing = await UserModel.findOne({
 		where: Sequelize.where(
@@ -1148,5 +1153,6 @@ export default {
 	getUserCachedById,
 	isUsernameTaken,
 	isEmailTaken,
+	notifyUserModified,
 	clearAllRateLimiting,
 };

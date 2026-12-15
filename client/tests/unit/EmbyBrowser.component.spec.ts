@@ -46,7 +46,7 @@ function installFetch(
 	playbackSource: Record<string, unknown>,
 	itemsFor?: (url: string) => { Items: unknown[]; TotalRecordCount: number },
 ) {
-	const fetchMock = vi.fn(async (input: string | URL | Request) => {
+	const fetchMock = vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
 		const url = String(input);
 		if (url.endsWith("/Users/AuthenticateByName")) {
 			return jsonResponse({
@@ -68,6 +68,15 @@ function installFetch(
 		}
 		if (url.includes("/Items/item-1/PlaybackInfo")) {
 			return jsonResponse({ MediaSources: [playbackSource] });
+		}
+		if (url === "https://gw.example.com/api/sessions") {
+			return jsonResponse({
+				ok: true,
+				sessionId: "sess-1",
+				hlsUrl: "https://gw.example.com/hls/sess-1.m3u8",
+				duration: 7200,
+				mode: "remux",
+			});
 		}
 		throw new Error("Unexpected Emby request: " + url);
 	});
@@ -523,6 +532,77 @@ describe("EmbyBrowser component", () => {
 		// Title sort puts S10E12 before S1E1; browse order must be season, then episode.
 		expect(itemsCall).toContain("SortBy=ParentIndexNumber%2CIndexNumber");
 		expect(document.querySelector('[data-cy="emby-series-back"]')).not.toBeNull();
+	});
+
+	it("keeps Emby tokens out of gateway metadata and subtitles and selects audio tracks", async () => {
+		localStorage.setItem("ott.transcoder.url", "https://gw.example.com");
+		const fetchMock = installFetch({
+			Id: "ms-1",
+			Container: "mp4",
+			DirectStreamUrl: "/videos/1/original.mp4?api_key=token-1",
+			RunTimeTicks: 72_000_000_000,
+			MediaStreams: [
+				{ Type: "Video", Codec: "h264", Width: 1920, Height: 1080, Index: 0 },
+				{
+					Type: "Audio",
+					Codec: "aac",
+					Index: 1,
+					IsDefault: true,
+					DisplayTitle: "Japanese",
+				},
+				{ Type: "Audio", Codec: "ac3", Index: 3, DisplayTitle: "国语" },
+				{
+					Type: "Subtitle",
+					Codec: "ass",
+					Index: 4,
+					DisplayTitle: "简体中文",
+					IsDefault: true,
+					DeliveryUrl: "/Videos/item-1/ms-1/Subtitles/4/0/Stream.ass?api_key=token-1",
+				},
+			],
+		});
+		const { store } = mountComponent(EmbyBrowser, { props: { modelValue: true } });
+		store.state.room.name = "test-room";
+		await flush();
+
+		await connect();
+		await vi.waitFor(
+			() => {
+				expect(document.body.textContent).toContain("The Film");
+			},
+			{ timeout: 5000 },
+		);
+		document.querySelector<HTMLElement>('[data-cy="emby-item-item-1"]')!.click();
+		await vi.waitFor(
+			() => {
+				expect(
+					document.querySelector<HTMLButtonElement>('[data-cy="emby-add"]')?.disabled,
+				).toBe(false);
+			},
+			{ timeout: 5000 },
+		);
+		expect(document.querySelector('[data-cy="emby-audio-select"]')).not.toBeNull();
+		document.querySelector<HTMLInputElement>('[data-cy="emby-use-transcoder"] input')!.click();
+		await flush();
+		document.querySelector<HTMLElement>('[data-cy="emby-add"]')!.click();
+		await vi.waitFor(() => {
+			expect(API.post).toHaveBeenCalled();
+		});
+
+		const [, payload] = API.post.mock.calls[0];
+		expect(payload).toMatchObject({
+			service: "hls",
+			id: "https://gw.example.com/hls/sess-1.m3u8",
+		});
+		expect(payload.subtitleUrl).toBeUndefined();
+		expect(payload.metadata?.thumbnail).toBeUndefined();
+		expect(JSON.stringify(payload)).not.toContain("token-1");
+		const sessionCall = fetchMock.mock.calls.find(
+			call => String(call[0]) === "https://gw.example.com/api/sessions",
+		);
+		expect(sessionCall).toBeTruthy();
+		const sessionBody = JSON.parse(String((sessionCall![1] as RequestInit).body));
+		expect(sessionBody.audioStreamIndex).toBe(1);
 	});
 
 	it("plays now through the room socket", async () => {

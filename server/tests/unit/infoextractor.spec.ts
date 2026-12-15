@@ -415,6 +415,107 @@ describe("InfoExtractor", () => {
 			getAdapterSpy.mockRestore();
 		});
 	});
+
+	describe("resolveVideoQueryImpl multi-line import", () => {
+		it("deduplicates links, skips blanks, and reports invalid and missing lines with original numbers", async () => {
+			const video: Video = {
+				service: "direct",
+				id: "https://example.com/a.mp4",
+				title: "A",
+				mime: "video/mp4",
+			};
+			const getManySpy = vi
+				.spyOn(InfoExtractor, "getManyVideoInfo")
+				.mockImplementation(async (videoIds, onMissing) => {
+					const found: Video[] = [];
+					for (const videoId of videoIds) {
+						if (videoId.id === video.id) {
+							found.push(video);
+						} else {
+							onMissing?.(videoId);
+						}
+					}
+					return found;
+				});
+
+			const result = await InfoExtractor.resolveVideoQueryImpl(
+				[
+					"https://example.com/a.mp4",
+					"",
+					"not a url",
+					"https://example.com/a.mp4",
+					"https://example.com/missing.mp4",
+				].join("\r\n"),
+				"youtube",
+			);
+
+			expect(getManySpy).toHaveBeenCalledWith(
+				[
+					{ service: "direct", id: "https://example.com/a.mp4" },
+					{ service: "direct", id: "https://example.com/missing.mp4" },
+				],
+				expect.any(Function),
+			);
+			expect(result.videos).toEqual([video]);
+			expect(result.failures).toEqual([
+				{
+					line: 3,
+					error: { name: "InvalidVideoIdException", message: "Invalid video URL" },
+				},
+				{
+					line: 5,
+					error: {
+						name: "VideoNotFoundException",
+						message: "Video metadata could not be loaded",
+					},
+				},
+			]);
+			expect(result.cacheDuration).toBe(0);
+			getManySpy.mockRestore();
+		});
+
+		it("reports an unsupported line without dropping the valid lines around it", async () => {
+			const video: Video = {
+				service: "direct",
+				id: "https://example.com/a.mp4",
+				title: "A",
+				mime: "video/mp4",
+			};
+			const getManySpy = vi
+				.spyOn(InfoExtractor, "getManyVideoInfo")
+				.mockResolvedValue([video]);
+
+			const result = await InfoExtractor.resolveVideoQueryImpl(
+				["https://unsupported.invalid/foo", "https://example.com/a.mp4"].join("\n"),
+				"youtube",
+			);
+
+			expect(result.videos).toEqual([video]);
+			expect(result.failures).toHaveLength(1);
+			expect(result.failures[0].line).toBe(1);
+			expect(result.failures[0].error.name).toBe("UnsupportedServiceException");
+			getManySpy.mockRestore();
+		});
+
+		it("turns a batch metadata failure into per-line failures", async () => {
+			const getManySpy = vi
+				.spyOn(InfoExtractor, "getManyVideoInfo")
+				.mockRejectedValue(new OutOfQuotaException("direct"));
+
+			const result = await InfoExtractor.resolveVideoQueryImpl(
+				["https://example.com/a.mp4", "https://example.com/b.mp4"].join("\n"),
+				"youtube",
+			);
+
+			expect(result.videos).toEqual([]);
+			expect(result.failures.map(failure => failure.line)).toEqual([1, 2]);
+			expect(
+				result.failures.every(failure => failure.error.name === "OutOfQuotaException"),
+			).toBe(true);
+			expect(result.cacheDuration).toBe(0);
+			getManySpy.mockRestore();
+		});
+	});
 });
 
 describe("InfoExtractor: Cache", () => {

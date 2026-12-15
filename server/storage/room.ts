@@ -8,6 +8,7 @@ import permissions from "ott-common/permissions.js";
 import type { RoomStatePersistable } from "../room.js";
 import _ from "lodash";
 import { deleteAllNotes } from "./roomnote.js";
+import { deleteSubtitleUploadsForRoom } from "./subtitle.js";
 
 const log = getLogger("storage/room");
 
@@ -256,8 +257,10 @@ export async function deleteRoom(roomName: string): Promise<boolean> {
 		} else {
 			log.info(`Deleted room ${roomName} from db: ${deleted} row(s)`);
 		}
-		// Notes are keyed by room name without a foreign key, so clean them up explicitly.
+		// Notes and uploaded subtitles are keyed by room name without a foreign key, so
+		// clean them up explicitly.
 		await deleteAllNotes(roomName);
+		await deleteSubtitleUploadsForRoom(roomName);
 		return deleted > 0;
 	} catch (err) {
 		log.error(`Failed to delete room ${roomName} from storage: ${err}`);

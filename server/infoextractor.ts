@@ -20,8 +20,10 @@ import { getLogger } from "./logger.js";
 import { redisClient } from "./redisclient.js";
 import { isSupportedMimeType } from "./mime.js";
 import type { Video, VideoId, VideoMetadata, VideoService } from "ott-common/models/video.js";
+import type { AddPreviewFailure } from "ott-common/models/rest-api.js";
 import type { ServiceAdapter } from "./serviceadapter.js";
 import { OttException } from "ott-common/exceptions.js";
+import { parseQueueImportInput } from "ott-common/queueexport.js";
 import TubiAdapter from "./services/tubi.js";
 import { Counter } from "prom-client";
 import { conf } from "./ott-config.js";
@@ -311,7 +313,10 @@ export default {
 		}
 	},
 
-	async getManyVideoInfo(videoIds: VideoId[]): Promise<Video[]> {
+	async getManyVideoInfo(
+		videoIds: VideoId[],
+		onMissing?: (videoId: VideoId) => void,
+	): Promise<Video[]> {
 		counterMethodsInvoked.labels({ method: "getManyVideoInfo" }).inc();
 
 		const grouped = _.groupBy(videoIds, "service");
@@ -382,6 +387,7 @@ export default {
 			const group = results.find(g => g.service === requested.service);
 			const resolved = group?.videos.get(requested.id);
 			if (!resolved) {
+				onMissing?.(requested);
 				continue;
 			}
 			result.push(resolved);
@@ -448,36 +454,87 @@ export default {
 		let results: Video[] = [];
 		let cacheDuration = 60 * 60;
 
-		if (query.includes("\n")) {
-			const lines = query
-				.trim()
-				.split("\n")
-				.filter(line => this.isURL(line));
-			if (lines.length > MAX_PREVIEW_LINES) {
+		const parsedImport = parseQueueImportInput(query);
+		if (query.includes("\n") && parsedImport.urls.length > 0) {
+			if (parsedImport.urls.length > MAX_PREVIEW_LINES) {
 				throw new BadApiArgumentException(
 					"input",
 					`At most ${MAX_PREVIEW_LINES} links can be resolved at once`,
 				);
 			}
 
+			const failures: AddPreviewFailure[] = parsedImport.invalid.map(entry => ({
+				line: entry.line,
+				error: {
+					name: "InvalidVideoIdException",
+					message: "Invalid video URL",
+				},
+			}));
+			const lineByKey = new Map<string, number>();
 			const videoIds: VideoId[] = [];
-			for (const line of lines) {
-				const adapter = forceAdapter
-					? this.getServiceAdapter(forceAdapter)
-					: this.getServiceAdapterForURL(line);
-				// Short links (b23.tv) carry no id; the adapter has to follow them first.
-				const canonical = await adapter.resolveShortLink(line);
-				videoIds.push({
-					service: adapter.serviceId,
-					id: adapter.getVideoId(canonical),
-				});
+			for (const entry of parsedImport.urls) {
+				try {
+					const adapter = forceAdapter
+						? this.getServiceAdapter(forceAdapter)
+						: this.getServiceAdapterForURL(entry.value);
+					if (!adapter) {
+						throw new UnsupportedServiceException(entry.value);
+					}
+					// Short links (b23.tv) carry no id; the adapter has to follow them first.
+					const canonical = await adapter.resolveShortLink(entry.value);
+					const videoId: VideoId = {
+						service: adapter.serviceId,
+						id: adapter.getVideoId(canonical),
+					};
+					const key = `${videoId.service}:${videoId.id}`;
+					if (lineByKey.has(key)) {
+						continue;
+					}
+					lineByKey.set(key, entry.line);
+					videoIds.push(videoId);
+				} catch (error) {
+					failures.push({
+						line: entry.line,
+						error: addPreviewFailureFromError(error),
+					});
+				}
 			}
 
-			results = await this.getManyVideoInfo(videoIds);
-			if (results.length < videoIds.length) {
+			if (videoIds.length > 0) {
+				try {
+					results = await this.getManyVideoInfo(videoIds, missing => {
+						const line = lineByKey.get(`${missing.service}:${missing.id}`);
+						if (line !== undefined) {
+							failures.push({
+								line,
+								error: {
+									name: "VideoNotFoundException",
+									message: "Video metadata could not be loaded",
+								},
+							});
+						}
+					});
+				} catch (error) {
+					log.error(
+						`Failed to get video info for add preview batch: ${
+							error instanceof Error ? error.message : error
+						}`,
+					);
+					const errorInfo = addPreviewFailureFromError(error);
+					for (const line of lineByKey.values()) {
+						if (!failures.some(failure => failure.line === line)) {
+							failures.push({ line, error: errorInfo });
+						}
+					}
+					results = [];
+				}
+			}
+			if (results.length < videoIds.length || failures.length > 0) {
 				cacheDuration = 0;
 			}
-		} else if (this.isURL(query)) {
+			failures.sort((a, b) => a.line - b.line);
+			return new AddPreview(results, cacheDuration, failures);
+		} else if (!query.includes("\n") && this.isURL(query)) {
 			const adapter = forceAdapter
 				? this.getServiceAdapter(forceAdapter)
 				: this.getServiceAdapterForURL(query);
@@ -609,16 +666,36 @@ export class AddPreview {
 	/** The number of seconds to allow downstream caches to cache the response. Affects caching HTTP headers. */
 	cacheDuration: number;
 	highlighted?: Video;
+	failures: AddPreviewFailure[];
 
-	constructor(videos: Video[] | BulkVideoResult, cacheDuration: number) {
+	constructor(
+		videos: Video[] | BulkVideoResult,
+		cacheDuration: number,
+		failures: AddPreviewFailure[] = [],
+	) {
 		if (Array.isArray(videos)) {
 			this.videos = videos;
 		} else {
 			this.videos = videos.videos;
 			this.highlighted = videos.highlighted;
 		}
-		this.cacheDuration = cacheDuration;
+		this.failures = failures;
+		this.cacheDuration = failures.length > 0 ? 0 : cacheDuration;
 	}
+}
+
+function addPreviewFailureFromError(error: unknown): AddPreviewFailure["error"] {
+	if (error instanceof Error) {
+		return { name: error.name || "Unknown", message: error.message };
+	}
+	if (error && typeof error === "object") {
+		const candidate = error as { name?: unknown; message?: unknown };
+		return {
+			name: typeof candidate.name === "string" && candidate.name ? candidate.name : "Unknown",
+			message: typeof candidate.message === "string" ? candidate.message : String(error),
+		};
+	}
+	return { name: "Unknown", message: String(error) };
 }
 
 export interface BulkVideoResult {

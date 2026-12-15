@@ -75,4 +75,6 @@ export interface QueueItemExtras {
 }
 
 export type VideoAdd = VideoId & QueueItemExtras & { metadata?: ClientVideoMetadata };
+/** A source replacement carries only identity and metadata; existing queue extras stay put. */
+export type VideoSourceAdd = VideoId & { metadata?: ClientVideoMetadata };
 export interface QueueItem extends Video, QueueItemExtras {}

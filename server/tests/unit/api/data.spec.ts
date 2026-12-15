@@ -80,6 +80,32 @@ describe("Data API", () => {
 		resolveQuerySpy.mockRestore();
 	});
 
+	it("passes per-line failures through and disables caching for a partial batch", async () => {
+		const failures = [
+			{
+				line: 2,
+				error: { name: "UnsupportedServiceException", message: "unsupported" },
+			},
+		];
+		const resolveQuerySpy = vi
+			.spyOn(InfoExtract, "resolveVideoQuery")
+			.mockResolvedValue(new AddPreview([DIRECT_VIDEO], 3600, failures));
+
+		await request(app)
+			.get("/api/data/previewAdd")
+			.set({ Authorization: "Bearer foobar" })
+			.query({ input: `${DIRECT_VIDEO.id}\nhttps://example.com/unsupported` })
+			.expect(200)
+			.then(resp => {
+				expect(resp.body.success).toBe(true);
+				expect(resp.body.result).toHaveLength(1);
+				expect(resp.body.failures).toEqual(failures);
+				expect(resp.headers["cache-control"]).toBe("no-store");
+			});
+
+		resolveQuerySpy.mockRestore();
+	});
+
 	it("only accepts a confirmed file when the probe asks for verification", async () => {
 		const resolveQuerySpy = vi
 			.spyOn(InfoExtract, "resolveVideoQuery")

@@ -1,7 +1,11 @@
 import { MAX_QUEUE_ITEMS, MAX_VIDEO_ID_LENGTH } from "ott-common/constants.js";
 import type { AddRequest } from "ott-common/models/messages.js";
 import type { Video, VideoAdd, VideoId } from "ott-common/models/video.js";
-import { getSubtitleFormatFromUrl, isPublicSubtitleUrl } from "ott-common/subtitles.js";
+import {
+	getSubtitleFormatFromUrl,
+	isPublicSubtitleUrl,
+	isUploadedSubtitleUrl,
+} from "ott-common/subtitles.js";
 import { videoFromClientMetadata } from "./client-media-metadata.js";
 import {
 	BadApiArgumentException,
@@ -19,6 +23,10 @@ import InfoExtract from "./infoextractor.js";
 export async function assertUsableSubtitleUrl(subtitleUrl: string): Promise<void> {
 	if (getSubtitleFormatFromUrl(subtitleUrl) === null) {
 		throw new UnsupportedSubtitleType();
+	}
+	if (isUploadedSubtitleUrl(subtitleUrl)) {
+		// Served by this server under a random id; it cannot point viewers at a LAN address.
+		return;
 	}
 	if (!isPublicSubtitleUrl(subtitleUrl)) {
 		throw new UnsupportedSubtitleUrl();

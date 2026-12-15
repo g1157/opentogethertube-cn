@@ -43,11 +43,11 @@ docker compose up -d --build
 
 ## HTTP 接口
 
-| 方法与路径                         | 鉴权                                | 说明                                                  |
-| ---------------------------------- | ----------------------------------- | ----------------------------------------------------- |
-| `GET /api/health`                  | 可选 Bearer（返回 `authorized`）    | 健康检查、鉴权状态与支持模式                          |
-| `POST /api/sessions`               | 需要 `TRANSCODER_TOKEN`（若已配置） | 创建 VOD HLS 会话，返回 `hlsUrl` 与可选 `subtitleUrl` |
-| `GET /hls/:id/index.m3u8`          | 会话随机 ID                         | 完整 VOD 播放列表                                     |
-| `GET /hls/:id/init.mp4`            | 会话随机 ID                         | fMP4 初始化段（仅 HEVC remux）                        |
-| `GET /hls/:id/seg_XXXXX.(ts\|m4s)` | 会话随机 ID                         | 按需生成或复用已缓存分片                              |
-| `GET /sub/:id.(ass\|ssa\|vtt)`     | 会话随机 ID                         | 代理缓存的外挂字幕                                    |
+| 方法与路径                         | 鉴权                                | 说明                                                                                        |
+| ---------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------- |
+| `GET /api/health`                  | 可选 Bearer（返回 `authorized`）    | 健康检查、鉴权状态与支持模式                                                                |
+| `POST /api/sessions`               | 需要 `TRANSCODER_TOKEN`（若已配置） | 创建 VOD HLS 会话，返回 `hlsUrl` 与可选 `subtitleUrl`；请求可带 `audioStreamIndex` 选择音轨 |
+| `GET /hls/:id/index.m3u8`          | 会话随机 ID                         | 完整 VOD 播放列表                                                                           |
+| `GET /hls/:id/init.mp4`            | 会话随机 ID                         | fMP4 初始化段（仅 HEVC remux）                                                              |
+| `GET /hls/:id/seg_XXXXX.(ts\|m4s)` | 会话随机 ID                         | 按需生成或复用已缓存分片                                                                    |
+| `GET /sub/:id.(ass\|ssa\|vtt)`     | 会话随机 ID                         | 代理缓存的外挂字幕                                                                          |

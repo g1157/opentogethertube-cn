@@ -3,6 +3,9 @@ import { getLogger } from "../logger.js";
 import roommanager from "../roommanager.js";
 import { Visibility, type RoomSettings } from "ott-common/models/types.js";
 import type { VideoAdd } from "ott-common/models/video.js";
+import { MAX_SUBTITLE_UPLOAD_BYTES } from "ott-common/constants.js";
+import { normalizeVtt, srtToVtt, type SubtitleFormat } from "ott-common/subtitles.js";
+import { MAX_SUBTITLE_UPLOADS_PER_ROOM } from "../storage/subtitle.js";
 import { sanitizePublicVideoSource } from "../public-video-source.js";
 import { consumeRateLimitPoints } from "../rate-limit.js";
 import {
@@ -645,6 +648,9 @@ const updateQueueItem: RequestHandler<
 	if (Object.hasOwn(body, "subtitleUrl")) {
 		update.subtitleUrl = body.subtitleUrl ?? undefined;
 	}
+	if (body.source !== undefined) {
+		update.source = body.source;
+	}
 	const roomRequest: UpdateQueueItemRequest = {
 		type: RoomRequestType.UpdateQueueItemRequest,
 		video: { service: body.service, id: body.id },
@@ -653,6 +659,102 @@ const updateQueueItem: RequestHandler<
 	await room.processUnauthorizedRequest(roomRequest, { token: req.token! });
 	res.json({
 		success: true,
+	});
+};
+
+const SUBTITLE_FILENAME_EXTENSION = /\.([A-Za-z0-9]+)$/;
+const SUBTITLE_SRT_EXTENSION = /\.srt$/i;
+const TRAILING_SLASH = /\/$/;
+
+function subtitleFormatFromFilename(filename: string): SubtitleFormat | null {
+	const match = SUBTITLE_FILENAME_EXTENSION.exec(filename.trim());
+	if (!match) {
+		return null;
+	}
+	switch (match[1].toLowerCase()) {
+		case "vtt":
+			return "vtt";
+		case "ass":
+		case "ssa":
+			return "ass";
+		case "srt":
+			return "vtt";
+		default:
+			return null;
+	}
+}
+
+function prepareUploadedSubtitle(
+	content: string,
+	filename: string,
+): {
+	format: SubtitleFormat;
+	content: string;
+} {
+	const format = subtitleFormatFromFilename(filename);
+	if (!format) {
+		throw new BadApiArgumentException(
+			"filename",
+			"Subtitle file must be .vtt, .ass, .ssa, or .srt",
+		);
+	}
+	const trimmed = content.trim();
+	if (trimmed.length === 0) {
+		throw new BadApiArgumentException("content", "Subtitle file is empty");
+	}
+	if (Buffer.byteLength(content, "utf8") > MAX_SUBTITLE_UPLOAD_BYTES) {
+		throw new BadApiArgumentException("content", "Subtitle file is too large");
+	}
+	const isSrt = SUBTITLE_SRT_EXTENSION.test(filename.trim());
+	if (format === "vtt") {
+		const converted = isSrt ? srtToVtt(content) : normalizeVtt(content);
+		if (!converted.includes("-->")) {
+			throw new BadApiArgumentException("content", "Subtitle file contains no cues");
+		}
+		return { format, content: converted };
+	}
+	if (!trimmed.includes("Dialogue:") && !trimmed.includes("[Events]")) {
+		throw new BadApiArgumentException("content", "Subtitle file is not a valid ASS document");
+	}
+	return { format, content: `${trimmed}\n` };
+}
+
+const uploadSubtitle: RequestHandler<{ name: string }, OttResponseBody<{ url: string }>> = async (
+	req,
+	res,
+) => {
+	if (!(await consumeRateLimitPoints(res, req.ip, 10))) {
+		return;
+	}
+	const room = await getRoomChecked(req);
+	if (!req.token) {
+		throw new OttException("Missing token");
+	}
+	const context = await room.deriveRequestContext({ token: req.token });
+	room.grants.check(context.role, "manage-queue.edit");
+
+	const filename =
+		typeof req.query.filename === "string"
+			? req.query.filename
+			: (req.get("x-subtitle-filename") ?? "");
+	if (filename.length === 0 || filename.length > 200) {
+		throw new BadApiArgumentException("filename", "Invalid subtitle filename");
+	}
+	if (typeof req.body !== "string") {
+		throw new BadApiArgumentException("content", "Expected a plain-text subtitle body");
+	}
+	if ((await storage.countSubtitleUploads(room.name)) >= MAX_SUBTITLE_UPLOADS_PER_ROOM) {
+		throw new BadApiArgumentException(
+			"subtitle",
+			`This room already has ${MAX_SUBTITLE_UPLOADS_PER_ROOM} uploaded subtitles`,
+		);
+	}
+	const prepared = prepareUploadedSubtitle(req.body, filename);
+	const upload = await storage.addSubtitleUpload(room.name, prepared.format, prepared.content);
+	const base = conf.get("base_url").replace(TRAILING_SLASH, "");
+	res.json({
+		success: true,
+		url: `${base}/api/subtitle/${upload.id}.${upload.format}`,
 	});
 };
 
@@ -823,6 +925,21 @@ router.patch("/:name/queue", async (req, res, next) => {
 		errorHandler(e, req, res, next);
 	}
 });
+
+router.post(
+	"/:name/subtitle",
+	express.text({
+		type: ["text/plain", "text/vtt", "text/x-ssa", "application/x-subrip"],
+		limit: MAX_SUBTITLE_UPLOAD_BYTES,
+	}),
+	async (req, res, next) => {
+		try {
+			await uploadSubtitle(req, res, next);
+		} catch (e) {
+			errorHandler(e, req, res, next);
+		}
+	},
+);
 
 router.delete("/:name/queue", async (req, res, next) => {
 	try {

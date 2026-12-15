@@ -129,6 +129,39 @@
 				</v-btn>
 			</div>
 			<div
+				v-if="addPreviewFailures.length > 0"
+				class="add-preview-failures"
+				data-cy="add-preview-failures"
+				role="alert"
+			>
+				<p>
+					{{
+						$t("add-preview.messages.partial-failures", {
+							count: addPreviewFailures.length,
+						})
+					}}
+				</p>
+				<ul>
+					<li v-for="failure in addPreviewFailures" :key="failure.line">
+						{{
+							$t("add-preview.messages.line-failure", {
+								line: failure.line,
+								message: addPreviewFailureReason(failure),
+							})
+						}}
+					</li>
+				</ul>
+				<v-btn
+					v-if="videos.length === 0"
+					@click="requestAddPreviewExplicit"
+					data-cy="add-preview-failures-retry"
+					variant="text"
+					density="comfortable"
+				>
+					{{ $t("add-preview.retry") }}
+				</v-btn>
+			</div>
+			<div
 				class="manual-search"
 				v-if="
 					videos.length === 0 &&
@@ -262,10 +295,15 @@ import { ToastStyle } from "@/models/toast";
 import toast from "@/util/toast";
 import type { Video } from "ott-common/models/video";
 import { useVideoTitle } from "@/util/now-playing";
-import type { OttResponseBody, OttApiResponseAddPreview } from "ott-common/models/rest-api";
+import type {
+	AddPreviewFailure,
+	OttResponseBody,
+	OttApiResponseAddPreview,
+} from "ott-common/models/rest-api";
 import axios from "axios";
 import AddPreviewHelper from "./AddPreviewHelper.vue";
-import { ALL_VIDEO_SERVICES } from "ott-common/constants";
+import { ALL_VIDEO_SERVICES, MAX_PREVIEW_LINES } from "ott-common/constants";
+import { parseQueueImportInput, type QueueImportLine } from "ott-common/queueexport";
 import { isEdgePreview } from "@/edge-preview";
 import { getSearchEnabled } from "@/util/backend-status";
 import { serverErrorMessage } from "@/util/server-error";
@@ -274,7 +312,7 @@ import { probeSameSeries, seriesKey } from "@/util/episode-series";
 const emit = defineEmits<{ (e: "video-added"): void }>();
 
 const store = useStore();
-const { t } = useI18n();
+const { t, te } = useI18n();
 const route = useRoute();
 
 const videos: Ref<Video[]> = ref([]);
@@ -318,6 +356,7 @@ function addSelectedToQueue(): void {
 	void addAllToQueue(selected);
 }
 const hasAddPreviewFailed = ref(false);
+const addPreviewFailures = ref<AddPreviewFailure[]>([]);
 const videoTitle = useVideoTitle();
 const inputAddPreview = ref("");
 const searchEnabled = ref(true);
@@ -475,17 +514,51 @@ watch(inputAddPreview, () => {
 });
 
 const highlightedAddPreviewItem = ref<Video | undefined>(undefined);
-const isAddPreviewInputUrl = computed(() => {
-	try {
-		const parsed = new URL(inputAddPreview.value.trim());
-		return (
-			(parsed.protocol === "http:" || parsed.protocol === "https:") && Boolean(parsed.host)
-		);
-		// biome-ignore lint/correctness/noUnusedVariables: biome migration
-	} catch (e) {
-		return false;
+const parsedAddPreviewInput = computed(() => parseQueueImportInput(inputAddPreview.value));
+const isAddPreviewInputUrl = computed(() => parsedAddPreviewInput.value.urls.length > 0);
+
+function addPreviewFailureReason(failure: AddPreviewFailure): string {
+	const key = `errors.${failure.error.name}`;
+	return te(key) ? t(key) : t("errors.unknown");
+}
+
+interface PreviewRequestChunk {
+	input: string;
+	lines?: QueueImportLine[];
+}
+
+const MAX_PREVIEW_QUERY_LENGTH = 6000;
+
+function buildPreviewChunks(entries: QueueImportLine[]): PreviewRequestChunk[] {
+	const chunks: PreviewRequestChunk[] = [];
+	let current: QueueImportLine[] = [];
+	let currentLength = 0;
+	const flush = () => {
+		if (current.length === 0) {
+			return;
+		}
+		chunks.push({
+			input: current.map(entry => entry.value).join("\n"),
+			lines: current,
+		});
+		current = [];
+		currentLength = 0;
+	};
+	for (const entry of entries) {
+		const encodedLength = encodeURIComponent(entry.value).length + (current.length > 0 ? 3 : 0);
+		if (
+			current.length > 0 &&
+			(current.length >= MAX_PREVIEW_LINES ||
+				currentLength + encodedLength > MAX_PREVIEW_QUERY_LENGTH)
+		) {
+			flush();
+		}
+		current.push(entry);
+		currentLength += encodeURIComponent(entry.value).length + (current.length > 1 ? 3 : 0);
 	}
-});
+	flush();
+	return chunks;
+}
 const production = computed(() => {
 	/**
 	 * This is used so we can test for development/production only behavior in unit tests.
@@ -521,34 +594,59 @@ async function requestAddPreview() {
 		}
 		cancelAddPreview();
 		hasAddPreviewFailed.value = true;
+		addPreviewFailures.value = [];
 		videosLoadFailureText.value = t("add-preview.messages.timeout");
 	}, PREVIEW_TIMEOUT_MS);
 	try {
-		let url = `/data/previewAdd?input=${encodeURIComponent(inputAddPreview.value)}`;
-		if (selectedAdapter.value) {
-			url += `&adapter=${encodeURIComponent(selectedAdapter.value)}`;
-		}
-		const res = await API.get<OttResponseBody<OttApiResponseAddPreview>>(url, {
-			timeout: PREVIEW_TIMEOUT_MS,
-			signal: request.signal,
-		});
-		if (previewRequest !== request) {
-			return;
+		const parsed = parseQueueImportInput(inputAddPreview.value);
+		const localFailures: AddPreviewFailure[] = parsed.invalid.map(entry => ({
+			line: entry.line,
+			error: { name: "InvalidVideoIdException", message: "Invalid video URL" },
+		}));
+		const chunks: PreviewRequestChunk[] =
+			parsed.urls.length > 0
+				? buildPreviewChunks(parsed.urls)
+				: [{ input: inputAddPreview.value }];
+		const nextVideos: Video[] = [];
+		let nextHighlighted: Video | undefined;
+		const nextFailures: AddPreviewFailure[] = [...localFailures];
+
+		for (const chunk of chunks) {
+			let url = `/data/previewAdd?input=${encodeURIComponent(chunk.input)}`;
+			if (selectedAdapter.value) {
+				url += `&adapter=${encodeURIComponent(selectedAdapter.value)}`;
+			}
+			const res = await API.get<OttResponseBody<OttApiResponseAddPreview>>(url, {
+				timeout: PREVIEW_TIMEOUT_MS,
+				signal: request.signal,
+			});
+			if (previewRequest !== request) {
+				return;
+			}
+			if (!res.data.success) {
+				throw new Error(res.data.error.message);
+			}
+			nextVideos.push(...res.data.result);
+			if (!nextHighlighted && res.data.highlighted) {
+				nextHighlighted = res.data.highlighted;
+			}
+			for (const failure of res.data.failures ?? []) {
+				const originalLine = chunk.lines?.[failure.line - 1]?.line ?? failure.line;
+				nextFailures.push({ ...failure, line: originalLine });
+			}
 		}
 
 		hasAddPreviewFailed.value = false;
-		if (res.data.success) {
-			videos.value = res.data.result;
-			highlightedAddPreviewItem.value = res.data.highlighted;
-			console.log(`Got add preview with ${videos.value.length}`);
-		} else {
-			throw new Error(res.data.error.message);
-		}
+		videos.value = nextVideos;
+		highlightedAddPreviewItem.value = nextHighlighted;
+		addPreviewFailures.value = nextFailures.sort((a, b) => a.line - b.line);
+		console.log(`Got add preview with ${videos.value.length}`);
 	} catch (err) {
 		if (previewRequest !== request) {
 			return;
 		}
 		hasAddPreviewFailed.value = true;
+		addPreviewFailures.value = [];
 		videosLoadFailureText.value = t("add-preview.messages.unknown-error");
 		console.error("Failed to get add preview", err);
 		let unknownFail = true;
@@ -611,6 +709,7 @@ async function requestAddPreviewExplicit() {
 		hasAddPreviewFailed.value = true;
 		videos.value = [];
 		highlightedAddPreviewItem.value = undefined;
+		addPreviewFailures.value = [];
 		videosLoadFailureText.value = t(
 			isEdgePreview
 				? "edge-preview.invalid-url"
@@ -620,6 +719,7 @@ async function requestAddPreviewExplicit() {
 	}
 	isLoadingAddPreview.value = true;
 	hasAddPreviewFailed.value = false;
+	addPreviewFailures.value = [];
 	videos.value = [];
 	highlightedAddPreviewItem.value = undefined;
 	await requestAddPreview();
@@ -718,6 +818,7 @@ async function addAllToQueue(list: Video[] = videos.value) {
 function onInputAddPreviewChange() {
 	cancelAddPreview();
 	hasAddPreviewFailed.value = false;
+	addPreviewFailures.value = [];
 	// A new link invalidates the episodes probed for the previous one.
 	seriesProbeGeneration++;
 	seriesEpisodes.value = [];
@@ -728,11 +829,13 @@ function onInputAddPreviewChange() {
 	if (!inputAddPreview.value || trim(inputAddPreview.value).length === 0) {
 		videos.value = [];
 		highlightedAddPreviewItem.value = undefined;
+		addPreviewFailures.value = [];
 		return;
 	}
 	if (!isAddPreviewInputUrl.value) {
 		videos.value = [];
 		highlightedAddPreviewItem.value = undefined;
+		addPreviewFailures.value = [];
 		// Don't send API requests for non URL inputs without the user's explicit input to do so.
 		// This is to help conserve youtube API quota.
 		return;
@@ -800,6 +903,23 @@ function setAddPreviewText(text: string) {
 
 	p {
 		margin: 0;
+	}
+}
+.add-preview-failures {
+	width: 100%;
+	margin-block: 8px;
+	color: var(--muted-foreground);
+	font-size: 0.875rem;
+
+	p {
+		margin: 0 0 4px;
+	}
+
+	ul {
+		margin: 0;
+		padding-left: 20px;
+		max-height: 140px;
+		overflow: auto;
 	}
 }
 

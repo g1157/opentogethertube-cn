@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStore } from "vuex";
 import vuetify from "@/plugins/vuetify";
-import { RoomLayoutMode, settingsModule, type SettingsState, Theme } from "@/stores/settings";
+import {
+	MAX_CHAT_WIDTH,
+	MIN_CHAT_HEIGHT,
+	RoomLayoutMode,
+	settingsModule,
+	type SettingsState,
+	Theme,
+} from "@/stores/settings";
 
 describe("saved settings and default migrations", () => {
 	let saved: Map<string, string>;
@@ -539,6 +546,20 @@ describe("saved settings and default migrations", () => {
 		expect(store.state.settings.audioEqPreset).toBe("off");
 		expect(store.state.settings.videoFillMode).toBe("contain");
 		expect(store.state.settings.videoMirror).toBe(false);
+	});
+
+	it("persists and clamps the floating chat size", async () => {
+		const firstVisit = newStore();
+		await firstVisit.dispatch("settings/load");
+		firstVisit.commit("settings/UPDATE", { chatWidth: 900, chatHeight: 50 });
+		const nextVisit = newStore();
+		await nextVisit.dispatch("settings/load");
+		expect(nextVisit.state.settings.chatWidth).toBe(MAX_CHAT_WIDTH);
+		expect(nextVisit.state.settings.chatHeight).toBe(MIN_CHAT_HEIGHT);
+
+		nextVisit.commit("settings/UPDATE", { chatWidth: "wide", chatHeight: null });
+		expect(nextVisit.state.settings.chatWidth).toBeNull();
+		expect(nextVisit.state.settings.chatHeight).toBeNull();
 	});
 
 	it("keeps a transient update out of the saved settings", async () => {

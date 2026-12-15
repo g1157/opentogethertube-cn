@@ -1,8 +1,13 @@
 import { describe, it, expect } from "vitest";
+
+const VTT_PREFIX = /^WEBVTT\n\n/;
 import {
 	getSubtitleFormatFromUrl,
 	isPublicSubtitleUrl,
+	isUploadedSubtitleUrl,
 	MAX_SUBTITLE_URL_LENGTH,
+	normalizeVtt,
+	srtToVtt,
 	SUBTITLE_CONTENT_TYPES,
 } from "../../subtitles.js";
 
@@ -33,6 +38,49 @@ describe("getSubtitleFormatFromUrl", () => {
 
 	it("returns null for invalid URLs", () => {
 		expect(getSubtitleFormatFromUrl("not a url")).toBeNull();
+	});
+
+	it("recognizes uploaded subtitle paths", () => {
+		const id = "a".repeat(32);
+		expect(getSubtitleFormatFromUrl(`/api/subtitle/${id}.vtt`)).toEqual("vtt");
+		expect(getSubtitleFormatFromUrl(`/ott/api/subtitle/${id}.ass`)).toEqual("ass");
+	});
+});
+
+describe("isUploadedSubtitleUrl", () => {
+	const id = "0123456789abcdef0123456789abcdef";
+
+	it("accepts our uploaded subtitle paths", () => {
+		expect(isUploadedSubtitleUrl(`/api/subtitle/${id}.vtt`)).toBe(true);
+		expect(isUploadedSubtitleUrl(`/ott/api/subtitle/${id}.ass`)).toBe(true);
+	});
+
+	it.each([
+		"https://example.com/subs.vtt",
+		`//evil.example/api/subtitle/${id}.vtt`,
+		`/api/subtitle/${id}.srt`,
+		`/api/subtitle/short.vtt`,
+		`/api/subtitle/${id}.vtt?token=1`,
+		`/api/subtitle/${id}.vtt#frag`,
+	])("rejects %s", value => {
+		expect(isUploadedSubtitleUrl(value)).toBe(false);
+	});
+});
+
+describe("subtitle normalization", () => {
+	it("converts SubRip timestamps and adds a WebVTT header", () => {
+		const srt = "1\r\n00:00:01,500 --> 00:00:03,000\r\nHello\r\n";
+		const vtt = srtToVtt(srt);
+		expect(vtt.startsWith("WEBVTT\n\n")).toBe(true);
+		expect(vtt).toContain("00:00:01.500 --> 00:00:03.000");
+		expect(vtt).toContain("Hello");
+	});
+
+	it("adds a missing header once and does not duplicate an existing one", () => {
+		expect(normalizeVtt("00:00:01.000 --> 00:00:02.000\nHi")).toMatch(VTT_PREFIX);
+		expect(normalizeVtt("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi")).toBe(
+			"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n",
+		);
 	});
 });
 

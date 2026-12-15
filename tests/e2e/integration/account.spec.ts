@@ -14,6 +14,16 @@ describe("Account management", () => {
 		cy.contains("h1", "Account").should("be.visible");
 	}
 
+	function openEmailDialog() {
+		cy.get('[data-cy="account-edit-email"]').click();
+		cy.get('[data-cy="account-email-dialog"]').should("be.visible");
+	}
+
+	function openPasswordDialog() {
+		cy.get('[data-cy="account-edit-password"]').click();
+		cy.get('[data-cy="account-password-dialog"]').should("be.visible");
+	}
+
 	beforeEach(() => {
 		cy.clearCookies();
 		cy.clearLocalStorage();
@@ -43,11 +53,13 @@ describe("Account management", () => {
 		cy.ottLogin({ user: userCreds.username, password: userCreds.password });
 		visitAccount();
 
+		openEmailDialog();
 		cy.get('[data-cy="account-email"] input').type(newEmail);
 		cy.get('[data-cy="account-save-email"]').should("not.be.disabled").click();
-		cy.get('[data-cy="account-email"] input').should("have.value", newEmail);
+		cy.get('[data-cy="account-email-dialog"]').should("not.exist");
+		cy.get('[data-cy="account-email-value"]').should("contain", newEmail);
 		cy.reload();
-		cy.get('[data-cy="account-email"] input').should("have.value", newEmail);
+		cy.get('[data-cy="account-email-value"]').should("contain", newEmail);
 		cy.ottRequest({ method: "GET", url: "/api/user/account" }).its("body").should("include", {
 			email: newEmail,
 			username: userCreds.username,
@@ -66,9 +78,11 @@ describe("Account management", () => {
 		cy.ottLogin({ user: userCreds.username, password: userCreds.password });
 		visitAccount();
 
+		openEmailDialog();
 		cy.get('[data-cy="account-email"] input').clear().type(nextEmail);
 		cy.get('[data-cy="account-save-email"]').should("not.be.disabled").click();
-		cy.get('[data-cy="account-email"] input').should("have.value", nextEmail);
+		cy.get('[data-cy="account-email-dialog"]').should("not.exist");
+		cy.get('[data-cy="account-email-value"]').should("contain", nextEmail);
 		cy.ottRequest({ method: "GET", url: "/api/user/account" }).its("body").should("include", {
 			email: nextEmail,
 			username: userCreds.username,
@@ -112,6 +126,7 @@ describe("Account management", () => {
 		cy.ottLogin({ user: firstUser.username, password: firstUser.password });
 		visitAccount();
 
+		openEmailDialog();
 		cy.get('[data-cy="account-email"] input').clear().type(existingEmail);
 		cy.get('[data-cy="account-save-email"]').should("not.be.disabled").click();
 		cy.contains("Email is already associated with an account.").should("be.visible");
@@ -130,15 +145,20 @@ describe("Account management", () => {
 		cy.ottForceLogin(username);
 		visitAccount();
 
-		cy.get('[data-cy="account-current-password"]').should("not.exist");
+		openEmailDialog();
 		cy.get('[data-cy="account-email"] input').type(email);
 		cy.get('[data-cy="account-save-email"]').should("not.be.disabled").click();
-		cy.get('[data-cy="account-email"] input').should("have.value", email);
+		cy.get('[data-cy="account-email-dialog"]').should("not.exist");
+		cy.get('[data-cy="account-email-value"]').should("contain", email);
 
+		openPasswordDialog();
+		cy.get('[data-cy="account-current-password"]').should("not.exist");
 		cy.get('[data-cy="account-new-password"] input').type(password);
 		cy.get('[data-cy="account-new-password-confirm"] input').type(password);
 		cy.get('[data-cy="account-save-password"]').should("not.be.disabled").click();
+		cy.get('[data-cy="account-password-dialog"]').should("not.exist");
 		cy.reload();
+		openPasswordDialog();
 		cy.get('[data-cy="account-current-password"] input').should("exist");
 		cy.ottRequest({ method: "GET", url: "/api/user/account" }).its("body").should("include", {
 			email,
@@ -206,6 +226,7 @@ describe("Account management", () => {
 		cy.ottLogin({ user: userCreds.username, password: userCreds.password });
 		visitAccount();
 
+		openPasswordDialog();
 		cy.get('[data-cy="account-current-password"] input').type("definitely-wrong-password");
 		cy.get('[data-cy="account-new-password"] input').type(nextPassword);
 		cy.get('[data-cy="account-new-password-confirm"] input').type(nextPassword);
@@ -236,10 +257,12 @@ describe("Account management", () => {
 		cy.ottLogin({ user: userCreds.username, password: userCreds.password });
 		visitAccount();
 
+		openPasswordDialog();
 		cy.get('[data-cy="account-current-password"] input').type(userCreds.password);
 		cy.get('[data-cy="account-new-password"] input').type(nextPassword);
 		cy.get('[data-cy="account-new-password-confirm"] input').type(nextPassword);
 		cy.get('[data-cy="account-save-password"]').should("not.be.disabled").click();
+		cy.get('[data-cy="account-password-dialog"]').should("not.exist");
 
 		cy.clearCookies();
 		cy.clearLocalStorage();

@@ -11,6 +11,7 @@
 				'layout-theater': store.state.settings.roomLayout === 'theater',
 				'has-sidebar': showNotesSidebar,
 				'is-resizing-sidebar': isResizingSidebar,
+				'is-resizing-chat': isResizingChat,
 				'portrait-chat-open': portraitChatOpen,
 			}"
 			:style="roomStyle"
@@ -289,6 +290,7 @@
 						<div
 							class="in-video-chat"
 							:class="{ 'in-video-chat--open': chatOpen }"
+							:style="chatSizeStyle"
 							ref="inVideoChatTarget"
 							v-show="chatInside"
 						></div>
@@ -364,6 +366,7 @@
 							'portrait-chat-dock': portraitChatBelow,
 							'portrait-chat-open': portraitChatOpen,
 						}"
+						:style="chatSizeStyle"
 						ref="outVideoChatTarget"
 						v-show="!chatInside && !chatDockedInSidebar"
 					></div>
@@ -393,6 +396,11 @@
 						:controls-visible="controlsVisible"
 						@activation-change="chatOpen = $event"
 						@link-click="setAddPreviewText"
+						@chat-resize-start="onChatResizeStart"
+						@chat-resize-move="onChatResizeMove"
+						@chat-resize-end="onChatResizeEnd"
+						@chat-resize-keydown="onChatResizeKeydown"
+						@reset-chat-size="resetChatSize"
 					/>
 				</Teleport>
 			</div>
@@ -724,6 +732,7 @@ import { useRoomGestures } from "@/components/composables/room-gestures";
 import { useRoomInvite } from "@/components/composables/room-invite";
 import { useRoomNotices } from "@/components/composables/room-notices";
 import { useRoomPlaybackController } from "@/components/composables/room-playback-controller";
+import { useFloatingChatResize } from "@/components/composables/floating-chat-resize";
 import { useRoomSidebar } from "@/components/composables/room-sidebar";
 import {
 	usePlaybackStatusReporter,
@@ -801,6 +810,15 @@ export default defineComponent({
 		);
 		const { mdAndUp } = useDisplay();
 		const videoSideEl = useTemplateRef<HTMLDivElement>("videoSideEl");
+		const {
+			chatSizeStyle,
+			isResizingChat,
+			onChatResizeStart,
+			onChatResizeMove,
+			onChatResizeEnd,
+			onChatResizeKeydown,
+			resetChatSize,
+		} = useFloatingChatResize(store);
 		const {
 			showNotesTab,
 			notesPanelOpen,
@@ -1566,6 +1584,13 @@ export default defineComponent({
 			chatDraft,
 			chatInside,
 			chatTarget,
+			chatSizeStyle,
+			isResizingChat,
+			onChatResizeStart,
+			onChatResizeMove,
+			onChatResizeEnd,
+			onChatResizeKeydown,
+			resetChatSize,
 			portraitChatBelow,
 			portraitChatOpen,
 			portraitKeyboardOpen,
@@ -1866,8 +1891,9 @@ $in-video-chat-width-small: 250px;
 	position: absolute;
 	bottom: var(--player-controls-height, 90px);
 	right: 0;
-	width: $in-video-chat-width;
-	height: 70%;
+	width: var(--chat-width, $in-video-chat-width);
+	height: var(--chat-height, 70%);
+	max-width: calc(100% - 8px);
 	max-height: calc(100% - var(--player-controls-height, 90px) - 8px);
 	min-height: 70px;
 	@media screen and (max-width: variables.$sm-max) {
@@ -1914,6 +1940,10 @@ $in-video-chat-width-small: 250px;
 	cursor: col-resize;
 }
 
+.room.is-resizing-chat {
+	user-select: none;
+}
+
 html.ott-portrait-chat-lock,
 html.ott-portrait-chat-lock body {
 	overflow: hidden;
@@ -1943,8 +1973,9 @@ html.ott-portrait-chat-lock body {
 .out-video-chat {
 	padding: 5px 10px;
 
-	width: $in-video-chat-width;
-	height: 300px;
+	width: var(--chat-width, $in-video-chat-width);
+	height: var(--chat-height, 300px);
+	max-width: 100%;
 	min-height: 100px;
 	@media screen and (max-width: variables.$sm-max) {
 		width: $in-video-chat-width-small;
