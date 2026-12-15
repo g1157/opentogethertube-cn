@@ -354,6 +354,49 @@ describe("native player loading-state integration", () => {
 		},
 	);
 
+	it.each(players.slice(1))(
+		"clears stale $name tracks and honors a disable before the next manifest",
+		async fixture => {
+			const { wrapper, api } = mountPlayer(fixture);
+			const player = api as MediaPlayerWithCaptions;
+			const captions = useCaptions();
+			const manifest = () => {
+				if (fixture.name === "HLS") {
+					hlsMock.instances.at(-1)!.listeners.get("manifest")?.("manifest", {
+						audio: true,
+						video: true,
+					});
+				} else {
+					dashMock.instances.at(-1)!.listeners.get("stream")?.();
+				}
+			};
+			await wrapper.setProps({ subtitleUrl: "https://media.example/first.vtt" });
+			manifest();
+			expect(captions.isCaptionsEnabled.value).toBe(true);
+			await wrapper.setProps({
+				videoUrl: fixture.nextVideoUrl,
+				subtitleUrl: "https://media.example/next.vtt",
+			});
+			expect(captions.currentTrack.value).toBeNull();
+			expect(captions.isCaptionsEnabled.value).toBe(false);
+			expect(captions.isCaptionsSupported.value).toBe(false);
+			expect(captions.captionsTracks.value).toEqual([]);
+			expect(player.getCaptionsTracks()).toEqual([]);
+			expect(api.isCaptionsSupported()).toBe(false);
+			player.setCaptionsEnabled(false);
+			manifest();
+			await wrapper.vm.$nextTick();
+			expect(captions.isCaptionsEnabled.value).toBe(false);
+			expect(wrapper.find("track").exists()).toBe(false);
+			player.setCaptionsEnabled(true);
+			await wrapper.vm.$nextTick();
+			expect(wrapper.get("track").attributes("src")).toBe("https://media.example/next.vtt");
+			await wrapper.setProps({ videoUrl: fixture.props.videoUrl });
+			manifest();
+			expect(captions.isCaptionsEnabled.value).toBe(true);
+		},
+	);
+
 	it("tracks the selected external subtitle when HLS discovers embedded tracks later", async () => {
 		const target = mountPlayer(players[1]);
 		const api = target.api as MediaPlayerWithCaptions;

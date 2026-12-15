@@ -4,8 +4,6 @@ import { useI18n } from "vue-i18n";
 
 export { nowPlayingDetails };
 
-const ADDRESS_IN_TITLE = /https?:|[?=]|&\w+=/i;
-
 export function useMediaLabel() {
 	const { t } = useI18n();
 	return (media?: MediaLabel) => {
@@ -37,13 +35,10 @@ export function useVideoTitle() {
 	const formatLabel = useMediaLabel();
 	return (video: Video) => {
 		const label = mediaLabel(video);
-		if (label?.episode) {
+		if (label) {
 			return formatLabel(label);
 		}
 		const title = nowPlayingDetails(video).title;
-		if (title && !ADDRESS_IN_TITLE.test(title) && title !== video.id) {
-			return title;
-		}
-		return videoHost(video) || t("video-queue.untitled");
+		return (title !== video.id && title) || videoHost(video) || t("video-queue.untitled");
 	};
 }

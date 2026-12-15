@@ -1030,6 +1030,24 @@ describe("enhancement layer lifecycle", () => {
 		expect(wrapper.get("canvas").element.style.visibility).toBe("");
 	});
 
+	it("rechecks the output box after a delayed WebGPU build without another resize", async () => {
+		const { video } = fakeVideo();
+		const pending = Promise.withResolvers<ReturnType<typeof renderer>>();
+		drivers.anime4k.mockImplementationOnce(() => pending.promise);
+		const { wrapper } = mountComponent(UpscaleLayer, { props: { video, mode: "anime4k" } });
+		await settle();
+		expect(drivers.anime4k).toHaveBeenCalledOnce();
+		resizeVideo(video, 2736, 1539);
+		window.dispatchEvent(new Event("resize"));
+		const stale = renderer();
+		pending.resolve(stale);
+		await settle();
+		expect(stale.stop).toHaveBeenCalledOnce();
+		expect(drivers.anime4k).toHaveBeenCalledTimes(2);
+		const canvas = wrapper.get("canvas").element;
+		expect([canvas.width, canvas.height, canvas.style.visibility]).toEqual([2736, 1539, ""]);
+	});
+
 	it("follows a sidebar drag that resizes only the video and disconnects on unmount", async () => {
 		const { video } = fakeVideo();
 		const disconnect = vi.fn();

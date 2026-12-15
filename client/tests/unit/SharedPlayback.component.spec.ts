@@ -104,6 +104,26 @@ describe("shared playback", () => {
 		expect(wrapper.get(cy("save")).attributes("disabled")).toBeDefined();
 	});
 
+	it("rejects an expired time between clock ticks and preserves the draft", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date(2030, 0, 1, 19, 29, 49));
+		const { wrapper, connection } = await mount();
+		await wrapper.get(cy("plan")).trigger("click");
+		await wrapper.get(cy("time")).setValue("2030-01-01T19:30");
+		await wrapper.get(cy("text")).setValue("finale");
+		expect(wrapper.get(cy("submit")).attributes("disabled")).toBeUndefined();
+		vi.setSystemTime(new Date(2030, 0, 1, 19, 30, 1));
+		await wrapper.get("form").trigger("submit");
+		expect(connection.sent).toHaveLength(0);
+		expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+		expect(wrapper.get(cy("submit")).attributes("disabled")).toBeDefined();
+		expect((wrapper.get(cy("text")).element as HTMLInputElement).value).toBe("finale");
+		await wrapper.get(cy("time")).setValue("2030-01-01T19:31");
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+		await wrapper.get("form").trigger("submit");
+		expect(connection.sent).toHaveLength(1);
+	});
+
 	it("keeps the plan open until a matching new note arrives", async () => {
 		const { wrapper, connection, sync } = await mount();
 		await wrapper.get(cy("plan")).trigger("click");

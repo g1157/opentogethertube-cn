@@ -222,7 +222,9 @@ function reset() {
 }
 
 function schedule() {
-	const startsAt = parseScreeningTime(localTime.value, Date.now());
+	// The shared calendar tick may still be up to 30 seconds behind the submit event.
+	now.value = Date.now();
+	const startsAt = start.value;
 	if (!canWrite.value || !startsAt || full.value) {
 		return;
 	}

@@ -248,6 +248,23 @@ describe("public room list and create input boundaries", () => {
 		expect(toGossipRoom(loaded("open-loaded-broadcast", false)).currentSource).toEqual(source);
 	});
 
+	it("keeps userinfo and signed free text out of directory and gossip responses", async () => {
+		const room = loaded("public", false);
+		const raw = "user:secret@media.example/private/movie.mp4";
+		room.currentSource = {
+			service: "direct",
+			id: "https://" + raw,
+			title: raw,
+			description: "Full Link: https://media.example/video?token=secret",
+			src_url: "https://media.example/video?token=secret",
+		};
+		roommanager.rooms = [room];
+		const response = await request(app).get("/api/room/list").expect(200);
+		expect(JSON.stringify(response.body)).not.toContain("secret");
+		expect(JSON.stringify(toGossipRoom(room))).not.toContain("secret");
+		expect(room.currentSource.title).toBe(raw);
+	});
+
 	it("strips sensitive query parameters like Emby api_key from public room sources and gossip", async () => {
 		const embyRoom = loaded("emby-public", false);
 		embyRoom.currentSource = {

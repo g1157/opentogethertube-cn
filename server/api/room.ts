@@ -3,6 +3,7 @@ import { getLogger } from "../logger.js";
 import roommanager from "../roommanager.js";
 import { Visibility, type RoomSettings } from "ott-common/models/types.js";
 import type { Video, VideoAdd } from "ott-common/models/video.js";
+import { safeMediaText } from "ott-common/media-label.js";
 import { consumeRateLimitPoints } from "../rate-limit.js";
 import {
 	BadApiArgumentException,
@@ -43,7 +44,7 @@ const SENSITIVE_URL_PARAMS = new Set([
 ]);
 
 function stripSensitiveQueryParams(raw: string): string {
-	if (!raw.includes("?")) {
+	if (!raw.includes("?") && !raw.includes("@") && !raw.includes("#")) {
 		return raw;
 	}
 	try {
@@ -51,7 +52,10 @@ function stripSensitiveQueryParams(raw: string): string {
 		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
 			return raw;
 		}
-		let mutated = false;
+		let mutated = !!(parsed.username || parsed.password || parsed.hash);
+		parsed.username = "";
+		parsed.password = "";
+		parsed.hash = "";
 		for (const key of [...parsed.searchParams.keys()]) {
 			if (SENSITIVE_URL_PARAMS.has(key.toLowerCase())) {
 				parsed.searchParams.delete(key);
@@ -76,11 +80,16 @@ export function sanitizePublicVideoSource<T extends Video | null | undefined>(so
 		...source,
 		id: stripSensitiveQueryParams(source.id),
 	};
-	if (typeof source.thumbnail === "string") {
-		sanitized.thumbnail = stripSensitiveQueryParams(source.thumbnail);
+	for (const key of ["thumbnail", "subtitleUrl", "hls_url", "dash_url", "src_url"] as const) {
+		const url = source[key];
+		if (typeof url === "string") {
+			sanitized[key] = stripSensitiveQueryParams(url);
+		}
 	}
-	if (typeof source.subtitleUrl === "string") {
-		sanitized.subtitleUrl = stripSensitiveQueryParams(source.subtitleUrl);
+	for (const key of ["title", "description"] as const) {
+		if (source[key] && !safeMediaText(source[key])) {
+			delete sanitized[key];
+		}
 	}
 	return sanitized as T;
 }

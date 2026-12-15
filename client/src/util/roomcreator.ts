@@ -107,12 +107,18 @@ export async function createRoomHelper(
 			try {
 				await addVideoUrlToRoom(name, extra.firstVideoUrl);
 			} catch (err) {
+				if (requestId !== store.state.misc.roomCreationId) {
+					return;
+				}
 				console.error(err);
 				store.commit("toast/ADD_TOAST", {
 					style: ToastStyle.Error,
 					content: i18n.global.t("landing.quickstart.failed"),
 					duration: 9000,
 				});
+			}
+			if (requestId !== store.state.misc.roomCreationId) {
+				return;
 			}
 		}
 		store.commit("misc/ROOM_CREATED", { name });

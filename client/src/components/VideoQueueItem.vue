@@ -314,6 +314,7 @@ import type { QueueItem } from "ott-common/models/video";
 import { QueueMode } from "ott-common/models/types";
 import { useStore } from "@/store";
 import toast from "@/util/toast";
+import { safeMediaText } from "ott-common/media-label";
 import { useVideoTitle, videoHost } from "@/util/now-playing";
 import { useI18n } from "vue-i18n";
 import axios, { type AxiosResponse } from "axios";
@@ -425,11 +426,10 @@ const renderedTarget = computed(() => {
 });
 const videoTitle = useVideoTitle();
 const displayTitle = computed(() => videoTitle(item.value));
-const LINK_DESCRIPTION = /https?:|^Full Link:/i;
 const localizedDescription = computed(() => {
-	const description = item.value.description?.trim() ?? "";
+	const description = safeMediaText(item.value.description);
 	// The server's "Full Link" may include userinfo, private paths and a signed query.
-	if (!description || LINK_DESCRIPTION.test(description)) {
+	if (!description) {
 		const host = videoHost(item.value);
 		return host === displayTitle.value || host === props.sharedHost ? "" : host;
 	}

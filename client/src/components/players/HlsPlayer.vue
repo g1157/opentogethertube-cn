@@ -92,6 +92,7 @@ const {
 	subtitles,
 	reset: resetCaptions,
 	sync: syncCaptions,
+	isCaptionsSupported,
 	getCaptionsTracks,
 	isCaptionsEnabled,
 	setCaptionsEnabled,
@@ -149,10 +150,6 @@ const native = useNativeVideoPlayer({
 		hls?.stopLoad();
 	},
 });
-
-function isCaptionsSupported(): boolean {
-	return !!hls || !!subtitleUrl.value;
-}
 
 function getEmbeddedTracks(): CaptionTrack[] {
 	const tracks: CaptionTrack[] = [];

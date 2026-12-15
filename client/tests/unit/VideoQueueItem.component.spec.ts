@@ -50,6 +50,27 @@ describe("VideoQueueItem component", () => {
 		expect(wrapper.get(".video-length").text()).toBe("01:40");
 	});
 
+	it.each(["Why?", "Law & Order", "2+2=4", "AC/DC"])("keeps a readable title %s", title => {
+		const { wrapper } = mountItem({ item: { ...video, title } });
+		expect(wrapper.get(".video-title").text()).toBe(title);
+	});
+
+	it("redacts bare credentials from the queue title, tooltip and description", () => {
+		const raw = "user:secret@media.example/private/movie.mp4";
+		const { wrapper } = mountItem({
+			item: {
+				service: "direct",
+				id: "https://" + raw,
+				title: raw,
+				description: raw,
+			},
+		});
+		expect(wrapper.get(".video-title").text()).toBe("media.example");
+		expect(wrapper.get(".video-title").attributes("title")).toBe("media.example");
+		expect(wrapper.find(".description").exists()).toBe(false);
+		expect(wrapper.text()).not.toContain("secret");
+	});
+
 	it("retains a real cover and moves remove into the compact menu", async () => {
 		const { wrapper, store } = mountItem({
 			compact: true,

@@ -231,7 +231,11 @@ import {
 	mdiPlus,
 	mdiSourceBranch,
 } from "@mdi/js";
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { useDocumentVisibility } from "@vueuse/core";
+import type { RoomListItem } from "ott-common/models/rest-api";
+import { Visibility } from "ott-common/models/types";
+import { API } from "@/common-http";
 import { useRouter } from "vue-router";
 import wideArt from "@/assets/moonlight.webp";
 import smallArt from "@/assets/moonlight-small.webp";
@@ -284,10 +288,61 @@ const removed = ref<RecentRoom>();
 let undoTimeout: ReturnType<typeof setTimeout> | undefined;
 const quickUrl = ref("");
 const quickBusy = ref(false);
-const { visits: recentRooms, refresh } = useRecentRooms(() => {
+const storageRevision = ref(0);
+const { visits, refresh } = useRecentRooms(() => {
+	storageRevision.value++;
 	removed.value = undefined;
 	clearTimeout(undoTimeout);
 });
+
+// Never upload the local visit list. Only show cached times for rooms we can
+// still confirm through the public directory. Missing or offline means no hint.
+const confirmed = ref(new Set<string>());
+const recentRooms = computed(() =>
+	visits.value.map(visit =>
+		confirmed.value.has(visit.room.name) ? visit : { ...visit, points: [] },
+	),
+);
+const visibility = useDocumentVisibility();
+watch(visibility, state => {
+	if (state === "visible") {
+		refresh();
+	}
+});
+watch(
+	() =>
+		visibility.value === "visible" && visits.value.some(visit => visit.points.length > 0)
+			? storageRevision.value
+			: null,
+	async (revision, _, onCleanup) => {
+		confirmed.value = new Set();
+		if (revision === null) {
+			return;
+		}
+		const controller = new AbortController();
+		onCleanup(() => controller.abort());
+		try {
+			const { data } = await API.get<RoomListItem[]>("/room/list", {
+				signal: controller.signal,
+			});
+			if (!controller.signal.aborted && Array.isArray(data)) {
+				confirmed.value = new Set(
+					data
+						.filter(
+							room =>
+								room.visibility === Visibility.Public &&
+								room.hasPassword === false &&
+								room.isTemporary === false,
+						)
+						.map(room => room.name),
+				);
+			}
+		} catch {
+			// The room link and local visit date remain usable without the directory.
+		}
+	},
+	{ immediate: true },
+);
 
 const busy = computed(() => quickBusy.value || store.state.misc.isLoadingCreateRoom);
 const target = computed(() =>

@@ -1,5 +1,6 @@
 import { flushPromises } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Visibility } from "ott-common/models/types";
 import Home from "@/views/Home.vue";
 import { createRoomHelper } from "@/util/roomcreator";
 import { mountComponent } from "./component-test-utils";
@@ -8,11 +9,22 @@ vi.mock("@/util/roomcreator", () => ({
 	createRoomHelper: vi.fn().mockResolvedValue("room-1"),
 }));
 
+const get = vi.hoisted(() => vi.fn());
+vi.mock("@/common-http", () => ({ API: { get } }));
+
+const openRoom = {
+	name: "room",
+	visibility: Visibility.Public,
+	hasPassword: false,
+	isTemporary: false,
+};
+
 const createRoomHelperMock = vi.mocked(createRoomHelper);
 
 describe("home", () => {
 	beforeEach(() => {
 		createRoomHelperMock.mockClear();
+		get.mockReset().mockResolvedValue({ data: [openRoom] });
 		localStorage.clear();
 	});
 
@@ -85,7 +97,11 @@ describe("home", () => {
 		};
 		localStorage.setItem("ott:recent-rooms", JSON.stringify([item]));
 		const { wrapper } = mountComponent(Home);
+		expect(wrapper.find(".recent-point").exists()).toBe(false);
+		await flushPromises();
 		expect(wrapper.get(".recent-point").text()).toContain("24:18");
+		expect(get).toHaveBeenCalledOnce();
+		expect(get.mock.calls[0][0]).toBe("/room/list");
 		await wrapper.get(".recent-forget").trigger("click");
 		expect(wrapper.find(".recent-item").exists()).toBe(false);
 		await wrapper.get('[data-cy="recent-undo"]').trigger("click");
@@ -94,6 +110,49 @@ describe("home", () => {
 		window.dispatchEvent(new StorageEvent("storage", { key: "ott:recent-rooms" }));
 		await wrapper.vm.$nextTick();
 		expect(wrapper.find(".recent-item").exists()).toBe(false);
+	});
+
+	it.each([
+		[{ ...openRoom, hasPassword: true }],
+		[{ ...openRoom, visibility: Visibility.Private }],
+		[{ ...openRoom, isTemporary: true }],
+		[{ name: "room" }],
+		[undefined],
+	])("hides saved moments without a confirmed open room (%j)", async current => {
+		const visit = {
+			name: "room",
+			title: "Friday",
+			permanent: true,
+			lastSeen: Date.now(),
+			position: 1458,
+			startsAt: Date.now() + 60000,
+		};
+		localStorage.setItem("ott:recent-rooms", JSON.stringify([visit]));
+		get.mockResolvedValueOnce({ data: current ? [current] : [] });
+		const { wrapper } = mountComponent(Home);
+		await flushPromises();
+		expect(wrapper.get(".recent-item").text()).toContain("Friday");
+		expect(wrapper.find(".recent-point").exists()).toBe(false);
+	});
+
+	it("drops a previously public hint when the page returns and the directory is unavailable", async () => {
+		localStorage.setItem(
+			"ott:recent-rooms",
+			JSON.stringify([{ name: "room", permanent: true, position: 42, lastSeen: Date.now() }]),
+		);
+		const { wrapper } = mountComponent(Home);
+		await flushPromises();
+		expect(wrapper.find(".recent-point").exists()).toBe(true);
+		const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+		document.dispatchEvent(new Event("visibilitychange"));
+		await flushPromises();
+		expect(wrapper.find(".recent-point").exists()).toBe(false);
+		state.mockRestore();
+		get.mockRejectedValueOnce(new Error("offline"));
+		document.dispatchEvent(new Event("visibilitychange"));
+		await flushPromises();
+		expect(get).toHaveBeenCalledTimes(2);
+		expect(wrapper.find(".recent-point").exists()).toBe(false);
 	});
 
 	it("does not create a room for an empty link", async () => {
@@ -125,6 +184,7 @@ describe("home", () => {
 		const recent = wrapper.find('[data-cy="recent-rooms"]');
 		expect(recent.exists()).toBe(true);
 		expect(recent.text()).toContain("周五夜间影院");
+		expect(get).not.toHaveBeenCalled();
 	});
 
 	it("hides the section when there is nothing to return to", async () => {

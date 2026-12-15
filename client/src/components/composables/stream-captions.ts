@@ -31,7 +31,16 @@ export function useStreamCaptions(options: StreamCaptionOptions) {
 		},
 	});
 
+	// OmniPlayer echoes changes to the shared refs back to the active player. Keep that
+	// bridge closed while reset() clears the previous source and until sync publishes tracks.
+	function isCaptionsSupported(): boolean {
+		return ready && (!!options.url() || options.embeddedTracks().length > 0);
+	}
+
 	function getCaptionsTracks(): CaptionTrack[] {
+		if (!ready) {
+			return [];
+		}
 		const tracks = options.embeddedTracks();
 		if (options.url()) {
 			tracks.push({
@@ -77,14 +86,17 @@ export function useStreamCaptions(options: StreamCaptionOptions) {
 
 	function setCaptionsEnabled(enabled: boolean) {
 		if (!ready) {
+			choice = enabled ? "auto" : "off";
 			return;
 		}
 		if (enabled) {
 			const fallback = options.url() ? getCaptionsTracks().length - 1 : 0;
 			setCaptionsTrack(captions.currentTrack.value ?? fallback);
-		} else if (isCaptionsEnabled()) {
+		} else {
 			choice = "off";
-			apply(null, false);
+			if (isCaptionsEnabled()) {
+				apply(null, false);
+			}
 		}
 	}
 
@@ -114,6 +126,10 @@ export function useStreamCaptions(options: StreamCaptionOptions) {
 		choice = "auto";
 		activeExternal = false;
 		failedUrl = undefined;
+		captions.isCaptionsSupported.value = false;
+		captions.isCaptionsEnabled.value = false;
+		captions.currentTrack.value = null;
+		captions.captionsTracks.value = [];
 		subtitles.destroy();
 	}
 
@@ -130,6 +146,7 @@ export function useStreamCaptions(options: StreamCaptionOptions) {
 		reset,
 		sync,
 		getCaptionsTracks,
+		isCaptionsSupported,
 		isCaptionsEnabled,
 		setCaptionsEnabled,
 		setCaptionsTrack,

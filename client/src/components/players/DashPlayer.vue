@@ -132,6 +132,7 @@ const {
 	subtitles,
 	reset: resetCaptions,
 	sync: syncCaptions,
+	isCaptionsSupported,
 	getCaptionsTracks,
 	isCaptionsEnabled,
 	setCaptionsEnabled,
@@ -274,10 +275,6 @@ function isRecovering() {
 		(videoElem.value?.readyState ?? 0) < 1 ||
 		pendingPosition !== null
 	);
-}
-
-function isCaptionsSupported(): boolean {
-	return true;
 }
 
 function getEmbeddedTracks(): CaptionTrack[] {

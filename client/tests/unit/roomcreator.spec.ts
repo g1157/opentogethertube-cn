@@ -33,6 +33,28 @@ describe("room creation requests", () => {
 		expect(store.state.misc.isLoadingCreateRoom).toBe(false);
 	});
 
+	it.each([true, false])("ignores a cancelled initial enqueue (success: %s)", async success => {
+		const store = buildNewStore();
+		const mutations: string[] = [];
+		store.subscribe(mutation => mutations.push(mutation.type));
+		const queued = Promise.withResolvers<unknown>();
+		post.mockResolvedValueOnce({ data: { success: true, room: "old" } }).mockImplementationOnce(
+			() => queued.promise,
+		);
+		const first = createRoomHelper(store, undefined, {
+			firstVideoUrl: "https://example.org/v.mp4",
+		});
+		await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+		store.commit("misc/CANCELLED_ROOM_CREATION");
+		if (success) {
+			queued.resolve({ data: { success: true } });
+		} else {
+			queued.reject(new Error("offline"));
+		}
+		await expect(first).resolves.toBeUndefined();
+		expect(mutations).toEqual(["misc/CREATING_ROOM", "misc/CANCELLED_ROOM_CREATION"]);
+	});
+
 	it("sends a single request for a double click", async () => {
 		const store = buildNewStore();
 		post.mockResolvedValue({ data: { success: true, room: "new" } });

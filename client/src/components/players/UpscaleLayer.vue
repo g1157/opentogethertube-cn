@@ -829,11 +829,14 @@ async function start() {
 	canvas = element;
 	capturedTarget = captured;
 	webGpuVariant = captured ? variant : null;
-	// An adaptive stream can switch while the driver is downloading. Its resize
-	// handler had no active renderer then, so check once more before showing it.
+	// Neither the stream nor the layout waits for a driver download. There was no
+	// active renderer to resize during setup, so remeasure before showing the preset.
+	const output = captured ? targetSize(video, supersample()) : null;
 	if (
-		captured &&
-		(lastVideoSize.width !== video.videoWidth ||
+		output &&
+		(output.width !== canvas.width ||
+			output.height !== canvas.height ||
+			lastVideoSize.width !== video.videoWidth ||
 			lastVideoSize.height !== video.videoHeight ||
 			variant !== selectWebGpuVariant())
 	) {
@@ -845,13 +848,18 @@ async function start() {
 	// The tier is drawing (or is about to on its next frame): nothing left to wait for.
 	endPreparing();
 	reportEnhancementBackend(captured ? "webgpu" : "webgl2");
-	if (cnnTier() && !captured) {
+	if (!captured) {
 		// A WebGL2 chain started after the optimistic sizing above. Take the CNN floor back
 		// before its first planned frame: at 1.25x the target sits 4% past Anime4K's 1.2x gate,
 		// which runs the x2 stage and renders all 46 passes of the HQ chain at 4K for a picture
 		// that is then squeezed into a 1350p canvas. The chain re-plans from the canvas, so this
 		// costs one re-size rather than a rebuild.
+		lastVideoSize = { width: video.videoWidth, height: video.videoHeight };
+		const { width, height } = canvas;
 		sizeCanvas(video, canvas, false);
+		if (width !== canvas.width || height !== canvas.height) {
+			created?.redraw?.();
+		}
 	}
 	// A tier that started cleanly clears the last failure; the panel shows whichever
 	// cause is still current. The target label is not cleared here: the renderers report it
