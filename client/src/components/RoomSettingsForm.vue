@@ -443,8 +443,12 @@ let loadingRoom: Promise<void> | undefined;
 async function loadRoomSettings() {
 	// Mount, the visibility shortcut and tab activation may all request the same load.
 	// Never overwrite edits when the viewer briefly visits another panel.
-	if (loadingRoom) return loadingRoom;
-	if (dirtySettings.value.length || isLoadingRoomSettings.value) return;
+	if (loadingRoom) {
+		return loadingRoom;
+	}
+	if (dirtySettings.value.length || isLoadingRoomSettings.value) {
+		return;
+	}
 	loadingRoom = fetchSettings();
 	try {
 		await loadingRoom;
@@ -488,7 +492,9 @@ function getRoomSettingsSubmit(): Partial<RoomSettings> {
 	};
 	const blocked: (keyof RoomSettings)[] = [];
 	// Reopening a draft must not submit an old permissions snapshot alongside a title edit.
-	if (!dirtySettings.value.includes("grants")) blocked.push("grants");
+	if (!dirtySettings.value.includes("grants")) {
+		blocked.push("grants");
+	}
 	if (isEdgePreview) {
 		blocked.push("bufferGateMode");
 	}

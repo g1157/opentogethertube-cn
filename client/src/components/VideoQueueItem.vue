@@ -376,7 +376,9 @@ const showEditDialog = ref(false);
 const editedSubtitleUrl = props.isPreview ? ref("") : ref(item.value.subtitleUrl);
 const order = computed(() => String((index.value ?? 0) + 1).padStart(2, "0"));
 const videoLength = computed(() => {
-	if (item.value.isLive) return t("video-queue.live");
+	if (item.value.isLive) {
+		return t("video-queue.live");
+	}
 	return item.value.length && item.value.length > 0 ? secondsToTimestamp(item.value.length) : "—";
 });
 /**
@@ -423,10 +425,11 @@ const renderedTarget = computed(() => {
 });
 const videoTitle = useVideoTitle();
 const displayTitle = computed(() => videoTitle(item.value));
+const LINK_DESCRIPTION = /https?:|^Full Link:/i;
 const localizedDescription = computed(() => {
 	const description = item.value.description?.trim() ?? "";
 	// The server's "Full Link" may include userinfo, private paths and a signed query.
-	if (!description || /https?:|^Full Link:/i.test(description)) {
+	if (!description || LINK_DESCRIPTION.test(description)) {
 		const host = videoHost(item.value);
 		return host === displayTitle.value || host === props.sharedHost ? "" : host;
 	}

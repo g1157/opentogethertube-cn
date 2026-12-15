@@ -111,7 +111,9 @@ function onQueueDragDrop(e: { oldIndex: number; newIndex: number }) {
 
 const sharedHost = computed(() => {
 	const queue = store.state.room.queue;
-	if (queue.length < 2) return "";
+	if (queue.length < 2) {
+		return "";
+	}
 	const host = videoHost(queue[0]);
 	return host && queue.slice(1).every(item => videoHost(item) === host) ? host : "";
 });
@@ -122,7 +124,9 @@ const totalTime = computed(() => {
 	for (const item of store.state.room.queue) {
 		const end = Math.min(item.endAt || Infinity, item.length || Infinity);
 		const duration = end - (item.startAt ?? 0);
-		if (item.isLive || !Number.isFinite(duration) || duration <= 0) return null;
+		if (item.isLive || !Number.isFinite(duration) || duration <= 0) {
+			return null;
+		}
 		total += duration;
 	}
 	const seconds = Math.ceil(total);

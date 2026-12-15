@@ -1025,7 +1025,9 @@ export default defineComponent({
 		const notesCount = computed(() => store.state.notes.notes.length);
 		const nowPlaying = computed(() => {
 			const details = nowPlayingDetails(currentSource.value);
-			if (!details.episode) return details;
+			if (!details.episode) {
+				return details;
+			}
 			return { ...details, title: mediaLabel(currentSource.value)?.title ?? "" };
 		});
 		const episodeLabel = computed(() =>
