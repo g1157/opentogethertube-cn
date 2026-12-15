@@ -72,7 +72,12 @@ async function refreshAuthToken(): Promise<string | null> {
 		const token = await pendingTokenRefresh;
 		// Only the owner of the shared refresh reports expiry, once for all waiting requests.
 		if (token === null) {
-			onSessionExpired?.();
+			try {
+				onSessionExpired?.();
+			} catch (error) {
+				// A broken notice must not replace the original 401 with a handler error.
+				console.warn("Could not report the expired session", error);
+			}
 		}
 		return token;
 	} finally {

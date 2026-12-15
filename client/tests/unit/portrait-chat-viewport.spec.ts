@@ -5,18 +5,20 @@ import { usePortraitChatViewport } from "@/components/composables/portrait-chat-
 
 function createFakeVisualViewport(height: number, offsetTop = 0) {
 	const target = new EventTarget();
-	const state = { height, offsetTop, width: 412, offsetLeft: 0 };
+	const state = { height, offsetTop, width: 412, offsetLeft: 0, scale: 1 };
 	Object.defineProperties(target, {
 		height: { get: () => state.height },
 		offsetTop: { get: () => state.offsetTop },
 		width: { get: () => state.width },
 		offsetLeft: { get: () => state.offsetLeft },
+		scale: { get: () => state.scale },
 	});
 	return {
 		viewport: target,
-		update(nextHeight: number, nextOffsetTop = 0) {
+		update(nextHeight: number, nextOffsetTop = 0, nextScale = 1) {
 			state.height = nextHeight;
 			state.offsetTop = nextOffsetTop;
+			state.scale = nextScale;
 			target.dispatchEvent(new Event("resize"));
 			target.dispatchEvent(new Event("scroll"));
 		},
@@ -120,6 +122,24 @@ describe("usePortraitChatViewport", () => {
 		expect(document.documentElement.classList.contains("ott-portrait-chat-lock")).toBe(false);
 		expect(api.style.value).toBeUndefined();
 		expect(currentScrollY).toBe(120);
+		wrapper.unmount();
+	});
+
+	it("does not treat a pinch-zoom viewport shrink as an open keyboard", async () => {
+		const fake = createFakeVisualViewport(844, 0);
+		Object.defineProperty(window, "visualViewport", {
+			configurable: true,
+			value: fake.viewport,
+		});
+		const { wrapper, active, api } = mountHarness();
+
+		active.value = true;
+		await nextTick();
+		fake.update(460, 0, 2);
+		await nextTick();
+
+		expect(api.keyboardOpen.value).toBe(false);
+		expect(api.style.value?.["--portrait-vv-height"]).toBe("460px");
 		wrapper.unmount();
 	});
 

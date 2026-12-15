@@ -80,6 +80,7 @@ function resolve(file, specifier, files) {
 		stem + ".ts",
 		stem + ".tsx",
 		stem + ".js",
+		stem + ".vue",
 		stem + "/index.ts",
 		stem + "/index.js",
 	].find(f => files.has(f));

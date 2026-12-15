@@ -464,6 +464,25 @@ describe("enhancement layer lifecycle", () => {
 		}
 	});
 
+	it("does not start a renderer when unmounted while the save-data update settles", async () => {
+		Object.defineProperty(navigator, "connection", {
+			value: { saveData: true },
+			configurable: true,
+		});
+		try {
+			const { wrapper } = mountComponent(UpscaleLayer, {
+				props: { video: fakeVideo().video, mode: "anime4k" },
+			});
+			wrapper.unmount();
+			await settle();
+
+			expect(drivers.sharpen).not.toHaveBeenCalled();
+			expect(drivers.anime4k).not.toHaveBeenCalled();
+		} finally {
+			Reflect.deleteProperty(navigator, "connection");
+		}
+	});
+
 	it("honours an AI tier picked in the settings even with save data on", async () => {
 		// Save-Data is a default, not a lock: picking Anime4K in the video settings is a choice
 		// made now, and it wins over the correction applied when the layer mounted.

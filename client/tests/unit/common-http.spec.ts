@@ -143,4 +143,26 @@ describe("API 401 handling", () => {
 		expect(calls.map(c => c.url)).toEqual(["/room/a", "/room/b", "/api/auth/grant"]);
 		expect(expired).toHaveBeenCalledTimes(1);
 	});
+
+	it("keeps the original 401 when the session expired handler throws", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		setSessionExpiredHandler(() => {
+			throw new Error("handler failed");
+		});
+		const calls: RecordedCall[] = [];
+		const adapter = makeAdapter(config => {
+			if (config.url?.endsWith("/auth/grant")) {
+				return ok(config, {});
+			}
+			return reject401(config, "InvalidTokenException");
+		}, calls);
+		API.defaults.adapter = adapter;
+		axios.defaults.adapter = adapter;
+
+		const error = await API.get("/room/a").catch((e: unknown) => e);
+
+		expect(error).toBeInstanceOf(AxiosError);
+		expect((error as AxiosError).response?.status).toBe(401);
+		expect(calls.map(c => c.url)).toEqual(["/room/a", "/api/auth/grant"]);
+	});
 });

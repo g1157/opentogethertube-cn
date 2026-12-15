@@ -30,7 +30,7 @@ export function usePortraitChatViewport(
 		window.scrollTo({
 			left: scroll.x,
 			top: scroll.y,
-			behavior: "instant" as ScrollBehavior,
+			behavior: "auto",
 		});
 	}
 
@@ -42,9 +42,11 @@ export function usePortraitChatViewport(
 		const nextTop = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
 		const rawHeight = vv ? vv.height : window.innerHeight;
 		const nextHeight = Math.max(MIN_VIEWPORT_HEIGHT, Math.round(rawHeight));
-		const nextKeyboardOpen = vv
-			? window.innerHeight - vv.height > KEYBOARD_HEIGHT_DELTA
-			: false;
+		// A pinch-zoom shrinks the visual viewport without opening a keyboard.
+		const nextKeyboardOpen =
+			vv && (vv.scale ?? 1) <= 1.01
+				? window.innerHeight - vv.height > KEYBOARD_HEIGHT_DELTA
+				: false;
 
 		viewportTop.value = nextTop;
 		viewportHeight.value = nextHeight;

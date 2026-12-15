@@ -43,8 +43,9 @@ export function resolveRoomRole(
 				return i;
 			}
 		}
-		return Role.RegisteredUser;
 	}
+	// Ownership and assigned roles need a user id, but only a logged-in user gets the
+	// registered baseline: a stale id on a logged-out viewer must not grant it.
 	return isLoggedIn ? Role.RegisteredUser : Role.UnregisteredUser;
 }
 
@@ -117,13 +118,7 @@ export function reassignUserRole(
 	targetRole: Role,
 ): void {
 	for (let i = Role.Administrator; i >= Role.TrustedUser; i--) {
-		const set = userRoles.get(i);
-		if (set) {
-			if (set.has(userId)) {
-				set.delete(userId);
-			}
-			(userRoles as unknown as Record<number, number[]>)[i] = Array.from(set);
-		}
+		userRoles.get(i)?.delete(userId);
 	}
 	if (targetRole >= Role.TrustedUser) {
 		userRoles.get(targetRole)?.add(userId);

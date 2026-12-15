@@ -27,6 +27,7 @@ describe("room permissions policy", () => {
 		expect(resolveRoomRole(1, roles, 20, true)).toBe(Role.Moderator);
 		expect(resolveRoomRole(1, roles, 30, true)).toBe(Role.TrustedUser);
 		expect(resolveRoomRole(1, roles, 99, true)).toBe(Role.RegisteredUser);
+		expect(resolveRoomRole(1, roles, 99, false)).toBe(Role.UnregisteredUser);
 		expect(resolveRoomRole(1, roles, undefined, false)).toBe(Role.UnregisteredUser);
 	});
 

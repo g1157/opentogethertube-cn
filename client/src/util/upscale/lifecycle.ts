@@ -101,6 +101,7 @@ export function createUpscaleLifecycle(options: UpscaleLifecycleOptions) {
 	let boxObserver: ResizeObserver | undefined;
 
 	let generation = 0;
+	let disposed = false;
 	let startAbort: AbortController | undefined;
 	let monitorFrame: number | undefined;
 	/** The element the pending monitor callback was registered on; getVideo() may be newer. */
@@ -648,6 +649,9 @@ export function createUpscaleLifecycle(options: UpscaleLifecycleOptions) {
 	}
 
 	async function start() {
+		if (disposed) {
+			return;
+		}
 		// The floating window shows the raw video, so a chain started now would draw a picture the
 		// room has covered; handlePipChange starts it again when PiP closes.
 		if (options.isPictureInPictureActive()) {
@@ -1000,7 +1004,7 @@ export function createUpscaleLifecycle(options: UpscaleLifecycleOptions) {
 		if (applySaveDataPreference()) {
 			const inherited = options.getMode();
 			await options.afterSaveDataUpdate();
-			if (options.getMode() !== inherited) {
+			if (disposed || options.getMode() !== inherited) {
 				return;
 			}
 		}
@@ -1060,6 +1064,7 @@ export function createUpscaleLifecycle(options: UpscaleLifecycleOptions) {
 	}
 
 	function dispose(): void {
+		disposed = true;
 		window.removeEventListener("resize", handleViewportChange);
 		document.removeEventListener("fullscreenchange", handleViewportChange);
 		detachVideo(options.getVideo());
