@@ -272,8 +272,7 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
     - fake timers 只伪造必要项：`vi.useFakeTimers({ toFake: ["setTimeout","clearTimeout"] })`；
       全量 fake 会连 `setImmediate` 一起伪造，`flushPromises()` 静默挂起；路由 `isReady()` 需要
       `await vi.advanceTimersByTimeAsync(0)`。
-- **提交**：conventional commit、英文祈使句标题 + 说明性正文；结尾加
-  `Co-authored-by: CommandCodeBot <noreply@commandcode.ai>`；只提交本任务相关文件/区块，别扫入无关在途改动。
+- **提交**：conventional commit、英文祈使句标题 + 说明性正文；不加 `Co-authored-by` 尾注；只提交本任务相关文件/区块，别扫入无关在途改动。
 - **文档**：长文放 `docs/`，中文，`<主题>-<YYYY-MM-DD>.zh-CN.md`（审查类）或稳定名（机制类）；
   机制文档与代码同一提交更新；版本改动写进 `docs/version-notes.zh-CN.md`（每版一条，按领域分组）。
 - **README**：`README.md`（中文）与 `README.en.md` 必须同步维护，结构一致。
