@@ -1,5 +1,7 @@
 # AI 工作手册（opentogethertube-next）
 
+**架构边界与模块化（refactor/room-architecture）** `scripts/tests/module-boundaries.test.mjs`（随 `yarn test` / `yarn test:tooling` 执行）自动阻止 `client`/`server`/`common` 出现静态循环依赖及 `common` 反向依赖应用层。服务端房间状态投影、权限策略、撤销匹配、请求表、队列准入与公开片源脱敏已拆到 `server/room-{projection,permissions,undo,requests}.ts`、`queue-admission.ts`、`public-video-source.ts`；客户端播放器写入收敛到 `player-state-writer.ts` 与 `useCaptions()`/`usePlaybackRate()` 的上报/指令分离接口；`Room.vue` 拆出 `RoomHeader.vue`、`RoomSidebar.vue` 及 `room-{sidebar,invite,commands}.ts`、`portrait-chat-viewport.ts`；超分 GPU 生命周期抽离至框架无关的 `client/src/util/upscale/lifecycle.ts`。
+
 **小版本推送前审查** 每个小版本合并本批改动后，在推送前请 Pi Agent 集中审查一次。比较本批起点与待推送提交（例如 `git diff origin/feat/shared-cinema...HEAD`），只提供本次变更，排除私有文件、密钥和本地配置。用只读方式审查，核实并处理有效发现，复测通过后再推送。日常单次编辑和中间提交可一起送审。
 
 **共看分支预览十三** 弹幕开启后视频也不流畅时，先做[覆盖层对照](windows-preview13.zh-CN.md)。`DanmakuLayer.vue` 按完整画面排道，`canvas-size.ts` 只裁剪显示画布，不改排道高度。字形缓存跟随画面 DPR，不跟随显示画布换档。固定弹幕仍要推进引擎以处理过期和新条目。复测要看视频丢帧、页面帧率和实际文字位移，尤其要测分批涌入，不能只测固定条数。
@@ -84,12 +86,14 @@ client/src/
   main.ts App.vue store.ts router.ts i18n.ts common-http.ts
   plugins/        connection（WS 连接服务）、vuetify、sfx
   stores/         room users settings events notes toast misc（Vuex 模块）
-  views/          Room.vue（约 1,940 行，房间布局壳）、Home/RoomList/Account/…
+  views/          Room.vue（房间布局与舞台装配壳）、Home/RoomList/Account/…
   util/           playback-sync / playback-preparation / media-recovery / media-seek /
-                  connection-latency / roomapi / player-* / client-update / voice / upscale/*
-  components/     players/*（含 NativeVideoShell）、controls/*、
-                  composables/{room-server-bridge,room-playback-controller,room-voice-display,room-shortcuts,native-video-player,jassub-subtitles,media-player}.ts、
-                  Chat/VideoQueue/RoomNotes/PlayerStatsPanel/EmbyBrowser（异步分块）…
+                  connection-latency / roomapi / player-* / client-update / voice / upscale/{lifecycle,...}
+  components/     players/*（含 NativeVideoShell、薄封装 UpscaleLayer）、controls/*、
+                  RoomHeader / RoomSidebar / Chat / VideoQueue / RoomNotes / PlayerStatsPanel / EmbyBrowser…
+                  composables/{room-server-bridge,room-playback-controller,room-voice-display,room-shortcuts,
+                  room-sidebar,room-invite,room-commands,portrait-chat-viewport,player-state-writer,
+                  native-video-player,jassub-subtitles,media-player}.ts
   locales/        en.ts zh-CN.ts de/es/fr/pirate/pt-br/ru（按需加载，非中英普遍缺键）
 client/tests/unit/  121 个 *.spec.ts（含组件用例）+ 3 个旧 .spec.js（当前 skip）
 
@@ -98,7 +102,8 @@ server/
   api.ts api/     REST 路由（status/playback/auth/data/user/room/announce/dev）
   auth/           路由 + tokens.ts（Redis 会话 token）
   clientmanager.ts client.ts websockets.ts ws-schemas.ts   WS 层与房间路由
-  room.ts room-buffer-gate.ts room-preparation.ts room-sponsorblock.ts roommanager.ts   房间状态机、协作者与规范注册表
+  room.ts room-{buffer-gate,preparation,sponsorblock,projection,permissions,undo,requests}.ts
+  queue-admission.ts public-video-source.ts roommanager.ts   房间状态机、投影/权限/准入协作者与规范注册表
   usermanager.ts rate-limit.ts admin.ts   用户/限流/API key
   infoextractor.ts serviceadapter.ts services/* ffprobe.ts sponsorblock.ts   媒体管线
   storage.ts storage/*  models/*  migrations/（27 个）   持久化（PG/SQLite）
@@ -137,9 +142,9 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
     - 延迟探测 pong 服务端限 1 次/秒/连接。
     - 全局限流 1000 点/小时/IP（封 120s）；各端点扣点见架构文档 §6.4。
     - token：512 字节随机 base64（约 684 字符），游客 14 天 / 登录 240 天，登录类操作轮换。
-- **四种状态投影**（`RoomState` / `Syncable` / `Storable` / `Persistable`）各有 `*Props` 列表：
+- **四种状态投影**（`RoomState` / `Syncable` / `Storable` / `Persistable`）与 `*Props` 列表在 `server/room-projection.ts`（`server/room.ts` 重导出类型）：
   **加字段必须同步加到对应列表**，否则不广播/不落盘（架构文档 §5.2）。
-- **房间请求**：`RoomRequestType` → 权限名映射在 `room.ts` 顶部；客户端可发起的类型白名单在
+- **房间请求**：`RoomRequestType` → 权限名映射在 `server/room-requests.ts`；角色与设置写权限策略在 `server/room-permissions.ts`；客户端可发起的类型白名单在
   `clientmanager.ts`。
 - **房间密码**（可选，房主设定）：`server/room-password.ts`（argon2 哈希 + Redis 通行证，24h）。
   校验点：WS join（踢 `ROOM_PASSWORD_REQUIRED=4006`，在 full sync 之前）与 REST `getRoomChecked()`（401）；
@@ -240,11 +245,11 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 新增媒体源适配器            | `server/services/<x>.ts` 继承 `ServiceAdapter` → `server/infoextractor.ts` 注册 → `common/constants.ts` `ALL_VIDEO_SERVICES` → 配置允许列表 `info_extractor.services` → 如需嵌入播放器加 `client/src/components/players/*` 并在 `OmniPlayer.vue` 分发 → 测试 `server/tests/unit/services/`                           |
 | 新增 WS 消息                | `common/models/messages.ts` → 客户端消息：`server/ws-schemas.ts` + `clientmanager` 路由；服务端消息：`client/src/components/composables/room-server-bridge.ts`（`useRoomServerBridge`）映射 + 对应 store mutation                                                                                                    |
-| 改命令面板/房间快捷键       | `RoomCommandPalette.vue`（条目定义 + `onKeyDown`）→ `Room.vue` 的 `setup()` **返回对象**（模板用到的 ref/回调都得列出来）→ `composables/room-shortcuts.ts`（全局键位）→ en + zh-CN 文案                                                                                                                              |
-| 新增房间设置                | `common/models/types.ts` + `zod-schemas.ts` → `server/room.ts`（字段/setter/投影/`applySettings`）→ `RoomSettingsForm.vue` → en+zh-CN 文案                                                                                                                                                                           |
+| 改命令面板/房间快捷键       | `RoomCommandPalette.vue`（条目定义 + `onKeyDown`）→ `composables/room-commands.ts`（指令与 `Ctrl/Cmd+K` 热键）→ `Room.vue` 的 `setup()` **返回对象**（模板用到的 ref/回调都得列出来）→ `composables/room-shortcuts.ts`（全局键位）→ en + zh-CN 文案                                                                  |
+| 新增房间设置                | `common/models/types.ts` + `zod-schemas.ts` → `server/room-projection.ts`（投影列表）+ `server/room-permissions.ts`（设置写权限）+ `server/room.ts`（字段/setter/`applySettings`）→ `RoomSettingsForm.vue` → en+zh-CN 文案                                                                                           |
 | 新增权限                    | `common/permissions.ts`（位 + 默认授予）；新增位要历史房间生效则加回填迁移（`ROOM_PERMISSIONS_REVISION`）；收紧既有位改 `minRole` 即可追溯生效                                                                                                                                                                       |
 | 改同步算法                  | `client/src/util/playback-sync.ts` + 单测 + `docs/playback-sync.zh-CN.md` 同步更新                                                                                                                                                                                                                                   |
-| 改画质增强                  | `client/src/util/upscale/*` + `stores/settings.ts`（`UPSCALE_MODES`）+ `VideoSettings.vue` + `UpscaleLayer.vue`（选择与降档）+ `docs/video-enhancement.zh-CN.md`                                                                                                                                                     |
+| 改画质增强                  | `client/src/util/upscale/*`（含生命周期控制器 `lifecycle.ts`）+ `stores/settings.ts`（`UPSCALE_MODES`）+ `VideoSettings.vue` + `UpscaleLayer.vue`（薄封装）+ `docs/video-enhancement.zh-CN.md`                                                                                                                       |
 | 改音效/画面本机偏好         | `client/src/util/audio-eq.ts`（均衡曲线、CORS 路由判断与 WebKit 熔断 `elementAudioRoutingSupported`）+ `stores/settings.ts` + `composables/media-audio-boost.ts`（Web Audio 图）+ `players/{Direct,Hls,Dash}Player.vue`（CSS 类与接线）+ `VideoSettings.vue` + `ClientSettingsDialog.vue`（音量增强）+ en/zh-CN 文案 |
 | 改播放器设置菜单/控制条按钮 | `VideoSettings.vue`（主菜单与二级页）+ `DanmakuSettingsMenu.vue`/`DanmakuSettingsPanel.vue`（弹幕面板，两处共用）+ `QualitySwitcher.vue`/`QualityMenuPanel.vue` + `ClosedCaptionsSwitcher.vue`/`SubtitleMenuPanel.vue` + `VideoControls.vue`（按钮排布）+ `tests/unit/PlayerMenus.component.spec.ts`                 |
 | 改播放器全屏                | `client/src/util/player-fullscreen.ts`（原生全屏、网页内回退、手机横屏锁定）+ `stores/settings.ts`（`fullscreen` 状态）+ `tests/unit/player-fullscreen.spec.ts`                                                                                                                                                      |

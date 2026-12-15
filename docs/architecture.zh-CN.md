@@ -143,9 +143,9 @@ docs/              中文专题文档（本文件所在处）
 `realPlaybackPosition` = 播放中则按锚点外推，暂停则冻结——**广播的永远是"此刻的位置"**，客户端拿绝对锚点
 自行外推（`common/timestamp.ts:calculateCurrentPosition`）。
 
-### 5.2 状态的四种投影（`server/room.ts`）
+### 5.2 状态的四种投影（`server/room-projection.ts`）
 
-同一份房间状态按用途投影，这是安全边界的一部分：
+同一份房间状态按用途投影（类型与序列化助手位于 `server/room-projection.ts`，由 `server/room.ts` 复用并重导出），这是安全边界的一部分：
 
 | 投影                   | 去向                     | 包含                 | 明确排除                                                                               |
 | ---------------------- | ------------------------ | -------------------- | -------------------------------------------------------------------------------------- |
@@ -238,9 +238,16 @@ YouTube / Vimeo / PeerTube 依平台 API seek；Bilibili 无控制 API，只能�
 
 ### 6.3 房间引擎
 
-- `server/room.ts` 持有核心房间状态、setter、权限映射与请求入口（`processUnauthorizedRequest` → `processRequest`），
-  并将三大独立状态机拆分为内聚协作者：`server/room-buffer-gate.ts`（缓冲等待门控）、
-  `server/room-preparation.ts`（首帧准备与同步起播）、`server/room-sponsorblock.ts`（SponsorBlock 异步拉取与跳过）。
+- `server/room.ts` 持有核心房间状态与 setter，并将横切职责拆分给内聚协作者：
+    - 状态机：`server/room-buffer-gate.ts`（缓冲等待门控）、`server/room-preparation.ts`（首帧准备与同步起播）、
+      `server/room-sponsorblock.ts`（SponsorBlock 异步拉取与跳过）。
+    - 边界与策略：`server/room-projection.ts`（四种状态投影、脏字段同步载荷与队列快照）、
+      `server/room-permissions.ts`（角色解析/变更授权与房间设置写权限过滤）、
+      `server/room-requests.ts`（请求→权限映射与广播脱敏）、`server/queue-admission.ts`（队列/立即播放入队准入）、
+      `server/room-undo.ts`（撤销事件匹配）以及 `server/public-video-source.ts`（跨路由与广播共用的公开片源脱敏）。
+- `server/room.ts` 不再反向 import `roommanager.ts`，广播消息通过构造注入的 `RoomMessageTransport` 接口发送；
+  客户端 `common-http.ts` 与 `toast`、`server/api/room.ts` 与 `balancer.ts` 亦已消除静态循环依赖，由
+  `scripts/tests/module-boundaries.test.mjs`（`yarn test:tooling`）持续防回归。
 - 权限：`common/permissions.ts` 28 个权限位 + 角色继承（Owner/Administrator/Moderator/TrustedUser/
   RegisteredUser/UnregisteredUser）；投票跳过阈值 = `ceil(人数 × 0.5)`（仅计有 `playback.skip` 的用户）。
 - 生命周期：内存 → Redis 快照（崩溃恢复播放进度）→ Postgres（永久房间设置）；房间懒加载，重启不恢复风暴。
@@ -388,17 +395,24 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 
 ### 7.5 Room.vue 与领域可组合函数
 
-`views/Room.vue` 精简为布局壳与子面板装配层（约 1,940 行），将非视图编排下沉至独立 composables：
+`views/Room.vue` 作为房间布局壳与主舞台装配层，将非视图编排与独立区块下沉至子组件和 composables：
 
-- `room-playback-controller.ts`：250ms 房间时钟循环、首帧准备、同步起播、漂移/曲率弯曲纠偏、
-  MediaSession、播放质量与诊断心跳、下一集预取。
-- `room-server-bridge.ts`：WS → Vuex 路由与播放状态回流。
-- `room-voice-display.ts`：语音房间与说话指示展示状态。
-- `room-shortcuts.ts`：播放器快捷键与回车打开聊天焦点管理。
+- 界面子组件：`RoomHeader.vue`（标题、连接状态、可见性菜单、命令面板/邀请/设置入口）、
+  `RoomSidebar.vue`（桌面伴随侧栏、聊天/成员/便签标签与拖拽/键盘调宽，保持单 `<Chat>` 实例通过 `<Teleport>` 挂载）。
+- 领域组合式函数：`room-playback-controller.ts`（250ms 房间时钟循环、首帧准备、同步起播、漂移/速率微调、
+  MediaSession、质量诊断与预取）、`room-server-bridge.ts`（WS → Vuex 路由与播放状态回流）、
+  `room-voice-display.ts`（语音房间展示状态）、`room-shortcuts.ts`（播放器快捷键与聊天焦点）、
+  `room-sidebar.ts`（侧栏显隐与调宽状态）、`room-invite.ts`（邀请链接、复制与系统分享）、
+  `room-commands.ts`（`Ctrl/Cmd+K` 命令面板热键与指令分发）、
+  `portrait-chat-viewport.ts`（移动端竖屏视觉视口跟踪、输入法避让与滚动锁定）。
 
 ### 7.6 播放器抽象
 
-接口 `client/src/components/composables/media-player.ts`（能力用可选方法做运行时探测）：
+接口 `client/src/components/composables/media-player.ts`（能力用可选方法做运行时探测）与
+`player-state-writer.ts`（统一 `PLAYBACK_STATUS` / `PLAYBACK_BUFFER*` / `PLAYBACK_DURATION` Vuex 写入入口）。
+字幕状态在 `useCaptions()` 中区分**播放器状态上报**（`reportState` / `resetForSource`）与**界面控制指令**
+（`requestEnabled` / `requestTrack` / `toggleEnabled` + `bindCommands`），避免播放器与 `OmniPlayer` 之间回环；
+倍速写入统一经 `usePlaybackRate()` 的 `setRoomRate` / `reportAvailableRates` / `resetRates`。
 
 | 组件             | 封装                                                               | 速率微调 | 字幕                      | 画质档               |
 | ---------------- | ------------------------------------------------------------------ | -------- | ------------------------- | -------------------- |
@@ -433,6 +447,9 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
   全链在 4K 上跑），自动像素预算为 4K、最大 3×，显式 0.25×–3× 不受自动预算约束。
 - WebGL2 上下文（`cas.ts` / `film.ts` / `anime4k-webgl.ts`）声明 `powerPreference: "high-performance"`，
   否则混合显卡笔记本会把整条 CNN 链放在核显上（WebGPU 档本就如此申请适配器）。
+- `UpscaleLayer.vue` 仅负责薄封装（模板、Vuex 偏好监听、i18n 提示与 PiP 桥接），GPU 画布复用、异步驱动加载与
+  WebGPU→WebGL2 回退、视口防抖、rVFC 帧节奏与自动降档、Save-Data 降级与上下文释放全部收敛在框架无关的
+  `client/src/util/upscale/lifecycle.ts`（`createUpscaleLifecycle()`）。
 - 共用 `video-render-loop.ts`：rVFC 按 mediaTime 去重、后台跳过、暂停 / seek / resize 重绘、fatal 释放。
   WebGPU 首帧等待 4s 可取消；generation 与原元素回调归属防止慢启动覆盖新实例。
 - GL program 按 context 缓存，链接后释放 shader；WebGL CNN 闲置 15s 释放中间纹理 / framebuffer，重绘再创建。
