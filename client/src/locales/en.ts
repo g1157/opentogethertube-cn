@@ -589,6 +589,8 @@ export default {
 		title: "Chat",
 		open: "Open chat without focusing the input",
 		close: "Close chat",
+		"portrait-bar-placeholder": "Chat · Tap to open",
+		"unread-messages": "{count} unread messages",
 		"type-here": "Type your message here...",
 		send: "Send message",
 		"to-bottom": "Jump to latest messages",

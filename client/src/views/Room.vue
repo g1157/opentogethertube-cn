@@ -11,6 +11,7 @@
 				'layout-theater': store.state.settings.roomLayout === 'theater',
 				'has-sidebar': showNotesSidebar,
 				'is-resizing-sidebar': isResizingSidebar,
+				'portrait-chat-open': portraitChatOpen,
 			}"
 			:style="roomStyle"
 			@pointerup="blurPointerActivatedControl"
@@ -78,6 +79,7 @@
 					:class="{
 						'player-fullscreen': store.state.fullscreen,
 						'player-rotated': fullscreen.rotated,
+						'portrait-chat-pinned': portraitChatOpen,
 						'cursor-hidden': store.state.fullscreen && !controlsVisible,
 						'with-transport': controlsVisible && controlsMode === 'in-video',
 						'with-details': statsOpen && !statsBelow,
@@ -398,6 +400,10 @@
 					</div>
 					<div
 						class="out-video-chat"
+						:class="{
+							'portrait-chat-dock': portraitChatBelow,
+							'portrait-chat-open': portraitChatOpen,
+						}"
 						ref="outVideoChatTarget"
 						v-show="!chatInside && !chatDockedInSidebar"
 					></div>
@@ -495,6 +501,8 @@
 						ref="chat"
 						:draft="chatDraft"
 						:docked="chatDockedInSidebar"
+						:below-video="portraitChatBelow"
+						:keyboard-open="portraitKeyboardOpen"
 						@update:draft="chatDraft = $event"
 						:controls-visible="controlsVisible"
 						@activation-change="chatOpen = $event"
@@ -833,6 +841,7 @@ import {
 } from "@/components/composables";
 import { useGrants } from "@/components/composables/grants";
 import { useRoomFullscreen } from "@/components/composables/room-fullscreen";
+import { usePortraitChatViewport } from "@/components/composables/portrait-chat-viewport";
 import { useRoomGestures } from "@/components/composables/room-gestures";
 import { useRoomNotices } from "@/components/composables/room-notices";
 import { useRoomPlaybackController } from "@/components/composables/room-playback-controller";
@@ -952,11 +961,6 @@ export default defineComponent({
 		let resizeMaxWidth = MAX_SIDEBAR_WIDTH;
 		const activeSidebarWidth = computed(
 			() => draggingSidebarWidth.value ?? store.state.settings.sidebarWidth,
-		);
-		const roomStyle = computed(() =>
-			activeSidebarWidth.value !== null
-				? { "--side-w": `${activeSidebarWidth.value}px` }
-				: undefined,
 		);
 		function clampSidebarWidth(width: number, maxWidth = MAX_SIDEBAR_WIDTH): number {
 			return Math.round(Math.min(maxWidth, Math.max(MIN_SIDEBAR_WIDTH, width)));
@@ -1098,10 +1102,45 @@ export default defineComponent({
 			}
 		}
 
+		const orientation = useScreenOrientation();
+		const shortLandscape = useMediaQuery("(orientation: landscape) and (max-height: 540px)");
+		const isPhysicalLandscape = computed(() => {
+			const type = orientation.orientation.value;
+			if (type) {
+				return type.startsWith("landscape");
+			}
+			return shortLandscape.value;
+		});
 		const chatDockedInSidebar = computed(
 			() => showNotesSidebar.value && sidebarTab.value === "chat",
 		);
-		const floatingChatOpen = computed(() => chatOpen.value && !chatDockedInSidebar.value);
+		const portraitChatBelow = computed(
+			() =>
+				!mdAndUp.value &&
+				!store.state.fullscreen &&
+				!(shortLandscape.value && isPhysicalLandscape.value),
+		);
+		const portraitChatOpen = computed(() => portraitChatBelow.value && chatOpen.value);
+		const collapsibleChatOpen = computed(() => chatOpen.value && !chatDockedInSidebar.value);
+		const floatingChatOpen = computed(
+			() => collapsibleChatOpen.value && !portraitChatOpen.value,
+		);
+		const portraitViewport = usePortraitChatViewport(
+			portraitChatOpen,
+			computed(() => store.state.fullscreen),
+			() => chat.value?.enforceStickToBottom?.(),
+		);
+		const portraitKeyboardOpen = portraitViewport.keyboardOpen;
+		const roomStyle = computed(() => {
+			const vars: Record<string, string> = {};
+			if (activeSidebarWidth.value !== null) {
+				vars["--side-w"] = `${activeSidebarWidth.value}px`;
+			}
+			if (portraitViewport.style.value) {
+				Object.assign(vars, portraitViewport.style.value);
+			}
+			return Object.keys(vars).length > 0 ? vars : undefined;
+		});
 
 		// Placeholder ref wired to playback.mediaPlaybackBlocked below so controls can query it.
 		const playbackBlockedRef = ref(false);
@@ -1142,7 +1181,9 @@ export default defineComponent({
 			currentSource.value?.service === "youtube" ? "outside-video" : "in-video",
 		);
 		const chatInside = computed(
-			() => controlsMode.value === "in-video" || store.state.fullscreen,
+			() =>
+				store.state.fullscreen ||
+				(controlsMode.value === "in-video" && !portraitChatBelow.value),
 		);
 		const inVideoChatTarget = useTemplateRef<HTMLDivElement>("inVideoChatTarget");
 		const outVideoChatTarget = useTemplateRef<HTMLDivElement>("outVideoChatTarget");
@@ -1391,7 +1432,6 @@ export default defineComponent({
 			typeof navigator !== "undefined" &&
 			APPLE_PLATFORM.test(navigator.platform || navigator.userAgent || "");
 		const commandPaletteShortcut = isApplePlatform ? "⌘K" : "Ctrl K";
-		const orientation = useScreenOrientation();
 		const queueTab = ref(0);
 		watch(showNotesTabButton, visible => {
 			if (!visible && queueTab.value === 3) {
@@ -1422,8 +1462,9 @@ export default defineComponent({
 							fullscreenHintShown = true;
 							toast.add({
 								style: ToastStyle.Neutral,
+								level: "content",
 								content: t("room.fullscreen-hint"),
-								duration: 6000,
+								duration: 3000,
 							});
 						}
 					} else {
@@ -1584,7 +1625,7 @@ export default defineComponent({
 			volume,
 			danmakuAvailable,
 			activateVideoControls,
-			chatOpen: floatingChatOpen,
+			chatOpen: collapsibleChatOpen,
 			setChatActivated: active => chat.value?.setActivated(active),
 			activateAndFocusChat: () => chat.value?.activateAndFocus(),
 			toggleFullscreen: () => fullscreen.toggle(),
@@ -1912,6 +1953,9 @@ export default defineComponent({
 			chatDraft,
 			chatInside,
 			chatTarget,
+			portraitChatBelow,
+			portraitChatOpen,
+			portraitKeyboardOpen,
 			shortcutHelp,
 			statsOpen,
 			statsBelow,
@@ -2298,6 +2342,32 @@ $in-video-chat-width-small: 250px;
 	cursor: col-resize;
 }
 
+html.ott-portrait-chat-lock,
+html.ott-portrait-chat-lock body {
+	overflow: hidden;
+	overscroll-behavior: none;
+}
+
+.room.portrait-chat-open {
+	--portrait-video-height: min(
+		56.25vw,
+		max(140px, calc(var(--portrait-vv-height, 100dvh) - 156px))
+	);
+}
+
+.video-subcontainer.portrait-chat-pinned {
+	position: fixed;
+	top: var(--portrait-vv-top, 0px);
+	left: 0;
+	right: 0;
+	z-index: 1105;
+	width: 100%;
+	height: var(--portrait-video-height);
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+}
+
 .out-video-chat {
 	padding: 5px 10px;
 
@@ -2308,6 +2378,29 @@ $in-video-chat-width-small: 250px;
 		width: $in-video-chat-width-small;
 	}
 	pointer-events: none;
+
+	&.portrait-chat-dock {
+		width: 100%;
+		height: auto;
+		min-height: 0;
+		margin-top: 8px;
+		padding: 0;
+		pointer-events: auto;
+	}
+
+	&.portrait-chat-open {
+		position: fixed;
+		top: calc(var(--portrait-vv-top, 0px) + var(--portrait-video-height));
+		left: 0;
+		right: 0;
+		z-index: 1104;
+		width: 100%;
+		height: calc(var(--portrait-vv-height, 100dvh) - var(--portrait-video-height));
+		min-height: 0;
+		margin-top: 0;
+		padding: 0;
+		pointer-events: auto;
+	}
 }
 
 // Notes dock next to the video on desktop: same height as the player row, scrolled inside.
@@ -2997,7 +3090,7 @@ $in-video-chat-width-small: 250px;
 	}
 	.video-container {
 		grid-template-columns: minmax(0, 1fr);
-		grid-template-rows: minmax(240px, 56.25vw) auto;
+		grid-template-rows: minmax(200px, 56.25vw) auto;
 	}
 	.out-video-chat {
 		width: 100%;
@@ -3012,7 +3105,7 @@ $in-video-chat-width-small: 250px;
 // A phone in landscape is wide enough for a film, but not for two headers and a 16:9 row.
 // Keep the invitation, room settings and any save prompt immediately below the stage.
 @media (orientation: landscape) and (max-height: 540px) {
-	.room.is-watching:not(.fullscreen) {
+	.room.is-watching:not(.fullscreen):not(.portrait-chat-open) {
 		display: flex;
 		flex-direction: column;
 		padding-top: 0;

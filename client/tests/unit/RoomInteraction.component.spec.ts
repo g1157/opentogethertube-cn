@@ -1378,4 +1378,94 @@ describe("room player interactions", () => {
 			}
 		},
 	);
+
+	it("docks portrait chat below the video and pins the player above the keyboard when open", async () => {
+		const originalWidth = window.innerWidth;
+		const originalHeight = window.innerHeight;
+		const vvTarget = new EventTarget();
+		const vvState = { height: 915, offsetTop: 0, width: 412, offsetLeft: 0 };
+		Object.defineProperty(window, "innerWidth", { configurable: true, value: 412 });
+		Object.defineProperty(window, "innerHeight", { configurable: true, value: 915 });
+		Object.defineProperties(vvTarget, {
+			height: { get: () => vvState.height },
+			offsetTop: { get: () => vvState.offsetTop },
+			width: { get: () => vvState.width },
+			offsetLeft: { get: () => vvState.offsetLeft },
+		});
+		Object.defineProperty(window, "visualViewport", {
+			configurable: true,
+			value: vvTarget,
+		});
+		window.dispatchEvent(new Event("resize"));
+		await nextTick();
+
+		try {
+			expect(page.wrapper.find(".in-video-chat .chat").exists()).toBe(false);
+			expect(page.wrapper.find(".out-video-chat.portrait-chat-dock .chat").exists()).toBe(
+				true,
+			);
+
+			page.connection.mockReceive({
+				action: "chat",
+				from: {
+					id: "alice",
+					name: "Alice",
+					isLoggedIn: false,
+					status: PlayerStatus.ready,
+					role: Role.UnregisteredUser,
+				},
+				text: "竖屏消息不挡画面",
+			});
+			await nextTick();
+			expect(page.wrapper.get('[data-cy="portrait-chat-preview"]').text()).toContain(
+				"竖屏消息不挡画面",
+			);
+
+			await page.wrapper.get('[data-cy="chat-activate"]').trigger("click");
+			await nextTick();
+			expect(page.wrapper.get(".video-subcontainer").classes()).toContain(
+				"portrait-chat-pinned",
+			);
+			expect(page.wrapper.get(".out-video-chat").classes()).toContain("portrait-chat-open");
+			expect(document.documentElement.classList.contains("ott-portrait-chat-lock")).toBe(
+				true,
+			);
+
+			// Video controls can still auto-hide in portrait split-view, and tapping the picture
+			// toggles controls without closing chat.
+			await vi.advanceTimersByTimeAsync(3500);
+			expect(page.wrapper.get(".video-controls").classes()).toContain("hide");
+			await tap();
+			expect(page.wrapper.get(".video-controls").classes()).not.toContain("hide");
+			expect(page.wrapper.find(".chat.activated").exists()).toBe(true);
+
+			// Opening the virtual keyboard shrinks visualViewport without losing the pinned player.
+			vvState.height = 460;
+			vvState.offsetTop = 0;
+			vvTarget.dispatchEvent(new Event("resize"));
+			await nextTick();
+			const roomEl = page.wrapper.get(".room").element as HTMLElement;
+			expect(roomEl.style.getPropertyValue("--portrait-vv-height")).toBe("460px");
+			expect(page.wrapper.get(".chat").classes()).toContain("keyboard-open");
+
+			await page.wrapper.get('[data-cy="chat-deactivate"]').trigger("click");
+			await nextTick();
+			expect(page.wrapper.get(".video-subcontainer").classes()).not.toContain(
+				"portrait-chat-pinned",
+			);
+			expect(document.documentElement.classList.contains("ott-portrait-chat-lock")).toBe(
+				false,
+			);
+		} finally {
+			Object.defineProperty(window, "innerWidth", {
+				configurable: true,
+				value: originalWidth,
+			});
+			Object.defineProperty(window, "innerHeight", {
+				configurable: true,
+				value: originalHeight,
+			});
+			window.dispatchEvent(new Event("resize"));
+		}
+	});
 });

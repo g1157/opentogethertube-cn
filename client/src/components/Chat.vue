@@ -4,6 +4,8 @@
 			'chat': true,
 			'activated': activated,
 			'docked': docked,
+			'below-video': belowVideo,
+			'keyboard-open': keyboardOpen,
 			'controls-hidden': !controlsVisible,
 		}"
 	>
@@ -23,6 +25,7 @@
 		<!-- A log region announces new messages to screen readers, but only while chat is
 		     open: the floating overlay fires on every message of a busy room. -->
 		<div
+			v-show="!belowVideo || activated"
 			ref="messages"
 			@scroll="onScroll"
 			class="messages grow"
@@ -46,7 +49,7 @@
 				/>
 			</transition-group>
 		</div>
-		<div v-if="!stickToBottom" class="to-bottom">
+		<div v-if="!stickToBottom && (!belowVideo || activated)" class="to-bottom">
 			<v-btn
 				size="x-small"
 				icon
@@ -114,7 +117,51 @@
 				</v-btn>
 			</form>
 		</Transition>
-		<div class="manual-activate" v-if="!activated && !docked">
+		<button
+			v-if="belowVideo && !activated && !docked"
+			type="button"
+			class="portrait-chat-bar"
+			data-cy="chat-activate"
+			:aria-label="$t('chat.open')"
+			@click="setActivated(true)"
+		>
+			<v-icon
+				:icon="mdiCommentOutline"
+				size="18"
+				class="portrait-chat-icon"
+				aria-hidden="true"
+			/>
+			<span
+				class="portrait-chat-preview"
+				:class="{ 'is-recent': !!latestRecentMessage }"
+				data-cy="portrait-chat-preview"
+			>
+				<template v-if="latestRecentMessage">
+					<strong class="portrait-chat-sender">{{
+						latestRecentMessage.message.from.name
+					}}</strong>
+					<span class="portrait-chat-text">{{ latestRecentMessage.message.text }}</span>
+				</template>
+				<span v-else class="portrait-chat-placeholder">{{
+					$t("chat.portrait-bar-placeholder")
+				}}</span>
+			</span>
+			<span
+				v-if="unreadCount > 0"
+				class="portrait-chat-unread"
+				data-cy="chat-unread-count"
+				:aria-label="$t('chat.unread-messages', { count: unreadCount })"
+			>
+				{{ unreadCount > 99 ? "99+" : unreadCount }}
+			</span>
+			<v-icon
+				:icon="mdiChevronUp"
+				size="18"
+				class="portrait-chat-chevron"
+				aria-hidden="true"
+			/>
+		</button>
+		<div class="manual-activate" v-if="!activated && !docked && !belowVideo">
 			<v-btn
 				variant="flat"
 				icon
@@ -134,10 +181,12 @@
 import {
 	mdiChevronDown,
 	mdiChevronDoubleDown,
+	mdiChevronUp,
 	mdiCommentOutline,
 	mdiEmoticonHappyOutline,
 	mdiSend,
 } from "@mdi/js";
+import { useResizeObserver } from "@vueuse/core";
 import { computed, ref, type Ref, nextTick, onMounted, onUnmounted, watch } from "vue";
 import type { ChatMessage } from "ott-common/models/types";
 import { useConnection } from "@/plugins/connection";
@@ -151,10 +200,18 @@ import ChatMsg from "./ChatMsg.vue";
 import { MAX_CHAT_MESSAGE_LENGTH } from "ott-common/constants";
 
 const props = withDefaults(
-	defineProps<{ controlsVisible?: boolean; draft?: string; docked?: boolean }>(),
+	defineProps<{
+		controlsVisible?: boolean;
+		draft?: string;
+		docked?: boolean;
+		belowVideo?: boolean;
+		keyboardOpen?: boolean;
+	}>(),
 	{
 		controlsVisible: true,
 		docked: false,
+		belowVideo: false,
+		keyboardOpen: false,
 	},
 );
 const emit = defineEmits(["link-click", "activation-change", "update:draft"]);
@@ -190,13 +247,20 @@ interface ReceivedChatMessage {
 }
 // Expiring the overlay never removes messages from the expanded chat history.
 const chatMessages = ref<ReceivedChatMessage[]>([]);
+const unreadCount = ref(0);
 const visibilityTime = ref(Date.now());
 let nextMessageId = 0;
 let expirationTimer: ReturnType<typeof setTimeout> | undefined;
-const messages = ref();
+const messages = ref<HTMLDivElement | null>(null);
 const chatInput: Ref<HTMLInputElement | undefined> = ref();
 let focusRequest = 0;
 let disposed = false;
+
+useResizeObserver(messages, () => {
+	if (activated.value && stickToBottom.value) {
+		enforceStickToBottom();
+	}
+});
 
 onMounted(() => {
 	connection.addMessageHandler("chat", onChatReceived);
@@ -224,6 +288,7 @@ function setActivated(value: boolean): void {
 	activated.value = value;
 	emit("activation-change", value);
 	if (value) {
+		unreadCount.value = 0;
 		// Opening chat to read must not raise the mobile keyboard.
 		void nextTick(enforceStickToBottom);
 	} else {
@@ -248,17 +313,26 @@ watch(
 	},
 );
 
+function focusChatInput(): void {
+	const input = chatInputElement();
+	if (input) {
+		input.focus({ preventScroll: true });
+	} else {
+		chatInput.value?.focus();
+	}
+}
+
 function activateAndFocus(): void {
 	setActivated(true);
 	const request = focusRequest;
 	void nextTick().then(() => {
 		if (!disposed && activated.value && request === focusRequest) {
-			chatInput.value?.focus();
+			focusChatInput();
 		}
 	});
 }
 
-defineExpose({ setActivated, activateAndFocus, activated });
+defineExpose({ setActivated, activateAndFocus, enforceStickToBottom, activated });
 
 const sfx = useSfx();
 // Keep the rendered history bounded: an all-day watch party would otherwise grow
@@ -268,6 +342,9 @@ function onChatReceived(msg: ServerMessageChat): void {
 	chatMessages.value.push({ id: nextMessageId++, message: msg, receivedAt: Date.now() });
 	if (chatMessages.value.length > MAX_CHAT_MESSAGES) {
 		chatMessages.value.splice(0, chatMessages.value.length - MAX_CHAT_MESSAGES);
+	}
+	if (!activated.value) {
+		unreadCount.value++;
 	}
 	updateMessageVisibility();
 	nextTick(enforceStickToBottom);
@@ -282,6 +359,16 @@ function isRecent(entry: ReceivedChatMessage): boolean {
 		entry.receivedAt + overlayDurationMs.value > visibilityTime.value
 	);
 }
+
+const latestRecentMessage = computed<ReceivedChatMessage | null>(() => {
+	for (let i = chatMessages.value.length - 1; i >= 0; i--) {
+		const entry = chatMessages.value[i];
+		if (isRecent(entry)) {
+			return entry;
+		}
+	}
+	return null;
+});
 
 function updateMessageVisibility() {
 	clearTimeout(expirationTimer);
@@ -358,7 +445,7 @@ function insertEmojiText(emoji: string): void {
 			return;
 		}
 		input?.setSelectionRange(result.caret, result.caret);
-		chatInput.value?.focus();
+		focusChatInput();
 	});
 }
 
@@ -372,7 +459,7 @@ function sendMessage(): void {
 		composing.value = false;
 		void nextTick().then(() => {
 			if (!disposed && activated.value) {
-				chatInput.value?.focus();
+				focusChatInput();
 			}
 		});
 	} else {
@@ -475,8 +562,29 @@ watch(
 		pointer-events: auto;
 	}
 
+	&.below-video {
+		margin: 0;
+		padding: 0;
+		height: auto;
+		pointer-events: auto;
+	}
+
+	&.below-video.activated {
+		height: 100%;
+		padding: 6px 12px max(8px, env(safe-area-inset-bottom));
+		background: var(--card);
+		border-top: 1px solid var(--line-strong);
+		border-radius: 0;
+		backdrop-filter: none;
+		box-shadow: none;
+	}
+
+	&.below-video.activated.keyboard-open {
+		padding-bottom: 8px;
+	}
+
 	@media screen and (max-width: 959px) {
-		&.activated:not(.docked) {
+		&.activated:not(.docked):not(.below-video) {
 			margin: 0;
 			padding: 8px 12px max(8px, env(safe-area-inset-bottom));
 			background: var(--card);
@@ -527,7 +635,7 @@ watch(
 	align-items: center;
 	gap: 4px;
 	justify-self: end;
-	flex-shrink: 1;
+	flex-shrink: 0;
 	height: 40px;
 
 	// The row is exactly as tall as the field's control: without hiding the details area the
@@ -550,13 +658,101 @@ watch(
 	display: flex;
 	flex-direction: column;
 	flex-basis: 0;
+	min-height: 0;
 
 	margin-top: 4px;
 
 	overflow: hidden;
+	overscroll-behavior: contain;
 	pointer-events: none;
 
 	align-items: baseline;
+}
+
+.portrait-chat-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: 42px;
+	padding: 6px 12px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-md, 8px);
+	background: var(--card);
+	color: var(--foreground);
+	font: inherit;
+	font-size: 0.85rem;
+	text-align: left;
+	cursor: pointer;
+	transition:
+		border-color 0.15s ease,
+		background-color 0.15s ease;
+
+	&:hover,
+	&:focus-visible {
+		border-color: var(--line-strong);
+		background: var(--surface-2, var(--card));
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--primary);
+		outline-offset: 2px;
+	}
+}
+
+.portrait-chat-icon,
+.portrait-chat-chevron {
+	flex: 0 0 auto;
+	color: var(--muted-foreground);
+}
+
+.portrait-chat-preview {
+	flex: 1 1 0;
+	min-width: 0;
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+	overflow: hidden;
+	white-space: nowrap;
+
+	&.is-recent {
+		color: var(--foreground);
+	}
+}
+
+.portrait-chat-sender {
+	flex: 0 0 auto;
+	max-width: 40%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-weight: 600;
+}
+
+.portrait-chat-text {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.portrait-chat-placeholder {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--muted-foreground);
+}
+
+.portrait-chat-unread {
+	flex: 0 0 auto;
+	min-width: 20px;
+	padding: 0 6px;
+	border-radius: 999px;
+	background: var(--primary);
+	color: var(--primary-foreground, #fff);
+	font-family: var(--font-mono);
+	font-size: 0.72rem;
+	font-weight: 600;
+	line-height: 20px;
+	text-align: center;
 }
 
 .manual-activate {

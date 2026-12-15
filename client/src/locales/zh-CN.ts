@@ -573,6 +573,8 @@ export default {
 		title: "聊天",
 		open: "展开聊天（不会自动打开键盘）",
 		close: "收起聊天",
+		"portrait-bar-placeholder": "聊天 · 点击查看或发言",
+		"unread-messages": "{count} 条未读消息",
 		"type-here": "在此输入你的消息…",
 		send: "发送消息",
 		"to-bottom": "跳到最新消息",

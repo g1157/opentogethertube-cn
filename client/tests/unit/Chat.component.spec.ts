@@ -416,6 +416,56 @@ describe("Chat component", () => {
 
 		expect(messages.scrollTop).toBe(300);
 	});
+
+	it("shows incoming message preview and unread count in the below-video portrait bar without obscuring video", async () => {
+		vi.useFakeTimers();
+		try {
+			const { wrapper, connection, store } = mountComponent(Chat, {
+				props: { belowVideo: true },
+			});
+			expect(wrapper.find(".portrait-chat-bar").exists()).toBe(true);
+			expect(wrapper.find(".manual-activate").exists()).toBe(false);
+			expect(wrapper.get(".messages").isVisible()).toBe(false);
+			expect(wrapper.find('[data-cy="chat-unread-count"]').exists()).toBe(false);
+
+			connection.mockReceive({
+				action: "chat",
+				from: {
+					id: "1",
+					name: "bluenoblue",
+					isLoggedIn: false,
+					status: PlayerStatus.ready,
+					role: Role.UnregisteredUser,
+				},
+				text: "12313",
+			});
+			await nextTick();
+
+			expect(wrapper.get('[data-cy="portrait-chat-preview"]').text()).toContain("bluenoblue");
+			expect(wrapper.get('[data-cy="portrait-chat-preview"]').text()).toContain("12313");
+			expect(wrapper.get('[data-cy="chat-unread-count"]').text()).toBe("1");
+
+			// Turning message overlay duration off hides the text preview while keeping unread count.
+			store.commit("settings/UPDATE", { chatOverlaySeconds: 0 });
+			await nextTick();
+			expect(wrapper.get('[data-cy="portrait-chat-preview"]').text()).not.toContain("12313");
+			expect(wrapper.get('[data-cy="chat-unread-count"]').text()).toBe("1");
+
+			// Opening chat clears the unread badge and reveals the full history.
+			await wrapper.get('[data-cy="chat-activate"]').trigger("click");
+			await nextTick();
+			expect(wrapper.find(".portrait-chat-bar").exists()).toBe(false);
+			expect(wrapper.get(".messages").isVisible()).toBe(true);
+			expect(wrapper.findAll(".message .text").map(item => item.text())).toEqual(["12313"]);
+
+			await wrapper.get('[data-cy="chat-deactivate"]').trigger("click");
+			await nextTick();
+			expect(wrapper.find(".portrait-chat-bar").exists()).toBe(true);
+			expect(wrapper.find('[data-cy="chat-unread-count"]').exists()).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });
 
 describe("chat overlay duration", () => {
