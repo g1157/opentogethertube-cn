@@ -49,7 +49,8 @@ checkBudget("zh-CN home", ".js", 810_000, 285_000);
 checkBudget("zh-CN home", ".css", 160_000, 25_000);
 includeChunk("src/views/Room.vue");
 checkBudget("zh-CN home + room", ".js", 1_250_000, 420_000);
-checkBudget("zh-CN home + room", ".css", 260_000, 45_000);
+// 47 KB gzip leaves room for the member profile cards and queue/subtitle controls added in v1.5.12.
+checkBudget("zh-CN home + room", ".css", 260_000, 47_000);
 
 const assets = new URL("assets/", dist);
 const css = readdirSync(assets)

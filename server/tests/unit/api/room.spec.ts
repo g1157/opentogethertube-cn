@@ -28,6 +28,7 @@ import { main } from "../../../app.js";
 import { wss } from "../../../websockets.js";
 import { Room as RoomModel } from "../../../models/index.js";
 import usermanager from "../../../usermanager.js";
+import { deleteSubtitleUploadsForRoom } from "../../../storage/subtitle.js";
 import type { OttApiRequestRoomCreate } from "ott-common/models/rest-api.js";
 import { conf } from "../../../../server/ott-config.js";
 import type { User } from "../../../models/user.js";
@@ -834,6 +835,10 @@ describe("Room API", () => {
 	describe("POST /api/room/:name/subtitle", () => {
 		let getSessionInfoSpy: MockInstance;
 		let validateSpy: MockInstance;
+
+		beforeEach(async () => {
+			await deleteSubtitleUploadsForRoom("testsubtitle");
+		});
 
 		beforeAll(() => {
 			getSessionInfoSpy = vi.spyOn(tokens, "getSessionInfo").mockResolvedValue({
