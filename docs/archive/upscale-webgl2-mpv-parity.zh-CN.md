@@ -1,5 +1,7 @@
 # WebGL2 极致档与 mpv A+A (HQ) 的逐块对齐（2026-09-29）
 
+> **已归档（历史快照）**：本文的数字、行号与结论只代表写作时的版本，当前实现请以 [文档索引](../README.md) 与代码为准。
+
 「AI 超分（极致）」的目标是：**在没有 WebGPU 的设备上，跑 mpv 的同一条 A+A (HQ) 链**。
 本文记录把它对齐到 mpv 参考帧的过程与结论——链路语义（MAIN / 命名纹理 / 翻转 / 每段放大
 闸门）到底怎么对应、修掉了哪三个真问题、以及逐段实测的一致性数据。
@@ -88,7 +90,7 @@
 ## 参考
 
 - 四联拼图（同帧同区域：左上原画、右上 S 档、左下极致档、右下 mpv A+A HQ）：
-  `docs/upscale-hq-vs-mpv-2x.png`
+  `docs/archive/upscale-hq-vs-mpv-2x.png`
 - 官方文档：[Anime4K GLSL 高级用法](https://github.com/bloc97/Anime4K/blob/master/md/GLSL_Instructions_Advanced.md)
   （模式定义、Clamp_Highlights 会被 mpv 挪到链尾）。
 - 相关：`docs/video-enhancement.zh-CN.md`（档位与链路）、

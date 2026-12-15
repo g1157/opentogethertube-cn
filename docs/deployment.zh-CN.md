@@ -1,16 +1,16 @@
 # 简体中文分支部署（Docker / Node.js）
 
-> Cloudflare 版部署见 [DEPLOYMENT-CLOUDFLARE.md](DEPLOYMENT-CLOUDFLARE.md)，架构与限制见
-> [packages/ott-edge/README.md](packages/ott-edge/README.md)；本文只适用于 Docker / Node.js 实例。
+> Cloudflare 版部署见 [deployment-cloudflare.zh-CN.md](deployment-cloudflare.zh-CN.md)，架构与限制见
+> [packages/ott-edge/README.md](../packages/ott-edge/README.md)；本文只适用于 Docker / Node.js 实例。
 
 本分支基于官方 `v0.15.0`（工作区 `package.json` 保留上游的 `0.14.1`），采用单一生产环境部署：
 应用镜像由 GitHub Actions 在打标签时自动构建并发布到 GHCR（见
-[.github/workflows/publish-image.yml](.github/workflows/publish-image.yml)），**服务器只需拉取
+[.github/workflows/publish-image.yml](../.github/workflows/publish-image.yml)），**服务器只需拉取
 镜像，不需要安装 Node.js，也不需要编译源码**。升级时原地重建应用容器，保留 `.env`、
 项目名称、Cookie 名称与数据卷。示例中的 `YOUR_HOST`、仓库地址需要替换为自己的值。
 
 仓库按单版本发布：`main` 只含最新版本；历史版本见 Git 标签（`v0.14.1`、`v0.15.0-cn2` 起）
-和 `archive/history` 分支，各版本改动与迁移记录见 [版本记录](docs/version-notes.zh-CN.md)。
+和 `archive/history` 分支，各版本改动与迁移记录见 [版本记录](version-notes.zh-CN.md)。
 
 ## 运行环境
 
@@ -52,7 +52,7 @@ node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48f
 系统层通过 Debian 签名索引安装 CA 证书、curl 与 ffmpeg；ffprobe 的 HTTPS 读取使用系统信任链。
 发布前执行 `scripts/check-runtime-dependencies.mjs --image`，检查安装版本与锁文件一致、
 限流补丁实际生效、旧 DASH parser 不存在以及应用目录边界。锁文件更新会进入新的生产安装树，
-但不代表所有依赖通告都已消除；剩余项见 [审查完善清单](docs/archive/project-review-2026-11-17.zh-CN.md#6-完善清单剩余事项成本与验收)。
+但不代表所有依赖通告都已消除；剩余项见 [审查完善清单](archive/project-review-2026-11-17.zh-CN.md#6-完善清单剩余事项成本与验收)。
 需要自行修改代码时见 [从源码构建镜像](#从源码构建镜像可选)。
 
 ## 新机器部署
@@ -80,7 +80,7 @@ curl --fail http://127.0.0.1:8080/api/status
 
 `.env` 的 `OTT_IMAGE` 默认指向 `ghcr.io/g1157/opentogethertube-cn:latest`；想固定版本就改成
 具体的发布标签（如 `...:v0.15.0-cn10`）或镜像摘要（`@sha256:…`）。升级前仍建议看一眼
-[版本记录](docs/version-notes.zh-CN.md) 确认迁移与行为变化。不要使用 `down -v`，它会删除
+[版本记录](version-notes.zh-CN.md) 确认迁移与行为变化。不要使用 `down -v`，它会删除
 数据卷。升级后检查健康接口、双客户端同步和手机全屏手势是否正常。
 
 ### 服务器拉不动 GHCR 时的镜像中转
@@ -190,7 +190,7 @@ HTTP 调试时才需在 `.env` 中显式设置 `FORCE_INSECURE_COOKIES=true`。
 只有确实部署在反向代理之后时，才按真实代理层数（Tunnel 为 1）显式设置该值。
 长期公开部署应配置域名、TLS 和支持 WebSocket 的反向代理，保持 `FORCE_INSECURE_COOKIES=false`、按实际
 代理层数设置 `TRUST_PROXY`，并限制外部直接访问后端端口，避免绕过代理。参考
-[上游 HTTPS 配置](docs/how-to-deploy.md#reverse-proxy)。
+[上游 HTTPS 配置](how-to-deploy.md#reverse-proxy)。
 
 ### 安全边界
 
@@ -361,7 +361,7 @@ curl -s 127.0.0.1:18080/api/v1/endpoints/statuses | head -c 400
 
 运行需要自有服务器或兼容的持续运行容器平台，腾讯云不是唯一选择。域名/CDN/Tunnel 只作为入口，
 把 Node.js 站点放到 Cloudflare Tunnel 后面仍然需要服务器；与本文不同的纯 Cloudflare 运行方式见
-[两版对照](docs/deployment-options.zh-CN.md)。
+[两版对照](deployment-options.zh-CN.md)。
 
 建议从 **2 vCPU / 2 GiB 内存**起步，并为操作系统、Docker、HTTPS 入口和其他服务留余量。
 这不是并发保证，构建前端也可能需要比稳定运行更多的内存，可在开发机或 CI 构建后上传产物。
@@ -395,10 +395,10 @@ df -h
 结合 PostgreSQL/Redis 数据量、连接数、应用响应时间以及双客户端同步延迟评估容量。
 容器上限是保护宿主机的配置，达到上限可能出现 OOM、数据库写入失败或卡顿；公开开放前需要按目标负载验收。
 Cloudflare 的日请求/数据库免费额度与此处的服务器 CPU、内存费用是不同的成本模型，见
-[Cloudflare 容量评估](docs/cloudflare-quotas.zh-CN.md)。
+[Cloudflare 容量评估](cloudflare-quotas.zh-CN.md)。
 
 ## 可选：独立媒体转码 / 转封装网关
 
 主站服务器通常带宽有限（如 3–5 Mbps），不适合中转或转码视频。如果希望把不提供转码的 Emby MKV /
 HEVC / DTS 片源转为全浏览器（含 iOS Safari / Firefox）可播的 HLS，可在另一台大带宽服务器上部署
-[deploy/transcoder](deploy/transcoder/README.md) 中的独立网关，再由用户在 Emby 弹窗中手动填写自己的网关地址与访问密钥；主程序不内置任何转码地址，主站也不经手视频流量。
+[deploy/transcoder](../deploy/transcoder/README.md) 中的独立网关，再由用户在 Emby 弹窗中手动填写自己的网关地址与访问密钥；主程序不内置任何转码地址，主站也不经手视频流量。

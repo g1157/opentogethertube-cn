@@ -1,6 +1,8 @@
 # 共看分支的 Windows 开发与验收
 
-截至 2026-12-15，`feat/shared-cinema` 的本机工作已到**预览十三**，未发布。先核对远端是否已包含本地提交。改动见[版本记录](version-notes.zh-CN.md)，复测条件见[视频丢帧对照](windows-preview13.zh-CN.md)、[弹幕逐帧对照](windows-preview12.zh-CN.md)与[预览十一综合验收](windows-preview11.zh-CN.md)。以下命令在仓库根目录的 PowerShell 中运行。
+> **已归档（历史快照）**：本文的数字、行号与结论只代表写作时的版本，当前实现请以 [文档索引](../README.md) 与代码为准。
+
+截至 2026-12-15，`feat/shared-cinema` 的本机工作已到**预览十三**，未发布。先核对远端是否已包含本地提交。改动见[版本记录](../version-notes.zh-CN.md)，复测条件见[视频丢帧对照](windows-preview13.zh-CN.md)、[弹幕逐帧对照](windows-preview12.zh-CN.md)与[预览十一综合验收](windows-preview11.zh-CN.md)。以下命令在仓库根目录的 PowerShell 中运行。
 
 ## 取回分支
 
@@ -122,7 +124,7 @@ node .yarn/releases/yarn-4.1.0.cjs test
 ## 验收重点
 
 1. 在 Chrome 和 Firefox 里打开同一个永久房。记下共同进度、约下次、刷新并核对两端，再试退出重进。
-2. 用容易卡顿的 MP4、HLS 和 DASH 片段，固定清晰度与窗口大小，分别关闭和开启增强。记录显卡、实际模型、输出尺寸、媒体丢帧、累计等待与房间偏差。对照[缓冲复测](playback-sync.zh-CN.md)和[增强测量](video-enhancement.zh-CN.md)时注意设备差异。
+2. 用容易卡顿的 MP4、HLS 和 DASH 片段，固定清晰度与窗口大小，分别关闭和开启增强。记录显卡、实际模型、输出尺寸、媒体丢帧、累计等待与房间偏差。对照[缓冲复测](../playback-sync.zh-CN.md)和[增强测量](../video-enhancement.zh-CN.md)时注意设备差异。
 3. 暂停后拖动，切换 WebVTT、普通 ASS 和含定位的 ASS。检查对白是否跟上、缓冲是否保留，复杂字幕应维持原排版。
 4. 在手机横屏与全屏下打开字幕、详情和设置，确认进度条可点，转回竖屏后仍可操作。桌面缩放窗口只能预查布局。
 5. 便签输入一半时切聊天、切回、缩窄窗口；发送后只在收到对应广播时清空。另开标签页移除最近房间，确认「我的房间」同步隐藏摘要，普通新便签不会恢复被移除的入口。

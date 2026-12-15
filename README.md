@@ -9,7 +9,7 @@
 ![Node](https://img.shields.io/badge/node-22%20%7C%2024%20%7C%2026-5FA04E?logo=nodedotjs&logoColor=white)
 ![Cloudflare](https://img.shields.io/badge/cloudflare-workers.dev-F38020?logo=cloudflare&logoColor=white)
 
-[English](README.en.md) · [部署文档](DEPLOYMENT.md) · [Cloudflare 预览版](DEPLOYMENT-CLOUDFLARE.md) · [版本记录](docs/version-notes.zh-CN.md)
+[English](README.en.md) · [部署文档](docs/deployment.zh-CN.md) · [Cloudflare 预览版](docs/deployment-cloudflare.zh-CN.md) · [版本记录](docs/version-notes.zh-CN.md)
 
 ## ✨ 一眼看全
 
@@ -38,7 +38,7 @@ sudo docker compose up -d           # 拉取镜像、迁移数据库、启动应
 
 ### ☁️ 方式二：Cloudflare 预览版（不需要服务器）
 
-按[分步部署](DEPLOYMENT-CLOUDFLARE.md)发布到 Cloudflare，用免费的 `workers.dev` 地址。
+按[分步部署](docs/deployment-cloudflare.zh-CN.md)发布到 Cloudflare，用免费的 `workers.dev` 地址。
 适合以视频直链为主的小规模看片。两种方式的取舍、额度与费用见[两版对照](docs/deployment-options.zh-CN.md)。
 
 > ⚠️ 本地 Emby 只在「页面能直接访问该地址」时可用；把 `192.168.x.x` 分享给外网朋友会一直缓冲。
@@ -88,9 +88,9 @@ sudo docker compose up -d           # 拉取镜像、迁移数据库、启动应
 ## 💬 一起用
 
 -   **聊天**：实时消息、表情面板、手机发送按钮；中文输入法选词不会误触发发送。
--   **房间便签**：永久房可追加和删除共享笔记，不能改写。共看分支预览还可记录共同进度和下次时间，进入房间不会自动跳回书签。见[使用说明](docs/player-interactions.zh-CN.md)和 [Windows 开发交接](docs/windows-handoff.zh-CN.md)。
+-   **房间便签**：永久房可追加和删除共享笔记，不能改写；还可记录共同进度和下次时间，进入房间不会自动跳回书签。见[使用说明](docs/player-interactions.zh-CN.md)。
 -   **房间语音**：P2P 直连，服务器只转发信令；界面显示每路实际是直连、中继、连接中还是失败；配置 Cloudflare TURN Key 后自动签发短期中继凭据。
--   **中文与手机**：默认简体中文（可切换）；权限按房主 / 管理员 / 协管 / 受信任 / 注册 / 未注册逐项配置，支持投票跳过；竖屏把音量与倍速收进设置，单击显隐、双击暂停，横屏或全屏展开完整控件。
+-   **中文与手机**：默认简体中文（可切换）；权限按房主 / 管理员 / 协管 / 受信任 / 注册 / 未注册逐项配置，支持投票跳过；竖屏把音量与倍速收进设置，单击显隐、双击暂停，聊天栏固定在视频下方且打开输入框时画面保持可见，横屏或全屏展开完整控件。
 
 ---
 
@@ -99,24 +99,24 @@ sudo docker compose up -d           # 拉取镜像、迁移数据库、启动应
 <details>
 <summary>架构、排障、选型与部署细节（点开）</summary>
 
-| 想了解                       | 看这里                                                                                                                                                                      |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 架构、同步引擎、数据流       | [architecture](docs/architecture.zh-CN.md) · [同步机制](docs/playback-sync.zh-CN.md) · [缓冲联动](docs/buffer-gate.zh-CN.md)                                                |
-| 播放器操作与「一直缓冲」排查 | [player-interactions](docs/player-interactions.zh-CN.md) · [播放详情](docs/player-stats.zh-CN.md)                                                                           |
-| 画质增强与选型               | [video-enhancement](docs/video-enhancement.zh-CN.md) · [真人影视滤镜](docs/upscale-for-live-action.zh-CN.md) · [极致档与 mpv 对齐](docs/upscale-webgl2-mpv-parity.zh-CN.md) |
-| Emby 入口                    | [emby](docs/emby.zh-CN.md)                                                                                                                                                  |
-| 语音、便签、密码             | [voice](docs/voice.zh-CN.md) · [room-notes](docs/room-notes.zh-CN.md) · [room-password](docs/room-password.zh-CN.md)                                                        |
-| 片源解析                     | [media-parsing](docs/media-parsing.zh-CN.md) · [custom-media-format](docs/custom-media-format.md)                                                                           |
-| 部署与安全                   | [DEPLOYMENT](DEPLOYMENT.md) · [两版对照](docs/deployment-options.zh-CN.md) · [安全响应头](docs/security-headers.zh-CN.md)                                                   |
-| 开发与贡献                   | [CONTRIBUTING](CONTRIBUTING.md) · [AI 工作手册](docs/ai-handbook.zh-CN.md)                                                                                                  |
-| 版本与索引                   | [版本记录](docs/version-notes.zh-CN.md) · [docs/README](docs/README.md) · [归档](docs/archive/README.md) · [上游来源](UPSTREAM.md)                                          |
+| 想了解                       | 看这里                                                                                                                                  |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 架构、同步引擎、数据流       | [architecture](docs/architecture.zh-CN.md) · [同步机制](docs/playback-sync.zh-CN.md) · [缓冲联动](docs/buffer-gate.zh-CN.md)            |
+| 播放器操作与「一直缓冲」排查 | [player-interactions](docs/player-interactions.zh-CN.md) · [播放详情](docs/player-stats.zh-CN.md)                                       |
+| 画质增强与选型               | [video-enhancement](docs/video-enhancement.zh-CN.md) · [真人影视滤镜](docs/upscale-for-live-action.zh-CN.md)                            |
+| Emby 入口                    | [emby](docs/emby.zh-CN.md)                                                                                                              |
+| 语音、便签、密码             | [voice](docs/voice.zh-CN.md) · [room-notes](docs/room-notes.zh-CN.md) · [room-password](docs/room-password.zh-CN.md)                    |
+| 片源解析                     | [media-parsing](docs/media-parsing.zh-CN.md) · [custom-media-format](docs/custom-media-format.md)                                       |
+| 部署与安全                   | [DEPLOYMENT](docs/deployment.zh-CN.md) · [两版对照](docs/deployment-options.zh-CN.md) · [安全响应头](docs/security-headers.zh-CN.md)    |
+| 开发与贡献                   | [CONTRIBUTING](CONTRIBUTING.md) · [AI 工作手册](docs/ai-handbook.zh-CN.md)                                                              |
+| 版本与索引                   | [版本记录](docs/version-notes.zh-CN.md) · [docs/README](docs/README.md) · [归档](docs/archive/README.md) · [上游来源](docs/upstream.md) |
 
 </details>
 
 ## 📄 许可证与致谢
 
 [AGPL-3.0-or-later](LICENSE)。本项目是 [OpenTogetherTube](https://github.com/dyc3/opentogethertube)
-（v0.15.0）的简体中文版本，保留原作者与贡献者归属；来源与移植范围见 [UPSTREAM.md](UPSTREAM.md)，
+（v0.15.0）的简体中文版本，保留原作者与贡献者归属；来源与移植范围见 [UPSTREAM.md](docs/upstream.md)，
 字体许可见[字体来源](client/src/assets/fonts/vendor/LICENSES.md)。
 
 -   **[Anime4K](https://github.com/bloc97/Anime4K) / [anime4k-webgpu](https://github.com/Anime4KWebBoost/anime4k-webgpu)**

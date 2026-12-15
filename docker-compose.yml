@@ -1,5 +1,5 @@
 # LOCAL DEVELOPMENT ONLY — DO NOT USE IN PRODUCTION.
-# For production deployment, see DEPLOYMENT.md and deploy/next-compose.yml.
+# For production deployment, see docs/deployment.zh-CN.md and deploy/next-compose.yml.
 services:
   opentogethertube:
     image: ghcr.io/g1157/opentogethertube-cn:latest

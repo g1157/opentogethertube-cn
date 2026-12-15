@@ -1,6 +1,6 @@
 # 画质增强、渲染倍率与运行边界
 
-已发布版本的范围与上线验证见对应 GitHub Release。实测方法、成本和完善清单见 [全项目审查](archive/project-review-2026-11-17.zh-CN.md)，媒体工具与产品参考见 [机制对比](watch-party-comparison-2026-11-17.zh-CN.md)。历史数据的设备、版本和目标尺寸各不相同，不与本轮数据混算。
+已发布版本的范围与上线验证见对应 GitHub Release。实测方法、成本和完善清单见 [全项目审查](archive/project-review-2026-11-17.zh-CN.md)，媒体工具与产品参考见 [机制对比](archive/watch-party-comparison-2026-11-17.zh-CN.md)。历史数据的设备、版本和目标尺寸各不相同，不与本轮数据混算。
 
 ## 加载时改变画面尺寸
 
@@ -21,7 +21,7 @@
 
 打开画质增强面板后查看档位和输出像素数。清晰化、影视和 WebGL2 Anime4K 在首次绘制及尺寸变化后的下一次绘制更新读数，暂停时也适用。这里显示的是增强画布尺寸，不是源视频分辨率，也不表示硬件能持续按目标帧率运行。
 
-同一层的 WebGL2 档位复用画布和上下文，关闭增强时只释放实际取得的上下文。进入普通设置页无需为识别显卡另建 WebGL2 上下文；打开视频详情或选择 AI 档仍可能触发识别。双浏览器实测见[预览十一验收记录](windows-preview11.zh-CN.md)。
+同一层的 WebGL2 档位复用画布和上下文，关闭增强时只释放实际取得的上下文。进入普通设置页无需为识别显卡另建 WebGL2 上下文；打开视频详情或选择 AI 档仍可能触发识别。双浏览器实测见[预览十一验收记录](archive/windows-preview11.zh-CN.md)。
 
 ### AI 快速档如何选模型
 
@@ -201,4 +201,4 @@ WebGL 完成等待使用同步像素读回，WebGPU 使用 queue.onSubmittedWork
 
 真实本地房间验证覆盖 MP4 / HLS / DASH、无 CORS 回退、增强切换 / 暂停 / 跳转 / 离房、Chrome / Firefox 原生全屏、Chrome 360 / 390 px 视口。Firefox 窄窗实际最低 500 px，未完成 390 px 实测；Windows、Android、iOS / Safari、低端 GPU、蓝牙输出和长时间 HDR 播放不在本轮通过范围内。
 
-历史图像对照见 [WebGL2 与 mpv 对齐](upscale-webgl2-mpv-parity.zh-CN.md)与 [早期增强诊断](archive/upscale-diagnosis-2026-09-29.zh-CN.md)。最终主观画质结论由用户在真实片源、屏幕和设备上验收。
+历史图像对照见 [WebGL2 与 mpv 对齐](archive/upscale-webgl2-mpv-parity.zh-CN.md)与 [早期增强诊断](archive/upscale-diagnosis-2026-09-29.zh-CN.md)。最终主观画质结论由用户在真实片源、屏幕和设备上验收。

@@ -4,7 +4,7 @@
 部分。该实现随 `v0.15.0-cn18` 上线（与房间便签同批），默认开启入口。v1.4.15 起支持接入
 Cloudflare Realtime TURN：服务端签发短期凭据并缓存；实际媒体路径由客户端 `getStats()`
 判定并在界面上显示（直连 / 中继 / 已连接 / 连接中 / 失败）。稳定化路线的调查见
-`voice-stability-2026-11-05.zh-CN.md`。
+`archive/voice-stability-2026-11-05.zh-CN.md`。
 
 ## 目标与明确不做的
 
@@ -245,7 +245,7 @@ cd server && NODE_ENV=test npx vitest run tests/unit/voice.spec.ts tests/unit/vo
 - **Cloudflare TURN 支持多账号**（v1.4.16）：`VOICE_TURN_CHANNELS` 可以在一个渠道内放多个
   账号，每个账号独立 `monthlyLimitMb`（例如 cf-a / cf-b 各 700 GB），按 cf-a → cf-b 粘性切换；
   实际状态以 `/api/status/voice` 为准。资源清单与接入细节见
-  `cloudflare-turn-2026-11-05.zh-CN.md`。
+  `archive/cloudflare-turn-2026-11-05.zh-CN.md`。
 - **大陆网络仍需实测**：Cloudflare TURN 从大陆会连到境外节点，延迟/丢包以真机为准；必要时
   自建 coturn 或换 TRTC。
 - **真实音频通路仍需真机验证**。AEC 的表现取决于浏览器与设备。2026-11-05 实机复现发现：

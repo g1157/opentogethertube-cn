@@ -4,7 +4,7 @@ https://github.com/dyc3/opentogethertube/releases/tag/v0.15.0
 The upstream release tag still contains `0.14.1` in its workspace package.json files.
 The release tag, local Git history, and container image label identify this deployment.
 Per-version release notes for the Simplified Chinese fork (`v1.0.0` → `v1.5.x`) live in
-`docs/version-notes.zh-CN.md`.
+`version-notes.zh-CN.md`.
 
 Selectively ported upstream improvements from `dyc3/opentogethertube` `master`:
 
@@ -31,4 +31,4 @@ Each release is first verified on independent port 18080, then the same verified
 is promoted to port 8080 without rebuilding it.
 Keep the previous application's image, configuration and separate data volumes for
 rollback; the two instances do not automatically merge subsequent data changes.
-See DEPLOYMENT.md for port switching, source distribution and rollback instructions.
+See deployment.zh-CN.md for port switching, source distribution and rollback instructions.

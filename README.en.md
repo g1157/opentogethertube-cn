@@ -9,7 +9,7 @@ Simplified Chinese by default · No sign-up to open a room · Self-hosted or ser
 ![Node](https://img.shields.io/badge/node-22%20%7C%2024%20%7C%2026-5FA04E?logo=nodedotjs&logoColor=white)
 ![Cloudflare](https://img.shields.io/badge/cloudflare-workers.dev-F38020?logo=cloudflare&logoColor=white)
 
-[中文](README.md) · [Deployment](DEPLOYMENT.md) · [Cloudflare preview](DEPLOYMENT-CLOUDFLARE.md) · [Release notes](docs/version-notes.zh-CN.md)
+[中文](README.md) · [Deployment](docs/deployment.zh-CN.md) · [Cloudflare preview](docs/deployment-cloudflare.zh-CN.md) · [Release notes](docs/version-notes.zh-CN.md)
 
 ## ✨ At a glance
 
@@ -38,7 +38,7 @@ sudo docker compose up -d           # pulls the image, migrates the database, st
 
 ### ☁️ Option 2: Cloudflare preview (no server)
 
-Follow the [step-by-step guide](DEPLOYMENT-CLOUDFLARE.md) to publish on Cloudflare with a free
+Follow the [step-by-step guide](docs/deployment-cloudflare.zh-CN.md) to publish on Cloudflare with a free
 `workers.dev` address; a good fit for small watch parties built on direct links. Trade-offs, quotas
 and cost are in [deployment options](docs/deployment-options.zh-CN.md).
 
@@ -90,9 +90,9 @@ Enter address, port and account, then browse and search:
 ## 💬 Together
 
 -   **Chat**: live messages, emoji panel, mobile send button; picking a candidate with a Chinese IME never sends by accident.
--   **Room notes**: append or delete shared notes in permanent rooms, but never edit them. The shared-cinema preview also supports shared bookmarks and scheduling. Entering a room never seeks to a bookmark automatically. See the [player guide](docs/player-interactions.zh-CN.md) and [Windows handoff](docs/windows-handoff.zh-CN.md) (Chinese).
+-   **Room notes**: append or delete shared notes in permanent rooms, but never edit them. Shared bookmarks and scheduling are also supported; entering a room never seeks to a bookmark automatically. See the [player guide](docs/player-interactions.zh-CN.md) (Chinese).
 -   **Room voice**: peer-to-peer audio, the server relays signalling only; the UI reports each peer's real path (direct, relayed, connecting, failed), and Cloudflare TURN credentials are minted automatically when a key is configured.
--   **Chinese-first and mobile**: Simplified Chinese by default (locales switchable); per-role permissions (owner / administrator / moderator / trusted / registered / unregistered) with vote-to-skip; portrait keeps volume and speed in the settings, tap toggles controls, double-tap pauses, landscape or fullscreen restores the full bar.
+-   **Chinese-first and mobile**: Simplified Chinese by default (locales switchable); per-role permissions (owner / administrator / moderator / trusted / registered / unregistered) with vote-to-skip; portrait keeps volume and speed in the settings, docks chat below the video while keeping the picture visible above the keyboard, tap toggles controls, double-tap pauses, landscape or fullscreen restores the full bar.
 
 ---
 
@@ -101,17 +101,17 @@ Enter address, port and account, then browse and search:
 <details>
 <summary>Architecture, troubleshooting, design notes and deployment details (click to expand)</summary>
 
-| What you need                        | Where to look                                                                                                                                                                      |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Architecture, sync engine, data flow | [architecture](docs/architecture.zh-CN.md) · [sync](docs/playback-sync.zh-CN.md) · [buffer gate](docs/buffer-gate.zh-CN.md)                                                        |
-| Player controls, “always buffering”  | [player-interactions](docs/player-interactions.zh-CN.md) · [playback panel](docs/player-stats.zh-CN.md)                                                                            |
-| Enhancement tiers and design notes   | [video-enhancement](docs/video-enhancement.zh-CN.md) · [live-action filters](docs/upscale-for-live-action.zh-CN.md) · [ultra tier vs mpv](docs/upscale-webgl2-mpv-parity.zh-CN.md) |
-| Emby entry                           | [emby](docs/emby.zh-CN.md)                                                                                                                                                         |
-| Voice, notes, passwords              | [voice](docs/voice.zh-CN.md) · [room notes](docs/room-notes.zh-CN.md) · [room password](docs/room-password.zh-CN.md)                                                               |
-| Media probing                        | [media parsing](docs/media-parsing.zh-CN.md) · [custom media format](docs/custom-media-format.md)                                                                                  |
-| Deployment and security              | [DEPLOYMENT](DEPLOYMENT.md) · [deployment options](docs/deployment-options.zh-CN.md) · [security headers](docs/security-headers.zh-CN.md)                                          |
-| Development and contributing         | [CONTRIBUTING](CONTRIBUTING.md) · [AI handbook](docs/ai-handbook.zh-CN.md)                                                                                                         |
-| Releases and index                   | [release notes](docs/version-notes.zh-CN.md) · [docs/README](docs/README.md) · [archive](docs/archive/README.md) · [upstream](UPSTREAM.md)                                         |
+| What you need                        | Where to look                                                                                                                                        |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Architecture, sync engine, data flow | [architecture](docs/architecture.zh-CN.md) · [sync](docs/playback-sync.zh-CN.md) · [buffer gate](docs/buffer-gate.zh-CN.md)                          |
+| Player controls, “always buffering”  | [player-interactions](docs/player-interactions.zh-CN.md) · [playback panel](docs/player-stats.zh-CN.md)                                              |
+| Enhancement tiers and design notes   | [video-enhancement](docs/video-enhancement.zh-CN.md) · [live-action filters](docs/upscale-for-live-action.zh-CN.md)                                  |
+| Emby entry                           | [emby](docs/emby.zh-CN.md)                                                                                                                           |
+| Voice, notes, passwords              | [voice](docs/voice.zh-CN.md) · [room notes](docs/room-notes.zh-CN.md) · [room password](docs/room-password.zh-CN.md)                                 |
+| Media probing                        | [media parsing](docs/media-parsing.zh-CN.md) · [custom media format](docs/custom-media-format.md)                                                    |
+| Deployment and security              | [DEPLOYMENT](docs/deployment.zh-CN.md) · [deployment options](docs/deployment-options.zh-CN.md) · [security headers](docs/security-headers.zh-CN.md) |
+| Development and contributing         | [CONTRIBUTING](CONTRIBUTING.md) · [AI handbook](docs/ai-handbook.zh-CN.md)                                                                           |
+| Releases and index                   | [release notes](docs/version-notes.zh-CN.md) · [docs/README](docs/README.md) · [archive](docs/archive/README.md) · [upstream](docs/upstream.md)      |
 
 Most documents are written in Chinese, the project's primary language.
 
@@ -121,7 +121,7 @@ Most documents are written in Chinese, the project's primary language.
 
 [AGPL-3.0-or-later](LICENSE). This is a Simplified Chinese edition of
 [OpenTogetherTube](https://github.com/dyc3/opentogethertube) (v0.15.0), keeping the original authors'
-and contributors' attribution; provenance and porting scope are in [UPSTREAM.md](UPSTREAM.md), font
+and contributors' attribution; provenance and porting scope are in [UPSTREAM.md](docs/upstream.md), font
 licenses in the [font sources](client/src/assets/fonts/vendor/LICENSES.md).
 
 -   **[Anime4K](https://github.com/bloc97/Anime4K) / [anime4k-webgpu](https://github.com/Anime4KWebBoost/anime4k-webgpu)** —

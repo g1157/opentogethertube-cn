@@ -15,11 +15,11 @@
 
 -   **共看分支预览十三（2026-12-15，未发布）**
     -   **弹幕与视频** 减少开弹幕后视频掉帧的风险。画布按在屏弹幕占用的纵向范围分配，固定文字不变时不反复重绘。高像素密度屏幕上，覆盖范围大时只降低弹幕层的渲染分辨率。
-    -   **播放与缩放** 保留滚动弹幕的小数位移，暂停时缩放不再重复绘制同一帧。未改字幕、视频解码或房间校时。实测结果和物理撕裂的验证边界见[预览十三对照](windows-preview13.zh-CN.md)。
+    -   **播放与缩放** 保留滚动弹幕的小数位移，暂停时缩放不再重复绘制同一帧。未改字幕、视频解码或房间校时。实测结果和物理撕裂的验证边界见[预览十三对照](archive/windows-preview13.zh-CN.md)。
 
 -   **共看分支预览十二（2026-12-15，未发布）**
     -   **滚动弹幕** 修复视频流畅时弹幕仍间歇停顿或突然加速的问题。按显示帧时间与播放倍速推进，保留不足一个像素的横向位移。已知缓冲时停止，恢复后跟随视频。
-    -   **共看跳转** 避免暂停和跳转完成时重复重排弹幕，保留暂停拖动后的即时回显。未改房间校时或字幕逻辑。见[双浏览器逐帧对照](windows-preview12.zh-CN.md)。
+    -   **共看跳转** 避免暂停和跳转完成时重复重排弹幕，保留暂停拖动后的即时回显。未改房间校时或字幕逻辑。见[双浏览器逐帧对照](archive/windows-preview12.zh-CN.md)。
 
 -   **共看分支预览十一（2026-12-15，未发布）**
     -   **便签** 同一房间只剩一个名额时，并发提交不会同时成功。收到对应广播后再清空，切到聊天或窄屏保留本页文字草稿；超时不会自动重发。
@@ -27,7 +27,7 @@
     -   **字幕** 外挂字幕下载、原排版启动与手动补绘有分阶段超时。能转换的 ASS 在原版无响应时保留对白；复杂轨道提示失败，不强行简化。
     -   **画质** 设置页延迟探测显卡。增强关闭时不再为闲置画布创建 WebGL 上下文；清晰化增加实际尺寸，影视和 WebGL2 Anime4K 在窗口缩放后刷新读数。
     -   **窄屏** 便签、设置和队列切换时不再横向撑开页面，保留底部设置按钮的吸附行为。
-    -   **Windows** 修正 Yarn 启动环境变量，支持本机监听和独立的开发代理目标。见[接手步骤](windows-handoff.zh-CN.md)与[双浏览器验收](windows-preview11.zh-CN.md)。
+    -   **Windows** 修正 Yarn 启动环境变量，支持本机监听和独立的开发代理目标。见[接手步骤](archive/windows-handoff.zh-CN.md)与[双浏览器验收](archive/windows-preview11.zh-CN.md)。
 
 -   **共看分支预览十（2026-12-15，未发布）**
     -   **字幕启动** 原排版准备较慢时，普通 ASS / SSA 先显示对白。快速启动时直接显示原版。
@@ -35,7 +35,7 @@
     -   **切换** 复用已下载的字幕文件。切回原版时保留当前对白，直到画布就绪。换轨和关闭会释放临时轨道。
     -   **异常处理** 原渲染器加载失败时保留可读对白，菜单说明实际显示方式。浏览器拒绝轻量轨道时尝试原排版。
     -   **桌面与横屏** 控制栏与设置共用首次打开时加载的字幕面板。单轨与关闭并排，选中轨道有勾选标记。菜单避开进度条，选项至少高 44 像素，矮屏可滚动。
-    -   **验证** Chrome 和 Firefox 各测三类本地片源，轻量模式切轨时均未重载视频。另测慢启动、加载失败与全屏。见[字幕说明](player-interactions.zh-CN.md)和[Windows 接手步骤](windows-handoff.zh-CN.md)。
+    -   **验证** Chrome 和 Firefox 各测三类本地片源，轻量模式切轨时均未重载视频。另测慢启动、加载失败与全屏。见[字幕说明](player-interactions.zh-CN.md)和[Windows 接手步骤](archive/windows-handoff.zh-CN.md)。
 
 -   **共看分支预览九（2026-12-15，未发布）**
     -   **共看同步** 换字幕和补充标题、时长时保留当前进度与连续缓冲，避免校时器误暂停、跳转或反复显示准备视频。
@@ -172,7 +172,7 @@
         `vite-plugin-vuetify` 的虚拟模块（部分 Windows 环境下 Vitest 会以
         `/@id/virtual:plugin-vuetify:styles/...` 重新请求并加载失败），本地 124 个客户端测试文件恢复全绿。
     -   **发布工具与文档**：新增 `deploy/relay-image.sh`（GHCR 拉不动时的镜像中转发布）与 `deploy/gatus/`
-        监控模板（域名解析 / 应用直连 / 公网入口 / 备用节点四条探针），用法见 `DEPLOYMENT.md`。
+        监控模板（域名解析 / 应用直连 / 公网入口 / 备用节点四条探针），用法见 `docs/deployment.zh-CN.md`。
 -   **v1.5.2**：全工作区依赖大版本升级（消除全部 High/Critical 已知安全漏洞）、框架现代化、前端按需分块与文档同步（无数据库迁移）。
     -   **安全与核心运行时依赖升级（`yarn npm audit --all --severity high` 清零）**：
         -   移除含 6 个 High 级漏洞的废弃 `toml@3.0.0`，替换为现代标准解析器 `smol-toml@^1.9.1`（`server/ott-config.ts`、
@@ -205,7 +205,7 @@
         -   `server/api/data.ts` 新增 `redactPreviewInputForLog()`，写入日志前剥离预览 URL 中的查询参数、锚点与凭据，
             避免 Emby `api_key` 或预签名链接泄漏至服务端日志。
     -   **文档同步**：同步更新 `docs/architecture.zh-CN.md`、`docs/ai-handbook.zh-CN.md`、`docs/room-notes.zh-CN.md`
-        与 `UPSTREAM.md`，清除已删除幽灵组件与旧版本快照引用。
+        与 `docs/upstream.md`，清除已删除幽灵组件与旧版本快照引用。
     -   **验证**：`yarn npm audit --all --severity high` 0 漏洞；`yarn lint-ci` 退出 0（Biome 0 error / 0 warning、
         Prettier 通过、TypeScript 5.9 0 error、10 主题 130 对比对通过）；`yarn build` 全工作区通过；
         `scripts/check-runtime-dependencies.mjs` 退出 0；全套跟踪单测 2,842 项全绿（tooling 18、client 1,351 / 24 跳过、
@@ -317,7 +317,7 @@
             `ott-collector` 与通配符 CORS 冲突的 `Allow-Credentials: true`；修复 `ott-balancer` 启动明文打
             印 `api_key`、本地区下线后跨区回退失效、`/api/room/LIST` 大小写绕过与代理失败返回 200 的问题。
         -   `.github/workflows/main.yml` 与 `rust.yml` 补齐顶层最小权限 `permissions: { contents: read }`；
-            `deploy/next-compose.yml` 为 `migrate` 容器补齐安全/资源限制，同步更新 `DEPLOYMENT.md` 与
+            `deploy/next-compose.yml` 为 `migrate` 容器补齐安全/资源限制，同步更新 `docs/deployment.zh-CN.md` 与
             `deploy/transcoder/README.md`。
     -   **依赖安全升级**：
         -   `zod` `3.22.4` → `4.6.7`（`zod-validation-error` `3.0.2` → `5.0.0`），清零 High 告警
@@ -726,7 +726,7 @@
     client revision 与运行产物；更新 ws / Sequelize / Axios 等依赖和兼容范围内的传递依赖。
     SW 缓存按 scope 隔离、限制 128 条，quota 失败不破坏成功响应；Grafana 查询取消清理资源。
     **文档**：新增 [完整审查与 20 项剩余完善清单](archive/project-review-2026-11-17.zh-CN.md) 和
-    [同类产品与媒体管线详细对比](watch-party-comparison-2026-11-17.zh-CN.md)，同步更新手册、
+    [同类产品与媒体管线详细对比](archive/watch-party-comparison-2026-11-17.zh-CN.md)，同步更新手册、
     架构、增强、播放、解析与部署机制；主观画质和未测设备保留明确验收边界。
     **测试**：客户端 1096 项通过（24 skip），服务端 SQLite / PostgreSQL 各 1089 项、common 78 项、Edge 30 项、
     Grafana core / datasource / panel 分别 2 / 6 / 30 项；lint 0 error（25 既有 warning）。
@@ -779,7 +779,7 @@
     **对账**：估算与 Cloudflare 实际 egress 都按 endpoint 分开记录；cron 按 key 查询并写入
     `voice:cloudflare-egress:<YYYY-MM>:<channel>:<endpoint>`，单个账号查询失败只回退该账号
     的本地估算，不会把其他账号的额度算到它头上。
-    **文档**：更新 `docs/voice.zh-CN.md` 与 `docs/cloudflare-turn-2026-11-05.zh-CN.md`；
+    **文档**：更新 `docs/voice.zh-CN.md` 与 `docs/archive/cloudflare-turn-2026-11-05.zh-CN.md`；
     文档只描述通用机制与配置，不记录实际部署细节。
     **测试**：服务端 1016 项通过（新增 per-account cap、粘性、失败切换与按 endpoint 对账）；
     客户端 1046 项、common 76 项通过；lint 0 error；无数据库迁移、无新增依赖。
@@ -793,7 +793,7 @@
     TURN 条目时 `relay` 才为 true。
     **配置**：在 `compose.override.yml` 填入 Cloudflare Key/Token（不提交）；重启后通过
     `/api/status/voice` 检查 `relayConfigured` / `relayAllowed`。
-    **文档**：更新 `docs/voice.zh-CN.md` 与 `docs/cloudflare-turn-2026-11-05.zh-CN.md`。
+    **文档**：更新 `docs/voice.zh-CN.md` 与 `docs/archive/cloudflare-turn-2026-11-05.zh-CN.md`。
     **测试**：服务端 1010 项（新增 5 项 Cloudflare 签发/缓存/回退/TTL/端口过滤）；其中 ffprobe
     尾索引与 IPv6 URL 两项首轮受环境/边界波动，单文件重跑 96 项通过；客户端 1046 项；lint
     0 error；无数据库迁移、无新增依赖。
@@ -808,7 +808,7 @@
     **回声**：v1.4.13 的半双工回声抑制已移除。2026-11-05 实机确认本次回声来自两台距离很近的
     设备同时开麦，不是单机 AEC 失效；保留浏览器 3A，避免对方说话时压住本端。
     **文档**：更新 `docs/voice.zh-CN.md` 与中英文 README；新增
-    [稳定语音路线调查](voice-stability-2026-11-05.zh-CN.md)。
+    [稳定语音路线调查](archive/voice-stability-2026-11-05.zh-CN.md)。
     **测试**：客户端 1046 项通过（24 skip；新增 7 项路径/计数与 1 项折叠交互）；服务端 1005 项
     （首轮 1 项字幕 URL 用例受网络波动失败，单文件重跑 45 项通过）、common 76 项通过；
     无数据库迁移、无新增依赖。
@@ -823,7 +823,7 @@
     **控制条**：触屏默认收起为「麦克风 + 人数角标 + 状态 + 展开」，展开后显示挂断、连接状态与
     回声抑制；错误自动展开，收起时用红色图标提示。
     **文档**：更新 `docs/voice.zh-CN.md` 与中英文 README；新增
-    [稳定语音路线调查](voice-stability-2026-11-05.zh-CN.md)。
+    [稳定语音路线调查](archive/voice-stability-2026-11-05.zh-CN.md)。
     **测试**：客户端 1046 项通过（24 skip；新增 7 项路径/计数与 1 项折叠交互）；服务端与 common
     套件通过；无数据库迁移、无新增依赖。
     **未上线**：打标签后未部署；实机确认回声源为两台近距离设备同时开麦，半双工回声抑制在
@@ -863,7 +863,7 @@
     房间密码 argon2 全局 2 并发，previewAdd 最多 50 行并按行计费。**客户端**：损坏的本地设置
     （音量/增强/主题/布局等）归一化。**测试**：服务端 1005 项、客户端 1038 项（24 skip）、
     common 76 项通过；新增 166 项对抗测试；lint-ci 0 error。无数据库迁移、无新增依赖。部署侧
-    出站限制见 `DEPLOYMENT.md` 的「安全边界」。
+    出站限制见 `docs/deployment.zh-CN.md` 的「安全边界」。
 
 -   **v1.4.11**：修复直链 MP4 开头声音反复“播一下、顿一下”的同步重定时与恢复 seek。
     **同步**：追赶漂移时不再每 250–500ms 重写 `playbackRate`，同一方向只写一次并保持到 150ms
@@ -1370,7 +1370,7 @@ Upscale_CNN_x2_M`，模块里 **55 个 pass**（2× 目标下实际运行 46 个
     **实测**（macOS、Firefox 142 headless、1080p 源、同一帧 t=60s）：与 mpv 跑同一条链的参考帧逐块
     比对，1× 细节相关 0.975、2× 0.930；55 段着色器首次编译约 0.29s；1080p→2× 每帧 46 个 pass、
     12.3 fps（S 档同机 22 fps）。方法、逐段数据与四联拼图见
-    《WebGL2 极致档与 mpv A+A (HQ) 的逐块对齐》（`docs/upscale-webgl2-mpv-parity.zh-CN.md`）；
+    《WebGL2 极致档与 mpv A+A (HQ) 的逐块对齐》（`docs/archive/upscale-webgl2-mpv-parity.zh-CN.md`）；
     4060 上的帧率门槛仍需在维护者的 Windows 机器上复测。
 -   **v1.1.10**：没有 WebGPU 的浏览器打开「AI 超分」时不再白下 3.4MB。无数据库迁移、无新增依赖。
     **画质增强**：此前可用性只看 `"gpu" in navigator`，而 Firefox 在所有平台都有这个接口、除
@@ -1462,7 +1462,7 @@ Upscale_CNN_x2_M`，模块里 **55 个 pass**（2× 目标下实际运行 46 个
     （`init.sh` 会自动生成）；应用端口默认只绑定 `127.0.0.1`，由 HTTPS 入口从本机回源；
     postgres/redis 容器加 `cap_drop: ALL` 与 `no-new-privileges`；备份脚本默认保留最新 14 份；
     新增裸 IP 证书自动续期的 systemd 单元示例（`deploy/ott-acme-renew.service` / `.timer`）。
-    **裸 IP HTTPS**：DEPLOYMENT.md 增加用 Let's Encrypt 直接为公网 IP 签发受信任证书的步骤
+    **裸 IP HTTPS**：docs/deployment.zh-CN.md 增加用 Let's Encrypt 直接为公网 IP 签发受信任证书的步骤
     （shortlived 档约 6 天，acme.sh 走 80 端口 HTTP-01 校验并自动续期），自签名方案保留为备用。
 
 -   **v1.1.4**：修复全屏提示的实际失效，画质增强菜单改版，右键详情，AI 超分跟随显示尺寸。
@@ -1638,7 +1638,7 @@ Upscale_CNN_x2_M`，模块里 **55 个 pass**（2× 目标下实际运行 46 个
     （看视频够用，首页约 50 ms，对比经 Cloudflare 边缘 3 s 以上）、443/8443 走 Caddy + 自签名
     证书（语音需要安全上下文，浏览器首次会提示证书不受信任）。实测腾讯云只按 Host 头拦明文 HTTP
     （任意端口带域名都会 302 到 webblock 页），裸 IP 与 HTTPS 都不拦。详见
-    [部署文档](../DEPLOYMENT.md#可选裸-ip-直连入口国内网络不稳时的备用通道)。
+    [部署文档](deployment.zh-CN.md#可选裸-ip-直连入口国内网络不稳时的备用通道)。
 -   **cn20**：便签的排版跟随实测反馈：桌面端便签面板与播放器之间留出 20px 间距，不再紧贴；
     每条便签改为「左上正文 + 右下署名」，作者与时间使用等宽小字、作者名斜体，与正文风格区分，
     删除按钮仍在署名行末尾。无数据库迁移。

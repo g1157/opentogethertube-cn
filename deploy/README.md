@@ -1,6 +1,6 @@
 # 部署配置
 
-简体中文分支的构建、独立 18080 验收、同镜像切换 8080 和回退步骤见 [DEPLOYMENT.md](../DEPLOYMENT.md)。
+简体中文分支的构建、独立 18080 验收、同镜像切换 8080 和回退步骤见 [DEPLOYMENT.md](../docs/deployment.zh-CN.md)。
 
 -   [next-compose.yml](next-compose.yml)：应用、PostgreSQL 和 Redis 的独立实例配置。
 -   [next.Dockerfile](next.Dockerfile)：打包已经编译的应用与对应源码归档。

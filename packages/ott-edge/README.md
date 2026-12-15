@@ -103,7 +103,7 @@ node .yarn/releases/yarn-4.1.0.cjs workspace ott-edge dev
 
 首次配置（Wrangler 登录、创建 D1、填写 `wrangler.preview.jsonc`、应用迁移）、构建与发布、
 上线检查、更新、回退和常见问题，见分步文档
-**[Cloudflare 预览版部署](../../DEPLOYMENT-CLOUDFLARE.md)**。要点：
+**[Cloudflare 预览版部署](../../docs/deployment-cloudflare.zh-CN.md)**。要点：
 
 - OAuth 首次授权需要读取账户、写入 Workers 和 D1 的权限；登录配置留在用户配置目录，不写入仓库。
 - 账户与数据库绑定放在 Git 忽略的 `wrangler.preview.jsonc`，不提交；已有数据库复用其 ID。

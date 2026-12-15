@@ -2,7 +2,7 @@
 
 ## Setting up your dev environment
 
-Set up the development environment on your local machine. For a self-hosted production instance, use [DEPLOYMENT.md](DEPLOYMENT.md).
+Set up the development environment on your local machine. For a self-hosted production instance, use [DEPLOYMENT.md](docs/deployment.zh-CN.md).
 
 ### Prerequisites
 

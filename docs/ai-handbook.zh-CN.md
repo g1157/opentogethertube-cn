@@ -4,15 +4,15 @@
 
 **小版本推送前审查** 每个小版本合并本批改动后，在推送前请 Pi Agent 集中审查一次。比较本批起点与待推送提交（例如 `git diff origin/feat/shared-cinema...HEAD`），只提供本次变更，排除私有文件、密钥和本地配置。用只读方式审查，核实并处理有效发现，复测通过后再推送。日常单次编辑和中间提交可一起送审。
 
-**共看分支预览十三** 弹幕开启后视频也不流畅时，先做[覆盖层对照](windows-preview13.zh-CN.md)。`DanmakuLayer.vue` 按完整画面排道，`canvas-size.ts` 只裁剪显示画布，不改排道高度。字形缓存跟随画面 DPR，不跟随显示画布换档。固定弹幕仍要推进引擎以处理过期和新条目。复测要看视频丢帧、页面帧率和实际文字位移，尤其要测分批涌入，不能只测固定条数。
+**共看分支预览十三** 弹幕开启后视频也不流畅时，先做[覆盖层对照](archive/windows-preview13.zh-CN.md)。`DanmakuLayer.vue` 按完整画面排道，`canvas-size.ts` 只裁剪显示画布，不改排道高度。字形缓存跟随画面 DPR，不跟随显示画布换档。固定弹幕仍要推进引擎以处理过期和新条目。复测要看视频丢帧、页面帧率和实际文字位移，尤其要测分批涌入，不能只测固定条数。
 
-**共看分支预览十二** 滚动弹幕看 `DanmakuLayer.vue`、`util/danmaku/clock.ts` 和[逐帧对照](windows-preview12.zh-CN.md)。不要从片源帧率推定 `currentTime` 的更新频率。改动后检查缓存位图 `drawImage` 的小数横坐标，不能只测 `strokeText` 或数绘制次数。房间跳转时 `pause` 可能已读到目标时间；定位中等待 `seeked` 再重排。
+**共看分支预览十二** 滚动弹幕看 `DanmakuLayer.vue`、`util/danmaku/clock.ts` 和[逐帧对照](archive/windows-preview12.zh-CN.md)。不要从片源帧率推定 `currentTime` 的更新频率。改动后检查缓存位图 `drawImage` 的小数横坐标，不能只测 `strokeText` 或数绘制次数。房间跳转时 `pause` 可能已读到目标时间；定位中等待 `seeked` 再重排。
 
-**共看分支预览十一** 先看 [Windows 交接清单](windows-handoff.zh-CN.md) 和[本机验收记录](windows-preview11.zh-CN.md)。`server/room.ts` 的 `notesLock` 保护单房间便签变更与快照；`note-submission.ts` 只根据对应广播清草稿，`submissionId` 不持久化、不去重。首页和「我的房间」共用 `recent-rooms.ts`，不额外请求房间内容。日历提示使用 `screening-clock.ts` 的共享定时器，不要用播放帧回调计时。
+**共看分支预览十一** 先看 [Windows 交接清单](archive/windows-handoff.zh-CN.md) 和[本机验收记录](archive/windows-preview11.zh-CN.md)。`server/room.ts` 的 `notesLock` 保护单房间便签变更与快照；`note-submission.ts` 只根据对应广播清草稿，`submissionId` 不持久化、不去重。首页和「我的房间」共用 `recent-rooms.ts`，不额外请求房间内容。日历提示使用 `screening-clock.ts` 的共享定时器，不要用播放帧回调计时。
 
 **播放器维护** `jassub-subtitles.ts` 按下载、就绪与补绘分别计时。升级 JASSUB 时检查 `destroy()` 是否仍等待 `ready` 和工作线程应答，确认 `_worker` 兜底只影响废弃实例。`webgl-context.ts` 记录真正取得的上下文，卸载时不要直接调 `getContext()`。WebGL 驱动需在成功绘制后更新增强尺寸，尤其要测暂停时缩放和原地换档。
 
-**共看分支预览十** Windows 拉取、迁移与实机检查见[交接清单](windows-handoff.zh-CN.md)。外挂 ASS / SSA 的入口为 `jassub-subtitles.ts`，`ass-dialogue.ts` 只转换可完整表示的普通对白。区分本机偏好 `simpleCaptions`、本轨能力 `canSimplifyAss` 与实际显示方式 `assPresentation`。改动后核对慢启动、轻量切回原版、浏览器拒绝临时轨和离开时释放资源。菜单由 `SubtitleMenuPanel.vue` 共用。
+**共看分支预览十** Windows 拉取、迁移与实机检查见[交接清单](archive/windows-handoff.zh-CN.md)。外挂 ASS / SSA 的入口为 `jassub-subtitles.ts`，`ass-dialogue.ts` 只转换可完整表示的普通对白。区分本机偏好 `simpleCaptions`、本轨能力 `canSimplifyAss` 与实际显示方式 `assPresentation`。改动后核对慢启动、轻量切回原版、浏览器拒绝临时轨和离开时释放资源。菜单由 `SubtitleMenuPanel.vue` 共用。
 
 **共看分支预览八** 全屏容器的 class 由 Vue 重绘，`player-fullscreen.ts` 的 `rotated` 要绑定到 `Room.vue`。网页内旋转时，进度条、滑动和亮度音量共用 `player-coordinates.ts`。Vuetify 的弹窗和菜单会重置默认值，内部选择列表用 `usePlayerMenuProps()`。要实点到二级选项，并在退出全屏后复查。只检查 DOM 存在会漏掉画面背后和视口外的菜单。
 
@@ -35,7 +35,7 @@
 ## 1. 一分钟速览
 
 - **是什么**：实时视频同步观看（"一起看"）服务的简体中文分支，基线是上游
-  [OpenTogetherTube](https://github.com/dyc3/opentogethertube) `v0.15.0`（见 `UPSTREAM.md`）。
+  [OpenTogetherTube](https://github.com/dyc3/opentogethertube) `v0.15.0`（见 `docs/upstream.md`）。
   免注册开房；当前工作重心是**同步边界情况**与**浏览器内画质增强（Anime4K/FSR）**。
 - **形态**：Yarn 4 monorepo（`client`/`server`/`common`/`packages/*`）+ Cargo workspace（`crates/*`）。
 - **技术栈**：Vue 3 + **Vuex 4（不是 Pinia）** + Vuetify；Express + **原生 `ws`（不是 socket.io）** +
@@ -74,7 +74,7 @@
 | typeshare 生成（改过 `crates/ott-balancer-protocol` 后必跑） | `./scripts/codegen.sh`（会重写 `server/generated.ts` 与 `packages/ott-vis/generated.ts`；CI 用 `git diff --exit-code` 校验漂移）      |
 | Rust 检查（CI 等价）                                         | `cargo fmt --all -- --check`；`cargo clippy --workspace --no-deps --all-features --all-targets -- -D warnings`；`cargo test`          |
 | 启动 balancer（开发）                                        | `cp env/balancer.example.toml env/balancer.toml && cargo run -p ott-balancer-bin -- --config env/balancer.toml`                       |
-| Cloudflare 预览版测试/部署                                   | `yarn workspace ott-edge test`；`yarn workspace ott-edge deploy:preview`（流程见 `DEPLOYMENT-CLOUDFLARE.md`）                         |
+| Cloudflare 预览版测试/部署                                   | `yarn workspace ott-edge test`；`yarn workspace ott-edge deploy:preview`（流程见 `docs/deployment-cloudflare.zh-CN.md`）              |
 | 负载测试                                                     | `k6 run tests/load/<script>.js`（部分脚本需手动准备房间）                                                                             |
 
 ---
@@ -361,9 +361,9 @@ rg -n "MAX_BEND|HARD_SEEK_DRIFT|CATCHUP_FULL" client/src/util/playback-sync.ts
 - **架构**：[architecture.zh-CN.md](./architecture.zh-CN.md)（详细）、`architecture.md`（英文 WIP 遗留）。
 - **机制专题**：`playback-sync`、`buffer-gate`、`video-enhancement`、`upscale-*`、`player-stats`、
   `media-parsing`、`voice`、`room-notes`、`security-headers`。
-- **运维**：根目录 `DEPLOYMENT.md`、`DEPLOYMENT-CLOUDFLARE.md`、`deployment-options`、`cloudflare-quotas`。
+- **运维**：`deployment.zh-CN.md`、`deployment-cloudflare.zh-CN.md`、`deployment-options`、`cloudflare-quotas`。
 - **审查记录（已归档）**：[project-review-2026-11-17](archive/project-review-2026-11-17.zh-CN.md)、
-  [watch-party-comparison-2026-11-17](watch-party-comparison-2026-11-17.zh-CN.md)。
+  [watch-party-comparison-2026-11-17](archive/watch-party-comparison-2026-11-17.zh-CN.md)。
 - **历史/审查（已归档）**：`version-notes`、`archive/code-review-2026-09-30`、`archive/fix-report-2026-09-30`、
   `archive/project-overview-2026-09-21`、`archive/adversarial-review-2026-09-21`、`archive/ux-review-*`。
 - **上游遗留（英文）**：`synchronization.md`、`api.yaml`、`config.md`、`db.md`、`custom-media-format.md`、

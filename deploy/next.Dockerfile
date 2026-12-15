@@ -23,7 +23,7 @@ COPY server/migrations server/migrations
 COPY server/.sequelizerc server/.sequelizerc
 COPY deploy/import-room-state.mjs server/import-room-state.mjs
 COPY client/dist client/dist
-COPY LICENSE UPSTREAM.md ./
+COPY LICENSE ./
 # tsc also emits unit tests. Copy this cleaned tree into a fresh runtime layer.
 RUN rm -rf server/ts-out/tests common/ts-out/tests .yarn .yarnrc.yml
 

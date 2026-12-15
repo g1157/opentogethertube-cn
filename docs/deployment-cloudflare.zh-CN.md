@@ -1,9 +1,9 @@
 # Cloudflare 预览版部署（Workers / D1 / Durable Objects）
 
 面向新手的完整分步部署文档。架构与功能范围见
-[packages/ott-edge/README.md](packages/ott-edge/README.md)，免费额度与费用见
-[docs/cloudflare-quotas.zh-CN.md](docs/cloudflare-quotas.zh-CN.md)，Docker / 自托管版见
-[DEPLOYMENT.md](DEPLOYMENT.md)。
+[packages/ott-edge/README.md](../packages/ott-edge/README.md)，免费额度与费用见
+[cloudflare-quotas.zh-CN.md](cloudflare-quotas.zh-CN.md)，Docker / 自托管版见
+[deployment.zh-CN.md](deployment.zh-CN.md)。
 
 这份方案**不需要服务器**：页面、API、房间同步和持久化全部运行在 Cloudflare 上，
 不需要腾讯云、Cloudflare Tunnel、常驻 Node.js、Redis、PostgreSQL 或 ffprobe。
@@ -144,19 +144,19 @@ Workers & Pages → `ott-edge-preview` → Settings → Domains & Routes → Add
 - **页面能打开，但房间不同步 / API 报错**：静态资源和 API 必须由同一个 Worker 提供，
   请用 `deploy:preview` 完整重新发布；确认已执行第 5 步迁移。只部署静态页面不能提供房间服务。
 - **视频一直转圈**：多为片源问题——必须 HTTPS、允许跨域、MP4 支持 Range；平台链接
-  （YouTube 等）不支持。参见 [MP4 解析与排查](docs/media-parsing.zh-CN.md)。
+  （YouTube 等）不支持。参见 [MP4 解析与排查](media-parsing.zh-CN.md)。
 - **页面不自动刷新新版本**：检查两处版本号是否已同步更新；更早的旧页面手动刷新一次。
 - **免费额度用超**：Workers / D1 / DO 额度按整个账户共享，超限会限制服务、不会自动扣费；
-  按观众小时和房间小时提前预算，见 [额度评估](docs/cloudflare-quotas.zh-CN.md)。
+  按观众小时和房间小时提前预算，见 [额度评估](cloudflare-quotas.zh-CN.md)。
 - **数据恢复**：Durable Object 是房间状态的权威来源，D1 保存身份、索引和缓存；删除房间后
   同名重建不会恢复旧房主和旧队列。当前没有面向预览版的备份/恢复工具，重要内容不要只保存在这里。
 
 ## 本地开发
 
 在本地调试 Worker 和播放器的步骤见
-[packages/ott-edge/README.md#本地开发](packages/ott-edge/README.md#本地开发)。
+[packages/ott-edge/README.md#本地开发](../packages/ott-edge/README.md#本地开发)。
 
 ## 许可与来源
 
 本项目遵循 AGPL-3.0-or-later，保留原作者归属；源码包由 `git archive` 从已提交内容生成，
-不包含 Git 历史、OAuth 凭证、私有部署配置或数据库。上游来源见 [UPSTREAM.md](UPSTREAM.md)。
+不包含 Git 历史、OAuth 凭证、私有部署配置或数据库。上游来源见 [upstream.md](upstream.md)。

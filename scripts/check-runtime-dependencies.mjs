@@ -92,7 +92,6 @@ if (args.includes("--image")) {
 			"client",
 			"scripts",
 			"LICENSE",
-			"UPSTREAM.md",
 		],
 		server: [
 			"package.json",

@@ -14,7 +14,7 @@
 
 一个实时视频同步 Web 应用：一群人通过浏览器"同看"同一批媒体，房间共享播放状态、队列、
 聊天、便签与权限体系。本仓库是上游 [OpenTogetherTube](https://github.com/dyc3/opentogethertube)
-`v0.15.0` 的简体中文分支（来源与移植范围见 [UPSTREAM.md](../UPSTREAM.md)），默认简体中文、
+`v0.15.0` 的简体中文分支（来源与移植范围见 [upstream.md](upstream.md)），默认简体中文、
 免注册开房，重点工程投入在**同步边界情况**与**浏览器内画质增强**。
 
 系统边界：
@@ -522,7 +522,7 @@ D1 存身份/房间索引/媒体缓存/限流，`MaintenanceObject` 每 6h 清�
 - 媒体 / 分片 probe 使用 AbortController，期限取 12s 与剩余总预算较小者，完成后清 timer；
   live HLS / 自定义清单保留 isLive，header probe 超时不会丢掉有效 HLS 元数据。
 - 配额与费用见 [cloudflare-quotas.zh-CN.md](./cloudflare-quotas.zh-CN.md)，部署见
-  [DEPLOYMENT-CLOUDFLARE.md](../DEPLOYMENT-CLOUDFLARE.md)。
+  [deployment-cloudflare.zh-CN.md](deployment-cloudflare.zh-CN.md)。
 
 ---
 
@@ -562,7 +562,7 @@ D1 存身份/房间索引/媒体缓存/限流，`MaintenanceObject` 每 6h 清�
 
 **发布流程**：只提交本批代码与版本记录 → 本地 lint / 测试 / 生产构建通过 → 推送已验证 revision →
 打并推 annotated tag → Actions 镜像 → 备份 / 导入同一镜像 / 独立端口验收 / 正式更新与端到端验证。
-标签不移动，回退保留旧镜像、数据库与环境备份，实际流程见 [DEPLOYMENT.md](../DEPLOYMENT.md)。
+标签不移动，回退保留旧镜像、数据库与环境备份，实际流程见 [deployment.zh-CN.md](deployment.zh-CN.md)。
 具体发布提交、镜像摘要与上线验收见对应版本的 GitHub Release。
 版本记录在[version-notes.zh-CN.md](./version-notes.zh-CN.md)。
 
@@ -581,7 +581,7 @@ D1 存身份/房间索引/媒体缓存/限流，`MaintenanceObject` 每 6h 清�
 | `redis`    | `redis:7-alpine`       | 192m                                                  | AOF everysec、`noeviction`、必须密码        |
 
 容量起点 2 vCPU / 2 GiB（总内存上限约 1.06 GiB）；备份 `backup.sh`（pg_dump，保留 14 份，systemd 定时器模板）；
-TLS 可选 Cloudflare Tunnel（`TRUST_PROXY=1`）或裸 IP 的 Caddy + ACME shortlived 证书。详见 [DEPLOYMENT.md](../DEPLOYMENT.md)。
+TLS 可选 Cloudflare Tunnel（`TRUST_PROXY=1`）或裸 IP 的 Caddy + ACME shortlived 证书。详见 [deployment.zh-CN.md](deployment.zh-CN.md)。
 
 ---
 
@@ -613,15 +613,15 @@ TLS 可选 Cloudflare Tunnel（`TRUST_PROXY=1`）或裸 IP 的 Caddy + ACME shor
 | 视频源             | `server/infoextractor.ts`、`server/serviceadapter.ts`、`server/services/*`、`server/ffprobe.ts`                       |
 | 播放器与增强       | `client/src/components/players/*`、`client/src/util/upscale/*`                                                        |
 | 状态与桥接         | `client/src/store.ts`、`client/src/stores/*`、`client/src/components/composables/room-server-bridge.ts`               |
-| 部署               | `deploy/next-compose.yml`、`deploy/next.Dockerfile`、`deploy/init.sh`、`DEPLOYMENT.md`                                |
+| 部署               | `deploy/next-compose.yml`、`deploy/next.Dockerfile`、`deploy/init.sh`、`deployment.zh-CN.md`                          |
 | Rust 层            | `crates/ott-balancer`、`crates/ott-balancer-protocol`、`crates/ott-collector`、`crates/harness`                       |
-| Cloudflare 预览版  | `packages/ott-edge/src/*`、`DEPLOYMENT-CLOUDFLARE.md`                                                                 |
+| Cloudflare 预览版  | `packages/ott-edge/src/*`、`deployment-cloudflare.zh-CN.md`                                                           |
 
 ## 15. 文档地图
 
 - **用户向**：`player-interactions`、`playback-sync`、`buffer-gate`、`player-stats`、`voice`、`room-notes`、
   `media-parsing`、`video-enhancement`、`upscale-*`。
-- **运维向**：根目录 `DEPLOYMENT.md`、`DEPLOYMENT-CLOUDFLARE.md`、`deployment-options`、`cloudflare-quotas`、`security-headers`。
+- **运维向**：根目录 `deployment.zh-CN.md`、`deployment-cloudflare.zh-CN.md`、`deployment-options`、`cloudflare-quotas`、`security-headers`。
 - **过程记录（已归档）**：`version-notes`（逐版本）、`archive/code-review-2026-09-30` / `archive/fix-report-2026-09-30`（审查与修复）、
   `archive/project-overview-2026-09-21`、`archive/adversarial-review-2026-09-21`、`archive/ux-review-*`。当前索引见 [docs/README.md](./README.md)。
 - **上游遗留（英文）**：`architecture.md`（WIP 概述，本文是其详细替代）、`synchronization.md`、`api.yaml`（REST OpenAPI）、

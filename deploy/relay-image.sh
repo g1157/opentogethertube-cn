@@ -3,7 +3,7 @@
 #
 # 本地导出 docker-archive（有 Docker 用 docker save，没有就用静态的 crane）→ 上传 →
 # 目标机 docker load → 跳过 pull 的编排重建 → 健康检查。适用于国内机房直连 GHCR 零进度
-# 的场景，判断方法与背景见 DEPLOYMENT.md「服务器拉不动 GHCR 时的镜像中转」。
+# 的场景，判断方法与背景见 docs/deployment.zh-CN.md「服务器拉不动 GHCR 时的镜像中转」。
 #
 # 用法：bash deploy/relay-image.sh --image <镜像:标签> --host <ssh 主机> [选项]
 set -euo pipefail
