@@ -37,6 +37,7 @@ import type {
 	MediaPlayerWithPlaybackRate,
 	MediaPlayerWithQuality,
 } from "./media-player";
+import { createPlayerStateWriter } from "./player-state-writer";
 
 /** The clock ticks at 4 Hz; a play() self-heal needs at most one attempt per second. */
 const PLAYBACK_SELF_HEAL_INTERVAL_MS = 1000;
@@ -81,6 +82,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		activateVideoControls,
 		rewriteUrlToRoomName,
 	} = options;
+	const playerState = createPlayerStateWriter(store);
 
 	let disposed = false;
 	let playbackApplication = 0;
@@ -750,8 +752,8 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		}
 		if (typeof msg.name === "string" && "currentSource" in msg) {
 			if (!hasRoomSync.value) {
-				store.commit("PLAYBACK_STATUS", PlayerStatus.none);
-				store.commit("PLAYBACK_BUFFER_RESET");
+				playerState.setStatus(PlayerStatus.none);
+				playerState.resetBuffer();
 				store.commit("notes/CLEAR");
 			}
 			hasRoomSync.value = true;

@@ -313,6 +313,7 @@ import { getSearchEnabled } from "@/util/backend-status";
 import { useGrants } from "../composables/grants";
 import type { MediaLoadingState } from "@/util/media-loading-state";
 import {
+	createPlayerStateWriter,
 	type MediaPlayer,
 	type MediaPlayerError,
 	type MediaPlayerWithAudioBoost,
@@ -504,6 +505,7 @@ function isQualitySupported() {
 const volume = useVolume();
 const captions = useCaptions();
 const qualities = useQualities();
+const playerState = createPlayerStateWriter(store);
 watch(
 	() => store.state.settings.audioBoost,
 	v => {
@@ -536,30 +538,53 @@ watch(player, v => {
 	// note that we have to wait for the player's api to be ready before we can call any methods on it
 	controls.setPlayer(v);
 	if (!v) {
-		captions.isCaptionsSupported.value = false;
+		captions.reportState({ supported: false });
 		qualities.isQualitySupported.value = false;
 		qualities.isAutoQualitySupported.value = false;
-		playbackRate.availablePlaybackRates.value = [1];
+		playbackRate.resetRates();
 	}
 });
-watch(captions.isCaptionsEnabled, v => {
+function applyCaptionsEnabled(enabled: boolean) {
 	if (player.value && implementsCaptions(player.value)) {
-		console.debug("Setting captions enabled", v);
-		player.value.setCaptionsEnabled(v);
-		captions.captionsTracks.value = player.value.getCaptionsTracks();
+		console.debug("Setting captions enabled", enabled);
+		player.value.setCaptionsEnabled(enabled);
+		captions.reportState({ tracks: player.value.getCaptionsTracks() });
 	}
-});
-watch(captions.currentTrack, v => {
-	if (
-		captions.isCaptionsEnabled.value &&
-		v !== null &&
-		v >= 0 &&
-		player.value &&
-		implementsCaptions(player.value)
-	) {
-		player.value.setCaptionsTrack(v);
+}
+function applyCaptionsTrack(track: number) {
+	if (track >= 0 && player.value && implementsCaptions(player.value)) {
+		player.value.setCaptionsTrack(track);
+		captions.reportState({ tracks: player.value.getCaptionsTracks() });
 	}
+}
+const unbindCaptionsCommands = captions.bindCommands({
+	setEnabled: applyCaptionsEnabled,
+	setTrack: applyCaptionsTrack,
 });
+// Keep direct caption ref writes working for legacy callers/tests while preventing player-reported
+// state updates from echoing back into the active player.
+watch(
+	captions.isCaptionsEnabled,
+	v => {
+		if (captions.isReportingState()) {
+			return;
+		}
+		applyCaptionsEnabled(v);
+	},
+	{ flush: "sync" },
+);
+watch(
+	captions.currentTrack,
+	v => {
+		if (captions.isReportingState()) {
+			return;
+		}
+		if (captions.isCaptionsEnabled.value && v !== null && v >= 0) {
+			applyCaptionsTrack(v);
+		}
+	},
+	{ flush: "sync" },
+);
 watch(qualities.currentVideoTrack, v => {
 	if (player.value && implementsQualities(player.value) && v !== null) {
 		player.value.setVideoTrack(v);
@@ -572,18 +597,16 @@ watch(playbackRate.playbackRate, v => {
 	}
 });
 watchEffect(() => {
-	playbackRate.playbackRate.value = store.state.room.playbackSpeed;
+	playbackRate.setRoomRate(store.state.room.playbackSpeed);
 });
 // Clear error state when source changes
 watch(
 	sourceKey,
 	() => {
-		if (store.state.playerStatus === PlayerStatus.error) {
-			store.commit("PLAYBACK_STATUS", PlayerStatus.none);
-		}
+		playerState.clearErrorStatus();
 		currentPlaybackError.value = null;
 		onLoadingState({ phase: "preparing", currentTime: null, bufferAhead: null });
-		store.commit("PLAYBACK_BUFFER_RESET");
+		playerState.resetBuffer();
 	},
 	{ flush: "sync" },
 );
@@ -597,7 +620,10 @@ async function onApiReady() {
 	}
 
 	controls.markApiReady();
-	captions.isCaptionsSupported.value = isCaptionsSupported();
+	captions.reportState({
+		supported: isCaptionsSupported(),
+		...(implementsCaptions(player.value) ? { tracks: player.value.getCaptionsTracks() } : {}),
+	});
 	qualities.isQualitySupported.value = isQualitySupported();
 	if (player.value) {
 		player.value.setVolume(effectiveVolume.value);
@@ -606,15 +632,12 @@ async function onApiReady() {
 			player.value.setAudioEq(store.state.settings.audioEqPreset);
 		}
 	}
-	if (implementsCaptions(player.value)) {
-		captions.captionsTracks.value = player.value.getCaptionsTracks();
-	}
 	if (implementsQualities(player.value)) {
 		qualities.videoTracks.value = player.value.getVideoTracks();
 		qualities.isAutoQualitySupported.value = player.value.isAutoQualitySupported();
 	}
 	if (implementsPlaybackRate(player.value)) {
-		playbackRate.availablePlaybackRates.value = player.value.getAvailablePlaybackRates();
+		playbackRate.reportAvailableRates(player.value.getAvailablePlaybackRates());
 		player.value.setPlaybackRate(playbackRate.playbackRate.value);
 	}
 	emit("apiready");
@@ -623,21 +646,21 @@ async function onApiReady() {
 function onReady() {
 	embeddedPlayerReady();
 	currentPlaybackError.value = null;
-	store.commit("PLAYBACK_STATUS", PlayerStatus.ready);
+	playerState.setStatus(PlayerStatus.ready);
 	emit("ready");
 }
 
 function hackReadyEdgeCase() {
 	if (props.source && props.source.service === "youtube") {
 		embeddedPlayerReady();
-		store.commit("PLAYBACK_STATUS", PlayerStatus.ready);
+		playerState.setStatus(PlayerStatus.ready);
 	}
 }
 
 function onPlaying() {
 	embeddedPlayerReady();
 	currentPlaybackError.value = null;
-	store.commit("PLAYBACK_STATUS", PlayerStatus.ready);
+	playerState.setStatus(PlayerStatus.ready);
 	controls.playing.value = true;
 	emit("playing");
 }
@@ -663,7 +686,7 @@ function onBuffering() {
 	// error state: its first buffering event is what clears the error overlay.
 	const media = player.value?.getVideoElement?.();
 	if (!media?.paused || store.state.playerStatus === PlayerStatus.error) {
-		store.commit("PLAYBACK_STATUS", PlayerStatus.buffering);
+		playerState.setStatus(PlayerStatus.buffering);
 	}
 	emit("buffering");
 }
@@ -687,7 +710,7 @@ const playbackErrorMessageKey = computed(() => {
 
 function onError(errorType?: MediaPlayerError) {
 	currentPlaybackError.value = errorType ?? { type: "unknown" };
-	store.commit("PLAYBACK_STATUS", PlayerStatus.error);
+	playerState.setStatus(PlayerStatus.error);
 	emit("error");
 }
 
@@ -699,7 +722,7 @@ async function retryLocalMedia() {
 	loadingAttempt.value++;
 	onLoadingState({ phase: "preparing", currentTime: null, bufferAhead: null });
 	emit("retry");
-	store.commit("PLAYBACK_BUFFER_RESET");
+	playerState.resetBuffer();
 	onBuffering();
 	try {
 		await currentPlayer.retry();
@@ -711,18 +734,19 @@ async function retryLocalMedia() {
 }
 
 function onBufferProgress(percent: number) {
-	store.commit("PLAYBACK_BUFFER", percent);
+	playerState.setBufferProgress(percent);
 }
 
 function onDuration(duration: number) {
-	store.commit("PLAYBACK_DURATION", duration);
+	playerState.setDuration(duration);
 }
 
 function onBufferSpans(spans: TimeRanges) {
-	store.commit("PLAYBACK_BUFFER_SPANS", spans);
+	playerState.setBufferSpans(spans);
 }
 
 onBeforeUnmount(() => {
+	unbindCaptionsCommands();
 	if (controls.player.value === player.value) {
 		controls.setPlayer(null);
 		controls.playing.value = false;

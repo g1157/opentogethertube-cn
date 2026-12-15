@@ -1814,7 +1814,7 @@ export default defineComponent({
 			if (!captionsSupportedForPalette.value) {
 				return;
 			}
-			captions.isCaptionsEnabled.value = !captions.isCaptionsEnabled.value;
+			captions.toggleEnabled();
 		}
 		function toggleDanmakuCommand() {
 			if (!danmakuAvailable.value) {

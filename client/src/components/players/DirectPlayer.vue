@@ -174,7 +174,7 @@ const subtitles = useJassubSubtitles({
 	canvasHost: subtitleCanvasHost,
 	logPrefix: "DirectPlayer",
 	onFailed: () => {
-		captions.isCaptionsEnabled.value = false;
+		captions.reportState({ enabled: false });
 	},
 });
 
@@ -249,15 +249,15 @@ function setCaptionsEnabled(enabled: boolean): void {
 		return;
 	}
 	captionsDisabled = !enabled && !subtitles.failed.value;
-	captions.isCaptionsEnabled.value = enabled;
 	if (enabled) {
 		let trackIdx = captions.currentTrack.value;
 		if (trackIdx === null || trackIdx < 0 || !subtitleSources.value[trackIdx]) {
 			trackIdx = 0;
-			captions.currentTrack.value = 0;
 		}
+		captions.reportState({ enabled: true, currentTrack: trackIdx });
 		void applyActiveTrack(trackIdx, true);
 	} else {
+		captions.reportState({ enabled: false });
 		void applyActiveTrack(-1, false);
 	}
 }
@@ -291,8 +291,7 @@ function setCaptionsTrack(track: number): void {
 		return;
 	}
 	captionsDisabled = false;
-	captions.currentTrack.value = track;
-	captions.isCaptionsEnabled.value = true;
+	captions.reportState({ currentTrack: track, enabled: true });
 	void applyActiveTrack(track, true);
 }
 
@@ -439,10 +438,12 @@ async function resolveVideoSource(generation: number) {
 	if (generation !== sourceGeneration) {
 		return;
 	}
-	captions.captionsTracks.value = getCaptionsTracks();
 	const defaultTrackIdx = subtitleSources.value.findIndex(t => t.default);
-	captions.currentTrack.value = defaultTrackIdx;
-	captions.isCaptionsEnabled.value = defaultTrackIdx !== -1;
+	captions.reportState({
+		tracks: getCaptionsTracks(),
+		currentTrack: defaultTrackIdx,
+		enabled: defaultTrackIdx !== -1,
+	});
 	if (defaultTrackIdx !== -1) {
 		// Do not await JASSUB worker/WASM initialization before loading the video src.
 		void applyActiveTrack(defaultTrackIdx, true);
@@ -515,11 +516,13 @@ watch(subtitleUrl, async () => {
 	}
 	const enabled = !captionsDisabled;
 	const tracks = getCaptionsTracks();
-	captions.isCaptionsSupported.value = isCaptionsSupported();
 	const track = tracks.length > 0 ? 0 : -1;
-	captions.captionsTracks.value = tracks;
-	captions.currentTrack.value = track;
-	captions.isCaptionsEnabled.value = track !== -1 && enabled;
+	captions.reportState({
+		supported: isCaptionsSupported(),
+		tracks,
+		currentTrack: track,
+		enabled: track !== -1 && enabled,
+	});
 	await applyActiveTrack(track, track !== -1 && enabled);
 });
 

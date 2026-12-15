@@ -232,6 +232,88 @@ const assPresentation = ref<"loading" | "preview" | "original" | "simple" | "fal
 );
 const currentTrack: Ref<number | null> = ref(null);
 
+export interface CaptionsCommandHandler {
+	setEnabled(enabled: boolean): void;
+	setTrack(track: number): void;
+}
+
+export interface CaptionsReportPatch {
+	supported?: boolean;
+	enabled?: boolean;
+	tracks?: CaptionTrack[];
+	currentTrack?: number | null;
+}
+
+let captionsReportingDepth = 0;
+let captionsCommandHandler: CaptionsCommandHandler | null = null;
+
+function withCaptionsReport(fn: () => void): void {
+	captionsReportingDepth++;
+	try {
+		fn();
+	} finally {
+		captionsReportingDepth--;
+	}
+}
+
+function reportCaptionsState(patch: CaptionsReportPatch): void {
+	withCaptionsReport(() => {
+		if (patch.supported !== undefined) {
+			isCaptionsSupported.value = patch.supported;
+		}
+		if (patch.tracks !== undefined) {
+			captionsTracks.value = patch.tracks;
+		}
+		if (patch.currentTrack !== undefined) {
+			currentTrack.value = patch.currentTrack;
+		}
+		if (patch.enabled !== undefined) {
+			isCaptionsEnabled.value = patch.enabled;
+		}
+	});
+}
+
+function resetCaptionsForSource(): void {
+	reportCaptionsState({
+		supported: false,
+		enabled: false,
+		currentTrack: null,
+		tracks: [],
+	});
+}
+
+function requestCaptionsEnabled(enabled: boolean): void {
+	withCaptionsReport(() => {
+		isCaptionsEnabled.value = enabled;
+	});
+	captionsCommandHandler?.setEnabled(enabled);
+}
+
+function requestCaptionsTrack(track: number): void {
+	withCaptionsReport(() => {
+		currentTrack.value = track;
+		isCaptionsEnabled.value = true;
+	});
+	captionsCommandHandler?.setTrack(track);
+}
+
+function toggleCaptionsEnabled(): void {
+	requestCaptionsEnabled(!isCaptionsEnabled.value);
+}
+
+function bindCaptionsCommands(handler: CaptionsCommandHandler | null): () => void {
+	captionsCommandHandler = handler;
+	return () => {
+		if (captionsCommandHandler === handler) {
+			captionsCommandHandler = null;
+		}
+	};
+}
+
+function isReportingCaptionsState(): boolean {
+	return captionsReportingDepth > 0;
+}
+
 export function useCaptions() {
 	return {
 		isCaptionsSupported,
@@ -241,6 +323,13 @@ export function useCaptions() {
 		canSimplifyAss,
 		assPresentation,
 		currentTrack,
+		reportState: reportCaptionsState,
+		resetForSource: resetCaptionsForSource,
+		requestEnabled: requestCaptionsEnabled,
+		requestTrack: requestCaptionsTrack,
+		toggleEnabled: toggleCaptionsEnabled,
+		bindCommands: bindCaptionsCommands,
+		isReportingState: isReportingCaptionsState,
 	};
 }
 
@@ -266,11 +355,26 @@ const isPlaybackRateSupported = computed(() => {
 	return availablePlaybackRates.value.length > 1;
 });
 
+function setRoomPlaybackRate(rate: number): void {
+	playbackRate.value = rate;
+}
+
+function reportAvailablePlaybackRates(rates: number[]): void {
+	availablePlaybackRates.value = rates;
+}
+
+function resetPlaybackRates(): void {
+	availablePlaybackRates.value = [1];
+}
+
 export function usePlaybackRate() {
 	return {
 		isPlaybackRateSupported,
 		playbackRate,
 		availablePlaybackRates,
+		setRoomRate: setRoomPlaybackRate,
+		reportAvailableRates: reportAvailablePlaybackRates,
+		resetRates: resetPlaybackRates,
 	};
 }
 

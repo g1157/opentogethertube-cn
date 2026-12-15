@@ -126,15 +126,12 @@ function isTrackActive(idx: number): boolean {
 }
 
 function select(idx: number): void {
-	if (!captions.isCaptionsEnabled.value) {
-		captions.isCaptionsEnabled.value = true;
-	}
-	captions.currentTrack.value = idx;
+	captions.requestTrack(idx);
 	emit("select");
 }
 
 function disable(): void {
-	captions.isCaptionsEnabled.value = false;
+	captions.requestEnabled(false);
 	emit("select");
 }
 </script>

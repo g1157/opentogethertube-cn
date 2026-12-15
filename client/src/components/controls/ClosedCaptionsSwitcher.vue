@@ -99,7 +99,7 @@ const hasTracklist = computed(
 const enabled = computed(() => captions.isCaptionsEnabled.value);
 
 function toggleCaptions() {
-	captions.isCaptionsEnabled.value = !captions.isCaptionsEnabled.value;
+	captions.toggleEnabled();
 }
 </script>
 

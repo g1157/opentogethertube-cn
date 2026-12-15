@@ -257,7 +257,11 @@ function setCaptionsTrack(track: number): void {
 	if (!player.value) {
 		return;
 	}
-	loadCaptionsIfNeeded();
+	if (!captionsEnabled.value) {
+		setCaptionsEnabled(true);
+	} else {
+		loadCaptionsIfNeeded();
+	}
 	const tracklist = getRawCaptionsTracks();
 	console.debug("youtube: found tracks:", tracklist);
 	const selectedTrack = tracklist[track];
@@ -299,7 +303,7 @@ function setPlaybackRate(rate: number): void {
 
 function onApiChange(): void {
 	console.debug("youtube: onApiChange");
-	captions.captionsTracks.value = getCaptionsTracks();
+	captions.reportState({ tracks: getCaptionsTracks() });
 }
 
 function onReady(): void {

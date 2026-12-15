@@ -27,12 +27,11 @@ export function useStreamCaptions(options: StreamCaptionOptions) {
 		onFailed() {
 			failedUrl = options.url();
 			activeExternal = false;
-			captions.isCaptionsEnabled.value = false;
+			captions.reportState({ enabled: false });
 		},
 	});
 
-	// OmniPlayer echoes changes to the shared refs back to the active player. Keep that
-	// bridge closed while reset() clears the previous source and until sync publishes tracks.
+	// Keep captions unsupported while reset() clears the previous source and until sync publishes tracks.
 	function isCaptionsSupported(): boolean {
 		return ready && (!!options.url() || options.embeddedTracks().length > 0);
 	}
@@ -62,8 +61,10 @@ export function useStreamCaptions(options: StreamCaptionOptions) {
 			options.selectEmbedded(embedded);
 		}
 		activeExternal = external;
-		captions.currentTrack.value = index;
-		captions.isCaptionsEnabled.value = index !== null;
+		captions.reportState({
+			currentTrack: index,
+			enabled: index !== null,
+		});
 		void subtitles.apply({
 			assUrl: external && !externalVttUrl.value ? options.url() : null,
 			vttTrackIndex: external && externalVttUrl.value ? 0 : null,
@@ -105,8 +106,10 @@ export function useStreamCaptions(options: StreamCaptionOptions) {
 		const tracks = getCaptionsTracks();
 		const url = options.url();
 		const embeddedCount = tracks.length - (url ? 1 : 0);
-		captions.captionsTracks.value = tracks;
-		captions.isCaptionsSupported.value = tracks.length > 0;
+		captions.reportState({
+			tracks,
+			supported: tracks.length > 0,
+		});
 		if (choice === "off" || (failedUrl && failedUrl === url)) {
 			apply(null, false);
 			return;
@@ -126,10 +129,7 @@ export function useStreamCaptions(options: StreamCaptionOptions) {
 		choice = "auto";
 		activeExternal = false;
 		failedUrl = undefined;
-		captions.isCaptionsSupported.value = false;
-		captions.isCaptionsEnabled.value = false;
-		captions.currentTrack.value = null;
-		captions.captionsTracks.value = [];
+		captions.resetForSource();
 		subtitles.destroy();
 	}
 
