@@ -9,8 +9,18 @@ import { OttRoomConnectionPlugin } from "./plugins/connection";
 import { OttSfxPlugin } from "./plugins/sfx";
 import { installClientUpdateCheck } from "./util/client-update";
 import { installServiceWorker } from "./util/service-worker";
+import { setSessionExpiredHandler } from "./common-http";
+import { ToastStyle } from "./models/toast";
 
 async function start() {
+	setSessionExpiredHandler(() => {
+		store.commit("toast/ADD_TOAST", {
+			style: ToastStyle.Error,
+			content: i18n.global.t("errors.session-expired"),
+			duration: 6000,
+		});
+	});
+
 	// The saved preference has to be in place before the first paint, otherwise a returning
 	// visitor briefly sees the defaults (theme, volume, and which language to load).
 	try {

@@ -7,7 +7,7 @@ import { conf } from "./ott-config.js";
 import { type Result, err, ok, intoResult } from "ott-common/result.js";
 import { replacer } from "ott-common/serialize.js";
 import roommanager from "./roommanager.js";
-import { sanitizePublicVideoSource } from "./api/room.js";
+import { sanitizePublicVideoSource } from "./public-video-source.js";
 import type { Room } from "./room.js";
 import type { RoomListItem } from "ott-common/models/rest-api.js";
 import _ from "lodash";

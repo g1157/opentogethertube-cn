@@ -19,7 +19,6 @@ import type {
 	PromoteRequest,
 	RemoveRequest,
 	RoomRequest,
-	RoomRequestBase,
 	SeekRequest,
 	ServerMessage,
 	ServerMessageSync,
@@ -65,16 +64,10 @@ import {
 	type PlaybackDiagnostics,
 } from "ott-common/models/types.js";
 import type { User } from "./models/user.js";
-import type {
-	QueueItem,
-	QueueItemExtras,
-	Video,
-	VideoAdd,
-	VideoId,
-} from "ott-common/models/video.js";
+import type { QueueItem, QueueItemExtras, Video, VideoId } from "ott-common/models/video.js";
 import { mediaLabel, type MediaLabel } from "ott-common/media-label.js";
 import dayjs, { type Dayjs } from "dayjs";
-import type { PickFunctions } from "ott-common/typeutils.js";
+import { roomRequests } from "./room-requests.js";
 import { replacer } from "ott-common/serialize.js";
 import {
 	ClientNotFoundInRoomException,
@@ -85,8 +78,6 @@ import {
 	TooManyNotesException,
 	VideoAlreadyQueuedException,
 	VideoNotFoundException,
-	UnsupportedSubtitleType,
-	UnsupportedSubtitleUrl,
 	BadApiArgumentException,
 	UndoEventUnavailable,
 } from "./exceptions.js";
@@ -96,15 +87,18 @@ import { OttException } from "ott-common/exceptions.js";
 import type { Segment, Category } from "sponsorblock-api";
 import { VideoQueue } from "./videoqueue.js";
 import { Counter } from "prom-client";
-import roommanager from "./roommanager.js";
 import { calculateCurrentPosition } from "ott-common/timestamp.js";
 import type { RestoreQueueRequest } from "ott-common/models/messages.js";
 import { roomMomentSchema, undoEventSchema } from "./ws-schemas.js";
 import { type Result, countEligibleVoters, err, ok, voteSkipThreshold } from "ott-common";
 import type { ClientManagerCommand } from "./clientmanager.js";
 import { canKickUser } from "ott-common/userutils.js";
-import { getSubtitleFormatFromUrl, isPublicSubtitleUrl } from "ott-common/subtitles.js";
-import { assertPublicMediaUrl } from "./ffprobe.js";
+import {
+	assertUsableSubtitleUrl,
+	assertUsableVideoId,
+	prepareQueueRequest,
+	resolveAddedVideos,
+} from "./queue-admission.js";
 import { conf } from "./ott-config.js";
 import {
 	ALL_SKIP_CATEGORIES,
@@ -115,7 +109,6 @@ import {
 	MAX_CHAT_MESSAGE_LENGTH,
 	MAX_QUEUE_ITEMS,
 	MAX_SEEK_SECONDS,
-	MAX_VIDEO_ID_LENGTH,
 	POSITION_CHECKPOINT_MS,
 } from "ott-common/constants.js";
 import { Mutex } from "@divine/synchronization";
@@ -344,6 +337,12 @@ const PREV_QUEUE_SAVE_DELAY_MS = 30_000;
 const redisProps = new Set<string>([...storableProps, "hasOwner"]);
 const REDIS_SAVE_DELAY_MS = 5000;
 
+/** Only managed rooms deliver events. Detached snapshots never talk to the live registry. */
+export interface RoomOutput {
+	publish(roomName: string, message: ServerMessage): void;
+	command(roomName: string, command: ClientManagerCommand): void;
+}
+
 export class Room implements RoomState {
 	_name = "";
 	_title = "";
@@ -433,7 +432,10 @@ export class Room implements RoomState {
 	_keepAlivePing: Dayjs;
 	loadEpoch: number = -1;
 
-	constructor(options: Partial<RoomOptions> & { resumeOnNextJoin?: boolean }) {
+	constructor(
+		options: Partial<RoomOptions> & { resumeOnNextJoin?: boolean },
+		private readonly output?: RoomOutput,
+	) {
 		this.log = getLogger(`room/${options.name}`);
 		this.bufferGateManager = new RoomBufferGate({
 			getUsers: () => this.realusers,
@@ -932,14 +934,14 @@ export class Room implements RoomState {
 	 * @param msg The message to publish.
 	 */
 	async publish(msg: ServerMessage): Promise<void> {
-		roommanager.publish(this.name, msg);
+		this.output?.publish(this.name, msg);
 	}
 
 	/**
 	 * Send a command to the ClientManager. This is used for things like kicking users, or sending a message to a specific client.
 	 */
 	async command(cmd: ClientManagerCommand): Promise<void> {
-		roommanager.command(this.name, cmd);
+		this.output?.command(this.name, cmd);
 	}
 
 	async publishRoomEvent(
@@ -1671,69 +1673,25 @@ export class Room implements RoomState {
 
 	public async processRequest(request: RoomRequest, context: RoomRequestContext): Promise<void> {
 		counterRoomRequests.labels({ type: RoomRequestType[request.type] }).inc();
-		const permissions = new Map([
-			[RoomRequestType.PlaybackRequest, "playback.play-pause"],
-			[RoomRequestType.SkipRequest, "playback.skip"],
-			[RoomRequestType.SeekRequest, "playback.seek"],
-			[RoomRequestType.AddRequest, "manage-queue.add"],
-			[RoomRequestType.UpdateQueueItemRequest, "manage-queue.edit"],
-			[RoomRequestType.RemoveRequest, "manage-queue.remove"],
-			[RoomRequestType.OrderRequest, "manage-queue.order"],
-			[RoomRequestType.VoteRequest, "manage-queue.vote"],
-			[RoomRequestType.ChatRequest, "chat"],
-			[RoomRequestType.PlayNowRequest, "manage-queue.play-now"],
-			[RoomRequestType.ShuffleRequest, "manage-queue.order"],
-			[RoomRequestType.PlaybackSpeedRequest, "playback.speed"],
-			[RoomRequestType.KickRequest, "manage-users.kick"],
-			[RoomRequestType.AddNoteRequest, "configure-room.set-notes"],
-			[RoomRequestType.DeleteNoteRequest, "configure-room.set-notes"],
-		]);
-		const permission = permissions.get(request.type);
-		if (permission) {
-			this.grants.check(context.role, permission);
+		const route = roomRequests[request.type];
+		if (!route) {
+			this.log.error("No room request handler: " + request.type);
+			return;
+		}
+		if (route.permission) {
+			this.grants.check(context.role, route.permission);
 		}
 
 		this.log.debug(
 			`processing request: ${request.type} for ${context.username} (client: ${context.clientId})`,
 		);
 
-		type RoomRequestHandlers = Omit<
-			PickFunctions<Room, RoomRequestBase, RoomRequestContext>,
-			"processRequest" | "publishRoomEvent"
-		>;
-		const handlers: Record<RoomRequestType, keyof RoomRequestHandlers | null> = {
-			[RoomRequestType.JoinRequest]: "joinRoom",
-			[RoomRequestType.LeaveRequest]: "leaveRoom",
-			[RoomRequestType.PlaybackRequest]: "playback",
-			[RoomRequestType.SkipRequest]: "skip",
-			[RoomRequestType.SeekRequest]: "seek",
-			[RoomRequestType.AddRequest]: "addToQueue",
-			[RoomRequestType.UpdateQueueItemRequest]: "updateQueueItem",
-			[RoomRequestType.RemoveRequest]: "removeFromQueue",
-			[RoomRequestType.OrderRequest]: "reorderQueue",
-			[RoomRequestType.VoteRequest]: "vote",
-			[RoomRequestType.PromoteRequest]: "promoteUser",
-			[RoomRequestType.UpdateUser]: "updateUser",
-			[RoomRequestType.ChatRequest]: "chat",
-			[RoomRequestType.UndoRequest]: "undo",
-			[RoomRequestType.ApplySettingsRequest]: "applySettings",
-			[RoomRequestType.PlayNowRequest]: "playNow",
-			[RoomRequestType.ShuffleRequest]: "shuffle",
-			[RoomRequestType.PlaybackSpeedRequest]: "setPlaybackSpeed",
-			[RoomRequestType.RestoreQueueRequest]: "restoreQueue",
-			[RoomRequestType.KickRequest]: "kickUser",
-			[RoomRequestType.TemporaryPlaybackSpeedRequest]: "setTemporaryPlaybackSpeed",
-			[RoomRequestType.AddNoteRequest]: "addNote",
-			[RoomRequestType.DeleteNoteRequest]: "deleteNote",
-		};
-
-		const handler = handlers[request.type];
-		if (handler) {
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			await this[handler](request as any, context);
-		} else {
-			this.log.error(`No room request handler: ${request.type}`);
-		}
+		// The table binds each request discriminant to a compatible handler.
+		const handle = this[route.handler] as (
+			input: RoomRequest,
+			ctx: RoomRequestContext,
+		) => Promise<void>;
+		await handle.call(this, request, context);
 	}
 
 	public getGrantsForUser(id: ClientId): GrantMask {
@@ -1912,111 +1870,11 @@ export class Room implements RoomState {
 	}
 
 	/**
-	 * Reject subtitle URLs that the viewers' browsers should not be told to load: the
-	 * extension picks the renderer, and the public-URL check keeps a queue item from
-	 * pointing every viewer at their own network.
-	 */
-	private async assertUsableSubtitleUrl(subtitleUrl: string): Promise<void> {
-		if (getSubtitleFormatFromUrl(subtitleUrl) === null) {
-			throw new UnsupportedSubtitleType();
-		}
-		if (!isPublicSubtitleUrl(subtitleUrl)) {
-			throw new UnsupportedSubtitleUrl();
-		}
-		// The syntactic check cannot see a public-looking name that resolves to loopback or
-		// a LAN address (nip.io and friends). Resolve it here, before every viewer's browser
-		// is told to load it. The raw DNS error is not exposed to the room.
-		try {
-			await assertPublicMediaUrl(subtitleUrl);
-		} catch {
-			throw new UnsupportedSubtitleUrl();
-		}
-	}
-
-	private assertUsableVideoId(video: Partial<VideoId> | null | undefined): void {
-		if (
-			!video ||
-			typeof video.service !== "string" ||
-			typeof video.id !== "string" ||
-			video.id.length === 0 ||
-			video.id.length > MAX_VIDEO_ID_LENGTH
-		) {
-			throw new BadApiArgumentException("video", "Invalid video id");
-		}
-	}
-
-	/**
-	 * Resolve a batch without losing the request order. Metadata-bearing items skip the
-	 * adapter entirely; everyone else still goes through the same admission path as before.
-	 */
-	private async resolveAddedVideos(videos: VideoAdd[]): Promise<Video[]> {
-		const supplied = videos.map(video => videoFromClientMetadata(video));
-		if (supplied.every(video => video === undefined)) {
-			// Strip arbitrary client-supplied fields before bulk extraction so WS/REST
-			// callers cannot inject unvalidated metadata into non-cache-safe services.
-			const sanitized = videos.map(video => ({
-				service: video.service,
-				id: video.id,
-				...(typeof video.subtitleUrl === "string"
-					? { subtitleUrl: video.subtitleUrl }
-					: {}),
-			}));
-			return InfoExtract.getManyVideoInfo(sanitized);
-		}
-		return Promise.all(
-			videos.map(async (request, index) => {
-				const video =
-					supplied[index] ??
-					(await InfoExtract.getVideoInfo(request.service, request.id));
-				if (supplied[index] && request.subtitleUrl) {
-					video.subtitleUrl = request.subtitleUrl;
-				}
-				return video;
-			}),
-		);
-	}
-
-	/**
 	 * Add the video to the queue. Should only be called after permissions have been checked.
 	 * @param request
 	 */
 	public async addToQueue(request: AddRequest, context: RoomRequestContext): Promise<void> {
-		if (
-			request.url !== undefined &&
-			(typeof request.url !== "string" || request.url.length > MAX_VIDEO_ID_LENGTH)
-		) {
-			throw new BadApiArgumentException("url", "Invalid video URL");
-		}
-		if (request.video) {
-			this.assertUsableVideoId(request.video);
-		}
-		if (request.videos !== undefined) {
-			if (!Array.isArray(request.videos)) {
-				throw new BadApiArgumentException("videos", "Expected an array");
-			}
-			for (const video of request.videos) {
-				this.assertUsableVideoId(video);
-			}
-		}
-		const requestedItems = Array.isArray(request.videos)
-			? request.videos.length
-			: request.video || request.url
-				? 1
-				: 0;
-		if (requestedItems > 0 && this.queue.length + requestedItems > MAX_QUEUE_ITEMS) {
-			throw new BadApiArgumentException(
-				"queue",
-				`The queue cannot hold more than ${MAX_QUEUE_ITEMS} items`,
-			);
-		}
-
-		if (request.url) {
-			const adapter = InfoExtract.getServiceAdapterForURL(request.url);
-			request.video = {} as VideoId;
-			request.video.service = adapter.serviceId;
-			request.video.id = adapter.getVideoId(request.url);
-			this.assertUsableVideoId(request.video);
-		}
+		prepareQueueRequest(request, this.queue.length);
 
 		if (request.video) {
 			if (this.isVideoInQueue(request.video)) {
@@ -2034,7 +1892,7 @@ export class Room implements RoomState {
 				throw new Error("video was undefined");
 			}
 			if (request.video.subtitleUrl) {
-				await this.assertUsableSubtitleUrl(request.video.subtitleUrl);
+				await assertUsableSubtitleUrl(request.video.subtitleUrl);
 				video.subtitleUrl = request.video.subtitleUrl;
 			}
 			// Re-check after async resolution to prevent concurrent duplicate inserts.
@@ -2048,7 +1906,7 @@ export class Room implements RoomState {
 			await this.publishRoomEvent(request, context, { video });
 			counterMediaQueued.labels({ service: video.service }).inc();
 		} else if (request.videos) {
-			const videos = await this.resolveAddedVideos(request.videos);
+			const videos = await resolveAddedVideos(request.videos);
 			const seen = new Set<string>();
 			for (let i = 0; i < videos.length; i++) {
 				const video = videos[i];
@@ -2059,7 +1917,7 @@ export class Room implements RoomState {
 				// Batch adds keep the request's extras on non-cache-safe services; validate
 				// them here too so the REST schema is not the only gate.
 				if (video.subtitleUrl) {
-					await this.assertUsableSubtitleUrl(video.subtitleUrl);
+					await assertUsableSubtitleUrl(video.subtitleUrl);
 				}
 				const key = `${video.service}:${video.id}`;
 				if (seen.has(key) || this.isVideoInQueue(video)) {
@@ -2096,7 +1954,7 @@ export class Room implements RoomState {
 		if (Object.hasOwn(request.update, "subtitleUrl")) {
 			const subtitleUrl = (request.update as { subtitleUrl?: string | null }).subtitleUrl;
 			if (typeof subtitleUrl === "string" && subtitleUrl !== "") {
-				await this.assertUsableSubtitleUrl(subtitleUrl);
+				await assertUsableSubtitleUrl(subtitleUrl);
 				update.subtitleUrl = subtitleUrl;
 			} else {
 				// null (or an empty string from an older client) is an explicit clear;
@@ -2847,7 +2705,7 @@ export class Room implements RoomState {
 	 * Request that the room play a video immediately, pushing the current video to the queue. If the video is already in the queue, it will be removed from the queue and start playing. If the video is already playing, this will be ignored.
 	 */
 	public async playNow(request: PlayNowRequest, context: RoomRequestContext): Promise<void> {
-		this.assertUsableVideoId(request.video);
+		assertUsableVideoId(request.video);
 		if (
 			this.currentSource !== null &&
 			this.currentSource.service === request.video.service &&
@@ -2873,7 +2731,7 @@ export class Room implements RoomState {
 		// Validate before evicting the target from the queue: a rejected playNow must not
 		// leave the room with the item removed and nothing playing.
 		if (request.video.subtitleUrl) {
-			await this.assertUsableSubtitleUrl(request.video.subtitleUrl);
+			await assertUsableSubtitleUrl(request.video.subtitleUrl);
 		}
 		const suppliedVideo = videoFromClientMetadata(request.video);
 

@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axios, { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from "axios";
-import { API } from "@/common-http";
+import { API, setSessionExpiredHandler } from "@/common-http";
 
 interface RecordedCall {
 	method: string;
@@ -76,6 +76,7 @@ describe("API 401 handling", () => {
 	});
 
 	afterEach(() => {
+		setSessionExpiredHandler();
 		vi.unstubAllGlobals();
 		API.defaults.adapter = undefined as never;
 		axios.defaults.adapter = undefined as never;
@@ -122,5 +123,24 @@ describe("API 401 handling", () => {
 		const replays = calls.filter(call => call.url === "/room/example");
 		expect(replays).toHaveLength(2);
 		expect(replays[1].authorization).toBe("Bearer rotated-token");
+	});
+
+	it("reports a failed shared refresh once without replaying either request", async () => {
+		const expired = vi.fn();
+		setSessionExpiredHandler(expired);
+		const calls: RecordedCall[] = [];
+		const adapter = makeAdapter(config => {
+			if (config.url?.endsWith("/auth/grant")) {
+				return ok(config, {});
+			}
+			return reject401(config, "InvalidTokenException");
+		}, calls);
+		API.defaults.adapter = adapter;
+		axios.defaults.adapter = adapter;
+
+		const results = await Promise.allSettled([API.get("/room/a"), API.get("/room/b")]);
+		expect(results.map(r => r.status)).toEqual(["rejected", "rejected"]);
+		expect(calls.map(c => c.url)).toEqual(["/room/a", "/room/b", "/api/auth/grant"]);
+		expect(expired).toHaveBeenCalledTimes(1);
 	});
 });

@@ -1,7 +1,4 @@
 import axios, { type AxiosError, type AxiosRequestConfig } from "axios";
-import { i18n } from "@/i18n";
-import { ToastStyle } from "@/models/toast";
-import toast from "@/util/toast";
 import { getAuthToken, setAuthToken } from "@/util/token";
 
 const baseURL = `${(import.meta.env.OTT_BASE_URL as string | undefined) ?? ""}/api`;
@@ -40,6 +37,12 @@ interface RetriableConfig extends AxiosRequestConfig {
 	_ottRetried?: boolean;
 }
 
+let onSessionExpired: (() => void) | undefined;
+
+export function setSessionExpiredHandler(handler?: () => void) {
+	onSessionExpired = handler;
+}
+
 let pendingTokenRefresh: Promise<string | null> | null = null;
 
 async function refreshAuthToken(): Promise<string | null> {
@@ -66,7 +69,12 @@ async function refreshAuthToken(): Promise<string | null> {
 		return null;
 	})();
 	try {
-		return await pendingTokenRefresh;
+		const token = await pendingTokenRefresh;
+		// Only the owner of the shared refresh reports expiry, once for all waiting requests.
+		if (token === null) {
+			onSessionExpired?.();
+		}
+		return token;
 	} finally {
 		pendingTokenRefresh = null;
 	}
@@ -93,11 +101,6 @@ API.interceptors.response.use(
 		config._ottRetried = true;
 		const token = await refreshAuthToken();
 		if (token === null) {
-			toast.add({
-				style: ToastStyle.Error,
-				content: i18n.global.t("errors.session-expired"),
-				duration: 6000,
-			});
 			return Promise.reject(error);
 		}
 		config.headers = {

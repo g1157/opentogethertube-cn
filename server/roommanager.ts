@@ -78,6 +78,7 @@ export type RoomManagerEventHandlers<E> = E extends "publish"
 				? (roomName: string, command: ClientManagerCommand) => void
 				: never;
 const bus = new EventEmitter();
+const roomOutput = { publish, command };
 
 async function addRoom(room: Room) {
 	const key = roomKey(room.name);
@@ -266,7 +267,7 @@ async function createRoomUnlocked(
 		log.warn("can't create room, already exists in database");
 		throw new RoomNameTakenException(options.name);
 	}
-	const room = new Room(options);
+	const room = new Room(options, roomOutput);
 	if (!room.isTemporary) {
 		let saved = false;
 		try {
@@ -395,7 +396,7 @@ async function getRoomUnlocked(
 			);
 			return err(new RoomNotFoundException(roomName));
 		}
-		const room = new Room(fixedState);
+		const room = new Room(fixedState, roomOutput);
 		if (room.isTemporary && room.isPlaying) {
 			// A temporary room comes back playing, but nobody watched while the process was
 			// down: resume from the snapshot position instead of advancing by the downtime.
@@ -410,7 +411,7 @@ async function getRoomUnlocked(
 		log.debug("room not found in room manager, nor redis, nor database");
 		return err(new RoomNotFoundException(roomName));
 	}
-	const room = new Room(opts);
+	const room = new Room(opts, roomOutput);
 	// No snapshot survived, so the room comes back paused with its queue loaded: only Redis
 	// remembers whether the room was playing, and entering the room must not start it.
 	room.restoreFromStorage();
@@ -511,6 +512,7 @@ export function command(roomName: string, cmd: ClientManagerCommand) {
 
 export function on<E extends RoomManagerEvents>(event: E, listener: RoomManagerEventHandlers<E>) {
 	bus.on(event, listener);
+	return () => bus.off(event, listener);
 }
 
 /** In-memory room tick duration; checkpoint wait and persistence are not included. */

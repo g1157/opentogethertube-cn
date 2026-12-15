@@ -23,6 +23,33 @@ describe("Room manager", () => {
 		roommanager.clearRooms();
 	});
 
+	it("routes only managed room messages and commands through the registry in order", async () => {
+		const name = "managed-output";
+		await roommanager.createRoom({ name, isTemporary: true });
+		const managed = (await roommanager.getRoom(name)).unwrap();
+		const detached = new Room({ name, isTemporary: true });
+		const events: unknown[] = [];
+		const offPublish = roommanager.on("publish", (room, msg) => events.push([room, msg]));
+		const offCommand = roommanager.on("command", (room, cmd) => events.push([room, cmd]));
+		try {
+			const message = { action: "sync", isPlaying: false } as const;
+			const command = { type: "kick", clientId: "guest" } as const;
+			await detached.publish(message);
+			await detached.command(command);
+			expect(events).toEqual([]);
+			await managed.publish(message);
+			await managed.command(command);
+			expect(events).toEqual([
+				[name, message],
+				[name, command],
+			]);
+		} finally {
+			offPublish();
+			offCommand();
+			detached.cancelPendingPersistence();
+		}
+	});
+
 	describe("creating a room", () => {
 		it("should never save null to permissions or user role columns", { retry: 2 }, async () => {
 			const roomName = "foo-76kdf943";
