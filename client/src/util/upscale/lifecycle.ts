@@ -672,11 +672,12 @@ export function createUpscaleLifecycle(options: UpscaleLifecycleOptions) {
 		// The WebGPU attempt needs a canvas that has never handed out a WebGL2 context, so the
 		// tier's family decides which one is taken first; a WebGL2 fallback takes its own below.
 		const aiTier = mode === "anime4k" || mode === "anime4k-quality";
-		let element = video && acquireCanvas(aiTier ? "webgpu" : "webgl2");
-		if (!video || !element) {
+		const initialCanvas = video ? acquireCanvas(aiTier ? "webgpu" : "webgl2") : null;
+		if (!video || !initialCanvas) {
 			endPreparing();
 			return;
 		}
+		let element: HTMLCanvasElement = initialCanvas;
 		// Sized optimistically: a WebGPU preset bakes this size into its pipeline, and it is the one
 		// backend that can afford the CNN floor. A WebGL2 fallback takes the floor back below.
 		sizeCanvas(video, element, cnnTier());

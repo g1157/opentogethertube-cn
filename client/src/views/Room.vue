@@ -342,7 +342,8 @@
 					<RoomSidebar
 						v-if="showNotesSidebar"
 						ref="roomSidebar"
-						v-model:sidebar-tab="sidebarTab"
+						:sidebar-tab="sidebarTab"
+						@update:sidebar-tab="sidebarTab = $event"
 						:show-notes-tab="showNotesTab"
 						:notes-count="notesCount"
 						:users="roomUsersList"
