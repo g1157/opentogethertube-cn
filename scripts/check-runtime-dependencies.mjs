@@ -82,6 +82,9 @@ if (args.includes("--image")) {
 	if (process.getuid?.() === 0) {
 		throw new Error("The application image must run as an unprivileged user");
 	}
+	if (!existsSync(path.join(root, "server/ts-out/server/app.js"))) {
+		throw new Error("The application image is missing server/ts-out/server/app.js");
+	}
 	const allowed = {
 		"": [
 			"node_modules",

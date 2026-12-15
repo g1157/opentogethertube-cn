@@ -25,7 +25,8 @@ COPY deploy/import-room-state.mjs server/import-room-state.mjs
 COPY client/dist client/dist
 COPY LICENSE ./
 # tsc also emits unit tests. Copy this cleaned tree into a fresh runtime layer.
-RUN rm -rf server/ts-out/tests common/ts-out/tests .yarn .yarnrc.yml
+RUN test -f server/ts-out/server/app.js \
+    && rm -rf server/ts-out/tests server/ts-out/server/tests common/ts-out/tests .yarn .yarnrc.yml
 
 FROM ${NODE_IMAGE} AS runtime
 
@@ -50,4 +51,4 @@ ENV FFPROBE_STRATEGY=run
 ENV FFPROBE_PATH=/usr/bin/ffprobe
 ENV OTT_CLIENT_REVISION=$SOURCE_COMMIT
 HEALTHCHECK --interval=30s --timeout=3s --start-period=30s CMD curl -fsS http://localhost:8080/api/status || exit 1
-CMD ["node", "--conditions=lean", "ts-out/app.js"]
+CMD ["node", "--conditions=lean", "ts-out/server/app.js"]
