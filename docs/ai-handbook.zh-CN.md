@@ -1,8 +1,8 @@
 # AI 工作手册（opentogethertube-next）
 
-**架构边界与模块化（refactor/room-architecture）** `scripts/tests/module-boundaries.test.mjs`（随 `yarn test` / `yarn test:tooling` 执行）自动阻止 `client`/`server`/`common` 出现静态循环依赖及 `common` 反向依赖应用层。服务端房间状态投影、权限策略、撤销匹配、请求表、队列准入与公开片源脱敏已拆到 `server/room-{projection,permissions,undo,requests}.ts`、`queue-admission.ts`、`public-video-source.ts`；客户端播放器写入收敛到 `player-state-writer.ts` 与 `useCaptions()`/`usePlaybackRate()` 的上报/指令分离接口；`Room.vue` 拆出 `RoomHeader.vue`、`RoomSidebar.vue` 及 `room-{sidebar,invite,commands}.ts`、`portrait-chat-viewport.ts`；超分 GPU 生命周期抽离至框架无关的 `client/src/util/upscale/lifecycle.ts`。
+**架构边界与模块化（v1.5.10）** `scripts/tests/module-boundaries.test.mjs`（随 `yarn test` / `yarn test:tooling` 执行）自动阻止 `client`/`server`/`common` 出现静态循环依赖及 `common` 反向依赖应用层。服务端房间状态投影、权限策略、撤销匹配、请求表、队列准入与公开片源脱敏已拆到 `server/room-{projection,permissions,undo,requests}.ts`、`queue-admission.ts`、`public-video-source.ts`；客户端播放器写入收敛到 `player-state-writer.ts` 与 `useCaptions()`/`usePlaybackRate()` 的上报/指令分离接口；`Room.vue` 拆出 `RoomHeader.vue`、`RoomSidebar.vue` 及 `room-{sidebar,invite,commands}.ts`、`portrait-chat-viewport.ts`；超分 GPU 生命周期抽离至框架无关的 `client/src/util/upscale/lifecycle.ts`。
 
-**小版本推送前审查** 每个小版本合并本批改动后，在推送前请 Pi Agent 集中审查一次。比较本批起点与待推送提交（例如 `git diff origin/feat/shared-cinema...HEAD`），只提供本次变更，排除私有文件、密钥和本地配置。用只读方式审查，核实并处理有效发现，复测通过后再推送。日常单次编辑和中间提交可一起送审。
+**小版本推送前审查** 每个小版本合并本批改动后，在推送前请 Pi Agent 集中审查一次。比较本批起点与待推送提交（例如 `git diff origin/main..HEAD`），只提供本次变更，排除私有文件、密钥和本地配置。用只读方式审查，核实并处理有效发现，复测通过后再推送。日常单次编辑和中间提交可一起送审。
 
 **共看分支预览十三** 弹幕开启后视频也不流畅时，先做[覆盖层对照](archive/windows-preview13.zh-CN.md)。`DanmakuLayer.vue` 按完整画面排道，`canvas-size.ts` 只裁剪显示画布，不改排道高度。字形缓存跟随画面 DPR，不跟随显示画布换档。固定弹幕仍要推进引擎以处理过期和新条目。复测要看视频丢帧、页面帧率和实际文字位移，尤其要测分批涌入，不能只测固定条数。
 
@@ -41,7 +41,7 @@
 - **技术栈**：Vue 3 + **Vuex 4（不是 Pinia）** + Vuetify；Express + **原生 `ws`（不是 socket.io）** +
   Sequelize（PG/SQLite）+ Redis；Rust balancer/collector（**生产未启用**）；Cloudflare Worker 预览版（能力子集）。
 - **Git 事实**：`origin` = `https://github.com/g1157/opentogethertube-cn.git`；`origin/main` 是主干和发布线。
-  `feat/upscale-quality` 自 2026-10-03 起跟随 main，旧提交保存在
+  `feat/upscale-quality` 已合并进 main，旧实验提交保存在
   `archive/upscale-webgpu-frame-check`。其他 worktree 的本地 main 可能是陈旧指针，操作前核对
   `git status -sb`、`git rev-parse HEAD origin/main` 和 `git worktree list`，不要把某个 worktree 的情况当成全局事实。
 - **语言**：文档、审查记录、版本记录以中文为主；UI 文案 `en.ts` 与 `zh-CN.ts` 必须成对更新。
