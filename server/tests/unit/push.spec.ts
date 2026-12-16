@@ -5,7 +5,10 @@ const webpush = vi.hoisted(() => ({
 	sendNotification: vi.fn(),
 }));
 
-vi.mock("web-push", () => ({ default: webpush }));
+vi.mock("web-push", () => ({
+	setVapidDetails: webpush.setVapidDetails,
+	sendNotification: webpush.sendNotification,
+}));
 
 const storageMocks = vi.hoisted(() => ({
 	deletePushSubscriptionById: vi.fn(),

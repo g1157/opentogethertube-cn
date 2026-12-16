@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import { sendNotification, setVapidDetails } from "web-push";
 import { conf } from "./ott-config.js";
 import { counterNotificationFailed, counterNotificationSent } from "./metrics.js";
 import {
@@ -33,11 +33,7 @@ function ensureVapidDetails(): void {
 	if (!config.enabled || !config.publicKey) {
 		throw new Error("Push notifications are not configured");
 	}
-	webpush.setVapidDetails(
-		conf.get("push.subject"),
-		config.publicKey,
-		conf.get("push.vapid_private_key"),
-	);
+	setVapidDetails(conf.get("push.subject"), config.publicKey, conf.get("push.vapid_private_key"));
 	vapidConfigured = true;
 }
 
@@ -57,7 +53,7 @@ export async function sendPushNotification(
 ): Promise<PushDeliveryResult> {
 	try {
 		ensureVapidDetails();
-		await webpush.sendNotification(
+		await sendNotification(
 			{
 				endpoint: subscription.endpoint,
 				keys: { p256dh: subscription.p256dh, auth: subscription.auth },
