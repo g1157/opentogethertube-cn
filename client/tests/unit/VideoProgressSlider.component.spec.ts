@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import { Role } from "ott-common/models/types";
+import { PlayerStatus, Role } from "ott-common/models/types";
+import type { QueueItem } from "ott-common/models/video";
 import VideoProgressSlider from "@/components/controls/VideoProgressSlider.vue";
 import { mountComponent } from "./component-test-utils";
 
@@ -8,16 +9,24 @@ const LEFT_PX_RE = /left:\s*([\d.]+)px/;
 
 function mountSlider() {
 	const utils = mountComponent(VideoProgressSlider);
-	utils.store.commit("users/SET_YOU", { info: { id: "guest" } });
-	utils.store.commit("users/INIT_USERS", [{ id: "guest", role: Role.UnregisteredUser }]);
-	utils.store.state.room.grants.setRoleGrants(Role.UnregisteredUser, ["playback.seek"]);
+	utils.usersStore.setYou({ action: "you", info: { id: "guest" } });
+	utils.usersStore.initUsers([
+		{
+			id: "guest",
+			name: "Guest",
+			isLoggedIn: false,
+			role: Role.UnregisteredUser,
+			status: PlayerStatus.ready,
+		},
+	]);
+	utils.roomStore.grants.setRoleGrants(Role.UnregisteredUser, ["playback.seek"]);
 	return utils;
 }
 
 describe("video progress slider length and pointer interactions", () => {
 	it("stays disabled when neither the server nor the player knows the length", async () => {
-		const { wrapper, store } = mountSlider();
-		store.commit("room/SYNC", { currentSource: { service: "direct", id: "test.mp4" } });
+		const { wrapper, roomStore } = mountSlider();
+		roomStore.applySync({ currentSource: { service: "direct", id: "test.mp4" } });
 		await nextTick();
 		const slider = wrapper.get("#videoSlider");
 		expect(slider.attributes("aria-disabled")).toBe("true");
@@ -25,9 +34,9 @@ describe("video progress slider length and pointer interactions", () => {
 	});
 
 	it("uses the locally measured duration as its range once known", async () => {
-		const { wrapper, store } = mountSlider();
-		store.commit("room/SYNC", { currentSource: { service: "direct", id: "test.mp4" } });
-		store.commit("PLAYBACK_DURATION", 125.44);
+		const { wrapper, appStore, roomStore } = mountSlider();
+		roomStore.applySync({ currentSource: { service: "direct", id: "test.mp4" } });
+		appStore.setPlaybackDuration(125.44);
 		await nextTick();
 		const slider = wrapper.get("#videoSlider");
 		expect(slider.attributes("aria-disabled")).toBe("false");
@@ -35,19 +44,19 @@ describe("video progress slider length and pointer interactions", () => {
 	});
 
 	it("keeps the server length ahead of the local duration", async () => {
-		const { wrapper, store } = mountSlider();
-		store.commit("room/SYNC", {
+		const { wrapper, appStore, roomStore } = mountSlider();
+		roomStore.applySync({
 			currentSource: { service: "direct", id: "test.mp4", length: 305 },
 		});
-		store.commit("PLAYBACK_DURATION", 120);
+		appStore.setPlaybackDuration(120);
 		await nextTick();
 		expect(wrapper.get("#videoSlider").attributes("aria-valuemax")).toBe("305");
 	});
 
 	it("stays disabled with a positive max and does not throw when clicked in an empty room", async () => {
-		const { wrapper, store } = mountSlider();
-		store.commit("room/SYNC", { currentSource: null });
-		store.commit("PLAYBACK_DURATION", null);
+		const { wrapper, appStore, roomStore } = mountSlider();
+		roomStore.applySync({ currentSource: null });
+		appStore.setPlaybackDuration(null);
 		await nextTick();
 		const slider = wrapper.get("#videoSlider");
 		expect(slider.attributes("aria-disabled")).toBe("true");
@@ -61,11 +70,11 @@ describe("video progress slider length and pointer interactions", () => {
 	});
 
 	it("uses the configured keyboard step and clamps all seeks without triggering room shortcuts", async () => {
-		const { wrapper, store, connection } = mountSlider();
-		store.commit("room/SYNC", {
+		const { wrapper, roomStore, settingsStore, connection } = mountSlider();
+		roomStore.applySync({
 			currentSource: { service: "direct", id: "a.mp4", length: 200 },
 		});
-		store.commit("settings/UPDATE", { seekSeconds: 30 });
+		settingsStore.update({ seekSeconds: 30 });
 		await wrapper.setProps({ currentPosition: 10 });
 		const slider = wrapper.get("#videoSlider");
 		const shortcut = vi.fn();
@@ -83,16 +92,17 @@ describe("video progress slider length and pointer interactions", () => {
 		}
 		expect(shortcut).not.toHaveBeenCalled();
 		await slider.trigger("keydown", { key: "ArrowRight", ctrlKey: true });
-		store.state.room.grants.setRoleGrants(Role.UnregisteredUser, []);
+		roomStore.grants.setRoleGrants(Role.UnregisteredUser, []);
 		await nextTick();
 		await slider.trigger("keydown", { key: "End" });
 		expect(connection.sent).toHaveLength(6);
 	});
 
 	async function startDrag(clientX = 100) {
-		const { wrapper, store, connection } = mountSlider();
-		const source = { service: "direct", id: "a.mp4", length: 200 };
-		store.commit("room/SYNC", { currentSource: source });
+		const { wrapper, appStore, roomStore, settingsStore, usersStore, connection } =
+			mountSlider();
+		const source: QueueItem = { service: "direct", id: "a.mp4", length: 200 };
+		roomStore.applySync({ currentSource: source });
 		await nextTick();
 		const slider = wrapper.get("#videoSlider");
 		vi.spyOn(slider.element, "getBoundingClientRect").mockReturnValue(
@@ -102,7 +112,10 @@ describe("video progress slider length and pointer interactions", () => {
 		await slider.trigger("pointerdown", pointer);
 		expect(slider.classes()).toContain("is-dragging");
 		return {
-			store,
+			appStore,
+			roomStore,
+			settingsStore,
+			usersStore,
 			source,
 			slider,
 			connection,
@@ -116,21 +129,21 @@ describe("video progress slider length and pointer interactions", () => {
 		};
 	}
 
-	it.each([{ id: "b.mp4", length: 480 }, { service: "hls" }])(
+	it.each([{ id: "b.mp4", length: 480 }, { service: "hls" as const }])(
 		"cancels a drag on media change %o",
 		async change => {
-			const { store, source, releaseCancelledDrag } = await startDrag();
-			store.commit("room/SYNC", { currentSource: { ...source, ...change } });
+			const { roomStore, source, releaseCancelledDrag } = await startDrag();
+			roomStore.applySync({ currentSource: { ...source, ...change } });
 			expect(await releaseCancelledDrag()).toHaveLength(0);
 		},
 	);
 
 	it("cancels a drag even when permission is restored before release", async () => {
-		const { store, slider, releaseCancelledDrag } = await startDrag();
-		store.state.room.grants.setRoleGrants(Role.UnregisteredUser, []);
+		const { roomStore, slider, releaseCancelledDrag } = await startDrag();
+		roomStore.grants.setRoleGrants(Role.UnregisteredUser, []);
 		await nextTick();
 		expect(slider.attributes("aria-disabled")).toBe("true");
-		store.state.room.grants.setRoleGrants(Role.UnregisteredUser, ["playback.seek"]);
+		roomStore.grants.setRoleGrants(Role.UnregisteredUser, ["playback.seek"]);
 		expect(await releaseCancelledDrag()).toHaveLength(0);
 	});
 
@@ -141,8 +154,8 @@ describe("video progress slider length and pointer interactions", () => {
 	});
 
 	it("ignores another pointer and keeps the drag through metadata updates", async () => {
-		const { store, source, slider, connection } = await startDrag(50);
-		store.commit("room/SYNC", { currentSource: { ...source, title: "Updated" } });
+		const { roomStore, source, slider, connection } = await startDrag(50);
+		roomStore.applySync({ currentSource: { ...source, title: "Updated" } });
 		for (const event of ["pointerdown", "pointermove", "pointercancel", "pointerup"]) {
 			await slider.trigger(event, { button: 0, clientX: 150, pointerId: 2 });
 		}
@@ -153,8 +166,8 @@ describe("video progress slider length and pointer interactions", () => {
 	});
 
 	it("uses the vertical screen axis for the rotated track and recenters hidden previews", async () => {
-		const { wrapper, store, connection } = mountSlider();
-		store.commit("room/SYNC", {
+		const { wrapper, roomStore, connection } = mountSlider();
+		roomStore.applySync({
 			currentSource: { service: "direct", id: "film.mp4", length: 58 },
 		});
 		await nextTick();
@@ -178,8 +191,8 @@ describe("video progress slider length and pointer interactions", () => {
 	});
 
 	it("seeks on pointer drag release and clamps the hover preview pill inside the track", async () => {
-		const { wrapper, store, connection } = mountSlider();
-		store.commit("room/SYNC", {
+		const { wrapper, roomStore, connection } = mountSlider();
+		roomStore.applySync({
 			currentSource: { service: "direct", id: "test.mp4", length: 200 },
 		});
 		await nextTick();

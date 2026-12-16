@@ -5,9 +5,10 @@ import type {
 	OttApiRequestAccountUpdate,
 	OttApiError,
 	OttResponseBody,
+	PublicUserProfile,
 	RoomListItem,
 } from "ott-common/models/rest-api.js";
-import type { QueueMode, Visibility } from "ott-common/models/types.js";
+import { Visibility, type QueueMode } from "ott-common/models/types.js";
 import { OttApiRequestAccountUpdateSchema } from "ott-common/models/zod-schemas.js";
 import {
 	AVATAR_CONTENT_TYPES,
@@ -16,10 +17,14 @@ import {
 	detectAvatarContentType,
 	isAvatarContentType,
 } from "../avatar.js";
-import { Room as DbRoomModel } from "../models/index.js";
+import { Sequelize } from "sequelize";
+import { Room as DbRoomModel, User as DbUserModel } from "../models/index.js";
+import { USERNAME_LENGTH_MAX } from "ott-common/constants.js";
 import { consumeRateLimitPoints } from "../rate-limit.js";
 import storage from "../storage.js";
 import usermanager from "../usermanager.js";
+import roommanager from "../roommanager.js";
+import { sanitizePublicVideoSource } from "../public-video-source.js";
 import { asyncHandler } from "../util/async-handler.js";
 
 const router = express.Router();
@@ -48,6 +53,7 @@ function accountPayload(user: NonNullable<Request["user"]>): OttApiResponseAccou
 		hasPassword: !!(user.hash && user.salt),
 		avatarUrl: avatarUrlForUser(user),
 		bio: user.bio ?? null,
+		profileHidden: !!user.profileHidden,
 	};
 }
 
@@ -96,7 +102,7 @@ const patchAccount: RequestHandler<
 		return;
 	}
 
-	const { email, newPassword, bio } = parsed.data;
+	const { email, newPassword, bio, profileHidden } = parsed.data;
 	const { currentPassword } = parsed.data;
 	let profileChanged = false;
 
@@ -106,6 +112,11 @@ const patchAccount: RequestHandler<
 			req.user.bio = nextBio;
 			profileChanged = true;
 		}
+	}
+
+	if (profileHidden !== undefined && !!req.user.profileHidden !== profileHidden) {
+		req.user.profileHidden = profileHidden;
+		profileChanged = true;
 	}
 
 	if (email !== undefined) {
@@ -323,6 +334,10 @@ const getOwnedRooms: RequestHandler<never, OttResponseBody<{ data: RoomListItem[
 		currentSource: null,
 		users: 0,
 		hasPassword: !!dbRoom.passwordHash,
+		owner: {
+			username: req.user.username,
+			avatarUrl: avatarUrlForUser(req.user),
+		},
 	}));
 
 	res.json({
@@ -331,6 +346,200 @@ const getOwnedRooms: RequestHandler<never, OttResponseBody<{ data: RoomListItem[
 	});
 };
 
+const getFollowedRooms: RequestHandler<never, OttResponseBody<{ data: RoomListItem[] }>> = async (
+	req,
+	res,
+) => {
+	if (!req.user) {
+		unauthorized(res);
+		return;
+	}
+	if (!(await consumeRateLimitPoints(res, req.ip, 5))) {
+		return;
+	}
+	const names = await storage.listFollowedRoomNames(req.user.id);
+	if (names.length === 0) {
+		res.json({ success: true, data: [] });
+		return;
+	}
+	const saved = await storage.getRoomListByNames(names, true);
+	const savedByName = new Map(saved.map(room => [room.name.toLowerCase(), room]));
+	const data: RoomListItem[] = [];
+	for (const name of names) {
+		const live = roommanager.rooms.find(room => room.name.toLowerCase() === name.toLowerCase());
+		if (live) {
+			data.push({
+				name: live.name,
+				title: live.title,
+				description: live.description,
+				isTemporary: live.isTemporary,
+				visibility: live.visibility,
+				queueMode: live.queueMode,
+				currentSource: live.hasPassword
+					? null
+					: sanitizePublicVideoSource(live.currentSource),
+				users: live.users.length,
+				hasPassword: live.hasPassword,
+				isPlaying: live.isPlaying,
+				owner: live.owner
+					? {
+							username: live.owner.username,
+							avatarUrl: avatarUrlForUser(live.owner),
+						}
+					: null,
+			});
+			continue;
+		}
+		const row = savedByName.get(name.toLowerCase());
+		if (row) {
+			data.push(row);
+		}
+	}
+	res.json({ success: true, data });
+};
+
+const getProfile: RequestHandler<{ username: string }, OttResponseBody<PublicUserProfile>> = async (
+	req,
+	res,
+) => {
+	if (!(await consumeRateLimitPoints(res, req.ip, 30))) {
+		return;
+	}
+	res.set("Cache-Control", "no-store");
+	const notFound = () => {
+		res.status(404).json({
+			success: false,
+			error: {
+				name: "UserNotFoundException",
+				message: "User not found.",
+			},
+		});
+	};
+	const username = req.params.username?.trim();
+	if (!username || username.length > USERNAME_LENGTH_MAX) {
+		notFound();
+		return;
+	}
+	const user = await DbUserModel.findOne({
+		where: Sequelize.where(
+			Sequelize.fn("lower", Sequelize.col("username")),
+			username.toLowerCase(),
+		),
+	});
+	const isSelf = !!req.user && !!user && req.user.id === user.id;
+	if (!user || (user.profileHidden && !isSelf)) {
+		notFound();
+		return;
+	}
+	if (req.user && (await storage.isBlockedBetween(req.user.id, user.id))) {
+		notFound();
+		return;
+	}
+	const ownedRooms = await storage.getPublicRoomsByOwner(user.id);
+	res.json({
+		success: true,
+		username: user.username,
+		avatarUrl: avatarUrlForUser(user),
+		bio: user.bio ?? null,
+		memberSince: user.createdAt ? user.createdAt.getTime() : null,
+		profileHidden: !!user.profileHidden,
+		ownedRooms,
+	});
+};
+
+async function findUserByUsername(username: string) {
+	return DbUserModel.findOne({
+		where: Sequelize.where(
+			Sequelize.fn("lower", Sequelize.col("username")),
+			username.toLowerCase(),
+		),
+	});
+}
+
+const getBlocks: RequestHandler<never, OttResponseBody<{ data: string[] }>> = async (req, res) => {
+	if (!req.user) {
+		unauthorized(res);
+		return;
+	}
+	const usernames = await storage.listBlockedUsernames(req.user.id);
+	res.json({ success: true, data: usernames });
+};
+
+const blockByUsername: RequestHandler<{ username: string }, OttResponseBody<unknown>> = async (
+	req,
+	res,
+) => {
+	if (!req.user) {
+		unauthorized(res);
+		return;
+	}
+	if (!(await consumeRateLimitPoints(res, req.ip, 20))) {
+		return;
+	}
+	const target = await findUserByUsername(req.params.username ?? "");
+	if (!target) {
+		res.status(404).json({
+			success: false,
+			error: { name: "UserNotFoundException", message: "User not found." },
+		});
+		return;
+	}
+	if (target.id === req.user.id) {
+		res.status(400).json({
+			success: false,
+			error: { name: "ValidationError", message: "You cannot block yourself." },
+		});
+		return;
+	}
+	await storage.blockUser(req.user.id, target.id);
+	res.json({ success: true });
+};
+
+const unblockByUsername: RequestHandler<{ username: string }, OttResponseBody<unknown>> = async (
+	req,
+	res,
+) => {
+	if (!req.user) {
+		unauthorized(res);
+		return;
+	}
+	const target = await findUserByUsername(req.params.username ?? "");
+	if (target) {
+		await storage.unblockUser(req.user.id, target.id);
+	}
+	res.json({ success: true });
+};
+
+const getCoWatchers: RequestHandler<
+	never,
+	OttResponseBody<{ data: Awaited<ReturnType<typeof storage.listCoWatchers>> }>
+> = async (req, res) => {
+	if (!req.user) {
+		unauthorized(res);
+		return;
+	}
+	if (!(await consumeRateLimitPoints(res, req.ip, 30))) {
+		return;
+	}
+	const data = await storage.listCoWatchers(req.user.id);
+	res.json({ success: true, data });
+};
+
+const clearCoWatchers: RequestHandler<never, OttResponseBody<unknown>> = async (req, res) => {
+	if (!req.user) {
+		unauthorized(res);
+		return;
+	}
+	await storage.clearRoomVisits(req.user.id);
+	res.json({ success: true });
+};
+
+router.get("/profile/:username", asyncHandler(getProfile));
+router.get("/blocks", asyncHandler(getBlocks));
+router.post("/blocks/:username", asyncHandler(blockByUsername));
+router.delete("/blocks/:username", asyncHandler(unblockByUsername));
+router.get("/co-watchers", asyncHandler(getCoWatchers));
+router.delete("/co-watchers", asyncHandler(clearCoWatchers));
 router.get("/account", asyncHandler(getAccount));
 router.patch("/account", asyncHandler(patchAccount));
 router.put(
@@ -341,5 +550,6 @@ router.put(
 router.delete("/account/avatar", asyncHandler(deleteAvatar));
 router.delete("/account/discord", asyncHandler(deleteDiscordLink));
 router.get("/owned-rooms", asyncHandler(getOwnedRooms));
+router.get("/followed-rooms", asyncHandler(getFollowedRooms));
 
 export default router;

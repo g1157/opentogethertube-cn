@@ -1,9 +1,8 @@
 import { computed, onMounted, onUnmounted, watch, type Ref } from "vue";
-import type { Store } from "vuex";
 import { TEMPORARY_PLAYBACK_SPEED } from "ott-common/constants";
 import type { PermissionName } from "ott-common/permissions";
 import type { QueueItem } from "ott-common/models/video";
-import type { FullOTTStoreState } from "@/store";
+import { useAppStore, useRoomStore, useSettingsStore, useUsersStore } from "@/store";
 import type { useRoomApi } from "@/util/roomapi";
 import { createPlayerGestures } from "@/util/player-gestures";
 import type { usePlayerBrightness } from "@/util/player-brightness";
@@ -18,7 +17,6 @@ export interface RoomGesturesOptions {
 	getBounds(): { start: number; end: number } | null;
 	granted(permission: PermissionName): boolean;
 	connected: Ref<boolean>;
-	store: Store<FullOTTStoreState>;
 	requestRoomSeek(position: number): void;
 	/** Fullscreen toggle for a double click on the picture. */
 	toggleFullscreen(): void;
@@ -50,23 +48,27 @@ export interface RoomGesturesOptions {
  * owns the window listeners that have to cancel a gesture the page can no longer follow.
  */
 export function useRoomGestures(options: RoomGesturesOptions) {
+	const appStore = useAppStore();
+	const roomStore = useRoomStore();
+	const settingsStore = useSettingsStore();
+	const usersStore = useUsersStore();
 	const { notices } = options;
 	const temporarySpeed = useTemporaryPlaybackSpeed({
 		connected: () => options.connected.value,
-		clientId: () => options.store.state.users.you.id,
+		clientId: () => usersStore.you.id,
 		currentVideo: () => options.currentSource.value,
-		roomGesture: () => options.store.state.room.temporaryPlaybackSpeed,
+		roomGesture: () => roomStore.temporaryPlaybackSpeed,
 		canStart: () => {
 			if (!options.granted("playback.speed")) {
 				notices.showInteractionNotice("speed-denied");
 				return false;
 			}
-			if (options.store.state.room.temporaryPlaybackSpeed) {
+			if (roomStore.temporaryPlaybackSpeed) {
 				notices.showInteractionNotice("speed-busy");
 				return false;
 			}
 			if (
-				!options.store.state.room.isPlaying ||
+				!roomStore.isPlaying ||
 				options.mediaPlaybackBlocked() ||
 				!options.getBounds() ||
 				!options.availablePlaybackRates().includes(TEMPORARY_PLAYBACK_SPEED)
@@ -86,7 +88,7 @@ export function useRoomGestures(options: RoomGesturesOptions) {
 	const gestures = createPlayerGestures({
 		getPosition: options.getPosition,
 		getBounds: options.getBounds,
-		getSeekStep: () => options.store.state.settings.seekSeconds,
+		getSeekStep: () => settingsStore.seekSeconds,
 		canSeek: () => options.connected.value && options.granted("playback.seek"),
 		isPlaying: options.isPlaying,
 		onTap: options.onTap,
@@ -100,7 +102,7 @@ export function useRoomGestures(options: RoomGesturesOptions) {
 		onSeekDenied: () => notices.showInteractionNotice("seek-denied"),
 		onHoldStart: temporarySpeed.start,
 		onHoldEnd: temporarySpeed.stop,
-		canAdjustLevels: () => options.store.state.fullscreen,
+		canAdjustLevels: () => appStore.fullscreen,
 		onLevelStart: notices.onLevelStart,
 		onLevelMove: notices.onLevelMove,
 		onLevelEnd: notices.onLevelEnd,
@@ -136,10 +138,9 @@ export function useRoomGestures(options: RoomGesturesOptions) {
 				time: secondsToTimestamp(position),
 			});
 		}
-		if (options.store.state.room.temporaryPlaybackSpeed) {
+		if (roomStore.temporaryPlaybackSpeed) {
 			return options.t(
-				temporarySpeed.gestureId.value ===
-					options.store.state.room.temporaryPlaybackSpeed.gestureId
+				temporarySpeed.gestureId.value === roomStore.temporaryPlaybackSpeed.gestureId
 					? "player.interactions.holding"
 					: "player.interactions.room-holding",
 			);
@@ -161,7 +162,7 @@ export function useRoomGestures(options: RoomGesturesOptions) {
 		options.activateControls();
 	});
 	watch(
-		() => options.store.state.room.isPlaying,
+		() => roomStore.isPlaying,
 		playing => {
 			if (!playing) {
 				cancelGestures();

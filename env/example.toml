@@ -7,3 +7,13 @@ session_secret="" # generate your own >= 80 characters
 
 [info_extractor.youtube]
 api_key="" # get your own key from https://console.developers.google.com/apis/credentials
+
+[push]
+enabled = false
+vapid_public_key = ""
+vapid_private_key = ""
+subject = "mailto:admin@example.com"
+lead_minutes = 10
+
+[security]
+csp_enforce = false

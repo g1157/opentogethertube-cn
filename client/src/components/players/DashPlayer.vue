@@ -51,7 +51,7 @@ import {
 	useQualities,
 } from "../composables";
 import NativeVideoShell from "./NativeVideoShell.vue";
-import { useStore } from "@/store";
+import { useSettingsStore, useRoomStore } from "@/store";
 
 interface Props {
 	videoUrl: string;
@@ -81,7 +81,8 @@ const videoElem = computed(() => shell.value?.videoElem);
 const subtitleCanvasHost = computed(() => shell.value?.subtitleCanvasHost);
 const ttlmCaption = ref<HTMLDivElement>();
 const qualities = useQualities();
-const store = useStore();
+const settingsStore = useSettingsStore();
+const roomStore = useRoomStore();
 const dash = ref<MediaPlayerClass | undefined>(undefined);
 let sourceGeneration = 0;
 let audioOnly = false;
@@ -370,11 +371,11 @@ function getCurrentActiveQuality(): number {
 }
 
 function forwardBufferSettings() {
-	const target = store.state.settings.hlsBufferSeconds;
+	const target = settingsStore.hlsBufferSeconds;
 	// dash.js exposes the representation only after stream initialization. Live playback
 	// retains its sliding-window policy, and the player never needs to be restarted.
 	const budget =
-		streamReady && !store.state.room.currentSource?.isLive
+		streamReady && !roomStore.currentSource?.isLive
 			? streamBufferBudget(
 					target,
 					dash.value?.getCurrentRepresentationForType("video")?.bandwidth ?? 0,
@@ -413,10 +414,9 @@ function loadVideoSource(resumePosition: number | null = null, resetRecovery = t
 	dash.value?.destroy();
 	dash.value = undefined;
 
-	syntheticStalls = !store.state.room.currentSource?.isLive && supportsStallHold();
+	syntheticStalls = !roomStore.currentSource?.isLive && supportsStallHold();
 	dash.value = MediaPlayer().create();
-	const startTime =
-		resumePosition ?? roomStartPosition(store.state.room, native.recovery.getPosition());
+	const startTime = resumePosition ?? roomStartPosition(roomStore, native.recovery.getPosition());
 	dash.value.initialize(
 		videoElem.value,
 		props.videoUrl,
@@ -546,7 +546,7 @@ watch(videoUrl, () => {
 	loadVideoSource();
 });
 
-watch(() => store.state.settings.hlsBufferSeconds, applyVisibleBufferTarget);
+watch(() => settingsStore.hlsBufferSeconds, applyVisibleBufferTarget);
 
 defineExpose({
 	supportsRateBend: true,

@@ -92,7 +92,7 @@
 					v-model="draft"
 					:disabled="!!pending"
 					type="text"
-					:maxlength="store.state.notes.maxLength"
+					:maxlength="notesStore.maxLength"
 					:placeholder="$t('room-notes.example')"
 					data-cy="moment-text"
 				/>
@@ -106,6 +106,16 @@
 				/>
 				{{ $t("room-notes.include") }}
 			</label>
+			<label v-if="loggedIn" class="plan-check">
+				<input
+					v-model="remindMe"
+					:disabled="!!pending"
+					type="checkbox"
+					data-cy="moment-remind"
+				/>
+				{{ $t("room-notes.remind") }}
+			</label>
+			<p v-else class="moment-hint">{{ $t("room-notes.remind-login") }}</p>
 			<v-btn
 				type="submit"
 				color="primary"
@@ -124,9 +134,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { API } from "@/common-http";
+import { ToastStyle } from "@/models/toast";
 import { useScreeningClock } from "./composables/screening-clock";
 import { mdiBookmark, mdiBookmarkPlusOutline, mdiCalendarClock, mdiCalendarPlus } from "@mdi/js";
-import { useStore } from "@/store";
+import { useRoomStore, useToastStore, useNotesStore, useAppStore } from "@/store";
 import { mediaLabel } from "ott-common/media-label";
 import { useMediaLabel } from "@/util/now-playing";
 import { useConnection } from "@/plugins/connection";
@@ -143,12 +155,15 @@ import { useGrants } from "./composables/grants";
 import { useNoteSubmission } from "./composables/note-submission";
 
 const props = defineProps<{ position: number }>();
-const store = useStore();
+const roomStore = useRoomStore();
+const toastStore = useToastStore();
+const notesStore = useNotesStore();
+const appStore = useAppStore();
 const api = useRoomApi(useConnection());
-const { locale } = useI18n();
+const { t, locale } = useI18n();
 const granted = useGrants();
-const room = computed(() => store.state.room);
-const notes = computed(() => store.state.notes.notes);
+const room = computed(() => roomStore);
+const notes = computed(() => notesStore.notes);
 const now = useScreeningClock();
 const upcoming = computed(() => nextScreening(notes.value, now.value));
 // Position updates at 4 Hz; the localized appointment time usually does not change.
@@ -168,7 +183,7 @@ const canSave = computed(
 		!!room.value.bookmarkSource &&
 		canBookmark(room.value.currentSource, props.position),
 );
-const full = computed(() => notes.value.length >= store.state.notes.maxNotes);
+const full = computed(() => notes.value.length >= notesStore.maxNotes);
 const visible = computed(
 	() =>
 		!room.value.isTemporary &&
@@ -190,6 +205,8 @@ const planning = ref(false);
 const draft = ref("");
 const localTime = ref("");
 const includePosition = ref(false);
+const remindMe = ref(true);
+const loggedIn = computed(() => !!appStore.user);
 const start = computed(() => parseScreeningTime(localTime.value, now.value));
 
 const { pending, unconfirmed, send, cancel } = useNoteSubmission(sent => {
@@ -219,6 +236,19 @@ function reset() {
 	localTime.value = "";
 	draft.value = "";
 	includePosition.value = false;
+	remindMe.value = true;
+}
+
+async function ensureRoomFollow() {
+	try {
+		await API.put(`/room/${encodeURIComponent(room.value.name)}/follow`);
+	} catch {
+		toastStore.addToast({
+			style: ToastStyle.Error,
+			content: t("room-notes.remind-failed"),
+			duration: 4000,
+		});
+	}
 }
 
 function schedule() {
@@ -230,6 +260,9 @@ function schedule() {
 	}
 	const source = includePosition.value && canSave.value && room.value.bookmarkSource;
 	send(draft.value.trim(), { startsAt, ...(source && { source }) });
+	if (remindMe.value && loggedIn.value) {
+		void ensureRoomFollow();
+	}
 }
 
 watch(() => room.value.name, reset);

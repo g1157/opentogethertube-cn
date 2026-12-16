@@ -1,6 +1,5 @@
 import { computed, ref } from "vue";
-import type { Store } from "vuex";
-import type { FullOTTStoreState } from "@/store";
+import { useSettingsStore } from "@/store";
 import {
 	MAX_CHAT_HEIGHT,
 	MAX_CHAT_WIDTH,
@@ -67,7 +66,8 @@ function boundsFor(container: HTMLElement): ChatBounds {
 	};
 }
 
-export function useFloatingChatResize(store: Store<FullOTTStoreState>) {
+export function useFloatingChatResize() {
+	const settingsStore = useSettingsStore();
 	const draggingWidth = ref<number | null>(null);
 	const draggingHeight = ref<number | null>(null);
 	const isResizingChat = ref(false);
@@ -80,10 +80,8 @@ export function useFloatingChatResize(store: Store<FullOTTStoreState>) {
 		maxHeight: MAX_CHAT_HEIGHT,
 	});
 
-	const activeChatWidth = computed(() => draggingWidth.value ?? store.state.settings.chatWidth);
-	const activeChatHeight = computed(
-		() => draggingHeight.value ?? store.state.settings.chatHeight,
-	);
+	const activeChatWidth = computed(() => draggingWidth.value ?? settingsStore.chatWidth);
+	const activeChatHeight = computed(() => draggingHeight.value ?? settingsStore.chatHeight);
 	const chatSizeStyle = computed<Record<string, string>>(() => {
 		const style: Record<string, string> = {};
 		if (activeChatWidth.value !== null) {
@@ -96,10 +94,7 @@ export function useFloatingChatResize(store: Store<FullOTTStoreState>) {
 	});
 
 	function commit(axis: ChatResizeAxis, value: number) {
-		store.commit(
-			"settings/UPDATE",
-			axis === "width" ? { chatWidth: value } : { chatHeight: value },
-		);
+		settingsStore.update(axis === "width" ? { chatWidth: value } : { chatHeight: value });
 	}
 
 	function onChatResizeStart(event: PointerEvent, axis: ChatResizeAxis) {
@@ -169,7 +164,7 @@ export function useFloatingChatResize(store: Store<FullOTTStoreState>) {
 	}
 
 	function resetChatSize() {
-		store.commit("settings/UPDATE", { chatWidth: null, chatHeight: null });
+		settingsStore.update({ chatWidth: null, chatHeight: null });
 	}
 
 	function onChatResizeKeydown(event: KeyboardEvent, axis: ChatResizeAxis) {

@@ -1,0 +1,183 @@
+<template>
+	<div
+		class="voice-bar"
+		:class="{ 'voice-bar-collapsed': voiceBarCollapsed }"
+		data-cy="voice-bar"
+	>
+		<v-btn
+			:color="voiceSpeaking ? 'primary' : undefined"
+			:variant="voiceJoined && !voiceMuted ? 'flat' : 'plain'"
+			size="small"
+			density="comfortable"
+			:aria-label="voiceToggleLabel"
+			:aria-pressed="voiceJoined ? voiceMuted : undefined"
+			:data-cy="voiceJoined ? 'voice-mute' : 'voice-join'"
+			@click="voiceJoined ? emit('toggle-mute') : emit('join')"
+		>
+			<v-icon :icon="voiceJoined && !voiceMuted ? mdiMicrophone : mdiMicrophoneOff" />
+			<v-tooltip activator="parent" location="top">
+				{{ voiceToggleLabel }}
+			</v-tooltip>
+		</v-btn>
+		<template v-if="!voiceBarCollapsed">
+			<v-btn
+				v-if="voiceJoined"
+				variant="plain"
+				size="small"
+				density="comfortable"
+				:aria-label="$t('room.voice-leave')"
+				data-cy="voice-leave"
+				@click="emit('leave')"
+			>
+				<v-icon :icon="mdiPhoneHangup" />
+				<v-tooltip activator="parent" location="top">
+					{{ $t("room.voice-leave") }}
+				</v-tooltip>
+			</v-btn>
+			<span class="voice-count" v-if="voiceParticipants.length > 0">
+				{{
+					$t("room.voice-participants", {
+						count: voiceParticipants.length,
+					})
+				}}
+			</span>
+			<span
+				v-if="voiceStatus"
+				class="voice-status"
+				:class="`voice-status-${voiceStatus.tone}`"
+				:title="voiceStatusDetail"
+				data-cy="voice-status"
+			>
+				{{ voiceStatus.text }}
+			</span>
+			<span class="voice-error" v-if="voiceError">
+				{{ voiceErrorText }}
+			</span>
+		</template>
+		<!-- The expand/collapse handle only makes sense once voice is joined: before that
+							     the pill is just the microphone button. -->
+		<v-btn
+			v-if="voiceJoined"
+			variant="plain"
+			size="small"
+			density="comfortable"
+			:aria-label="$t(voiceBarCollapsed ? 'room.voice-expand' : 'room.voice-collapse')"
+			:data-cy="voiceBarCollapsed ? 'voice-expand' : 'voice-collapse'"
+			@click="emit('toggle-bar')"
+		>
+			<v-icon :icon="voiceBarCollapsed ? mdiChevronRight : mdiChevronLeft" />
+			<v-tooltip activator="parent" location="top">
+				{{ $t(voiceBarCollapsed ? "room.voice-expand" : "room.voice-collapse") }}
+			</v-tooltip>
+		</v-btn>
+	</div>
+</template>
+
+<script lang="ts" setup>
+import {
+	mdiChevronLeft,
+	mdiChevronRight,
+	mdiMicrophone,
+	mdiMicrophoneOff,
+	mdiPhoneHangup,
+} from "@mdi/js";
+
+export interface VoiceStatusDisplay {
+	text: string;
+	tone: string;
+}
+
+defineProps<{
+	voiceBarCollapsed: boolean;
+	voiceSpeaking: boolean;
+	voiceJoined: boolean;
+	voiceMuted: boolean;
+	voiceToggleLabel: string;
+	voiceParticipants: string[];
+	voiceStatus: VoiceStatusDisplay | null;
+	voiceStatusDetail: string;
+	voiceError: unknown;
+	voiceErrorText: string;
+}>();
+
+const emit = defineEmits<{
+	"join": [];
+	"leave": [];
+	"toggle-mute": [];
+	"toggle-bar": [];
+}>();
+</script>
+
+<style lang="scss" scoped>
+.voice-bar {
+	position: absolute;
+	left: 12px;
+	bottom: calc(var(--player-controls-height, 0px) + 12px);
+	z-index: 4;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	max-width: calc(100% - 24px);
+	padding: 4px;
+	border-radius: 999px;
+	background: rgba(0, 0, 0, 0.55);
+	color: white;
+
+	&.voice-bar-collapsed {
+		flex-wrap: nowrap;
+		gap: 4px;
+		padding: 3px 5px 3px 3px;
+	}
+
+	.voice-count,
+	.voice-status,
+	.voice-error {
+		padding-right: 8px;
+		font-size: 12px;
+		white-space: nowrap;
+	}
+
+	.voice-status {
+		font-weight: 500;
+	}
+
+	.voice-status-direct {
+		color: #81c784;
+	}
+
+	.voice-status-relay {
+		color: #ffd54f;
+	}
+
+	.voice-status-connected,
+	.voice-status-connecting {
+		color: #b0bec5;
+	}
+
+	.voice-status-failed {
+		color: #ff8a80;
+	}
+
+	.voice-error {
+		color: rgb(var(--v-theme-error));
+		max-width: 240px;
+		white-space: normal;
+		line-height: 1.25;
+	}
+
+	@media (max-width: 800px) {
+		left: 8px;
+		bottom: calc(var(--player-controls-height, 0px) + 8px);
+		gap: 4px;
+		padding: 3px 5px 3px 3px;
+
+		.voice-count,
+		.voice-status,
+		.voice-error {
+			padding-right: 4px;
+			font-size: 11px;
+		}
+	}
+}
+</style>

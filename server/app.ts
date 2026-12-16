@@ -26,6 +26,15 @@ import cookieparser from "cookie-parser";
 import { clientStaticFiles, setNoStoreHeaders } from "./client-assets.js";
 import { installSecurityHeaders } from "./security-headers.js";
 import { apiErrorHandler } from "./api/error-handler.js";
+import {
+	startNotificationScheduler,
+	stopNotificationScheduler,
+} from "./notifications-scheduler.js";
+import {
+	startCoWatchMetricsFlusher,
+	stopCoWatchMetricsFlusher,
+	flushCoWatchMetrics,
+} from "./co-watch-metrics.js";
 
 const app = express();
 
@@ -252,6 +261,8 @@ export async function main() {
 
 	//start our server
 	if (conf.get("env") !== "test") {
+		startNotificationScheduler();
+		startCoWatchMetricsFlusher();
 		const host = conf.get("bind_host") || undefined;
 		server.listen({ port: conf.get("port"), host }, () => {
 			const addr = server.address();
@@ -291,6 +302,9 @@ function installUnhandledRejectionLogger() {
 }
 
 async function shutdown() {
+	stopNotificationScheduler();
+	stopCoWatchMetricsFlusher();
+	await flushCoWatchMetrics();
 	// The order here is important. We want to get all the clients disconnected first, so they don't get the room unloaded message when all the rooms get unloaded.
 	clientmanager.shutdown();
 	// let the clients disconnect

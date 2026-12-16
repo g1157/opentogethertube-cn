@@ -75,6 +75,25 @@ describe("security headers and CSP reporting", () => {
 		},
 	);
 
+	it("sends an enforcing CSP header when security.csp_enforce is enabled", async () => {
+		const previous = conf.get("security.csp_enforce");
+		try {
+			conf.set("security.csp_enforce", true);
+			const enforcingApp = express();
+			installSecurityHeaders(enforcingApp, "/watch");
+			enforcingApp.get("/watch/", (_req, res) => res.type("html").send("<html>test</html>"));
+			const response = await request(enforcingApp).get("/watch/");
+			expect(response.headers["content-security-policy"]).toBe(
+				"base-uri 'self'; object-src 'none'; frame-ancestors 'self'; report-uri /watch/api/csp-report",
+			);
+			expect(response.headers["content-security-policy-report-only"]).toContain(
+				"report-uri /watch/api/csp-report",
+			);
+		} finally {
+			conf.set("security.csp_enforce", previous);
+		}
+	});
+
 	it.each([
 		{ trust: 0, protocol: "https", hsts: undefined },
 		{ trust: 1, protocol: "http", hsts: undefined },

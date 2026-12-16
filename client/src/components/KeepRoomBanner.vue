@@ -33,13 +33,17 @@
 import { computed, ref } from "vue";
 import { mdiBookmarkOutline, mdiClose } from "@mdi/js";
 import { Role } from "ott-common/models/types";
-import { useStore } from "@/store";
+import { useRoomStore, useUsersStore, useToastStore, useMiscStore, useAppStore } from "@/store";
 import { i18n } from "@/i18n";
 import { ToastStyle } from "@/models/toast";
 import { promoteRoom } from "@/util/roomcreator";
 import { rememberRoom } from "@/util/recent-rooms";
 
-const store = useStore();
+const roomStore = useRoomStore();
+const usersStore = useUsersStore();
+const toastStore = useToastStore();
+const miscStore = useMiscStore();
+const appStore = useAppStore();
 const busy = ref(false);
 const dismissed = ref(false);
 
@@ -48,40 +52,36 @@ const dismissed = ref(false);
  * room that has no owner yet (they claim it by logging in).
  */
 const canKeep = computed(() => {
-	if (!store.state.room.hasOwner) {
+	if (!roomStore.hasOwner) {
 		return true;
 	}
-	return store.getters["users/self"]?.role === Role.Owner;
+	return usersStore.self?.role === Role.Owner;
 });
 
-const hasSomethingToKeep = computed(() => store.state.room.queue.length > 0);
+const hasSomethingToKeep = computed(() => roomStore.queue.length > 0);
 
 const visible = computed(
-	() =>
-		store.state.room.isTemporary &&
-		canKeep.value &&
-		hasSomethingToKeep.value &&
-		!dismissed.value,
+	() => roomStore.isTemporary && canKeep.value && hasSomethingToKeep.value && !dismissed.value,
 );
 
 async function keep(): Promise<void> {
 	if (busy.value) {
 		return;
 	}
-	if (!store.state.user?.loggedIn) {
+	if (!appStore.user?.loggedIn) {
 		// Keeping a room writes a row that has to belong to somebody.
-		store.commit("misc/SET_LOGIN_FORM", true);
+		miscStore.setLoginForm(true);
 		return;
 	}
 	busy.value = true;
 	try {
-		await promoteRoom(store.state.room.name);
+		await promoteRoom(roomStore.name);
 		rememberRoom({
-			name: store.state.room.name,
-			title: store.state.room.title,
+			name: roomStore.name,
+			title: roomStore.title,
 			isTemporary: false,
 		});
-		store.commit("toast/ADD_TOAST", {
+		toastStore.addToast({
 			style: ToastStyle.Success,
 			content: i18n.global.t("keep-room.done"),
 			duration: 7000,
@@ -89,7 +89,7 @@ async function keep(): Promise<void> {
 		// The room syncs isTemporary=false back, which hides this banner.
 	} catch (err) {
 		console.error(err);
-		store.commit("toast/ADD_TOAST", {
+		toastStore.addToast({
 			style: ToastStyle.Error,
 			content: i18n.global.t("keep-room.failed"),
 			duration: 8000,

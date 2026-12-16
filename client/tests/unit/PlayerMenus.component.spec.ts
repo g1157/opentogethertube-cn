@@ -17,7 +17,7 @@ import {
 } from "@/components/composables";
 import type { MediaPlayer } from "@/components/composables";
 import { i18n } from "@/i18n";
-import { useStore } from "@/store";
+import { useSettingsStore, useRoomStore, useUsersStore, useAppStore } from "@/store";
 import { PlayerFullscreenKey } from "@/util/player-fullscreen";
 import { mountComponent } from "./component-test-utils";
 
@@ -82,16 +82,19 @@ function menuHarness(kind: MenuKind) {
 	return defineComponent({
 		components: { VideoSettings, PlaybackRateSwitcher, VDefaultsProvider },
 		setup() {
-			const store = useStore();
+			useSettingsStore();
+			useRoomStore();
+			useUsersStore();
+			const appStore = useAppStore();
 			const controls = useMediaPlayer();
 			const player = ref<HTMLElement | null>(null);
 			const defaults = computed(() => ({
-				VMenu: { attach: store.state.fullscreen ? player.value : false },
-				VTooltip: { attach: store.state.fullscreen ? player.value : false },
+				VMenu: { attach: appStore.fullscreen ? player.value : false },
+				VTooltip: { attach: appStore.fullscreen ? player.value : false },
 			}));
-			return { player, defaults, store, controls };
+			return { player, defaults, controls, appStore };
 		},
-		template: `<div ref="player" class="player-menu-host" :class="{ 'player-fullscreen': store.state.fullscreen }" :style="{ position: store.state.fullscreen ? 'fixed' : 'relative' }">
+		template: `<div ref="player" class="player-menu-host" :class="{ 'player-fullscreen': appStore.fullscreen }" :style="{ position: appStore.fullscreen ? 'fixed' : 'relative' }">
 			<v-defaults-provider :defaults="defaults">
 				${kind === "settings" ? "<VideoSettings />" : "<PlaybackRateSwitcher />"}
 			</v-defaults-provider>
@@ -221,9 +224,9 @@ describe("player menu placement", () => {
 			global: { stubs: { transition: false } },
 		});
 		page.connection.connected.value = true;
-		page.store.state.room.grants.setRoleGrants(Role.UnregisteredUser, ["playback.speed"]);
-		page.store.commit("users/SET_YOU", { info: { id: "menu-user" } });
-		page.store.commit("users/INIT_USERS", [
+		page.roomStore.grants.setRoleGrants(Role.UnregisteredUser, ["playback.speed"]);
+		page.usersStore.setYou({ action: "you", info: { id: "menu-user" } });
+		page.usersStore.initUsers([
 			{
 				id: "menu-user",
 				name: "Menu user",
@@ -288,14 +291,14 @@ describe("player menu placement", () => {
 	it.each(["settings", "rate"] as const)(
 		"closes the %s menu across fullscreen changes and reopens inside the player attachment",
 		async kind => {
-			const { wrapper, store } = await mountMenu(kind);
+			const { wrapper, appStore } = await mountMenu(kind);
 			const button = wrapper.get(selectors[kind]);
 			const player = wrapper.get(".player-menu-host").element;
 			await button.trigger("click");
 			await settle();
 			expect(player.contains(menuContent())).toBe(false);
 
-			store.commit("SET_FULLSCREEN", true);
+			appStore.setFullscreen(true);
 			await settle();
 			expect(button.attributes("aria-expanded")).toBe("false");
 			expect(document.querySelector(".v-menu.v-overlay--active")).toBeNull();
@@ -305,7 +308,7 @@ describe("player menu placement", () => {
 			expect(player.contains(menuContent())).toBe(true);
 			expectInViewport(menuContent());
 
-			store.commit("SET_FULLSCREEN", false);
+			appStore.setFullscreen(false);
 			await settle();
 			expect(button.attributes("aria-expanded")).toBe("false");
 			expect(document.querySelector(".v-menu.v-overlay--active")).toBeNull();
@@ -344,7 +347,7 @@ describe("player menu placement", () => {
 	});
 
 	it("offers audio presets from the player menu and commits the choice", async () => {
-		const { wrapper, store } = await mountMenu("settings");
+		const { wrapper, settingsStore } = await mountMenu("settings");
 		menuControls = (wrapper.vm as unknown as { controls: ReturnType<typeof useMediaPlayer> })
 			.controls;
 		menuControls.setPlayer({
@@ -364,7 +367,7 @@ describe("player menu placement", () => {
 		bass!.click();
 		await settle();
 
-		expect(store.state.settings.audioEqPreset).toBe("bass");
+		expect(settingsStore.audioEqPreset).toBe("bass");
 	});
 
 	it("labels the option rows of the audio and display submenus", async () => {
@@ -417,7 +420,7 @@ describe("player menu placement", () => {
 	});
 
 	it("toggles the persisted rate bend from 更多设置", async () => {
-		const { wrapper, store } = await mountMenu("settings");
+		const { wrapper, settingsStore } = await mountMenu("settings");
 		await wrapper.get(selectors.settings).trigger("click");
 		await settle();
 		document.querySelector<HTMLElement>('[data-cy="player-more-toggle"]')!.click();
@@ -427,17 +430,17 @@ describe("player menu placement", () => {
 			'[data-cy="rate-bend-toggle"] input',
 		)!;
 		expect(toggle.checked).toBe(true);
-		expect(store.state.settings.rateBendEnabled).toBe(true);
+		expect(settingsStore.rateBendEnabled).toBe(true);
 		toggle.click();
 		await settle();
-		expect(store.state.settings.rateBendEnabled).toBe(false);
+		expect(settingsStore.rateBendEnabled).toBe(false);
 	});
 
 	it("offers every enhancement tier and highlights whichever one is running", async () => {
 		// Regression: the tier buttons were built from the WebGPU probe's answer, so when
 		// the probe flipped (e.g. Firefox hands out no video-upload support) the running
 		// tier lost its button and nothing was highlighted. Every tier now has one.
-		const { wrapper, store } = await mountMenu("settings");
+		const { wrapper, settingsStore } = await mountMenu("settings");
 		await wrapper.get(selectors.settings).trigger("click");
 		await settle();
 		document.querySelector<HTMLElement>('[data-cy="player-upscale-toggle"]')!.click();
@@ -454,7 +457,7 @@ describe("player menu placement", () => {
 			expect(document.querySelector(`[data-cy="upscale-tier-${value}"]`)).not.toBeNull();
 		}
 
-		store.commit("settings/UPDATE", { upscaleMode: "anime4k-quality" });
+		settingsStore.update({ upscaleMode: "anime4k-quality" });
 		await settle();
 		const isActive = (button: HTMLElement) =>
 			button.classList.contains("v-btn--active") ||
@@ -467,7 +470,7 @@ describe("player menu placement", () => {
 	});
 
 	it("offers picture fitting from the player menu", async () => {
-		const { wrapper, store } = await mountMenu("settings");
+		const { wrapper, settingsStore } = await mountMenu("settings");
 		menuControls = (wrapper.vm as unknown as { controls: ReturnType<typeof useMediaPlayer> })
 			.controls;
 		menuControls.setPlayer({
@@ -484,11 +487,11 @@ describe("player menu placement", () => {
 
 		document.querySelector<HTMLElement>('[data-cy="video-fill-cover"]')!.click();
 		await settle();
-		expect(store.state.settings.videoFillMode).toBe("cover");
+		expect(settingsStore.videoFillMode).toBe("cover");
 
 		document.querySelector<HTMLInputElement>('[data-cy="video-mirror"] input')!.click();
 		await settle();
-		expect(store.state.settings.videoMirror).toBe(true);
+		expect(settingsStore.videoMirror).toBe(true);
 	});
 
 	it("selects playback speed once and closes the connected menu", async () => {
@@ -506,11 +509,11 @@ describe("player menu placement", () => {
 	});
 
 	it("offers the invitation dialog in fullscreen and closes settings before opening it", async () => {
-		const { wrapper, store } = await mountMenu("settings");
+		const { wrapper, appStore } = await mountMenu("settings");
 		await wrapper.get(selectors.settings).trigger("click");
 		await settle();
 		expect(document.querySelector('[data-cy="player-invite"]')).toBeNull();
-		store.commit("SET_FULLSCREEN", true);
+		appStore.setFullscreen(true);
 		await settle();
 		await wrapper.get(selectors.settings).trigger("click");
 		await settle();
@@ -522,8 +525,8 @@ describe("player menu placement", () => {
 	});
 
 	it("changes viewing preferences immediately from the fullscreen player menu", async () => {
-		const { wrapper, store } = await mountMenu("settings");
-		store.commit("SET_FULLSCREEN", true);
+		const { wrapper, appStore, settingsStore } = await mountMenu("settings");
+		appStore.setFullscreen(true);
 		await settle();
 		await wrapper.get(selectors.settings).trigger("click");
 		await settle();
@@ -538,15 +541,15 @@ describe("player menu placement", () => {
 		)!;
 		expect(player.contains(soundToggle)).toBe(true);
 		expect(soundToggle.checked).toBe(false);
-		store.commit("settings/UPDATE", { volume: 37, muted: true });
+		settingsStore.update({ volume: 37, muted: true });
 		soundToggle.click();
 		await settle();
-		expect(store.state.settings.sfxEnabled).toBe(true);
+		expect(settingsStore.sfxEnabled).toBe(true);
 		soundToggle.click();
 		await settle();
-		expect(store.state.settings.sfxEnabled).toBe(false);
-		expect(store.state.settings.volume).toBe(37);
-		expect(store.state.settings.muted).toBe(true);
+		expect(settingsStore.sfxEnabled).toBe(false);
+		expect(settingsStore.volume).toBe(37);
+		expect(settingsStore.muted).toBe(true);
 		expect(wrapper.get(selectors.settings).attributes("aria-expanded")).toBe("true");
 		const chatChips = document.querySelector<HTMLElement>('[data-cy="chat-overlay-duration"]')!;
 		expect(
@@ -555,7 +558,7 @@ describe("player menu placement", () => {
 		expect(player.contains(chatChips)).toBe(true);
 		chatChips.querySelectorAll<HTMLElement>(".v-btn")[0].click();
 		await settle();
-		expect(store.state.settings.chatOverlaySeconds).toBe(0);
+		expect(settingsStore.chatOverlaySeconds).toBe(0);
 		expect(wrapper.get(selectors.settings).attributes("aria-expanded")).toBe("true");
 
 		const controlsChips = document.querySelector<HTMLElement>(
@@ -565,7 +568,7 @@ describe("player menu placement", () => {
 			.find(btn => btn.textContent?.trim() === "10 秒")!
 			.click();
 		await settle();
-		expect(store.state.settings.controlsHideSeconds).toBe(10);
+		expect(settingsStore.controlsHideSeconds).toBe(10);
 		for (const [selector, title, setting, value] of [
 			["presence-notice-duration", "关", "presenceNoticeSeconds", 0],
 			["seek-notice-duration", "2 秒", "seekNoticeSeconds", 2],
@@ -575,7 +578,7 @@ describe("player menu placement", () => {
 				.find(btn => btn.textContent?.trim() === title)!
 				.click();
 			await settle();
-			expect(store.state.settings[setting]).toBe(value);
+			expect(settingsStore[setting]).toBe(value);
 		}
 	});
 
@@ -641,7 +644,7 @@ describe("player menu placement", () => {
 		for (const key of ["largeCaptions", "boxedCaptions"] as const) {
 			document.querySelector<HTMLInputElement>(`[data-cy="${key}"] input`)!.click();
 			await settle();
-			expect(page.store.state.settings[key]).toBe(true);
+			expect(page.settingsStore[key]).toBe(true);
 		}
 		captions.currentTrack.value = 1;
 		await settle();
@@ -686,7 +689,7 @@ describe("player menu placement", () => {
 		expect(status()).toBe(i18n.global.t("room.caption-preview"));
 		input()!.click();
 		await settle();
-		expect(page.store.state.settings.simpleCaptions).toBe(true);
+		expect(page.settingsStore.simpleCaptions).toBe(true);
 		expect(input()?.checked).toBe(true);
 		captions.assPresentation.value = "simple";
 		await settle();
@@ -743,7 +746,7 @@ describe("player menu placement", () => {
 		const bar = page.wrapper.get(".video-controls");
 		for (const width of [900, 899, 636, 528, 527, 320, 844]) {
 			const height = width >= 900 ? 80 : 76;
-			page.store.commit("SET_FULLSCREEN", width === 844);
+			page.appStore.setFullscreen(width === 844);
 			Object.defineProperties(bar.element, {
 				clientWidth: { value: width, configurable: true },
 				offsetHeight: { value: height, configurable: true },
@@ -796,12 +799,12 @@ describe("player menu placement", () => {
 		// Portrait opens the settings as a bottom sheet so the video stays visible; the
 		// anchored menu would have covered the picture.
 		expect(document.querySelector(".v-bottom-sheet")).not.toBeNull();
-		page.store.commit("SET_FULLSCREEN", true);
+		page.appStore.setFullscreen(true);
 		await settle();
 		expect(page.wrapper.get(".video-controls").classes()).not.toContain("compact-controls");
 		expect(document.querySelector(".v-bottom-sheet")).toBeNull();
 		expect(page.wrapper.findComponent(BasicControls).findAll("button")).toHaveLength(4);
-		page.store.commit("SET_FULLSCREEN", false);
+		page.appStore.setFullscreen(false);
 		viewport.width = 568;
 		viewport.height = 320;
 		for (const media of Array.from(mediaQueries)) {

@@ -116,6 +116,75 @@ export interface OttApiResponseAccount {
 	hasPassword: boolean;
 	avatarUrl: string | null;
 	bio: string | null;
+	profileHidden: boolean;
+}
+
+export interface ReportItem {
+	id: number;
+	reporterId: number;
+	targetType: string;
+	targetId: string;
+	reason: string;
+	details: string;
+	status: string;
+	createdAt: string;
+	resolvedAt: string | null;
+}
+
+export interface CoWatcherItem {
+	username: string;
+	avatarUrl: string | null;
+	sharedRooms: number;
+	lastSeenAt: number;
+}
+
+export interface PublicUserProfile {
+	username: string;
+	avatarUrl: string | null;
+	bio: string | null;
+	memberSince: number | null;
+	profileHidden: boolean;
+	ownedRooms: RoomListItem[];
+}
+
+export interface RoomOwnerSummary {
+	username: string;
+	avatarUrl: string | null;
+}
+
+export interface OttApiResponseNotificationPreferences {
+	screeningReminders: boolean;
+	roomActivity: boolean;
+	locale?: string;
+}
+
+export interface OttApiResponseMarkNotificationsRead {
+	updated: number;
+}
+
+export interface NotificationItem {
+	id: number;
+	type: string;
+	title: string;
+	body: string;
+	url: string;
+	readAt: string | null;
+	createdAt: string;
+}
+
+export interface OttApiResponseNotificationsList {
+	notifications: NotificationItem[];
+	unreadCount: number;
+}
+
+export interface OttApiResponseRoomFollow {
+	following: boolean;
+}
+
+export interface OttApiResponsePushConfig {
+	enabled: boolean;
+	publicKey: string | null;
+	leadMinutes: number;
 }
 
 export type OttClaimRequest = z.infer<typeof ClaimSchema>;
@@ -138,4 +207,6 @@ export interface RoomListItem {
 	 * are not loaded omit it, and readers must treat a missing value as "not playing".
 	 */
 	isPlaying?: boolean;
+	/** Public summary of the room owner, when the room is owned by a registered account. */
+	owner?: RoomOwnerSummary | null;
 }

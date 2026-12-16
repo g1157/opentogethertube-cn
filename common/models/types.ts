@@ -175,6 +175,8 @@ export type RoomUserInfo = {
 	memberSince?: number | null;
 	/** When this viewer joined the current room, in epoch milliseconds. */
 	joinedAt?: number | null;
+	/** Registered users can hide their public profile page. */
+	profileHidden?: boolean;
 };
 
 export enum Role {
@@ -203,6 +205,19 @@ export interface ChatMessage {
 	timestamp?: number;
 }
 
+export interface NotificationPreferences {
+	screeningReminders: boolean;
+	roomActivity: boolean;
+	/** Locale used for notification text, e.g. "zh-CN". */
+	locale?: string;
+}
+
+export type NotificationType = "screening" | "room";
+
+export type ReportTargetType = "user" | "room" | "note" | "chat";
+export type ReportReason = "spam" | "harassment" | "impersonation" | "content" | "other";
+export type ReportStatus = "open" | "resolved" | "dismissed";
+
 export interface UserAccountAttributes {
 	id: number;
 	username: string;
@@ -212,4 +227,6 @@ export interface UserAccountAttributes {
 	discordId: string | null;
 	avatarVersion?: string | null;
 	bio?: string | null;
+	profileHidden?: boolean;
+	notificationPreferences?: NotificationPreferences | null;
 }

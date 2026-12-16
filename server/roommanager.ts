@@ -18,6 +18,8 @@ import {
 } from "./exceptions.js";
 import type { ServerMessage } from "ott-common/models/messages.js";
 import { Counter, Gauge, Histogram } from "prom-client";
+import { counterRoomCreated, counterRoomMultiViewerSeconds } from "./metrics.js";
+import { recordCoWatchTick } from "./co-watch-metrics.js";
 import { EventEmitter } from "node:events";
 import { type Result, ok, err } from "ott-common/result.js";
 import { Grants } from "ott-common/permissions.js";
@@ -178,6 +180,10 @@ function scheduleRoomUpdate(room: Room): Promise<void> {
 			}
 			await room.update();
 			if (isRoomLoaded(room)) {
+				if (room.isPlaying && room.realusers.length >= 2) {
+					counterRoomMultiViewerSeconds.inc();
+					recordCoWatchTick(room);
+				}
 				void scheduleRoomCheckpoint(room);
 			}
 		} catch (e) {
@@ -297,6 +303,7 @@ async function createRoomUnlocked(
 		await rollbackRoomCreation(room);
 		throw error;
 	}
+	counterRoomCreated.inc({ kind: room.isTemporary ? "temporary" : "permanent" });
 	log.info(`Room created: ${room.name}`);
 }
 

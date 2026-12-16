@@ -1,5 +1,5 @@
 import type { RoomSettings } from "ott-common";
-import type { Module } from "vuex/types";
+import { defineStore } from "pinia";
 import vuetify from "@/plugins/vuetify";
 import { detectLocale } from "@/util/detect-locale";
 import { applyThemeColor } from "@/util/theme-color";
@@ -431,9 +431,8 @@ function rememberPersistedTransient(state: SettingsState, changed: Partial<Setti
 	}
 }
 
-export const settingsModule: Module<SettingsState, unknown> = {
-	namespaced: true,
-	state: () => ({
+export const useSettingsStore = defineStore("settings", {
+	state: (): SettingsState => ({
 		volume: 100,
 		muted: false,
 		audioBoost: 100,
@@ -443,6 +442,7 @@ export const settingsModule: Module<SettingsState, unknown> = {
 		theme: Theme.obsidian,
 		sfxEnabled: false,
 		sfxVolume: 0.8,
+		defaultRoomSettings: undefined,
 		enableAdapterSelector: false,
 		seekSeconds: 7,
 		chatOverlaySeconds: 3,
@@ -479,8 +479,9 @@ export const settingsModule: Module<SettingsState, unknown> = {
 		chatWidth: null,
 		chatHeight: null,
 	}),
-	mutations: {
-		UPDATE(state, settings: Partial<SettingsState>) {
+	actions: {
+		update(settings: Partial<SettingsState>) {
+			const state = this.$state as SettingsState;
 			Object.assign(state, settings);
 			normalizeSettings(state);
 			rememberPersistedTransient(state, settings);
@@ -501,17 +502,16 @@ export const settingsModule: Module<SettingsState, unknown> = {
 			}
 		},
 		/**
-		 * Same as UPDATE, but nothing is written to localStorage. Session-only corrections —
+		 * Same as update, but nothing is written to localStorage. Session-only corrections —
 		 * the auto-degrade ladder, for one — use this so a decision the device forced does not
 		 * replace the setting the user picked on their next visit.
 		 */
-		UPDATE_TRANSIENT(state, settings: Partial<SettingsState>) {
+		updateTransient(settings: Partial<SettingsState>) {
+			const state = this.$state as SettingsState;
 			Object.assign(state, settings);
 			normalizeSettings(state);
 		},
-	},
-	actions: {
-		load(context) {
+		async load() {
 			let loaded: StoredSettings = {};
 			try {
 				const value: unknown = JSON.parse(localStorage.getItem("settings") ?? "{}");
@@ -618,14 +618,14 @@ export const settingsModule: Module<SettingsState, unknown> = {
 			) {
 				settings.hlsBufferSeconds = DEFAULT_HLS_BUFFER_SECONDS;
 			}
-			context.commit("UPDATE", settings);
+			this.update(settings);
 			// Record what this store started with: later session-only corrections must not
 			// become the persisted baseline, and a key the visitor never touches still
 			// needs its starting value here.
 			persistedTransient = {
-				upscaleMode: context.state.upscaleMode,
-				upscaleScale: context.state.upscaleScale,
+				upscaleMode: this.upscaleMode,
+				upscaleScale: this.upscaleScale,
 			};
 		},
 	},
-};
+});

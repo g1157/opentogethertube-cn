@@ -8,6 +8,7 @@ export interface RoomNoteAttributes {
 	authorId: string;
 	text: string;
 	moment?: RoomMoment | null;
+	reminderSentAt?: Date | null;
 }
 
 type RoomNoteCreationAttributes = Optional<RoomNoteAttributes, "id">;
@@ -24,6 +25,7 @@ export class RoomNote
 	declare authorId: string;
 	declare text: string;
 	declare moment: RoomMoment | null;
+	declare reminderSentAt: Date | null;
 
 	toShared(): SharedRoomNote {
 		return {
@@ -58,6 +60,7 @@ export const createModel = (sequelize: Sequelize) => {
 				allowNull: false,
 			},
 			moment: { type: DataTypes.JSON, allowNull: true },
+			reminderSentAt: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
 			text: {
 				type: DataTypes.TEXT,
 				allowNull: false,
@@ -67,7 +70,7 @@ export const createModel = (sequelize: Sequelize) => {
 			sequelize,
 			modelName: "RoomNote",
 			tableName: "RoomNotes",
-			indexes: [{ fields: ["roomName"] }],
+			indexes: [{ fields: ["roomName"] }, { fields: ["reminderSentAt"] }],
 		},
 	);
 

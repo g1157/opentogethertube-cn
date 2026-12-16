@@ -1,4 +1,4 @@
-import type { Module } from "vuex";
+import { defineStore } from "pinia";
 import { isEdgePreview } from "@/edge-preview";
 import { ToastStyle, type ToastLevel } from "@/models/toast";
 import {
@@ -7,16 +7,22 @@ import {
 	type ServerMessageEventCustom,
 } from "ott-common/models/messages";
 import { secondsToTimestamp } from "@/util/timestamp";
-import type { FullOTTStoreState } from "@/store";
 import { i18n } from "@/i18n";
+import { useSettingsStore } from "./settings";
+import { useToastStore } from "./toast";
+import { useUsersStore } from "./users";
 
 const SELF_UNDO_TOAST_DURATION_MS = 8000;
 
-export const eventsModule: Module<unknown, FullOTTStoreState> = {
+export const useEventsStore = defineStore("events", {
+	state: () => ({}),
 	actions: {
-		event(context, message: ServerMessageEvent) {
+		event(message: ServerMessageEvent) {
 			const t = i18n.global.t;
-			const selfId = context.rootState.users.you?.id;
+			const usersStore = useUsersStore();
+			const settingsStore = useSettingsStore();
+			const toastStore = useToastStore();
+			const selfId = usersStore.you?.id;
 			const isSelf = Boolean(selfId && message.user?.id === selfId);
 			const user = message.user.name;
 			let text = "";
@@ -56,14 +62,14 @@ export const eventsModule: Module<unknown, FullOTTStoreState> = {
 					user,
 					time: secondsToTimestamp(message.request.value),
 				});
-				duration = context.rootState.settings.seekNoticeSeconds * 1000;
+				duration = settingsStore.seekNoticeSeconds * 1000;
 				level = "critical";
 			} else if (message.request.type === RoomRequestType.JoinRequest) {
 				if (isSelf) {
 					return;
 				}
 				text = t("room-event.joined", { user });
-				duration = context.rootState.settings.presenceNoticeSeconds * 1000;
+				duration = settingsStore.presenceNoticeSeconds * 1000;
 			} else if (
 				message.request.type === RoomRequestType.LeaveRequest &&
 				message.additional.user
@@ -72,7 +78,7 @@ export const eventsModule: Module<unknown, FullOTTStoreState> = {
 					return;
 				}
 				text = t("room-event.left", { user: message.additional.user.name });
-				duration = context.rootState.settings.presenceNoticeSeconds * 1000;
+				duration = settingsStore.presenceNoticeSeconds * 1000;
 			} else if (message.request.type === RoomRequestType.AddRequest) {
 				if (isSelf && isEdgePreview) {
 					return;
@@ -136,17 +142,17 @@ export const eventsModule: Module<unknown, FullOTTStoreState> = {
 			// On servers with Undo support, upgrade the local success toast into the single
 			// undoable event toast instead of stacking two notices for the same action.
 			if (replaceLocalToastText) {
-				for (const existing of [...context.rootState.toast.notifications]) {
+				for (const existing of [...toastStore.notifications]) {
 					if (
 						!existing.event &&
 						existing.style === ToastStyle.Success &&
 						existing.content === replaceLocalToastText
 					) {
-						this.commit("toast/REMOVE_TOAST", existing.id);
+						toastStore.removeToast(existing.id);
 					}
 				}
 			}
-			this.commit("toast/ADD_TOAST", {
+			toastStore.addToast({
 				style: ToastStyle.Neutral,
 				content: text,
 				duration,
@@ -154,8 +160,8 @@ export const eventsModule: Module<unknown, FullOTTStoreState> = {
 				level,
 			});
 		},
-		eventcustom(_context, message: ServerMessageEventCustom) {
-			this.commit("toast/ADD_TOAST", {
+		eventCustom(message: ServerMessageEventCustom) {
+			useToastStore().addToast({
 				style: ToastStyle.Neutral,
 				content: message.text,
 				duration: message.duration ?? 3000,
@@ -164,6 +170,4 @@ export const eventsModule: Module<unknown, FullOTTStoreState> = {
 			});
 		},
 	},
-};
-
-export default eventsModule;
+});

@@ -352,12 +352,12 @@ describe("Room browsing", () => {
 	it("opens the permanent room form from the owned-rooms page", async () => {
 		// The page only lists permanent rooms, so its button must not create a temporary one.
 		API.get.mockResolvedValueOnce({ data: { success: true, data: [] } });
-		const { wrapper, store } = mountOwnedRooms();
+		const { wrapper, miscStore } = mountOwnedRooms();
 		await flushPromises();
 
-		expect(store.state.misc.showCreateRoomForm).toBe(false);
+		expect(miscStore.showCreateRoomForm).toBe(false);
 		await wrapper.get('[data-cy="rooms-empty"] button').trigger("click");
-		expect(store.state.misc.showCreateRoomForm).toBe(true);
+		expect(miscStore.showCreateRoomForm).toBe(true);
 		expect(API.post).not.toHaveBeenCalled();
 	});
 

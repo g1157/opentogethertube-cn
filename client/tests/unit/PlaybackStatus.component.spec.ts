@@ -3,7 +3,7 @@ import { defineComponent, nextTick, ref } from "vue";
 import { PlayerStatus } from "ott-common/models/types";
 import { usePlaybackStatusReporter } from "@/components/composables/room-server-bridge";
 import { useConnection } from "@/plugins/connection";
-import { useStore } from "@/store";
+import { useAppStore } from "@/store";
 import { mountComponent } from "./component-test-utils";
 
 describe("playback status telemetry", () => {
@@ -14,7 +14,6 @@ describe("playback status telemetry", () => {
 		setup() {
 			usePlaybackStatusReporter({
 				connection: useConnection(),
-				store: useStore(),
 				playbackBlocked: blocked,
 			});
 			return () => null;
@@ -37,7 +36,7 @@ describe("playback status telemetry", () => {
 		vi.useRealTimers();
 	});
 	async function report(status: PlayerStatus) {
-		page.store.commit("PLAYBACK_STATUS", status);
+		page.appStore.setPlaybackStatus(status);
 		await vi.advanceTimersByTimeAsync(200);
 	}
 
@@ -105,7 +104,7 @@ describe("playback status telemetry", () => {
 	});
 
 	it("cancels pending sends and visibility listeners on unmount", async () => {
-		page.store.commit("PLAYBACK_STATUS", PlayerStatus.buffering);
+		page.appStore.setPlaybackStatus(PlayerStatus.buffering);
 		page.wrapper.unmount();
 		await vi.advanceTimersByTimeAsync(500);
 		document.dispatchEvent(new Event("visibilitychange"));

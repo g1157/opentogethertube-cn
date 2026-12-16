@@ -5,6 +5,9 @@ export default defineConfig({
 	test: {
 		exclude: [...configDefaults.exclude, "ts-out"],
 		pool: "forks",
+		// All workers share one SQLite test database; too many parallel writers cause
+		// intermittent SQLITE_BUSY failures in unrelated specs.
+		maxWorkers: process.env.VITEST_MAX_WORKERS ? Number(process.env.VITEST_MAX_WORKERS) : 4,
 		setupFiles: ["./tests/unit/jest.setup.redis-mock.js"],
 		coverage: {
 			exclude: [

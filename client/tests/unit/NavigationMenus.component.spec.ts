@@ -46,7 +46,7 @@ describe("Navigation and user menus", () => {
 	it("loads the room and login forms only when their dialogs open", async () => {
 		vi.stubGlobal("innerWidth", 1440);
 		vuetify.display.update();
-		const { wrapper, store, router } = mountComponent(App, {
+		const { wrapper, miscStore, router } = mountComponent(App, {
 			global: {
 				stubs: {
 					RouterView: true,
@@ -61,23 +61,26 @@ describe("Navigation and user menus", () => {
 		await router.isReady();
 		await flushPromises();
 		expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
-		store.commit("misc/SET_CREATE_ROOM_FORM", true);
-		await vi.waitFor(() =>
-			expect(wrapper.find('[role="dialog"] form input').exists()).toBe(true),
+		miscStore.setCreateRoomForm(true);
+		await vi.waitFor(
+			() => expect(wrapper.find('[role="dialog"] form input').exists()).toBe(true),
+			{ timeout: 3000 },
 		);
 		expect(wrapper.get('[role="dialog"]').text()).toContain("创建房间");
-		store.commit("misc/SET_CREATE_ROOM_FORM", false);
+		miscStore.setCreateRoomForm(false);
 		await flushPromises();
 		await wrapper.get('[data-cy="user-logged-out"]').trigger("click");
-		await vi.waitFor(() =>
-			expect(wrapper.find('[role="dialog"] input[type="password"]').exists()).toBe(true),
+		await vi.waitFor(
+			() =>
+				expect(wrapper.find('[role="dialog"] input[type="password"]').exists()).toBe(true),
+			{ timeout: 3000 },
 		);
 	});
 
 	it("closes the account menu when entering fullscreen and keeps it closed on return", async () => {
-		const { wrapper, store, router } = mountComponent(NavUser);
+		const { wrapper, appStore, router } = mountComponent(NavUser);
 		await router.isReady();
-		store.commit("LOGIN", account);
+		appStore.login(account);
 		await flushPromises();
 		const button = wrapper.get("button.nav-user");
 		await button.trigger("click");
@@ -87,10 +90,10 @@ describe("Navigation and user menus", () => {
 		const menu = document.getElementById(button.attributes("aria-controls") ?? "");
 		expect(menu).not.toBeNull();
 		expect(menu?.querySelector('a[href="/account"]')).not.toBeNull();
-		store.commit("SET_FULLSCREEN", true);
+		appStore.setFullscreen(true);
 		await flushPromises();
 		expect(button.attributes("aria-expanded")).toBe("false");
-		store.commit("SET_FULLSCREEN", false);
+		appStore.setFullscreen(false);
 		await flushPromises();
 		expect(button.attributes("aria-expanded")).toBe("false");
 	});
@@ -111,14 +114,14 @@ describe("Navigation and user menus", () => {
 	it("removes an open drawer menu when the mobile drawer closes", async () => {
 		vi.stubGlobal("innerWidth", 375);
 		vuetify.display.update();
-		const { wrapper, store, router } = mountComponent(App, {
+		const { wrapper, appStore, router } = mountComponent(App, {
 			global: {
 				stubs: { RouterView: true, Notifier: true, LogInForm: true, CreateRoomForm: true },
 			},
 		});
 		await router.isReady();
 		await flushPromises();
-		store.commit("LOGIN", account);
+		appStore.login(account);
 		await flushPromises();
 		await wrapper.get(".nav-shell > button").trigger("click");
 		await flushPromises();

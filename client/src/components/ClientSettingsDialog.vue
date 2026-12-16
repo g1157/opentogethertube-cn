@@ -92,7 +92,7 @@
 							item-value="value"
 							variant="outlined"
 							density="comfortable"
-							:model-value="store.state.settings.roomLayout"
+							:model-value="settingsStore.roomLayout"
 							@update:model-value="updateSetting('roomLayout', $event)"
 						/>
 						<v-select
@@ -103,7 +103,7 @@
 							item-value="value"
 							variant="outlined"
 							density="comfortable"
-							:model-value="store.state.settings.theme"
+							:model-value="settingsStore.theme"
 							@update:model-value="updateSetting('theme', $event)"
 						>
 							<template #item="{ item, props: itemProps }">
@@ -114,7 +114,7 @@
 						</v-select>
 						<v-select
 							:menu-props="menuProps"
-							:model-value="store.state.settings.chatOverlaySeconds"
+							:model-value="settingsStore.chatOverlaySeconds"
 							:label="$t('client-settings.chat-overlay-duration')"
 							:hint="$t('client-settings.chat-overlay-hint')"
 							:items="chatOverlayOptions"
@@ -129,7 +129,7 @@
 					<template v-else-if="activeSection === 'playback'">
 						<v-select
 							:menu-props="menuProps"
-							:model-value="store.state.settings.controlsHideSeconds"
+							:model-value="settingsStore.controlsHideSeconds"
 							:label="$t('client-settings.controls-hide-delay')"
 							:hint="$t('client-settings.controls-hide-hint')"
 							:items="controlsHideOptions"
@@ -141,7 +141,7 @@
 						/>
 						<v-select
 							:menu-props="menuProps"
-							:model-value="store.state.settings.hlsBufferSeconds"
+							:model-value="settingsStore.hlsBufferSeconds"
 							:label="$t('client-settings.hls-buffer-duration')"
 							:hint="$t('client-settings.hls-buffer-hint')"
 							:items="hlsBufferOptions"
@@ -153,7 +153,7 @@
 						/>
 						<v-select
 							:menu-props="menuProps"
-							:model-value="store.state.settings.seriesProbeLimit"
+							:model-value="settingsStore.seriesProbeLimit"
 							:label="$t('client-settings.series-probe-limit')"
 							:hint="$t('client-settings.series-probe-limit-hint')"
 							:items="seriesProbeLimitOptions"
@@ -174,7 +174,7 @@
 								:disabled="isAudioBoostUnsupported"
 								persistent-hint
 								color="primary"
-								:model-value="store.state.settings.audioBoost"
+								:model-value="settingsStore.audioBoost"
 								min="100"
 								max="300"
 								step="1"
@@ -182,7 +182,7 @@
 							>
 								<template #append>
 									<span class="audio-boost-value"
-										>{{ store.state.settings.audioBoost }}%</span
+										>{{ settingsStore.audioBoost }}%</span
 									>
 								</template>
 							</v-slider>
@@ -194,17 +194,17 @@
 							color="primary"
 							density="comfortable"
 							persistent-hint
-							:model-value="store.state.settings.sfxEnabled"
+							:model-value="settingsStore.sfxEnabled"
 							data-cy="chat-sound-enabled"
 							@update:model-value="onToggleSfx(Boolean($event))"
 						/>
 
-						<div v-if="store.state.settings.sfxEnabled" class="prefs-slider-group">
+						<div v-if="settingsStore.sfxEnabled" class="prefs-slider-group">
 							<v-slider
 								:label="$t('client-settings.sfx-volume')"
 								:aria-label="$t('client-settings.sfx-volume')"
 								color="primary"
-								:model-value="store.state.settings.sfxVolume"
+								:model-value="settingsStore.sfxVolume"
 								min="0"
 								max="1"
 								step="0.01"
@@ -214,7 +214,7 @@
 
 						<v-select
 							:menu-props="menuProps"
-							:model-value="store.state.settings.presenceNoticeSeconds"
+							:model-value="settingsStore.presenceNoticeSeconds"
 							:label="$t('client-settings.presence-notice-duration')"
 							:hint="$t('client-settings.room-notice-hint')"
 							:items="roomNoticeOptions"
@@ -226,7 +226,7 @@
 						/>
 						<v-select
 							:menu-props="menuProps"
-							:model-value="store.state.settings.seekNoticeSeconds"
+							:model-value="settingsStore.seekNoticeSeconds"
 							:label="$t('client-settings.seek-notice-duration')"
 							:hint="$t('client-settings.room-notice-hint')"
 							:items="roomNoticeOptions"
@@ -254,7 +254,7 @@
 							color="primary"
 							density="comfortable"
 							hide-details
-							:model-value="store.state.settings.enableAdapterSelector"
+							:model-value="settingsStore.enableAdapterSelector"
 							@update:model-value="
 								updateSetting('enableAdapterSelector', Boolean($event))
 							"
@@ -294,7 +294,7 @@ import { useMediaPlayer } from "@/components/composables";
 import { usePlayerMenuProps } from "@/components/composables/room-fullscreen";
 import { usePlayerControlsActivity } from "@/util/player-controls";
 import { useSfx } from "@/plugins/sfx";
-import { useStore } from "@/store";
+import { useSettingsStore } from "@/store";
 import {
 	CHAT_OVERLAY_SECONDS_OPTIONS,
 	CONTROLS_HIDE_SECONDS_OPTIONS,
@@ -318,13 +318,13 @@ const compact = useMediaQuery("(max-width: 759px), (max-height: 480px)");
 const sectionId = useId();
 const sectionPanel = useTemplateRef<HTMLElement>("sectionPanel");
 const activeSection = ref<SectionId>("appearance");
-const store = useStore();
+const settingsStore = useSettingsStore();
 const controls = useMediaPlayer();
 const { t } = useI18n();
 const sfx = useSfx();
 
 watch(
-	() => [store.state.settings.sfxEnabled, store.state.settings.sfxVolume] as const,
+	() => [settingsStore.sfxEnabled, settingsStore.sfxVolume] as const,
 	([enabled, volume]) => {
 		sfx.enabled = enabled;
 		sfx.volume.value = volume;
@@ -395,30 +395,29 @@ function onTabKey(event: KeyboardEvent) {
 }
 
 function updateSetting<K extends keyof SettingsState>(key: K, value: SettingsState[K]) {
-	store.commit("settings/UPDATE", { [key]: value });
+	settingsStore.update({ [key]: value });
 }
 
 function onToggleSfx(enabled: boolean) {
 	updateSetting("sfxEnabled", enabled);
 	if (enabled) {
-		void sfx.play("pop", store.state.settings.sfxVolume);
+		void sfx.play("pop", settingsStore.sfxVolume);
 	}
 }
 
 function onSfxVolumeChange(volume: number) {
 	updateSetting("sfxVolume", volume);
-	if (store.state.settings.sfxEnabled) {
+	if (settingsStore.sfxEnabled) {
 		void sfx.play("pop", volume);
 	}
 }
 
 const autoSkipCategories = computed<Category[]>({
-	get: () =>
-		store.state.settings.defaultRoomSettings?.autoSkipSegmentCategories ?? ALL_SKIP_CATEGORIES,
+	get: () => settingsStore.defaultRoomSettings?.autoSkipSegmentCategories ?? ALL_SKIP_CATEGORIES,
 	set: categories => {
-		store.commit("settings/UPDATE", {
+		settingsStore.update({
 			defaultRoomSettings: {
-				...store.state.settings.defaultRoomSettings,
+				...settingsStore.defaultRoomSettings,
 				autoSkipSegmentCategories: categories,
 			},
 		});

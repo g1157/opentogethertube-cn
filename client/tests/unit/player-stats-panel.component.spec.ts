@@ -53,14 +53,14 @@ describe("playback details panel", () => {
 	});
 
 	it("switches the persisted rate-bend preference", async () => {
-		const { wrapper, store } = mountComponent(PlayerStatsPanel, {
+		const { wrapper, settingsStore } = mountComponent(PlayerStatsPanel, {
 			props: { videoElement: fakeVideo() },
 		});
 		await Promise.resolve();
 
-		expect(store.state.settings.rateBendEnabled).toBe(true);
+		expect(settingsStore.rateBendEnabled).toBe(true);
 		await wrapper.find(".player-stats-bend-toggle").trigger("click");
-		expect(store.state.settings.rateBendEnabled).toBe(false);
+		expect(settingsStore.rateBendEnabled).toBe(false);
 	});
 
 	it("disables the rate-bend toggle on WebKit without overwriting the stored preference", async () => {
@@ -69,7 +69,7 @@ describe("playback details panel", () => {
 				"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
 		});
 		try {
-			const { wrapper, store } = mountComponent(PlayerStatsPanel, {
+			const { wrapper, settingsStore } = mountComponent(PlayerStatsPanel, {
 				props: { videoElement: fakeVideo() },
 			});
 			await Promise.resolve();
@@ -78,7 +78,7 @@ describe("playback details panel", () => {
 			expect(button.attributes("disabled")).toBeDefined();
 			expect(button.text()).toContain("已停用（Safari）");
 			await button.trigger("click");
-			expect(store.state.settings.rateBendEnabled).toBe(true);
+			expect(settingsStore.rateBendEnabled).toBe(true);
 		} finally {
 			vi.unstubAllGlobals();
 		}

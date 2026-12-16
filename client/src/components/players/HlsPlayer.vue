@@ -33,7 +33,7 @@ import Hls from "hls.js";
 import { computed, onBeforeUnmount, onMounted, ref, toRefs, watch } from "vue";
 import { useStreamCaptions } from "../composables/stream-captions";
 import type { CaptionTrack, VideoTrack } from "@/models/media-tracks";
-import { useStore } from "@/store";
+import { useSettingsStore, useRoomStore } from "@/store";
 import {
 	recallHlsBandwidthEstimate,
 	rememberHlsBandwidthEstimate,
@@ -83,7 +83,8 @@ const shell = ref<InstanceType<typeof NativeVideoShell> | undefined>();
 const videoElem = computed(() => shell.value?.videoElem);
 const subtitleCanvasHost = computed(() => shell.value?.subtitleCanvasHost);
 const qualities = useQualities();
-const store = useStore();
+const settingsStore = useSettingsStore();
+const roomStore = useRoomStore();
 let hls: Hls | undefined;
 let audioOnly = false;
 
@@ -221,7 +222,7 @@ function applyBufferBudget(engine = hls) {
 		return;
 	}
 	const budget = streamBufferBudget(
-		store.state.settings.hlsBufferSeconds,
+		settingsStore.hlsBufferSeconds,
 		currentHlsBitrate(engine),
 		document.hidden,
 	);
@@ -272,11 +273,11 @@ function attachSource() {
 		return;
 	}
 
-	const bufferSeconds = store.state.settings.hlsBufferSeconds;
+	const bufferSeconds = settingsStore.hlsBufferSeconds;
 	const rememberedBandwidth = recallHlsBandwidthEstimate();
 	const bufferMaxBytes = mediaBufferBytes();
 	const initialBudget = streamBufferBudget(bufferSeconds, 0, document.hidden);
-	const startPosition = roomStartPosition(store.state.room, native.recovery.getPosition());
+	const startPosition = roomStartPosition(roomStore, native.recovery.getPosition());
 	const engine = new Hls({
 		maxBufferLength: initialBudget.forwardSeconds,
 		maxMaxBufferLength: initialBudget.maxForwardSeconds,
@@ -382,7 +383,7 @@ watch([videoUrl, referrerPolicy], () => {
 });
 
 watch(
-	() => store.state.settings.hlsBufferSeconds,
+	() => settingsStore.hlsBufferSeconds,
 	() => applyVisibleBufferTarget(),
 );
 

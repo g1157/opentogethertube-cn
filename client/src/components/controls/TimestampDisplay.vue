@@ -16,7 +16,7 @@
 
 <script lang="ts" setup>
 import { computed, inject } from "vue";
-import { useStore } from "@/store";
+import { useRoomStore, useAppStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 import { PlayerActionsKey } from "@/util/player-actions";
@@ -35,7 +35,8 @@ withDefaults(
 	},
 );
 
-const store = useStore();
+const roomStore = useRoomStore();
+const appStore = useAppStore();
 const roomapi = useRoomApi(useConnection());
 const actions = inject(PlayerActionsKey, undefined);
 function seek(position: number) {
@@ -47,10 +48,7 @@ function seek(position: number) {
 }
 
 const lengthDisplay = computed(() => {
-	const length = resolveVideoLength(
-		store.state.room.currentSource?.length,
-		store.state.playerDuration,
-	);
+	const length = resolveVideoLength(roomStore.currentSource?.length, appStore.playerDuration);
 	return secondsToTimestamp(length ?? 0);
 });
 </script>

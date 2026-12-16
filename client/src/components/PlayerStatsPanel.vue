@@ -55,7 +55,7 @@
 
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { useStore } from "@/store";
+import { useSettingsStore } from "@/store";
 import { rateBendSupported } from "@/util/webkit-media";
 import { usePlayerStats } from "./composables/player-stats";
 
@@ -65,7 +65,7 @@ const props = defineProps<{
 	docked?: boolean;
 }>();
 const emit = defineEmits(["close"]);
-const store = useStore();
+const settingsStore = useSettingsStore();
 const panel = ref<HTMLElement>();
 let opener: HTMLElement | null = null;
 onMounted(() => {
@@ -78,15 +78,13 @@ onBeforeUnmount(() => {
 	}
 });
 const rateBendBrowserSupported = rateBendSupported();
-const rateBendEnabled = computed(
-	() => rateBendBrowserSupported && store.state.settings.rateBendEnabled,
-);
+const rateBendEnabled = computed(() => rateBendBrowserSupported && settingsStore.rateBendEnabled);
 
 function toggleRateBend() {
 	if (!rateBendBrowserSupported) {
 		return;
 	}
-	store.commit("settings/UPDATE", { rateBendEnabled: !rateBendEnabled.value });
+	settingsStore.update({ rateBendEnabled: !rateBendEnabled.value });
 }
 
 // Sampling only runs while the panel is mounted.

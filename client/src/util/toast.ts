@@ -1,9 +1,6 @@
 import { ref } from "vue";
 import type { Toast, ToastLevel } from "@/models/toast";
-import type { Store } from "vuex";
-import { useStore } from "@/store";
-
-let _store: Store<unknown> | null = null;
+import { useToastStore } from "@/store";
 
 /**
  * The element fullscreen notices are teleported into. A native fullscreen element only
@@ -18,27 +15,14 @@ export function toastLevel(toast: Toast): ToastLevel {
 	return toast.level ?? "social";
 }
 
-export function setStore(store: Store<unknown>) {
-	_store = store;
-}
-
 export function add(toast: Omit<Toast, "id">): void {
-	const store = useStore() ?? _store;
-	if (!store) {
-		throw new Error("toast: Store not found");
-	}
-	store.commit("toast/ADD_TOAST", toast);
+	useToastStore().addToast(toast);
 }
 export function remove(id: symbol): void {
-	const store = useStore() ?? _store;
-	if (!store) {
-		throw new Error("toast: Store not found");
-	}
-	store.commit("toast/REMOVE_TOAST", id);
+	useToastStore().removeToast(id);
 }
 
 export default {
-	setStore,
 	add,
 	remove,
 };

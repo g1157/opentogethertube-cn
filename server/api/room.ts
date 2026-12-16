@@ -12,6 +12,7 @@ import {
 	BadApiArgumentException,
 	FeatureDisabledException,
 	InvalidRoomPassword,
+	RoomNotFoundException,
 	RoomPasswordRequired,
 } from "../exceptions.js";
 import { OttException, PermissionDeniedException } from "ott-common/exceptions.js";
@@ -49,6 +50,7 @@ import type {
 	RoomListItem,
 } from "ott-common/models/rest-api.js";
 import { safeCompareApiKey } from "../admin.js";
+import { avatarUrlForUser } from "../avatar.js";
 import { v4 as uuidv4 } from "uuid";
 import { counterHttpErrors } from "../metrics.js";
 import { conf } from "../ott-config.js";
@@ -131,6 +133,12 @@ router.get("/list", async (req, res, next) => {
 			hasPassword: room.hasPassword,
 			// Only a loaded room knows this; saved-room rows below never set it.
 			isPlaying: room.isPlaying,
+			owner: room.owner
+				? {
+						username: room.owner.username,
+						avatarUrl: avatarUrlForUser(room.owner),
+					}
+				: null,
 		};
 		rooms.push(obj);
 	}
@@ -1065,6 +1073,135 @@ router.patch("/:name/password", async (req, res, next) => {
 router.post("/:name/password", async (req, res, next) => {
 	try {
 		await verifyRoomPasswordHandler(req, res, next);
+	} catch (e) {
+		errorHandler(e, req, res, next);
+	}
+});
+
+const FOLLOW_RATE_LIMIT_POINTS = 20;
+const FOLLOWED_ROOMS_MAX = 100;
+
+interface RoomFollowTarget {
+	name: string;
+	visibility: Visibility;
+	isTemporary: boolean;
+	ownerId: number | null;
+	hasPassword: boolean;
+	loaded: Room | null;
+}
+
+async function resolveRoomFollowTarget(name: string): Promise<RoomFollowTarget | null> {
+	const loaded = roommanager.rooms.find(room => room.name.toLowerCase() === name.toLowerCase());
+	if (loaded) {
+		return {
+			name: loaded.name,
+			visibility: loaded.visibility,
+			isTemporary: loaded.isTemporary,
+			ownerId: loaded.owner?.id ?? null,
+			hasPassword: !!loaded.passwordHash,
+			loaded,
+		};
+	}
+	const saved = await storage.getRoomByName(name);
+	if (!saved) {
+		return null;
+	}
+	return {
+		name: saved.name,
+		visibility: saved.visibility,
+		isTemporary: saved.isTemporary,
+		ownerId: saved.owner?.id ?? null,
+		hasPassword: !!saved.passwordHash,
+		loaded: null,
+	};
+}
+
+function unauthorizedFollow(res: express.Response) {
+	res.status(401).json({
+		success: false,
+		error: {
+			name: "Unauthorized",
+			message: "Not logged in.",
+		},
+	});
+}
+
+router.get("/:name/follow", async (req, res, next) => {
+	try {
+		if (!(await consumeRateLimitPoints(res, req.ip, FOLLOW_RATE_LIMIT_POINTS))) {
+			return;
+		}
+		if (!req.user) {
+			res.json({ success: true, following: false });
+			return;
+		}
+		const target = await resolveRoomFollowTarget(req.params.name);
+		const following = await storage.isFollowingRoom(
+			req.user.id,
+			target?.name ?? req.params.name,
+		);
+		res.json({ success: true, following });
+	} catch (e) {
+		errorHandler(e, req, res, next);
+	}
+});
+
+router.put("/:name/follow", async (req, res, next) => {
+	try {
+		if (!(await consumeRateLimitPoints(res, req.ip, FOLLOW_RATE_LIMIT_POINTS))) {
+			return;
+		}
+		if (!req.user) {
+			unauthorizedFollow(res);
+			return;
+		}
+		const target = await resolveRoomFollowTarget(req.params.name);
+		if (!target) {
+			throw new RoomNotFoundException(req.params.name);
+		}
+		if (target.isTemporary) {
+			throw new FeatureDisabledException("Only permanent rooms can be followed.");
+		}
+		const isOwner = target.ownerId === req.user.id;
+		let hasAccess = target.visibility === Visibility.Public || isOwner;
+		if (!hasAccess && target.loaded) {
+			hasAccess = target.loaded.realusers.some(user => user.user_id === req.user.id);
+		}
+		if (hasAccess && target.hasPassword && !isOwner) {
+			hasAccess = target.loaded
+				? await hasRoomAccess(target.loaded, req.token, req.ottsession)
+				: false;
+		}
+		if (!hasAccess) {
+			throw new PermissionDeniedException("room.follow");
+		}
+		const followed = await storage.listFollowedRoomNames(req.user.id);
+		const already = followed.some(name => name.toLowerCase() === target.name.toLowerCase());
+		if (!already && followed.length >= FOLLOWED_ROOMS_MAX) {
+			throw new BadApiArgumentException(
+				"follow",
+				`Cannot follow more than ${FOLLOWED_ROOMS_MAX} rooms.`,
+			);
+		}
+		await storage.followRoom(req.user.id, target.name);
+		res.json({ success: true, following: true });
+	} catch (e) {
+		errorHandler(e, req, res, next);
+	}
+});
+
+router.delete("/:name/follow", async (req, res, next) => {
+	try {
+		if (!(await consumeRateLimitPoints(res, req.ip, FOLLOW_RATE_LIMIT_POINTS))) {
+			return;
+		}
+		if (!req.user) {
+			unauthorizedFollow(res);
+			return;
+		}
+		const target = await resolveRoomFollowTarget(req.params.name);
+		await storage.unfollowRoom(req.user.id, target?.name ?? req.params.name);
+		res.json({ success: true, following: false });
 	} catch (e) {
 		errorHandler(e, req, res, next);
 	}

@@ -22,7 +22,7 @@
 import { computed } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import { useDanmaku } from "../composables";
-import { useStore } from "@/store";
+import { useSettingsStore } from "@/store";
 
 withDefaults(
 	defineProps<{
@@ -33,14 +33,14 @@ withDefaults(
 	},
 );
 
-const store = useStore();
+const settingsStore = useSettingsStore();
 const { available } = useDanmaku();
 const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 
-const enabled = computed(() => store.state.settings.danmakuEnabled);
+const enabled = computed(() => settingsStore.danmakuEnabled);
 
 function toggleDanmaku() {
-	store.commit("settings/UPDATE", { danmakuEnabled: !enabled.value });
+	settingsStore.update({ danmakuEnabled: !enabled.value });
 }
 </script>
 

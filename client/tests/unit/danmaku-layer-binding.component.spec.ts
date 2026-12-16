@@ -82,11 +82,11 @@ describe("danmaku layer bindings", () => {
 
 	it("plays the bound girigiri track through the bridge and stands the matcher down", async () => {
 		const video = makeVideo();
-		const { wrapper, store } = mountComponent(DanmakuLayer, {
+		const { wrapper, settingsStore } = mountComponent(DanmakuLayer, {
 			props: { video, videoUrl: "https://example.com/other-site/01.mp4" },
 		});
 		// Danmaku starts off by default now; enabling it is what loads a bound track.
-		store.commit("settings/UPDATE_TRANSIENT", { danmakuEnabled: true });
+		settingsStore.updateTransient({ danmakuEnabled: true });
 		await flush();
 		await nextTick();
 
@@ -109,10 +109,10 @@ describe("danmaku layer bindings", () => {
 			offset: 0,
 		});
 		const video = makeVideo();
-		const { wrapper, store } = mountComponent(DanmakuLayer, {
+		const { wrapper, settingsStore } = mountComponent(DanmakuLayer, {
 			props: { video, videoUrl: "https://example.com/other-site/01.mp4" },
 		});
-		store.commit("settings/UPDATE_TRANSIENT", { danmakuEnabled: true });
+		settingsStore.updateTransient({ danmakuEnabled: true });
 		await flush();
 		await nextTick();
 
@@ -132,10 +132,10 @@ describe("danmaku layer bindings", () => {
 			offset: 1,
 		};
 		const video = makeVideo();
-		const { wrapper, store } = mountComponent(DanmakuLayer, {
+		const { wrapper, settingsStore } = mountComponent(DanmakuLayer, {
 			props: { video, videoUrl: "https://example.com/other-site/01.mp4" },
 		});
-		store.commit("settings/UPDATE_TRANSIENT", { danmakuEnabled: true });
+		settingsStore.updateTransient({ danmakuEnabled: true });
 		await flush();
 		await nextTick();
 
@@ -155,15 +155,15 @@ describe("danmaku layer bindings", () => {
 		});
 		bindingState.binding = null;
 		const video = makeVideo();
-		const { wrapper, store } = mountComponent(DanmakuLayer, {
+		const { wrapper, roomStore, settingsStore } = mountComponent(DanmakuLayer, {
 			props: { video, videoUrl: "https://example.com/other-site/01.mp4" },
 		});
-		store.commit("settings/UPDATE_TRANSIENT", { danmakuEnabled: true });
+		settingsStore.updateTransient({ danmakuEnabled: true });
 		await flush();
 		await nextTick();
 		// The room shares this track (offset 0): the first load fetches it.
 		roomSourceBinding.mockReturnValue(source(0));
-		store.commit("room/SYNC", { danmakuSource: source(0) });
+		roomStore.applySync({ danmakuSource: source(0) });
 		await flush();
 		await nextTick();
 		expect(loadGirigiriTrack).toHaveBeenCalledTimes(1);
@@ -174,7 +174,7 @@ describe("danmaku layer bindings", () => {
 		// Dragging the offset publishes the same track with a new offset; the sync lands
 		// as a fresh source object.
 		roomSourceBinding.mockReturnValue(source(5));
-		store.commit("room/SYNC", { danmakuSource: source(5) });
+		roomStore.applySync({ danmakuSource: source(5) });
 		await flush();
 		await nextTick();
 

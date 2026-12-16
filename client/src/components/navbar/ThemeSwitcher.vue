@@ -51,15 +51,15 @@ import { computed, ref } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import { useI18n } from "vue-i18n";
 import { mdiCheck, mdiThemeLightDark } from "@mdi/js";
-import { useStore } from "@/store";
+import { useSettingsStore } from "@/store";
 import { Theme } from "@/stores/settings";
 import { enumKeys } from "@/util/misc";
 
-const store = useStore();
+const settingsStore = useSettingsStore();
 const { t } = useI18n();
 const open = ref(false);
 const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
-const theme = computed(() => store.state.settings.theme);
+const theme = computed(() => settingsStore.theme);
 const themes = computed(() =>
 	enumKeys(Theme).map(value => ({
 		title: t(`client-settings.themes.${value}`),
@@ -68,7 +68,7 @@ const themes = computed(() =>
 );
 
 function select(value: Theme) {
-	store.commit("settings/UPDATE", { theme: value });
+	settingsStore.update({ theme: value });
 	open.value = false;
 }
 </script>

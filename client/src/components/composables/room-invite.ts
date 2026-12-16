@@ -1,6 +1,5 @@
 import { computed, onUnmounted, ref, watch, type Ref } from "vue";
-import type { Store } from "vuex";
-import type { FullOTTStoreState } from "@/store";
+import { useAppStore, useRoomStore, useToastStore } from "@/store";
 import { canShareInvite, inviteLink } from "@/util/room-invite";
 import { ToastStyle } from "@/models/toast";
 
@@ -9,19 +8,21 @@ export interface InviteCardHandle {
 }
 
 export interface UseRoomInviteOptions {
-	store: Store<FullOTTStoreState>;
 	hasRoomSync: Ref<boolean>;
 	t: (key: string) => string;
 	inviteCard: Ref<InviteCardHandle | null>;
 }
 
 export function useRoomInvite(options: UseRoomInviteOptions) {
-	const { store, hasRoomSync, t, inviteCard } = options;
+	const appStore = useAppStore();
+	const roomStore = useRoomStore();
+	const toastStore = useToastStore();
+	const { hasRoomSync, t, inviteCard } = options;
 
 	const showInvite = ref(false);
 	const roomLink = computed(() =>
-		hasRoomSync.value && store.state.room.name
-			? inviteLink(window.location.href, store.state.room.name, store.state.shortUrl)
+		hasRoomSync.value && roomStore.name
+			? inviteLink(window.location.href, roomStore.name, appStore.shortUrl)
 			: "",
 	);
 	const canShare = computed(() => canShareInvite(roomLink.value));
@@ -90,7 +91,7 @@ export function useRoomInvite(options: UseRoomInviteOptions) {
 		headerInviteTimer = setTimeout(() => {
 			headerInviteCopied.value = false;
 		}, 2000);
-		store.commit("toast/ADD_TOAST", {
+		toastStore.addToast({
 			style: ToastStyle.Success,
 			content: t("share-invite.copied"),
 			duration: 3000,

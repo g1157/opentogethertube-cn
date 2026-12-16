@@ -38,7 +38,7 @@
 				<label class="caption-option">
 					<input
 						type="checkbox"
-						:checked="store.state.settings[option.key]"
+						:checked="settingsStore[option.key]"
 						@change="toggle(option.key)"
 					/>
 					<span>{{ $t(option.label) }}</span>
@@ -52,7 +52,7 @@
 import { computed } from "vue";
 import { mdiCheck } from "@mdi/js";
 import { useI18n } from "vue-i18n";
-import { useStore } from "@/store";
+import { useSettingsStore } from "@/store";
 import { useCaptions } from "../composables";
 import { captionLabel } from "@/models/media-tracks";
 
@@ -60,7 +60,7 @@ const emit = defineEmits<{ select: [] }>();
 
 const { t } = useI18n();
 const captions = useCaptions();
-const store = useStore();
+const settingsStore = useSettingsStore();
 const styleOptions = [
 	{ key: "largeCaptions", label: "room.caption-large" },
 	{ key: "boxedCaptions", label: "room.caption-box" },
@@ -107,7 +107,7 @@ const statusLabel = computed(() => {
 		case "fallback":
 			return "room.caption-fallback";
 		case "original":
-			if (store.state.settings.simpleCaptions && !canSimplify.value) {
+			if (settingsStore.simpleCaptions && !canSimplify.value) {
 				return "room.caption-complex";
 			}
 	}
@@ -118,7 +118,7 @@ const statusLabel = computed(() => {
 });
 
 function toggle(key: (typeof options.value)[number]["key"]) {
-	store.commit("settings/UPDATE", { [key]: !store.state.settings[key] });
+	settingsStore.update({ [key]: !settingsStore[key] });
 }
 
 function isTrackActive(idx: number): boolean {

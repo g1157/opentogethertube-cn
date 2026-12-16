@@ -1,5 +1,5 @@
 import { it, describe, expect, beforeEach } from "vitest";
-import Vuex from "vuex";
+import { createPinia } from "pinia";
 import { shallowMount, mount } from "@vue/test-utils";
 import Vuetify from "vuetify";
 import LogInForm from "@/components/LogInForm.vue";
@@ -11,11 +11,7 @@ describe.skip("Login form", () => {
 
 	beforeEach(() => {
 		vuetify = new Vuetify();
-		store = new Vuex.Store({
-			state: {
-				username: "stored username",
-			},
-		});
+		store = createPinia();
 	});
 
 	it("should render without failing", () => {

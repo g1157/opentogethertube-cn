@@ -13,6 +13,8 @@ import dataapi from "./api/data.js";
 import danmakuapi from "./api/danmaku.js";
 import subtitleapi from "./api/subtitle.js";
 import avatarapi from "./api/avatar.js";
+import notificationsapi from "./api/notifications.js";
+import reportsapi, { reportsAdminRouter } from "./api/reports.js";
 import { apiErrorHandler } from "./api/error-handler.js";
 import { asyncHandler } from "./util/async-handler.js";
 
@@ -65,6 +67,9 @@ export function buildApiRouter(): express.Router {
 	router.use("/user", usermanager.router);
 	router.use("/user", userapi);
 	router.use("/room", roomapi);
+	router.use("/notifications", notificationsapi);
+	router.use("/reports", reportsapi);
+	router.use("/admin/reports", reportsAdminRouter);
 	router.use("/announce", announceapi);
 
 	if (conf.get("env") === "development") {

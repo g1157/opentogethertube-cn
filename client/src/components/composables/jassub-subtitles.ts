@@ -13,7 +13,7 @@ import jassubModernWasmUrl from "jassub/dist/wasm/jassub-worker-modern.wasm?url"
 import jassubCjkFallbackFontUrl from "@/assets/fonts/vendor/noto-sans-sc-subtitles.woff2?url";
 import { ToastStyle } from "@/models/toast";
 import { assDialogueVtt, mountDialogueTrack } from "@/util/ass-dialogue";
-import { useStore } from "@/store";
+import { useSettingsStore, useToastStore } from "@/store";
 import { useCaptions } from "./media-player";
 import { i18n } from "@/i18n";
 
@@ -61,7 +61,8 @@ export interface UseJassubSubtitlesOptions {
  */
 export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 	const assVisible = ref(false);
-	const store = useStore();
+	const settingsStore = useSettingsStore();
+	const toastStore = useToastStore();
 	const { canStyleAss, canSimplifyAss, assPresentation } = useCaptions();
 	let dialogue: { source: string; vtt: string } | undefined;
 	let previewTimer: ReturnType<typeof setTimeout> | undefined;
@@ -161,7 +162,7 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 
 	function dismissFailure() {
 		if (failureNotice) {
-			store.commit("toast/REMOVE_TOAST", failureNotice);
+			toastStore.removeToast(failureNotice);
 			failureNotice = undefined;
 		}
 	}
@@ -176,15 +177,15 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 		destroy();
 		failed.value = true;
 		options.onFailed?.();
-		const previous = store.state.toast.notifications.at(-1)?.id;
-		store.commit("toast/ADD_TOAST", {
+		const previous = toastStore.notifications.at(-1)?.id;
+		toastStore.addToast({
 			style: ToastStyle.Error,
 			level: "content",
 			content: i18n.global.t("player.subtitle-load-failed"),
 			duration: 6000,
 		});
 		// Duplicate errors may be coalesced. Only dismiss a notice we actually inserted.
-		const added = store.state.toast.notifications.at(-1)?.id;
+		const added = toastStore.notifications.at(-1)?.id;
 		if (added !== previous) {
 			failureNotice = added;
 		}
@@ -329,10 +330,7 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 			canStyleAss.value = true;
 			let revision = 0;
 			stopStyleWatch = watch(
-				[
-					() => store.state.settings.largeCaptions,
-					() => store.state.settings.boxedCaptions,
-				],
+				[() => settingsStore.largeCaptions, () => settingsStore.boxedCaptions],
 				async ([large, boxed]) => {
 					if (token !== generation || (!revision && !large && !boxed)) {
 						return;
@@ -397,7 +395,7 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 	}
 
 	watch(
-		() => store.state.settings.simpleCaptions,
+		() => settingsStore.simpleCaptions,
 		simple => {
 			if (!owner || !dialogue || !canSimplifyAss.value || options.video.value !== owner) {
 				return;
@@ -469,9 +467,7 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 		try {
 			// Let eligible dialogue appear even if the module, WASM or font is slow.
 			// A viewer who prefers plain text need not download the worker at all.
-			const renderer = store.state.settings.simpleCaptions
-				? null
-				: loadJassub().catch(() => null);
+			const renderer = settingsStore.simpleCaptions ? null : loadJassub().catch(() => null);
 			const subContent = await loadSubtitleText(selection.assUrl, controller.signal);
 			if (myGen !== generation || options.video.value !== video) {
 				return;
@@ -483,7 +479,7 @@ export function useJassubSubtitles(options: UseJassubSubtitlesOptions) {
 			if (vtt) {
 				dialogue = { source: subContent, vtt };
 				canSimplifyAss.value = true;
-				if (store.state.settings.simpleCaptions && showDialogue("simple")) {
+				if (settingsStore.simpleCaptions && showDialogue("simple")) {
 					releaseRenderer();
 					return;
 				}

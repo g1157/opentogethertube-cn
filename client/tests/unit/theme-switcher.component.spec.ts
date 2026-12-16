@@ -6,7 +6,7 @@ import { flush, mountComponent } from "./component-test-utils";
 
 describe("theme switcher", () => {
 	it("offers every theme from the navbar and applies the picked one", async () => {
-		const { wrapper, store } = mountComponent(ThemeSwitcher);
+		const { wrapper, settingsStore } = mountComponent(ThemeSwitcher);
 		await wrapper.get('[data-cy="theme-switcher"]').trigger("click");
 		await flush();
 		await nextTick();
@@ -16,6 +16,6 @@ describe("theme switcher", () => {
 
 		(document.querySelector('[data-cy="theme-option-mint"]') as HTMLElement).click();
 		await flush();
-		expect(store.state.settings.theme).toBe("mint");
+		expect(settingsStore.theme).toBe("mint");
 	});
 });

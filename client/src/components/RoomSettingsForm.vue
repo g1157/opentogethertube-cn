@@ -184,17 +184,15 @@
 				<div class="setting-access">
 					<PermissionsEditor
 						v-if="
-							store.state.room.hasOwner &&
-							(isEdgePreview
-								? store.getters['users/self']?.role === Role.Owner
-								: store.state.user)
+							roomStore.hasOwner &&
+							(isEdgePreview ? usersStore.self?.role === Role.Owner : appStore.user)
 						"
 						v-model="settings.grants.value as Grants"
-						:current-role="store.getters['users/self']?.role ?? Role.Owner"
+						:current-role="usersStore.self?.role ?? Role.Owner"
 					/>
-					<div v-else-if="!store.state.room.hasOwner">
+					<div v-else-if="!roomStore.hasOwner">
 						{{ $t("room-settings.room-needs-owner") }}
-						<span v-if="!store.state.user">
+						<span v-if="!appStore.user">
 							{{ $t("room-settings.login-to-claim") }}
 						</span>
 					</div>
@@ -315,13 +313,10 @@
 					</div>
 				</div>
 			</section>
-			<div
-				class="submit"
-				v-if="canEditAnySetting || (!store.state.room.hasOwner && store.state.user)"
-			>
+			<div class="submit" v-if="canEditAnySetting || (!roomStore.hasOwner && appStore.user)">
 				<v-btn
 					variant="text"
-					v-if="!store.state.room.hasOwner && store.state.user"
+					v-if="!roomStore.hasOwner && appStore.user"
 					type="button"
 					@click="claimOwnership"
 					data-cy="claim"
@@ -370,7 +365,7 @@ import {
 import { Grants } from "ott-common/permissions";
 import toast from "@/util/toast";
 import { type Ref, computed, nextTick, onMounted, reactive, ref, toRefs } from "vue";
-import { useStore } from "@/store";
+import { useRoomStore, useUsersStore, useAppStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import type { OttApiResponseGetRoom } from "ott-common/models/rest-api";
 import { useGrants } from "./composables/grants";
@@ -380,7 +375,9 @@ import AutoSkipSegmentSettings from "./AutoSkipSegmentSettings.vue";
 import { serverErrorMessage } from "@/util/server-error";
 import { useConnection } from "@/plugins/connection";
 
-const store = useStore();
+const roomStore = useRoomStore();
+const usersStore = useUsersStore();
+const appStore = useAppStore();
 const { t } = useI18n();
 const connection = useConnection();
 const granted = useGrants();
@@ -461,7 +458,7 @@ async function fetchSettings() {
 	isLoadingRoomSettings.value = true;
 	try {
 		const res = await API.get<OttApiResponseGetRoom>(
-			`/room/${route.params.roomId ?? store.state.room.name}`,
+			`/room/${route.params.roomId ?? roomStore.name}`,
 		);
 		// The user may have started editing while a refresh was in flight.
 		Object.assign(inputRoomSettings, omit(intoSettings(res.data), dirtySettings.value));
@@ -516,10 +513,7 @@ async function submitRoomSettings() {
 	}
 	isLoadingRoomSettings.value = true;
 	try {
-		await API.patch(
-			`/room/${route.params.roomId ?? store.state.room.name}`,
-			getRoomSettingsSubmit(),
-		);
+		await API.patch(`/room/${route.params.roomId ?? roomStore.name}`, getRoomSettingsSubmit());
 		toast.add({
 			style: ToastStyle.Success,
 			content: t("room-settings.settings-applied").toString(),
@@ -541,8 +535,8 @@ const passwordDialogVisible = ref(false);
 const newPassword = ref("");
 const passwordBusy = ref(false);
 const showPassword = ref(false);
-const isOwner = computed(() => store.getters["users/self"]?.role === Role.Owner);
-const hasPassword = computed(() => store.state.room.hasPassword === true);
+const isOwner = computed(() => usersStore.self?.role === Role.Owner);
+const hasPassword = computed(() => roomStore.hasPassword === true);
 
 function openPasswordDialog() {
 	newPassword.value = "";
@@ -553,7 +547,7 @@ function openPasswordDialog() {
 async function savePassword() {
 	passwordBusy.value = true;
 	try {
-		await API.patch(`/room/${route.params.roomId ?? store.state.room.name}/password`, {
+		await API.patch(`/room/${route.params.roomId ?? roomStore.name}/password`, {
 			password: newPassword.value,
 		});
 		toast.add({
@@ -576,7 +570,7 @@ async function savePassword() {
 async function clearPassword() {
 	passwordBusy.value = true;
 	try {
-		await API.patch(`/room/${route.params.roomId ?? store.state.room.name}/password`, {
+		await API.patch(`/room/${route.params.roomId ?? roomStore.name}/password`, {
 			password: null,
 		});
 		toast.add({
@@ -598,7 +592,7 @@ async function clearPassword() {
 async function claimOwnership() {
 	isLoadingRoomSettings.value = true;
 	try {
-		await API.patch(`/room/${route.params.roomId ?? store.state.room.name}`, {
+		await API.patch(`/room/${route.params.roomId ?? roomStore.name}`, {
 			claim: true,
 		});
 		// The room now belongs to this account, but the open socket still carries the
@@ -608,7 +602,7 @@ async function claimOwnership() {
 		toast.add({
 			style: ToastStyle.Success,
 			content: t("room-settings.now-own-the-room", {
-				room: route.params.roomId ?? store.state.room.name,
+				room: route.params.roomId ?? roomStore.name,
 			}).toString(),
 			duration: 4000,
 		});

@@ -3,7 +3,7 @@
 		{{ $t("edge-preview.guest") }}
 	</v-btn>
 	<v-menu
-		v-else-if="store.state.user"
+		v-else-if="appStore.user"
 		v-model="menuOpen"
 		location="bottom end"
 		:offset="8"
@@ -16,17 +16,17 @@
 				class="nav-user"
 				variant="text"
 				v-bind="props"
-				:key="store.state.user.username"
+				:key="appStore.user.username"
 				data-cy="user-logged-in"
 			>
-				{{ store.state.user.username }}
+				{{ appStore.user.username }}
 			</v-btn>
 		</template>
 		<v-list two-line max-width="400">
 			<v-list-item to="/account">
 				<v-list-item-title>{{ $t("nav.account") }}</v-list-item-title>
 			</v-list-item>
-			<v-list-item @click="goLoginDiscord" v-if="!store.state.user.discordLinked">
+			<v-list-item @click="goLoginDiscord" v-if="!appStore.user.discordLinked">
 				<v-list-item-title>{{ $t("nav.link-discord") }}</v-list-item-title>
 			</v-list-item>
 			<v-list-item @click="$emit('logout')">
@@ -43,19 +43,16 @@
 import { ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { goLoginDiscord } from "@/util/discord";
-import { useStore } from "@/store";
+import { useAppStore } from "@/store";
 import { isEdgePreview } from "@/edge-preview";
 
 defineEmits(["login", "logout"]);
-const store = useStore();
+const appStore = useAppStore();
 const route = useRoute();
 const menuOpen = ref(false);
-watch(
-	[() => store.state.fullscreen, () => store.state.user?.username, () => route.fullPath],
-	() => {
-		menuOpen.value = false;
-	},
-);
+watch([() => appStore.fullscreen, () => appStore.user?.username, () => route.fullPath], () => {
+	menuOpen.value = false;
+});
 </script>
 
 <style scoped>

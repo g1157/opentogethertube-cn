@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
-import { QueueMode, Role } from "ott-common/models/types";
+import { PlayerStatus, QueueMode, Role } from "ott-common/models/types";
 import { RoomRequestType } from "ott-common/models/messages";
 import type { QueueItem } from "ott-common/models/video";
 import VideoQueueItem from "@/components/VideoQueueItem.vue";
@@ -22,7 +22,7 @@ const video: QueueItem = {
 
 function mountItem(props = {}) {
 	const result = mountComponent(VideoQueueItem, { props: { item: video, ...props } });
-	result.store.state.room.name = "foo";
+	result.roomStore.name = "foo";
 	return result;
 }
 
@@ -72,11 +72,11 @@ describe("VideoQueueItem component", () => {
 	});
 
 	it("retains a real cover and moves remove into the compact menu", async () => {
-		const { wrapper, store } = mountItem({
+		const { wrapper, roomStore } = mountItem({
 			compact: true,
 			item: { ...video, thumbnail: "/test-frame.jpg" },
 		});
-		store.commit("room/SYNC", { queueMode: QueueMode.Manual });
+		roomStore.applySync({ queueMode: QueueMode.Manual });
 		await flush();
 		expect(wrapper.find(".queue-cover").exists()).toBe(true);
 		expect(wrapper.find('[data-cy="btn-remove-from-queue"]').exists()).toBe(false);
@@ -85,12 +85,12 @@ describe("VideoQueueItem component", () => {
 	});
 
 	it("closes a queue menu when fullscreen hides the queue", async () => {
-		const { wrapper, store, router } = mountItem();
+		const { wrapper, appStore, router } = mountItem();
 		await router.isReady();
 		await openMenu(wrapper);
 		expect(wrapper.get('[data-cy="btn-menu"]').attributes("aria-expanded")).toBe("true");
 
-		store.commit("SET_FULLSCREEN", true);
+		appStore.setFullscreen(true);
 		await flush();
 		expect(wrapper.get('[data-cy="btn-menu"]').attributes("aria-expanded")).toBe("false");
 	});
@@ -172,8 +172,8 @@ describe("VideoQueueItem component", () => {
 			document
 				.querySelectorAll(".v-overlay-container")
 				.forEach(container => container.remove());
-			const { wrapper, store } = mountItem({ isPreview });
-			store.commit("room/SYNC", { queueMode });
+			const { wrapper, roomStore } = mountItem({ isPreview });
+			roomStore.applySync({ queueMode });
 			await wrapper.vm.$nextTick();
 
 			await openMenu(wrapper);
@@ -195,8 +195,8 @@ describe("VideoQueueItem component", () => {
 
 	it("adds preview video to the queue", async () => {
 		API.post.mockResolvedValue({ data: { success: true } });
-		const { wrapper, store } = mountItem({ isPreview: true });
-		store.commit("room/SYNC", { queueMode: QueueMode.Manual });
+		const { wrapper, roomStore } = mountItem({ isPreview: true });
+		roomStore.applySync({ queueMode: QueueMode.Manual });
 		await wrapper.vm.$nextTick();
 
 		await wrapper.get('[data-cy="btn-add-to-queue"]').trigger("click");
@@ -216,11 +216,11 @@ describe("VideoQueueItem component", () => {
 			service: "direct",
 			subtitleUrl: "https://example.com/subtitles.vtt",
 		};
-		const { wrapper, store } = mountComponent(VideoQueueItem, {
+		const { wrapper, roomStore } = mountComponent(VideoQueueItem, {
 			props: { item: directVideo, isPreview: true },
 		});
-		store.state.room.name = "foo";
-		store.commit("room/SYNC", { queueMode: QueueMode.Manual });
+		roomStore.name = "foo";
+		roomStore.applySync({ queueMode: QueueMode.Manual });
 		await wrapper.vm.$nextTick();
 
 		await wrapper.get('[data-cy="btn-add-to-queue"]').trigger("click");
@@ -235,8 +235,8 @@ describe("VideoQueueItem component", () => {
 
 	it("removes video from queue", async () => {
 		API.delete.mockResolvedValue({ data: { success: true } });
-		const { wrapper, store } = mountItem({ isPreview: false });
-		store.commit("room/SYNC", { queueMode: QueueMode.Manual });
+		const { wrapper, roomStore } = mountItem({ isPreview: false });
+		roomStore.applySync({ queueMode: QueueMode.Manual });
 		await wrapper.vm.$nextTick();
 
 		await wrapper.get('[data-cy="btn-remove-from-queue"]').trigger("click");
@@ -258,9 +258,12 @@ describe("VideoQueueItem component", () => {
 	});
 
 	it("moves queued videos to the top and bottom from the menu", async () => {
-		const { wrapper, store, connection } = mountItem({ isPreview: false, index: 1 });
-		store.commit("room/SYNC", { queueMode: QueueMode.Manual });
-		store.state.room.queue = [video, { ...video, id: "2" }, { ...video, id: "3" }];
+		const { wrapper, roomStore, connection } = mountItem({
+			isPreview: false,
+			index: 1,
+		});
+		roomStore.applySync({ queueMode: QueueMode.Manual });
+		roomStore.queue = [video, { ...video, id: "2" }, { ...video, id: "3" }];
 		await wrapper.vm.$nextTick();
 		await openMenu(wrapper);
 
@@ -280,9 +283,12 @@ describe("VideoQueueItem component", () => {
 	});
 
 	it("moves a queued video one step up and down from the menu", async () => {
-		const { wrapper, store, connection } = mountItem({ isPreview: false, index: 1 });
-		store.commit("room/SYNC", { queueMode: QueueMode.Manual });
-		store.state.room.queue = [video, { ...video, id: "2" }, { ...video, id: "3" }];
+		const { wrapper, roomStore, connection } = mountItem({
+			isPreview: false,
+			index: 1,
+		});
+		roomStore.applySync({ queueMode: QueueMode.Manual });
+		roomStore.queue = [video, { ...video, id: "2" }, { ...video, id: "3" }];
 		await wrapper.vm.$nextTick();
 		await openMenu(wrapper);
 
@@ -305,8 +311,8 @@ describe("VideoQueueItem component", () => {
 		const queue = [video, { ...video, id: "2" }, { ...video, id: "3" }];
 
 		const first = mountItem({ isPreview: false, index: 0 });
-		first.store.commit("room/SYNC", { queueMode: QueueMode.Manual });
-		first.store.state.room.queue = queue;
+		first.roomStore.applySync({ queueMode: QueueMode.Manual });
+		first.roomStore.queue = queue;
 		await first.wrapper.vm.$nextTick();
 		await openMenu(first.wrapper);
 		expect(
@@ -318,8 +324,8 @@ describe("VideoQueueItem component", () => {
 		document.querySelectorAll(".v-overlay-container").forEach(el => el.remove());
 
 		const last = mountItem({ isPreview: false, index: 2 });
-		last.store.commit("room/SYNC", { queueMode: QueueMode.Manual });
-		last.store.state.room.queue = queue;
+		last.roomStore.applySync({ queueMode: QueueMode.Manual });
+		last.roomStore.queue = queue;
 		await last.wrapper.vm.$nextTick();
 		await openMenu(last.wrapper);
 		expect(
@@ -331,9 +337,12 @@ describe("VideoQueueItem component", () => {
 	});
 
 	it("reorders from the keyboard on the drag handle", async () => {
-		const { wrapper, store, connection } = mountItem({ isPreview: false, index: 1 });
-		store.commit("room/SYNC", { queueMode: QueueMode.Manual });
-		store.state.room.queue = [video, { ...video, id: "2" }, { ...video, id: "3" }];
+		const { wrapper, roomStore, connection } = mountItem({
+			isPreview: false,
+			index: 1,
+		});
+		roomStore.applySync({ queueMode: QueueMode.Manual });
+		roomStore.queue = [video, { ...video, id: "2" }, { ...video, id: "3" }];
 		await wrapper.vm.$nextTick();
 
 		const handle = wrapper.get(".drag-handle");
@@ -359,9 +368,12 @@ describe("VideoQueueItem component", () => {
 	});
 
 	it("ignores arrow keys without alt on the drag handle", async () => {
-		const { wrapper, store, connection } = mountItem({ isPreview: false, index: 1 });
-		store.commit("room/SYNC", { queueMode: QueueMode.Manual });
-		store.state.room.queue = [video, { ...video, id: "2" }, { ...video, id: "3" }];
+		const { wrapper, roomStore, connection } = mountItem({
+			isPreview: false,
+			index: 1,
+		});
+		roomStore.applySync({ queueMode: QueueMode.Manual });
+		roomStore.queue = [video, { ...video, id: "2" }, { ...video, id: "3" }];
 		await wrapper.vm.$nextTick();
 
 		await wrapper.get(".drag-handle").trigger("keydown", { key: "ArrowUp" });
@@ -370,20 +382,23 @@ describe("VideoQueueItem component", () => {
 	});
 
 	it("hides the reorder entries without the order permission", async () => {
-		const { wrapper, store } = mountItem({ isPreview: false, index: 1 });
-		store.commit("room/SYNC", { queueMode: QueueMode.Manual });
+		const { wrapper, roomStore, usersStore } = mountItem({
+			isPreview: false,
+			index: 1,
+		});
+		roomStore.applySync({ queueMode: QueueMode.Manual });
 		// The store treats a missing self as the room owner, who holds every grant.
-		store.commit("users/INIT_USERS", [
+		usersStore.initUsers([
 			{
 				id: "guest",
 				name: "guest",
 				isLoggedIn: false,
-				status: 1,
+				status: PlayerStatus.ready,
 				role: Role.UnregisteredUser,
 			},
 		]);
-		store.commit("users/SET_YOU", { info: { id: "guest" } });
-		store.state.room.grants.setRoleGrants(Role.UnregisteredUser, []);
+		usersStore.setYou({ action: "you", info: { id: "guest" } });
+		roomStore.grants.setRoleGrants(Role.UnregisteredUser, []);
 		await wrapper.vm.$nextTick();
 		await openMenu(wrapper);
 
@@ -429,10 +444,10 @@ describe("VideoQueueItem component", () => {
 			service: "direct",
 			subtitleUrl: "https://example.com/subtitles.vtt",
 		};
-		const { wrapper, store } = mountComponent(VideoQueueItem, {
+		const { wrapper, roomStore } = mountComponent(VideoQueueItem, {
 			props: { item: directVideo, isPreview: false },
 		});
-		store.state.room.name = "foo";
+		roomStore.name = "foo";
 
 		await openMenu(wrapper);
 		(document.querySelector('[data-cy="menu-btn-edit-preview"]') as HTMLElement).click();
@@ -460,10 +475,10 @@ describe("VideoQueueItem component", () => {
 			service: "direct",
 			subtitleUrl: "https://example.com/subtitles.vtt",
 		};
-		const { wrapper, store } = mountComponent(VideoQueueItem, {
+		const { wrapper, roomStore } = mountComponent(VideoQueueItem, {
 			props: { item: directVideo, isPreview: false },
 		});
-		store.state.room.name = "foo";
+		roomStore.name = "foo";
 
 		await openMenu(wrapper);
 		(document.querySelector('[data-cy="menu-btn-edit-preview"]') as HTMLElement).click();
@@ -491,14 +506,20 @@ describe("VideoQueueItem component", () => {
 			id: "https://old.example/episode.mp4",
 			mime: "video/mp4",
 		};
-		const { wrapper, store } = mountComponent(VideoQueueItem, {
+		const { wrapper, roomStore, usersStore } = mountComponent(VideoQueueItem, {
 			props: { item: directVideo, isPreview: false },
 		});
-		store.state.room.name = "foo";
-		store.commit("users/INIT_USERS", [
-			{ id: "owner", name: "owner", isLoggedIn: true, status: 1, role: Role.Owner },
+		roomStore.name = "foo";
+		usersStore.initUsers([
+			{
+				id: "owner",
+				name: "owner",
+				isLoggedIn: true,
+				status: PlayerStatus.ready,
+				role: Role.Owner,
+			},
 		]);
-		store.commit("users/SET_YOU", { info: { id: "owner" } });
+		usersStore.setYou({ action: "you", info: { id: "owner" } });
 
 		await openMenu(wrapper);
 		(document.querySelector('[data-cy="menu-btn-edit-preview"]') as HTMLElement).click();
@@ -534,14 +555,20 @@ describe("VideoQueueItem component", () => {
 		const uploadedUrl = `/api/subtitle/${"a".repeat(32)}.vtt`;
 		API.post.mockResolvedValue({ data: { success: true, url: uploadedUrl } });
 		const directVideo = { ...video, service: "direct", id: "https://example.com/video.mp4" };
-		const { wrapper, store } = mountComponent(VideoQueueItem, {
+		const { wrapper, roomStore, usersStore } = mountComponent(VideoQueueItem, {
 			props: { item: directVideo, isPreview: false },
 		});
-		store.state.room.name = "foo";
-		store.commit("users/INIT_USERS", [
-			{ id: "owner", name: "owner", isLoggedIn: true, status: 1, role: Role.Owner },
+		roomStore.name = "foo";
+		usersStore.initUsers([
+			{
+				id: "owner",
+				name: "owner",
+				isLoggedIn: true,
+				status: PlayerStatus.ready,
+				role: Role.Owner,
+			},
 		]);
-		store.commit("users/SET_YOU", { info: { id: "owner" } });
+		usersStore.setYou({ action: "you", info: { id: "owner" } });
 
 		await openMenu(wrapper);
 		(document.querySelector('[data-cy="menu-btn-edit-preview"]') as HTMLElement).click();

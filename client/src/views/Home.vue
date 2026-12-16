@@ -245,12 +245,13 @@ import { parseStartLink } from "@/util/room-invite";
 import { useI18n } from "vue-i18n";
 import AppFooter from "@/components/AppFooter.vue";
 import { isEdgePreview } from "@/edge-preview";
-import { useStore } from "@/store";
+import { useMiscStore, useAppStore } from "@/store";
 import { createRoomHelper } from "@/util/roomcreator";
 import { useRecentRooms } from "@/components/composables/recent-rooms";
 import { forgetRoom, restoreRecentRoom, type RecentRoom } from "@/util/recent-rooms";
 
-const store = useStore();
+const miscStore = useMiscStore();
+const appStore = useAppStore();
 const { t } = useI18n();
 const sourceUrl = import.meta.env.VITE_SOURCE_URL || "https://github.com/g1157/opentogethertube-cn";
 const upstreamUrl = "https://github.com/dyc3/opentogethertube";
@@ -346,9 +347,9 @@ watch(
 	{ immediate: true },
 );
 
-const busy = computed(() => quickBusy.value || store.state.misc.isLoadingCreateRoom);
+const busy = computed(() => quickBusy.value || miscStore.isLoadingCreateRoom);
 const target = computed(() =>
-	parseStartLink(quickUrl.value, window.location.origin, store.state.shortUrl),
+	parseStartLink(quickUrl.value, window.location.origin, appStore.shortUrl),
 );
 const joinRoom = computed(() =>
 	target.value && "room" in target.value ? target.value.room : undefined,
@@ -363,11 +364,11 @@ function clear() {
 }
 
 async function createTempRoom() {
-	if (store.state.misc.isLoadingCreateRoom) {
+	if (miscStore.isLoadingCreateRoom) {
 		return;
 	}
 	try {
-		await createRoomHelper(store);
+		await createRoomHelper();
 	} catch {
 		// The shared helper already displays the failure and clears the loading state.
 	}
@@ -388,7 +389,7 @@ async function startWithLink() {
 		if ("room" in link) {
 			await router.push({ name: "room", params: { roomId: link.room } });
 		} else {
-			await createRoomHelper(store, undefined, { firstVideoUrl: link.video });
+			await createRoomHelper(undefined, { firstVideoUrl: link.video });
 		}
 	} catch {
 		if ("room" in link) {

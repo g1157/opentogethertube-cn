@@ -1,5 +1,5 @@
 import { type Sequelize, Model, DataTypes, type Optional } from "sequelize";
-import type { UserAccountAttributes } from "ott-common/models/types.js";
+import type { NotificationPreferences, UserAccountAttributes } from "ott-common/models/types.js";
 import { conf } from "../ott-config.js";
 
 type UserCreationAttributes = Optional<UserAccountAttributes, "id">;
@@ -18,6 +18,8 @@ export class User
 	declare discordId: string | null;
 	declare avatarVersion: string | null;
 	declare bio: string | null;
+	declare profileHidden: boolean;
+	declare notificationPreferences: NotificationPreferences | null;
 }
 
 export const createModel = (sequelize: Sequelize) => {
@@ -76,6 +78,16 @@ export const createModel = (sequelize: Sequelize) => {
 				type: DataTypes.STRING(160),
 				allowNull: true,
 				defaultValue: null,
+			},
+			notificationPreferences: {
+				type: DataTypes.JSONB,
+				allowNull: true,
+				defaultValue: null,
+			},
+			profileHidden: {
+				type: DataTypes.BOOLEAN,
+				allowNull: false,
+				defaultValue: false,
 			},
 		},
 		{

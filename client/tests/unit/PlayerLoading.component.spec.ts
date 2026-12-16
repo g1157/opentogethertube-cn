@@ -62,14 +62,14 @@ describe("player loading feedback", () => {
 			global: { stubs: { DirectPlayer: nativePlayer } },
 		});
 		await flushPromises();
-		page.store.state.room.isPlaying = true;
-		page.store.state.room.playbackPosition = 310;
+		page.roomStore.isPlaying = true;
+		page.roomStore.playbackPosition = 310;
 		const native = page.wrapper.getComponent(nativePlayer);
 		return { ...page, native };
 	}
 
 	it("keeps a joiner's loading notice after ready and playing until a video frame is available", async () => {
-		const { wrapper, native, store } = await mountPlayer();
+		const { wrapper, native, appStore, roomStore } = await mountPlayer();
 		native.vm.$emit("ready");
 		native.vm.$emit("playing");
 		native.vm.$emit("loading-state", {
@@ -78,9 +78,9 @@ describe("player loading feedback", () => {
 			bufferAhead: 2,
 		});
 		await vi.advanceTimersByTimeAsync(1000);
-		expect(store.state.playerStatus).toBe(PlayerStatus.ready);
+		expect(appStore.playerStatus).toBe(PlayerStatus.ready);
 		expect(wrapper.get('[data-cy="media-loading-notice"]').text()).toContain("正在等待画面");
-		expect(store.state.room.isPlaying).toBe(true);
+		expect(roomStore.isPlaying).toBe(true);
 		native.vm.$emit("loading-state", { phase: null, currentTime: 310, bufferAhead: 2 });
 		await flushPromises();
 		expect(wrapper.find('[data-cy="media-loading-notice"]').exists()).toBe(false);
@@ -102,7 +102,7 @@ describe("player loading feedback", () => {
 	});
 
 	it("opens details from a single compact wait indicator and keeps the local retry clock", async () => {
-		const { wrapper, native, store, connection } = await mountPlayer();
+		const { wrapper, native, roomStore, connection } = await mountPlayer();
 		const send = vi.spyOn(connection, "send");
 		native.vm.$emit("buffering");
 		native.vm.$emit("loading-state", { phase: "buffering", currentTime: 6, bufferAhead: 0.28 });
@@ -120,7 +120,7 @@ describe("player loading feedback", () => {
 		expect(wrapper.find('[data-cy="retry-loading-media"]').exists()).toBe(true);
 		expect(wrapper.text()).toContain("已等待 15 秒");
 		expect(send).not.toHaveBeenCalled();
-		expect(store.state.room.isPlaying).toBe(true);
+		expect(roomStore.isPlaying).toBe(true);
 	});
 
 	it("keeps details available on a slow player without local retry", async () => {
@@ -135,15 +135,15 @@ describe("player loading feedback", () => {
 	});
 
 	it("offers retry after a long wait without sending any room command or changing room playback", async () => {
-		const { wrapper, store, connection } = await mountPlayer();
+		const { wrapper, roomStore, connection } = await mountPlayer();
 		const send = vi.spyOn(connection, "send");
 		await vi.advanceTimersByTimeAsync(15000);
 		await wrapper.get('[data-cy="retry-loading-media"]').trigger("click");
 		expect(api.retry).toHaveBeenCalledOnce();
 		expect(wrapper.emitted("retry")).toHaveLength(1);
 		expect(send).not.toHaveBeenCalled();
-		expect(store.state.room.isPlaying).toBe(true);
-		expect(store.state.room.playbackPosition).toBe(310);
+		expect(roomStore.isPlaying).toBe(true);
+		expect(roomStore.playbackPosition).toBe(310);
 		await vi.advanceTimersByTimeAsync(1000);
 		expect(wrapper.text()).toContain("已等待 1 秒");
 		expect(wrapper.find('[data-cy="retry-loading-media"]').exists()).toBe(false);
@@ -193,9 +193,9 @@ describe("player loading feedback", () => {
 	});
 
 	it("shows server-confirmed group readiness, not a download percentage or a local retry", async () => {
-		const { wrapper, native, store } = await mountPlayer();
-		store.state.room.isPlaying = false;
-		store.state.room.playbackPreparation = {
+		const { wrapper, native, roomStore } = await mountPlayer();
+		roomStore.isPlaying = false;
+		roomStore.playbackPreparation = {
 			id: "group",
 			video: { service: "direct", id: "https://media.example/current-episode.mp4" },
 			position: 310,
@@ -210,18 +210,18 @@ describe("player loading feedback", () => {
 		expect(wrapper.get('[role="progressbar"]').attributes("aria-valuenow")).toBe("1");
 		expect(wrapper.get('[role="progressbar"]').attributes("aria-valuemax")).toBe("2");
 		expect(wrapper.find('[data-cy="retry-loading-media"]').exists()).toBe(false);
-		store.state.room.playbackPreparation.startAt = Date.now() + 500;
+		roomStore.playbackPreparation.startAt = Date.now() + 500;
 		await flushPromises();
 		expect(wrapper.text()).toContain("即将同步播放");
-		store.state.room.playbackPreparation = null;
-		store.state.room.isPlaying = true;
+		roomStore.playbackPreparation = null;
+		roomStore.isPlaying = true;
 		await wrapper.setProps({ waitingForPreparedPlayback: false });
 		expect(wrapper.find('[data-cy="media-loading-notice"]').exists()).toBe(false);
 	});
 
 	it("keeps preparation feedback after a local frame until the first viewer is ready", async () => {
-		const { wrapper, native, store } = await mountPlayer();
-		store.state.room.isPlaying = false;
+		const { wrapper, native, roomStore } = await mountPlayer();
+		roomStore.isPlaying = false;
 		await wrapper.setProps({ waitingForPreparedPlayback: true });
 		const frame = { phase: null, currentTime: 310, bufferAhead: 4 };
 		native.vm.$emit("loading-state", frame);

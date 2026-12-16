@@ -46,6 +46,7 @@ import InfoExtract from "./infoextractor.js";
 import { videoFromClientMetadata } from "./client-media-metadata.js";
 import usermanager from "./usermanager.js";
 import { avatarUrlForUser } from "./avatar.js";
+import { counterRoomJoined, counterScreeningCreated } from "./metrics.js";
 import {
 	type ClientInfo,
 	QueueMode,
@@ -710,6 +711,7 @@ export class Room implements RoomState {
 				bio: user.isLoggedIn && user.user ? (user.user.bio ?? null) : null,
 				memberSince:
 					user.isLoggedIn && user.user?.createdAt ? user.user.createdAt.getTime() : null,
+				profileHidden: user.isLoggedIn && user.user ? !!user.user.profileHidden : undefined,
 				joinedAt: user.joinedAt,
 			};
 			infos.push(info);
@@ -1924,6 +1926,17 @@ export class Room implements RoomState {
 		const user = new RoomUser(request.info.id, context.auth?.token);
 		await user.updateInfo(request.info);
 		this.realusers.push(user);
+		counterRoomJoined.inc({
+			logged_in: String(user.isLoggedIn),
+			reconnect: String(request.reconnect === true),
+		});
+		if (!this.isTemporary && user.isLoggedIn && user.user_id) {
+			try {
+				await storage.recordRoomVisit(user.user_id, this.name);
+			} catch (error) {
+				this.log.warn(`Could not record room visit: ${error}`);
+			}
+		}
 		if (
 			request.reconnect === true &&
 			this.resumeOnNextJoin &&
@@ -2242,6 +2255,9 @@ export class Room implements RoomState {
 				throw new TooManyNotesException(MAX_NOTES_PER_ROOM);
 			}
 			await storage.addNote(this.name, user.name, clientId, text, moment);
+			if (moment?.startsAt !== undefined) {
+				counterScreeningCreated.inc();
+			}
 			await this.publishNotes(submissionId);
 		});
 	}

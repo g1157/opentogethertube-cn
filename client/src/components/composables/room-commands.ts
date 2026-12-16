@@ -1,9 +1,9 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, type Ref } from "vue";
 import type { Router } from "vue-router";
-import type { Store } from "vuex";
 import type { PermissionName } from "ott-common/permissions";
 import type { QueueItem, Video } from "ott-common/models/video";
-import type { FullOTTStoreState } from "@/store";
+import { useSettingsStore } from "@/store";
+import { RoomLayoutMode } from "@/stores/settings";
 import type { RoomApi } from "@/util/roomapi";
 import type { MediaPlayerV2, useCaptions, usePlaybackRate, useVolume } from "./media-player";
 import type { RoomSidebarTab } from "./room-sidebar";
@@ -21,7 +21,6 @@ export interface RoomSettingsFormHandle {
 }
 
 export interface UseRoomCommandsOptions {
-	store: Store<FullOTTStoreState>;
 	router: Router;
 	roomapi: RoomApi;
 	granted: (permission: PermissionName) => boolean;
@@ -57,8 +56,8 @@ export interface UseRoomCommandsOptions {
 }
 
 export function useRoomCommands(options: UseRoomCommandsOptions) {
+	const settingsStore = useSettingsStore();
 	const {
-		store,
 		router,
 		roomapi,
 		granted,
@@ -249,8 +248,8 @@ export function useRoomCommands(options: UseRoomCommandsOptions) {
 		if (!danmakuAvailable.value) {
 			return;
 		}
-		store.commit("settings/UPDATE", {
-			danmakuEnabled: !store.state.settings.danmakuEnabled,
+		settingsStore.update({
+			danmakuEnabled: !settingsStore.danmakuEnabled,
 		});
 	}
 
@@ -272,8 +271,11 @@ export function useRoomCommands(options: UseRoomCommandsOptions) {
 	}
 
 	function toggleLayoutCommand() {
-		store.commit("settings/UPDATE", {
-			roomLayout: store.state.settings.roomLayout === "theater" ? "default" : "theater",
+		settingsStore.update({
+			roomLayout:
+				settingsStore.roomLayout === RoomLayoutMode.theater
+					? RoomLayoutMode.default
+					: RoomLayoutMode.theater,
 		});
 	}
 

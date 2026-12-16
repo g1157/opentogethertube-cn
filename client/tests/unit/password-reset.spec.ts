@@ -23,23 +23,19 @@ describe("password reset", () => {
 		API.post.mockResolvedValue({ data: { success: true, token: "NEW_TOKEN" } });
 		API.get.mockResolvedValue({ data: { loggedIn: true, username: "viewer" } });
 
-		const { wrapper, store } = mountComponent(PasswordReset);
-		const commit = vi.spyOn(store, "commit");
+		const { wrapper, usersStore } = mountComponent(PasswordReset);
+		const setAuthToken = vi.spyOn(usersStore, "setAuthToken");
 		const inputs = wrapper.findAll("input");
 		await inputs[0].setValue("new-password");
 		await inputs[1].setValue("new-password");
 		await wrapper.find("form").trigger("submit");
 		await flush();
 
-		const tokenCommit = commit.mock.calls.findIndex(
-			call => String(call[0]) === "users/SET_AUTH_TOKEN",
-		);
-		expect(tokenCommit).toBeGreaterThanOrEqual(0);
-		expect(commit.mock.calls[tokenCommit][1]).toBe("NEW_TOKEN");
+		expect(setAuthToken).toHaveBeenCalledWith("NEW_TOKEN");
 		expect(API.get).toHaveBeenCalledWith("/user");
-		// The token commit must happen before the user lookup resolves, otherwise the
+		// The token update must happen before the user lookup resolves, otherwise the
 		// request carries the session the reset was supposed to replace.
-		expect(commit.mock.invocationCallOrder[tokenCommit]).toBeLessThan(
+		expect(setAuthToken.mock.invocationCallOrder[0]).toBeLessThan(
 			API.get.mock.invocationCallOrder[0],
 		);
 	});

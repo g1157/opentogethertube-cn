@@ -329,6 +329,47 @@ export const conf = convict({
 			env: "RATE_LIMIT_KEY_PREFIX",
 		},
 	},
+	security: {
+		csp_enforce: {
+			doc: "Send the minimal CSP as an enforcing header instead of Report-Only. Enable after reviewing CSP reports.",
+			format: Boolean,
+			default: false,
+			env: "CSP_ENFORCE",
+		},
+	},
+	push: {
+		enabled: {
+			doc: "Enable Web Push notifications. Requires VAPID keys and HTTPS.",
+			format: Boolean,
+			default: false,
+			env: "ENABLE_PUSH_NOTIFICATIONS",
+		},
+		vapid_public_key: {
+			doc: "VAPID public key (base64url).",
+			format: String,
+			default: "",
+			env: "PUSH_VAPID_PUBLIC_KEY",
+		},
+		vapid_private_key: {
+			doc: "VAPID private key (base64url).",
+			format: String,
+			default: "",
+			env: "PUSH_VAPID_PRIVATE_KEY",
+			sensitive: true,
+		},
+		subject: {
+			doc: "VAPID subject, a mailto: address or an https: URL.",
+			format: String,
+			default: "mailto:admin@localhost",
+			env: "PUSH_VAPID_SUBJECT",
+		},
+		lead_minutes: {
+			doc: "How many minutes before a scheduled screening to send a reminder.",
+			format: "nat",
+			default: 10,
+			env: "PUSH_SCREENING_LEAD_MINUTES",
+		},
+	},
 	voice: {
 		enabled: {
 			doc: "Enable room voice chat. Audio is peer-to-peer; the server only relays signaling.",

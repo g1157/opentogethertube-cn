@@ -1,7 +1,7 @@
 import { type InjectionKey, onScopeDispose, ref, shallowRef, watch } from "vue";
 import type { RoomMomentRequest, ServerMessageNotes } from "ott-common/models/messages";
 import { useConnection } from "@/plugins/connection";
-import { useStore } from "@/store";
+import { useRoomStore, useNotesStore } from "@/store";
 import { useRoomApi } from "@/util/roomapi";
 
 interface Submission {
@@ -13,7 +13,7 @@ interface Submission {
 
 /** Only a confirmed append may clear the editor. A timeout is not permission to resend. */
 export function useNoteSubmission(confirmed: (sent: Submission) => void) {
-	const store = useStore();
+	const notesStore = useNotesStore();
 	const api = useRoomApi(useConnection());
 	const pending = shallowRef<Submission>();
 	const unconfirmed = ref(false);
@@ -41,10 +41,10 @@ export function useNoteSubmission(confirmed: (sent: Submission) => void) {
 			value.toString(16).padStart(8, "0"),
 		).join("");
 		unconfirmed.value = false;
-		pending.value = { id, lastId: store.state.notes.notes.at(-1)?.id ?? 0, text, moment };
-		unsubscribe = store.subscribe(({ type, payload }) => {
-			if (type === "notes/SET_NOTES") {
-				checkConfirmation(payload);
+		pending.value = { id, lastId: notesStore.notes.at(-1)?.id ?? 0, text, moment };
+		unsubscribe = notesStore.$onAction(({ name, args }) => {
+			if (name === "setNotes") {
+				checkConfirmation(args[0]);
 			}
 		});
 		timeout = setTimeout(failed, 8000);
@@ -84,7 +84,7 @@ export function useNoteSubmission(confirmed: (sent: Submission) => void) {
 
 /** The sidebar and the narrow-screen tab can unmount while a draft is being sent. */
 export function useNoteComposer() {
-	const store = useStore();
+	const roomStore = useRoomStore();
 	const draft = ref("");
 	const submission = useNoteSubmission(sent => {
 		if (draft.value.trim() === sent.text) {
@@ -92,7 +92,7 @@ export function useNoteComposer() {
 		}
 	});
 	watch(
-		() => store.state.room.name,
+		() => roomStore.name,
 		() => {
 			submission.cancel();
 			draft.value = "";

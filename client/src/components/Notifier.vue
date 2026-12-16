@@ -8,7 +8,7 @@
 			:class="{
 				'toast-list--fullscreen': teleportTarget !== null,
 				'toast-list--expanded': expanded,
-				'toast-list--watching': !!store.state.room.currentSource?.id,
+				'toast-list--watching': !!roomStore.currentSource?.id,
 			}"
 		>
 			<div v-for="(t, index) in visibleToasts" :key="t.id" class="toast-item">
@@ -54,24 +54,25 @@
 import { computed, ref, watch } from "vue";
 import { mdiChevronDown, mdiChevronUp } from "@mdi/js";
 import ToastNotification from "@/components/ToastNotification.vue";
-import { useStore } from "@/store";
-import toast, { FULLSCREEN_TOAST_LEVELS, fullscreenNoticeHost, toastLevel } from "@/util/toast";
+import { useRoomStore, useToastStore, useAppStore } from "@/store";
+import { FULLSCREEN_TOAST_LEVELS, fullscreenNoticeHost, toastLevel } from "@/util/toast";
 
 /** Two stacked notices are the most a full-screen picture should give up at once. */
 const MAX_FULLSCREEN_TOASTS = 2;
 /** A burst of room events must not grow the corner stack until it covers the page. */
 const MAX_WINDOW_TOASTS = 4;
 
-const store = useStore();
-toast.setStore(store);
+const roomStore = useRoomStore();
+const toastStore = useToastStore();
+const appStore = useAppStore();
 
-const teleportTarget = computed(() => (store.state.fullscreen ? fullscreenNoticeHost.value : null));
+const teleportTarget = computed(() => (appStore.fullscreen ? fullscreenNoticeHost.value : null));
 
 /** The review view: every pending notice, held open until each one is closed. */
 const expanded = ref(false);
 
 const visibleToasts = computed(() => {
-	const notifications = store.state.toast.notifications;
+	const notifications = toastStore.notifications;
 	if (expanded.value) {
 		// The review view is explicit user intent: it shows everything, including the
 		// social notices fullscreen would otherwise filter out.
@@ -92,7 +93,7 @@ const hiddenCount = computed(() => {
 	if (expanded.value) {
 		return 0;
 	}
-	const hidden = store.state.toast.notifications.length - visibleToasts.value.length;
+	const hidden = toastStore.notifications.length - visibleToasts.value.length;
 	return Math.max(0, hidden);
 });
 
@@ -101,7 +102,7 @@ watch(teleportTarget, () => {
 	expanded.value = false;
 });
 watch(
-	() => store.state.toast.notifications.length,
+	() => toastStore.notifications.length,
 	length => {
 		if (length === 0) {
 			expanded.value = false;
@@ -110,7 +111,7 @@ watch(
 );
 
 function closeAll() {
-	store.commit("toast/CLEAR_ALL_TOASTS");
+	toastStore.clearAllToasts();
 }
 </script>
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
 import { mount } from "@vue/test-utils";
-import { buildNewStore } from "@/store";
+import { createTestPinia, useRoomStore, useSettingsStore, useToastStore } from "@/store";
 import { clampSidebarWidth, useRoomSidebar } from "@/components/composables/room-sidebar";
 import { useRoomInvite } from "@/components/composables/room-invite";
 import { useRoomCommands } from "@/components/composables/room-commands";
@@ -19,20 +19,29 @@ describe("room composables", () => {
 		vi.restoreAllMocks();
 	});
 
+	function setupStores() {
+		createTestPinia();
+		return {
+			roomStore: useRoomStore(),
+			settingsStore: useSettingsStore(),
+			toastStore: useToastStore(),
+		};
+	}
+
 	describe("useRoomSidebar", () => {
 		it("clamps sidebar width, falls back from notes on temporary rooms, and resizes via keyboard", async () => {
 			expect(clampSidebarWidth(100)).toBe(MIN_SIDEBAR_WIDTH);
 			expect(clampSidebarWidth(999)).toBe(MAX_SIDEBAR_WIDTH);
 
-			const store = buildNewStore();
-			store.state.room.isTemporary = false;
-			store.state.settings.notesPanelOpen = true;
-			store.state.settings.sidebarWidth = 340;
+			const { roomStore, settingsStore } = setupStores();
+			roomStore.isTemporary = false;
+			settingsStore.notesPanelOpen = true;
+			settingsStore.sidebarWidth = 340;
 			const hasRoomSync = ref(true);
 			const mdAndUp = ref(true);
 			const videoSideEl = ref<HTMLDivElement | null>(null);
 
-			const sidebar = useRoomSidebar({ store, hasRoomSync, mdAndUp, videoSideEl });
+			const sidebar = useRoomSidebar({ hasRoomSync, mdAndUp, videoSideEl });
 			expect(sidebar.showNotesSidebar.value).toBe(true);
 			expect(sidebar.chatDockedInSidebar.value).toBe(true);
 
@@ -41,7 +50,7 @@ describe("room composables", () => {
 			expect(sidebar.chatDockedInSidebar.value).toBe(false);
 
 			// Temporary rooms hide notes and revert sidebar tab back to chat.
-			store.state.room.isTemporary = true;
+			roomStore.isTemporary = true;
 			await nextTick();
 			expect(sidebar.showNotesTab.value).toBe(false);
 			expect(sidebar.sidebarTab.value).toBe("chat");
@@ -53,16 +62,16 @@ describe("room composables", () => {
 				preventDefault,
 			} as unknown as KeyboardEvent);
 			expect(preventDefault).toHaveBeenCalledTimes(1);
-			expect(store.state.settings.sidebarWidth).toBe(356);
+			expect(settingsStore.sidebarWidth).toBe(356);
 
 			sidebar.onSidebarResizeKeydown({
 				key: "Home",
 				preventDefault,
 			} as unknown as KeyboardEvent);
-			expect(store.state.settings.sidebarWidth).toBeNull();
+			expect(settingsStore.sidebarWidth).toBeNull();
 
 			sidebar.toggleSidebar();
-			expect(store.state.settings.notesPanelOpen).toBe(false);
+			expect(settingsStore.notesPanelOpen).toBe(false);
 			expect(sidebar.showNotesExpandButton.value).toBe(true);
 		});
 	});
@@ -71,8 +80,8 @@ describe("room composables", () => {
 		it("copies invite link, toggles copied badge briefly, and falls back to modal on clipboard error", async () => {
 			const previousPath = window.location.pathname;
 			window.history.replaceState({}, "", "/room/cinema-room");
-			const store = buildNewStore();
-			store.state.room.name = "cinema-room";
+			const { roomStore, toastStore } = setupStores();
+			roomStore.name = "cinema-room";
 			const hasRoomSync = ref(true);
 			const selectLink = vi.fn();
 			const inviteCard = ref({ selectLink });
@@ -86,7 +95,6 @@ describe("room composables", () => {
 			const Host = defineComponent({
 				setup() {
 					invite = useRoomInvite({
-						store,
 						hasRoomSync,
 						t: key => key,
 						inviteCard,
@@ -101,7 +109,7 @@ describe("room composables", () => {
 				await invite.copyRoomInvite();
 				expect(writeText).toHaveBeenCalledWith(invite.roomLink.value);
 				expect(invite.headerInviteCopied.value).toBe(true);
-				expect(store.state.toast.notifications.at(-1)?.content).toBe("share-invite.copied");
+				expect(toastStore.notifications.at(-1)?.content).toBe("share-invite.copied");
 				vi.advanceTimersByTime(2000);
 				expect(invite.headerInviteCopied.value).toBe(false);
 
@@ -111,7 +119,7 @@ describe("room composables", () => {
 				expect(selectLink).toHaveBeenCalledTimes(1);
 
 				// Changing room clears modal & copied state synchronously.
-				store.state.room.name = "other-room";
+				roomStore.name = "other-room";
 				expect(invite.showInvite.value).toBe(false);
 			} finally {
 				wrapper.unmount();
@@ -122,7 +130,7 @@ describe("room composables", () => {
 
 	describe("useRoomCommands", () => {
 		it("toggles command palette with Ctrl+K and dispatches playback rate and queue commands", () => {
-			const store = buildNewStore();
+			const { settingsStore } = setupStores();
 			const push = vi.fn().mockResolvedValue(undefined);
 			const setPlaybackRate = vi.fn();
 			const skip = vi.fn();
@@ -141,7 +149,6 @@ describe("room composables", () => {
 			const Host = defineComponent({
 				setup() {
 					commands = useRoomCommands({
-						store,
 						router: { push } as never,
 						roomapi: { setPlaybackRate, skip, playNow } as never,
 						granted: () => true,
@@ -203,7 +210,7 @@ describe("room composables", () => {
 				expect(skip).toHaveBeenCalledTimes(1);
 
 				commands.toggleLayoutCommand();
-				expect(store.state.settings.roomLayout).toBe("theater");
+				expect(settingsStore.roomLayout).toBe("theater");
 
 				commands.openPreferences();
 				expect(openPreferences).toHaveBeenCalledTimes(1);

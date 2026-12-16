@@ -1,5 +1,6 @@
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import { getLogger } from "./logger.js";
+import { conf } from "./ott-config.js";
 import { consumeRateLimitPoints } from "./rate-limit.js";
 
 const log = getLogger("security/csp");
@@ -92,14 +93,20 @@ export function installSecurityHeaders(app: express.Express, baseUrl = ""): void
 	const reportPath = `${base}/api/csp-report`;
 	app.disable("x-powered-by");
 	app.use((req, res, next) => {
-		res.set({
+		const policy = `base-uri 'self'; object-src 'none'; frame-ancestors 'self'; report-uri ${reportPath}`;
+		const headers: Record<string, string> = {
 			"X-Content-Type-Options": "nosniff",
 			"Referrer-Policy": "strict-origin-when-cross-origin",
 			"Permissions-Policy": "camera=(), microphone=(self), geolocation=()",
 			"X-Frame-Options": "SAMEORIGIN",
-			// Deliberately no script whitelist or enforcement while gathering compatibility reports.
-			"Content-Security-Policy-Report-Only": `base-uri 'self'; object-src 'none'; frame-ancestors 'self'; report-uri ${reportPath}`,
-		});
+			// Kept report-only until the operator opts in via security.csp_enforce after
+			// reviewing the reports; the policy itself only locks down base/object/frame-ancestors.
+			"Content-Security-Policy-Report-Only": policy,
+		};
+		if (conf.get("security.csp_enforce")) {
+			headers["Content-Security-Policy"] = policy;
+		}
+		res.set(headers);
 		// Express honors only the configured trusted proxy chain; never inspect XFP directly.
 		if (req.secure) {
 			res.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");

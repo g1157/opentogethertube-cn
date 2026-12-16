@@ -59,7 +59,7 @@ import { computed, ref } from "vue";
 import { useMediaQuery, useWindowSize } from "@vueuse/core";
 import { mdiClosedCaption, mdiClosedCaptionOutline } from "@mdi/js";
 import { useCaptions } from "../composables";
-import { useStore } from "@/store";
+import { useRoomStore } from "@/store";
 import { usePlayerControlsActivity } from "@/util/player-controls";
 import { SubtitleMenuPanel } from "./lazy-subtitle-menu";
 
@@ -79,7 +79,7 @@ const menuHeight = computed(() =>
 	Math.max(132, Math.min(420, (height.value || window.innerHeight) - props.controlsHeight - 28)),
 );
 
-const store = useStore();
+const roomStore = useRoomStore();
 const captions = useCaptions();
 const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 const isMenuOpen = ref(false);
@@ -88,7 +88,7 @@ usePlayerControlsActivity(isMenuOpen);
 
 const supported = computed(() => {
 	// For YouTube, always enable caption switch, since its api doesn't return tracklist
-	if (store.state.room.currentSource?.service === "youtube") {
+	if (roomStore.currentSource?.service === "youtube") {
 		return true;
 	}
 	return captions.isCaptionsSupported.value && captions.captionsTracks.value.length > 0;

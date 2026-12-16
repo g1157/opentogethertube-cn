@@ -56,7 +56,7 @@ import {
 	useQualities,
 } from "../composables";
 import NativeVideoShell from "./NativeVideoShell.vue";
-import { useStore } from "@/store";
+import { useRoomStore } from "@/store";
 
 interface Props {
 	service: string;
@@ -98,7 +98,7 @@ const videoElem = computed(() => shell.value?.videoElem);
 const subtitleCanvasHost = computed(() => shell.value?.subtitleCanvasHost);
 const captions = useCaptions();
 const qualities = useQualities();
-const store = useStore();
+const roomStore = useRoomStore();
 
 // Sources without CORS headers can only play without crossorigin, which also disables
 // canvas/WebGL enhancement because the texture would taint the canvas.
@@ -122,7 +122,7 @@ const sourceAllowsCors = computed(() => {
 	if (remembered !== undefined) {
 		return remembered;
 	}
-	return store.state.room.currentSource?.cors !== false;
+	return roomStore.currentSource?.cors !== false;
 });
 
 function textTracksToSubtitleSources(
@@ -208,7 +208,7 @@ const native = useNativeVideoPlayer({
 			videoMime.value;
 		return contentType.startsWith("audio/");
 	},
-	allowRefillSeek: () => !store.state.room.currentSource?.isLive,
+	allowRefillSeek: () => !roomStore.currentSource?.isLive,
 	restart: async () => {
 		native.loadingState.reset();
 		if (activeMediaUrl && videoElem.value) {

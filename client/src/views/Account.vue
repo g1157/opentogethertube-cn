@@ -103,6 +103,26 @@
 							{{ $t("account.save-bio") }}
 						</v-btn>
 					</div>
+
+					<div class="setting-row">
+						<div class="setting-copy">
+							<span class="setting-label">{{ $t("account.public-profile") }}</span>
+							<span class="setting-value">{{
+								$t("account.public-profile-hint")
+							}}</span>
+						</div>
+						<v-switch
+							:model-value="!account.profileHidden"
+							:loading="isSavingVisibility"
+							:disabled="isSavingVisibility"
+							color="primary"
+							hide-details
+							density="compact"
+							:aria-label="$t('account.public-profile')"
+							data-cy="account-public-profile"
+							@update:model-value="toggleProfileVisibility"
+						/>
+					</div>
 				</v-card>
 
 				<v-card class="account-card security-card">
@@ -199,270 +219,64 @@
 				</v-card>
 			</div>
 
-			<v-dialog v-model="emailDialogOpen" max-width="440">
-				<v-card data-cy="account-email-dialog">
-					<v-card-title>{{ emailFormTitle }}</v-card-title>
-					<v-form ref="emailForm" v-model="emailValid" @submit.prevent="saveEmail">
-						<v-card-text class="pt-1">
-							<v-text-field
-								v-model="email"
-								data-cy="account-email"
-								:label="$t('account.email')"
-								:loading="isSavingEmail"
-								:rules="emailRules"
-								autocomplete="email"
-								variant="outlined"
-								density="compact"
-								autofocus
-								required
-							/>
-						</v-card-text>
-						<v-card-actions>
-							<v-btn
-								variant="text"
-								:disabled="isSavingEmail"
-								@click="emailDialogOpen = false"
-							>
-								{{ $t("common.cancel") }}
-							</v-btn>
-							<v-spacer />
-							<v-btn
-								color="primary"
-								variant="flat"
-								type="submit"
-								data-cy="account-save-email"
-								:loading="isSavingEmail"
-								:disabled="!emailValid"
-							>
-								{{ emailSubmitText }}
-							</v-btn>
-						</v-card-actions>
-					</v-form>
-				</v-card>
-			</v-dialog>
+			<AccountCoWatchersCard />
 
-			<v-dialog v-model="passwordDialogOpen" max-width="460">
-				<v-card data-cy="account-password-dialog">
-					<v-card-title>{{ passwordFormTitle }}</v-card-title>
-					<v-form
-						ref="passwordForm"
-						v-model="passwordValid"
-						@submit.prevent="savePassword"
-					>
-						<v-card-text class="pt-1 password-fields">
-							<v-text-field
-								v-if="account.hasPassword"
-								v-model="currentPassword"
-								data-cy="account-current-password"
-								:label="$t('account.current-password')"
-								:type="showCurrentPassword ? 'text' : 'password'"
-								autocomplete="current-password"
-								:loading="isSavingPassword"
-								:rules="currentPasswordRules"
-								variant="outlined"
-								density="compact"
-								required
-							>
-								<template #append-inner>
-									<v-btn
-										type="button"
-										:icon="
-											showCurrentPassword ? mdiEyeOffOutline : mdiEyeOutline
-										"
-										variant="text"
-										size="x-small"
-										:aria-label="
-											$t(
-												showCurrentPassword
-													? 'room-password.hide'
-													: 'room-password.show',
-											)
-										"
-										:aria-pressed="showCurrentPassword"
-										@click="showCurrentPassword = !showCurrentPassword"
-									/>
-								</template>
-							</v-text-field>
-							<v-text-field
-								v-model="newPassword"
-								data-cy="account-new-password"
-								:label="$t('login-form.password')"
-								:type="showNewPassword ? 'text' : 'password'"
-								autocomplete="new-password"
-								:loading="isSavingPassword"
-								:rules="passwordRules"
-								variant="outlined"
-								density="compact"
-								required
-							>
-								<template #append-inner>
-									<v-btn
-										type="button"
-										:icon="showNewPassword ? mdiEyeOffOutline : mdiEyeOutline"
-										variant="text"
-										size="x-small"
-										:aria-label="
-											$t(
-												showNewPassword
-													? 'room-password.hide'
-													: 'room-password.show',
-											)
-										"
-										:aria-pressed="showNewPassword"
-										@click="showNewPassword = !showNewPassword"
-									/>
-								</template>
-							</v-text-field>
-							<v-text-field
-								v-model="newPasswordConfirm"
-								data-cy="account-new-password-confirm"
-								:label="$t('login-form.retype-password')"
-								:type="showNewPasswordConfirm ? 'text' : 'password'"
-								autocomplete="new-password"
-								:loading="isSavingPassword"
-								:rules="passwordConfirmRules"
-								variant="outlined"
-								density="compact"
-								required
-							>
-								<template #append-inner>
-									<v-btn
-										type="button"
-										:icon="
-											showNewPasswordConfirm
-												? mdiEyeOffOutline
-												: mdiEyeOutline
-										"
-										variant="text"
-										size="x-small"
-										:aria-label="
-											$t(
-												showNewPasswordConfirm
-													? 'room-password.hide'
-													: 'room-password.show',
-											)
-										"
-										:aria-pressed="showNewPasswordConfirm"
-										@click="showNewPasswordConfirm = !showNewPasswordConfirm"
-									/>
-								</template>
-							</v-text-field>
-						</v-card-text>
-						<v-card-actions>
-							<v-btn
-								variant="text"
-								:disabled="isSavingPassword"
-								@click="passwordDialogOpen = false"
-							>
-								{{ $t("common.cancel") }}
-							</v-btn>
-							<v-spacer />
-							<v-btn
-								color="primary"
-								variant="flat"
-								type="submit"
-								data-cy="account-save-password"
-								:loading="isSavingPassword"
-								:disabled="!passwordValid"
-							>
-								{{ passwordSubmitText }}
-							</v-btn>
-						</v-card-actions>
-					</v-form>
-				</v-card>
-			</v-dialog>
+			<AccountNotificationsCard />
+
+			<AccountEmailDialog
+				v-model="emailDialogOpen"
+				:current-email="account.email"
+				@saved="refreshAccount"
+			/>
+
+			<AccountPasswordDialog
+				v-model="passwordDialogOpen"
+				:has-password="account.hasPassword"
+				@saved="refreshAccount"
+			/>
 		</template>
 	</v-container>
 </template>
 
 <script lang="ts" setup>
-import {
-	mdiAlertCircleOutline,
-	mdiCameraOutline,
-	mdiEyeOffOutline,
-	mdiEyeOutline,
-	mdiRefresh,
-} from "@mdi/js";
+import { mdiAlertCircleOutline, mdiCameraOutline, mdiRefresh } from "@mdi/js";
 import { AxiosError } from "axios";
 import type { OttApiResponseAccount, OttResponseBody } from "ott-common/models/rest-api";
-import isEmail from "validator/es/lib/isEmail";
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
-import type { VForm } from "vuetify/lib/components/VForm/VForm.mjs";
 import { API } from "@/common-http";
+import AccountCoWatchersCard from "@/components/AccountCoWatchersCard.vue";
+import AccountEmailDialog from "@/components/AccountEmailDialog.vue";
+import AccountNotificationsCard from "@/components/AccountNotificationsCard.vue";
+import AccountPasswordDialog from "@/components/AccountPasswordDialog.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import UserAvatar from "@/components/UserAvatar.vue";
 import { AvatarError, AVATAR_ACCEPT, prepareAvatar } from "@/util/avatar";
-import { meetsPasswordPolicy } from "@/util/password-policy";
 import { ToastStyle } from "@/models/toast";
-import { useStore } from "@/store";
+import { useAppStore } from "@/store";
 import { goLoginDiscord } from "@/util/discord";
 import toast from "@/util/toast";
 
 const { t } = useI18n();
 const router = useRouter();
-const store = useStore();
+const appStore = useAppStore();
 
 const account = ref<OttApiResponseAccount | null>(null);
 const isLoading = ref(false);
 const loadFailed = ref(false);
-const isSavingEmail = ref(false);
-const isSavingPassword = ref(false);
 const isSavingDiscord = ref(false);
 const isSavingAvatar = ref(false);
 const avatarInput = ref<HTMLInputElement | null>(null);
 const isSavingBio = ref(false);
+const isSavingVisibility = ref(false);
 const BIO_MAX_LENGTH = 160;
 
 const emailDialogOpen = ref(false);
 const passwordDialogOpen = ref(false);
-const email = ref("");
 const bio = ref("");
-const currentPassword = ref("");
-const newPassword = ref("");
-const newPasswordConfirm = ref("");
-const showCurrentPassword = ref(false);
-const showNewPassword = ref(false);
-const showNewPasswordConfirm = ref(false);
-
-const emailValid = ref(false);
-const passwordValid = ref(false);
-
-const emailForm = ref<VForm | undefined>(null);
-const passwordForm = ref<VForm | undefined>(null);
-
-const emailRules = [
-	v => !!v || t("login-form.rules.email-required"),
-	v => (v && isEmail(v)) || t("login-form.rules.valid-email"),
-];
-const passwordRules = [
-	v => !!v || t("login-form.rules.password-required"),
-	v =>
-		meetsPasswordPolicy(v) ||
-		(import.meta.env.DEV && v === "1") ||
-		t("login-form.rules.password-length"),
-];
-const currentPasswordRules = [v => !!v || t("account.current-password-required")];
-const passwordConfirmRules = [
-	v => !!v || t("login-form.rules.retype-password"),
-	v => (v && v === newPassword.value) || t("login-form.rules.passwords-match"),
-];
 
 const bioDirty = computed(() => bio.value.trim() !== (account.value?.bio ?? ""));
-
-const emailFormTitle = computed(() =>
-	account.value?.email ? t("account.change-email") : t("account.add-email"),
-);
-const emailSubmitText = computed(() =>
-	account.value?.email ? t("account.save-email") : t("account.add-email"),
-);
-const passwordFormTitle = computed(() =>
-	account.value?.hasPassword ? t("account.change-password") : t("account.add-password"),
-);
-const passwordSubmitText = computed(() =>
-	account.value?.hasPassword ? t("account.save-password") : t("account.add-password"),
-);
 
 type OttApiErrorPayload = {
 	error?: {
@@ -492,11 +306,10 @@ async function fetchAccount(): Promise<OttApiResponseAccount> {
 
 function applyAccount(data: OttApiResponseAccount) {
 	account.value = data;
-	email.value = data.email ?? "";
 	bio.value = data.bio ?? "";
-	if (store.state.user) {
-		store.commit("LOGIN", {
-			...store.state.user,
+	if (appStore.user) {
+		appStore.login({
+			...appStore.user,
 			username: data.username,
 			loggedIn: true,
 			discordLinked: data.discordLinked,
@@ -536,25 +349,12 @@ async function refreshAccount() {
 	}
 }
 
-async function openEmailDialog() {
-	email.value = account.value?.email ?? "";
-	emailValid.value = false;
+function openEmailDialog() {
 	emailDialogOpen.value = true;
-	await nextTick();
-	await emailForm.value?.validate();
 }
 
-async function openPasswordDialog() {
-	currentPassword.value = "";
-	newPassword.value = "";
-	newPasswordConfirm.value = "";
-	showCurrentPassword.value = false;
-	showNewPassword.value = false;
-	showNewPasswordConfirm.value = false;
-	passwordValid.value = false;
+function openPasswordDialog() {
 	passwordDialogOpen.value = true;
-	await nextTick();
-	await passwordForm.value?.validate();
 }
 
 async function saveBio() {
@@ -583,72 +383,6 @@ async function saveBio() {
 		});
 	} finally {
 		isSavingBio.value = false;
-	}
-}
-
-async function saveEmail() {
-	await emailForm.value?.validate();
-	if (!emailValid.value) {
-		return;
-	}
-	isSavingEmail.value = true;
-	try {
-		const resp = await API.patch<OttResponseBody>("/user/account", {
-			email: email.value,
-		});
-		if (!resp.data.success) {
-			throw new Error("Failed to save email");
-		}
-		toast.add({
-			style: ToastStyle.Success,
-			content: t("account.email-saved"),
-			duration: 4000,
-		});
-		emailDialogOpen.value = false;
-		await refreshAccount();
-	} catch (err) {
-		toast.add({
-			style: ToastStyle.Error,
-			content: getErrorMessage(err) ?? t("account.save-failed"),
-			duration: 4000,
-		});
-	} finally {
-		isSavingEmail.value = false;
-	}
-}
-
-async function savePassword() {
-	await passwordForm.value?.validate();
-	if (!passwordValid.value) {
-		return;
-	}
-	isSavingPassword.value = true;
-	try {
-		const resp = await API.patch<OttResponseBody>("/user/account", {
-			currentPassword: currentPassword.value || undefined,
-			newPassword: newPassword.value,
-		});
-		if (!resp.data.success) {
-			throw new Error("Failed to save password");
-		}
-		toast.add({
-			style: ToastStyle.Success,
-			content: t("account.password-saved"),
-			duration: 4000,
-		});
-		newPassword.value = "";
-		newPasswordConfirm.value = "";
-		currentPassword.value = "";
-		passwordDialogOpen.value = false;
-		await refreshAccount();
-	} catch (err) {
-		toast.add({
-			style: ToastStyle.Error,
-			content: getErrorMessage(err) ?? t("account.save-failed"),
-			duration: 4000,
-		});
-	} finally {
-		isSavingPassword.value = false;
 	}
 }
 
@@ -752,7 +486,32 @@ async function unlinkDiscord() {
 	}
 }
 
-onMounted(loadAccount);
+async function toggleProfileVisibility(value: boolean | null) {
+	if (!account.value || isSavingVisibility.value) {
+		return;
+	}
+	const nextHidden = value !== true;
+	isSavingVisibility.value = true;
+	try {
+		const resp = await API.patch("/user/account", { profileHidden: nextHidden });
+		if (!resp.data.success) {
+			throw new Error("Failed to update profile visibility");
+		}
+		account.value.profileHidden = nextHidden;
+	} catch {
+		toast.add({
+			style: ToastStyle.Error,
+			content: t("account.save-failed"),
+			duration: 4000,
+		});
+	} finally {
+		isSavingVisibility.value = false;
+	}
+}
+
+onMounted(() => {
+	void loadAccount();
+});
 </script>
 
 <style lang="scss" scoped>
@@ -895,12 +654,6 @@ onMounted(loadAccount);
 	color: var(--muted-foreground);
 	font-size: 0.72rem;
 	line-height: 1.45;
-}
-
-.password-fields {
-	display: flex;
-	flex-direction: column;
-	gap: 0.55rem;
 }
 
 @media (max-width: 860px) {

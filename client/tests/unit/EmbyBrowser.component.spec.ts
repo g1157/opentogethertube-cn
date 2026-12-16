@@ -116,10 +116,10 @@ describe("EmbyBrowser component", () => {
 			RunTimeTicks: 72_000_000_000,
 			MediaStreams: [{ Type: "Video", Width: 1920, Height: 1080 }],
 		});
-		const { wrapper, store } = mountComponent(EmbyBrowser, {
+		const { wrapper, roomStore, toastStore } = mountComponent(EmbyBrowser, {
 			props: { modelValue: true },
 		});
-		store.state.room.name = "test-room";
+		roomStore.name = "test-room";
 		await flush();
 
 		await connect();
@@ -158,7 +158,7 @@ describe("EmbyBrowser component", () => {
 			},
 		});
 		expect(wrapper.emitted("added")).toBeTruthy();
-		expect(store.state.toast.notifications.at(-1)?.content).toBe("已加入队列");
+		expect(toastStore.notifications.at(-1)?.content).toBe("已加入队列");
 	});
 
 	it("disables adding when the only source is an unsupported container", async () => {
@@ -213,8 +213,10 @@ describe("EmbyBrowser component", () => {
 				},
 			],
 		});
-		const { store } = mountComponent(EmbyBrowser, { props: { modelValue: true } });
-		store.state.room.name = "test-room";
+		const { roomStore } = mountComponent(EmbyBrowser, {
+			props: { modelValue: true },
+		});
+		roomStore.name = "test-room";
 		await flush();
 
 		await connect();
@@ -267,8 +269,10 @@ describe("EmbyBrowser component", () => {
 			DirectStreamUrl: "/Videos/item-1/stream.strm?Static=true&api_key=token-1",
 			RunTimeTicks: 72_000_000_000,
 		});
-		const { store } = mountComponent(EmbyBrowser, { props: { modelValue: true } });
-		store.state.room.name = "test-room";
+		const { roomStore } = mountComponent(EmbyBrowser, {
+			props: { modelValue: true },
+		});
+		roomStore.name = "test-room";
 		await flush();
 
 		await connect();
@@ -319,8 +323,10 @@ describe("EmbyBrowser component", () => {
 				{ Type: "Audio", Codec: "dts" },
 			],
 		});
-		const { store } = mountComponent(EmbyBrowser, { props: { modelValue: true } });
-		store.state.room.name = "test-room";
+		const { roomStore } = mountComponent(EmbyBrowser, {
+			props: { modelValue: true },
+		});
+		roomStore.name = "test-room";
 		await flush();
 
 		await connect();
@@ -561,8 +567,10 @@ describe("EmbyBrowser component", () => {
 				},
 			],
 		});
-		const { store } = mountComponent(EmbyBrowser, { props: { modelValue: true } });
-		store.state.room.name = "test-room";
+		const { roomStore } = mountComponent(EmbyBrowser, {
+			props: { modelValue: true },
+		});
+		roomStore.name = "test-room";
 		await flush();
 
 		await connect();
@@ -610,10 +618,10 @@ describe("EmbyBrowser component", () => {
 			Container: "mp4",
 			DirectStreamUrl: "/videos/1/original.mp4?api_key=token-1",
 		});
-		const { store, connection } = mountComponent(EmbyBrowser, {
+		const { roomStore, connection } = mountComponent(EmbyBrowser, {
 			props: { modelValue: true },
 		});
-		store.state.room.name = "test-room";
+		roomStore.name = "test-room";
 		await flush();
 
 		await connect();

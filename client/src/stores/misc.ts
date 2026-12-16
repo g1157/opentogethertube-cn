@@ -1,4 +1,4 @@
-import type { Module } from "vuex/types";
+import { defineStore } from "pinia";
 
 export interface MiscState {
 	isLoadingCreateRoom: boolean;
@@ -10,34 +10,33 @@ export interface MiscState {
 }
 
 /** I couldn't figure out what to name this one. */
-export const miscModule: Module<MiscState, unknown> = {
-	namespaced: true,
-	state: () => ({
+export const useMiscStore = defineStore("misc", {
+	state: (): MiscState => ({
 		isLoadingCreateRoom: false,
 		roomCreationId: 0,
 		showCreateRoomForm: false,
 		showLoginForm: false,
 	}),
-	mutations: {
-		CREATING_ROOM(state: MiscState) {
-			state.isLoadingCreateRoom = true;
-			state.roomCreationId++;
+	actions: {
+		creatingRoom() {
+			this.isLoadingCreateRoom = true;
+			this.roomCreationId++;
 		},
-		SET_CREATE_ROOM_FORM(state: MiscState, value: boolean) {
-			state.showCreateRoomForm = value;
+		setCreateRoomForm(value: boolean) {
+			this.showCreateRoomForm = value;
 		},
-		SET_LOGIN_FORM(state: MiscState, value: boolean) {
-			state.showLoginForm = value;
+		setLoginForm(value: boolean) {
+			this.showLoginForm = value;
 		},
-		CANCELLED_ROOM_CREATION(state: MiscState) {
-			state.isLoadingCreateRoom = false;
-			state.roomCreationId++;
+		cancelledRoomCreation() {
+			this.isLoadingCreateRoom = false;
+			this.roomCreationId++;
 		},
-		ROOM_CREATED(state: MiscState, _payload: { name: string }) {
-			state.isLoadingCreateRoom = false;
+		roomCreated(_payload: { name: string }) {
+			this.isLoadingCreateRoom = false;
 		},
-		ROOM_CREATE_FAILED(state: MiscState) {
-			state.isLoadingCreateRoom = false;
+		roomCreateFailed() {
+			this.isLoadingCreateRoom = false;
 		},
 	},
-};
+});

@@ -2,15 +2,23 @@ import { mount, type MountingOptions } from "@vue/test-utils";
 import type { VueWrapper } from "@vue/test-utils";
 import type { Component } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
-import type { Store } from "vuex";
+import { createPinia, setActivePinia } from "pinia";
 import { afterEach } from "vitest";
 import vuetify from "@/plugins/vuetify";
 import { i18n } from "@/i18n";
 import { routes } from "@/router";
-import { buildNewStore, key, type FullOTTStoreState } from "@/store";
+import {
+	useAppStore,
+	useEventsStore,
+	useMiscStore,
+	useNotesStore,
+	useRoomStore,
+	useSettingsStore,
+	useToastStore,
+	useUsersStore,
+} from "@/store";
 import { OttRoomConnectionMock, connectionInjectKey } from "@/plugins/connection";
 import { OttSfx, sfxInjectKey } from "@/plugins/sfx";
-import toast from "@/util/toast";
 
 const wrappers: VueWrapper[] = [];
 
@@ -49,8 +57,16 @@ export function mountComponent(component: Component, options: MountingOptions<an
 		});
 	}
 
-	const store = buildNewStore();
-	toast.setStore(store);
+	const pinia = createPinia();
+	setActivePinia(pinia);
+	const appStore = useAppStore(pinia);
+	const eventsStore = useEventsStore(pinia);
+	const miscStore = useMiscStore(pinia);
+	const notesStore = useNotesStore(pinia);
+	const roomStore = useRoomStore(pinia);
+	const settingsStore = useSettingsStore(pinia);
+	const toastStore = useToastStore(pinia);
+	const usersStore = useUsersStore(pinia);
 	const connection = new OttRoomConnectionMock();
 	const router = createRouter({
 		routes,
@@ -65,7 +81,7 @@ export function mountComponent(component: Component, options: MountingOptions<an
 		...options,
 		global: {
 			...options.global,
-			plugins: [vuetify, [store, key], i18n, router, ...(options.global?.plugins ?? [])],
+			plugins: [vuetify, pinia, i18n, router, ...(options.global?.plugins ?? [])],
 			provide: {
 				[connectionInjectKey as symbol]: connection,
 				[sfxInjectKey as symbol]: sfx,
@@ -75,7 +91,20 @@ export function mountComponent(component: Component, options: MountingOptions<an
 	});
 	wrappers.push(wrapper);
 
-	return { wrapper, store, connection, router };
+	return {
+		wrapper,
+		pinia,
+		connection,
+		router,
+		appStore,
+		eventsStore,
+		miscStore,
+		notesStore,
+		roomStore,
+		settingsStore,
+		toastStore,
+		usersStore,
+	};
 }
 
 export async function flush() {

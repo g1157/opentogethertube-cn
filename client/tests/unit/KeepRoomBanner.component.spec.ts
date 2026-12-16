@@ -4,6 +4,7 @@ import { nextTick } from "vue";
 import { PlayerStatus, Role } from "ott-common/models/types";
 import KeepRoomBanner from "@/components/KeepRoomBanner.vue";
 import { mountComponent } from "./component-test-utils";
+import type { useRoomStore } from "@/store";
 import { promoteRoom } from "@/util/roomcreator";
 
 vi.mock("@/util/roomcreator", () => ({
@@ -13,15 +14,15 @@ vi.mock("@/util/roomcreator", () => ({
 const promoteRoomMock = vi.mocked(promoteRoom);
 
 function seedRoom(
-	store: ReturnType<typeof mountComponent>["store"],
+	roomStore: ReturnType<typeof useRoomStore>,
 	options: { isTemporary?: boolean; hasOwner?: boolean; queue?: number } = {},
 ) {
 	const { isTemporary = true, hasOwner = false, queue = 1 } = options;
-	store.state.room.name = "keep-me";
-	store.state.room.title = "周五夜间影院";
-	store.state.room.isTemporary = isTemporary;
-	store.state.room.hasOwner = hasOwner;
-	store.state.room.queue = Array.from({ length: queue }, (_, i) => ({
+	roomStore.name = "keep-me";
+	roomStore.title = "周五夜间影院";
+	roomStore.isTemporary = isTemporary;
+	roomStore.hasOwner = hasOwner;
+	roomStore.queue = Array.from({ length: queue }, (_, i) => ({
 		service: "direct" as const,
 		id: `episode-${i}.mp4`,
 		title: `Episode ${i}`,
@@ -35,38 +36,39 @@ describe("keep room banner", () => {
 	});
 
 	it("offers to keep a temporary room that has something in the queue", async () => {
-		const { wrapper, store } = mountComponent(KeepRoomBanner);
-		seedRoom(store);
+		const { wrapper, roomStore } = mountComponent(KeepRoomBanner);
+		seedRoom(roomStore);
 		await nextTick();
 
 		expect(wrapper.find('[data-cy="keep-room-banner"]').exists()).toBe(true);
 	});
 
 	it("stays out of the way once the room is permanent", async () => {
-		const { wrapper, store } = mountComponent(KeepRoomBanner);
-		seedRoom(store, { isTemporary: false });
+		const { wrapper, roomStore } = mountComponent(KeepRoomBanner);
+		seedRoom(roomStore, { isTemporary: false });
 		await nextTick();
 
 		expect(wrapper.find('[data-cy="keep-room-banner"]').exists()).toBe(false);
 	});
 
 	it("stays out of the way while the queue is still empty", async () => {
-		const { wrapper, store } = mountComponent(KeepRoomBanner);
-		seedRoom(store, { queue: 0 });
+		const { wrapper, roomStore } = mountComponent(KeepRoomBanner);
+		seedRoom(roomStore, { queue: 0 });
 		await nextTick();
 
 		expect(wrapper.find('[data-cy="keep-room-banner"]').exists()).toBe(false);
 	});
 
 	it("hides from a guest in someone else's room", async () => {
-		const { wrapper, store } = mountComponent(KeepRoomBanner);
-		seedRoom(store, { hasOwner: true });
-		store.state.users.you.id = "guest";
-		store.commit("users/INIT_USERS", [
+		const { wrapper, roomStore, usersStore } = mountComponent(KeepRoomBanner);
+		seedRoom(roomStore, { hasOwner: true });
+		usersStore.you.id = "guest";
+		usersStore.initUsers([
 			{
 				id: "guest",
 				name: "Guest",
 				role: Role.UnregisteredUser,
+				isLoggedIn: false,
 				status: PlayerStatus.ready,
 			},
 		]);
@@ -76,28 +78,30 @@ describe("keep room banner", () => {
 	});
 
 	it("asks a guest to log in instead of calling the API", async () => {
-		const { wrapper, store } = mountComponent(KeepRoomBanner);
-		seedRoom(store);
+		const { wrapper, miscStore, roomStore } = mountComponent(KeepRoomBanner);
+		seedRoom(roomStore);
 		await nextTick();
 
 		await wrapper.find('[data-cy="keep-room-action"]').trigger("click");
 		await flushPromises();
 
-		expect(store.state.misc.showLoginForm).toBe(true);
+		expect(miscStore.showLoginForm).toBe(true);
 		expect(promoteRoomMock).not.toHaveBeenCalled();
 	});
 
 	it("keeps the room and remembers it locally for the owner", async () => {
 		promoteRoomMock.mockResolvedValue(undefined);
-		const { wrapper, store } = mountComponent(KeepRoomBanner);
-		seedRoom(store, { hasOwner: true });
-		store.state.user = { username: "owner", loggedIn: true, discordLinked: false };
-		store.state.users.you.id = "owner";
-		store.commit("users/INIT_USERS", [
+		const { wrapper, appStore, miscStore, roomStore, usersStore } =
+			mountComponent(KeepRoomBanner);
+		seedRoom(roomStore, { hasOwner: true });
+		appStore.user = { username: "owner", loggedIn: true, discordLinked: false };
+		usersStore.you.id = "owner";
+		usersStore.initUsers([
 			{
 				id: "owner",
 				name: "Owner",
 				role: Role.Owner,
+				isLoggedIn: true,
 				status: PlayerStatus.ready,
 			},
 		]);
@@ -107,14 +111,14 @@ describe("keep room banner", () => {
 		await flushPromises();
 
 		expect(promoteRoomMock).toHaveBeenCalledWith("keep-me");
-		expect(store.state.misc.showLoginForm).toBe(false);
+		expect(miscStore.showLoginForm).toBe(false);
 		const stored = JSON.parse(localStorage.getItem("ott:recent-rooms") ?? "[]");
 		expect(stored[0]).toMatchObject({ name: "keep-me", permanent: true });
 	});
 
 	it("can be dismissed for this session", async () => {
-		const { wrapper, store } = mountComponent(KeepRoomBanner);
-		seedRoom(store);
+		const { wrapper, roomStore } = mountComponent(KeepRoomBanner);
+		seedRoom(roomStore);
 		await nextTick();
 
 		await wrapper.find('[data-cy="keep-room-dismiss"]').trigger("click");

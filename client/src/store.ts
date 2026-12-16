@@ -1,129 +1,28 @@
-import { createStore, type Store, useStore as baseUseStore } from "vuex";
-import { toastModule, type ToastState } from "@/stores/toast";
-import { usersModule, type UsersState } from "@/stores/users";
-import { settingsModule, type SettingsState } from "@/stores/settings";
-import { ToastStyle } from "./models/toast";
-import { eventsModule } from "@/stores/events";
-import { miscModule, type MiscState } from "@/stores/misc";
-import { notesModule, type NotesState } from "@/stores/notes";
-import type { InjectionKey } from "vue";
-import { type RoomState, roomModule } from "./stores/room";
-import type { ServerMessageError } from "ott-common/models/messages";
-import { serverErrorMessage } from "@/util/server-error";
+import { createPinia, setActivePinia, type Pinia } from "pinia";
 
-export type FullOTTStoreState = BaseStoreState & {
-	room: RoomState;
-	toast: ToastState;
-	users: UsersState;
-	settings: SettingsState;
-	misc: MiscState;
-	notes: NotesState;
-};
+/**
+ * The application Pinia instance. Created once at module load so utilities called outside
+ * of a component setup can still resolve stores through the active Pinia.
+ */
+export const pinia: Pinia = createPinia();
+setActivePinia(pinia);
 
-interface BaseStoreState {
-	keepAliveInterval: number | null;
-
-	playerBufferPercent: number | null;
-	playerBufferSpans: TimeRanges | null;
-	/** Locally measured media duration; fills in for sources queued with an unknown length. */
-	playerDuration: number | null;
-	playerStatus: string | null;
-
-	// TODO: rename to "account" ??, make a proper type for this, and move it to it's own store
-	user: {
-		username: string;
-		loggedIn: boolean;
-		discordLinked: boolean;
-	} | null;
-	username: string | null;
-
-	fullscreen: boolean;
-	production: boolean;
-	shortUrl?: string;
+/** Create an isolated Pinia instance for tests and make it the active one. */
+export function createTestPinia(): Pinia {
+	const testPinia = createPinia();
+	setActivePinia(testPinia);
+	return testPinia;
 }
 
-export function buildNewStore() {
-	return createStore<BaseStoreState>({
-		state(): BaseStoreState {
-			return {
-				playerStatus: null,
-				playerBufferPercent: null,
-				playerBufferSpans: null,
-				playerDuration: null,
-				fullscreen: false,
-				production: import.meta.env.PROD,
-				/** Unregistered user's username  */
-				username: null,
-				/** Registered user */
-				user: null,
-
-				keepAliveInterval: null,
-
-				shortUrl: import.meta.env.OTT_SHORT_URL_HOSTNAME,
-			};
-		},
-		mutations: {
-			PLAYBACK_STATUS(state, message) {
-				if (state.playerStatus !== message) {
-					state.playerStatus = message;
-				}
-			},
-			PLAYBACK_BUFFER(state, percent) {
-				state.playerBufferPercent = percent;
-			},
-			PLAYBACK_BUFFER_SPANS(state, spans: TimeRanges) {
-				state.playerBufferSpans = spans;
-			},
-			PLAYBACK_DURATION(state, duration: number) {
-				state.playerDuration = duration;
-			},
-			PLAYBACK_BUFFER_RESET(state) {
-				state.playerBufferPercent = null;
-				state.playerBufferSpans = null;
-				state.playerDuration = null;
-			},
-			LOGIN(state, user) {
-				state.user = user;
-			},
-			LOGOUT(state) {
-				state.user = null;
-			},
-			SET_FULLSCREEN(state, fullscreen) {
-				state.fullscreen = fullscreen;
-			},
-		},
-		actions: {
-			announcement(_context, message) {
-				this.commit("toast/ADD_TOAST", {
-					style: ToastStyle.Important,
-					content: message.text,
-					duration: 60000,
-				});
-			},
-			error(_context, message: ServerMessageError) {
-				this.commit("toast/ADD_TOAST", {
-					style: ToastStyle.Error,
-					content: serverErrorMessage(message),
-					duration: 5000,
-				});
-			},
-		},
-		modules: {
-			room: roomModule,
-			toast: toastModule,
-			events: eventsModule,
-			users: usersModule,
-			settings: settingsModule,
-			misc: miscModule,
-			notes: notesModule,
-		},
-	}) as Store<FullOTTStoreState>;
-}
-
-export const store: Store<FullOTTStoreState> = buildNewStore();
-
-export const key: InjectionKey<Store<FullOTTStoreState>> = Symbol();
-
-export function useStore(): Store<FullOTTStoreState> {
-	return baseUseStore(key);
-}
+export { useAppStore } from "@/stores/app";
+export { useEventsStore } from "@/stores/events";
+export { useMiscStore } from "@/stores/misc";
+export { useNotesStore } from "@/stores/notes";
+export { useRoomStore, attachServerClock, type RoomState, type RoomStore } from "@/stores/room";
+export {
+	useSettingsStore,
+	type SettingsState,
+	type DefaultRoomSettings,
+} from "@/stores/settings";
+export { useToastStore, type ToastState } from "@/stores/toast";
+export { useUsersStore, waitForToken, type UsersState } from "@/stores/users";

@@ -1,7 +1,7 @@
 import { computed, effectScope, inject, onMounted, type Ref, ref, shallowRef, watch } from "vue";
 import type { CaptionTrack, VideoTrack } from "@/models/media-tracks";
 import type { AudioEqPreset } from "@/stores/settings";
-import { useStore } from "@/store";
+import { useSettingsStore } from "@/store";
 
 const volume = ref(100);
 const prevVolume = ref(100);
@@ -26,7 +26,7 @@ const preparationFactor = ref(1);
 // A detached scope keeps them alive for the lifetime of the page.
 let volumeWatchersBound = false;
 const volumeWatchersScope = effectScope(true);
-function bindVolumeWatchers(store: ReturnType<typeof useStore>) {
+function bindVolumeWatchers(settingsStore: ReturnType<typeof useSettingsStore>) {
 	if (volumeWatchersBound) {
 		return;
 	}
@@ -40,7 +40,7 @@ function bindVolumeWatchers(store: ReturnType<typeof useStore>) {
 			// Save volume to settings only when not muted and volume is greater than 0
 			// This prevents saving volume = 0 when the user is muted
 			if (!isMuted.value && volume.value > 0) {
-				store.commit("settings/UPDATE", { volume: volume.value });
+				settingsStore.update({ volume: volume.value });
 			}
 		});
 		watch(isMuted, () => {
@@ -52,20 +52,20 @@ function bindVolumeWatchers(store: ReturnType<typeof useStore>) {
 			} else {
 				volume.value = prevVolume.value;
 			}
-			store.commit("settings/UPDATE", { muted: isMuted.value });
+			settingsStore.update({ muted: isMuted.value });
 		});
 	});
 }
 
 export function useVolume() {
-	const store = useStore();
+	const settingsStore = useSettingsStore();
 
 	onMounted(() => {
-		volume.value = store.state.settings.volume;
-		isMuted.value = store.state.settings.muted;
+		volume.value = settingsStore.volume;
+		isMuted.value = settingsStore.muted;
 	});
 
-	bindVolumeWatchers(store);
+	bindVolumeWatchers(settingsStore);
 
 	return { volume, prevVolume, isMuted, duckFactor, preparationFactor };
 }

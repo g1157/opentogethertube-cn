@@ -127,18 +127,18 @@ describe("danmaku layer frame loop", () => {
 
 	async function mountLayer() {
 		const { video, state } = makeVideo();
-		const { wrapper, store } = mountComponent(DanmakuLayer, {
+		const { wrapper, settingsStore } = mountComponent(DanmakuLayer, {
 			props: { video, videoUrl: "/media/ep01.mp4" },
 		});
 		// Danmaku starts off by default now; this suite is about the layer itself.
-		store.commit("settings/UPDATE_TRANSIENT", { danmakuEnabled: true });
+		settingsStore.updateTransient({ danmakuEnabled: true });
 		await flush();
 		await nextTick();
 		// The layer sizes itself from the video's box the way a ResizeObserver delivery
 		// does in a browser; jsdom's stub never delivers that first observation.
 		window.dispatchEvent(new Event("resize"));
 		await nextTick();
-		return { wrapper, video, state, store };
+		return { wrapper, video, state, settingsStore };
 	}
 
 	it("leaves the canvas hidden and unsized until the first comment arrives", async () => {
@@ -180,14 +180,14 @@ describe("danmaku layer frame loop", () => {
 	it("keeps fixed comments without repainting, but updates opacity, replacements and expiry", async () => {
 		track[0].mode = "top";
 		track.push({ ...track[0], time: 5, color: "#ff0000" });
-		const { wrapper, state, store } = await mountLayer();
+		const { wrapper, state, settingsStore } = await mountLayer();
 		const initial = drawCount;
 		for (let i = 0; i <= 60; i++) {
 			state.currentTime = i / 60;
 			runFrame((1000 * i) / 60);
 		}
 		expect(drawCount).toBe(initial);
-		store.commit("settings/UPDATE_TRANSIENT", { danmakuOpacity: 0.25 });
+		settingsStore.updateTransient({ danmakuOpacity: 0.25 });
 		await nextTick();
 		expect(drawCount).toBe(initial + 1);
 		state.currentTime = 5;
@@ -200,7 +200,7 @@ describe("danmaku layer frame loop", () => {
 
 	it("positions bottom comments inside the picture after a paused resize, area change and seek", async () => {
 		track[0].mode = "bottom";
-		const { wrapper, state, video, store } = await mountLayer();
+		const { wrapper, state, video, settingsStore } = await mountLayer();
 		const canvas = wrapper.get("canvas").element;
 		state.paused = true;
 		video.dispatchEvent(new Event("pause"));
@@ -217,7 +217,7 @@ describe("danmaku layer frame loop", () => {
 		const transform = context.setTransform.mock.calls.at(-1)!;
 		const y = context.fillText.mock.calls.at(-1)![2] as number;
 		expect(top + (y * transform[3] + transform[5]) / transform[3]).toBeCloseTo(450 - 13.2);
-		store.commit("settings/UPDATE_TRANSIENT", { danmakuDisplayArea: "top" });
+		settingsStore.updateTransient({ danmakuDisplayArea: "top" });
 		await nextTick();
 		expect(Number.parseFloat(canvas.style.top)).toBeLessThan(270);
 		state.currentTime = 6;
@@ -434,11 +434,11 @@ describe("danmaku layer frame loop", () => {
 	});
 
 	it("purges the track when danmaku are switched off and never repaints it", async () => {
-		const { video, store } = await mountLayer();
+		const { video, settingsStore } = await mountLayer();
 		expect(context.strokeText.mock.calls.length).toBeGreaterThan(0);
 		expect(useDanmaku().loadedCount.value).toBe(1);
 
-		store.commit("settings/UPDATE_TRANSIENT", { danmakuEnabled: false });
+		settingsStore.updateTransient({ danmakuEnabled: false });
 		await nextTick();
 		expect(useDanmaku().loadedCount.value).toBe(0);
 		const strokesWhenOff = context.strokeText.mock.calls.length;

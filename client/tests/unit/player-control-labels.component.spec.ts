@@ -26,7 +26,7 @@ describe("player control labels", () => {
 				},
 			},
 		});
-		page.store.state.room.grants.setRoleGrants(Role.UnregisteredUser, [
+		page.roomStore.grants.setRoleGrants(Role.UnregisteredUser, [
 			"playback.seek",
 			"playback.play-pause",
 		]);
@@ -43,8 +43,8 @@ describe("player control labels", () => {
 	});
 
 	it("jumps by the configured step instead of a hardcoded ten seconds", async () => {
-		const { wrapper, store, seek } = mountControls();
-		store.commit("room/SYNC", {
+		const { wrapper, roomStore, seek } = mountControls();
+		roomStore.applySync({
 			currentSource: {
 				service: "direct",
 				id: "https://example.test/03.mp4",

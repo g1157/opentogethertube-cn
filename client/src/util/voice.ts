@@ -11,7 +11,7 @@ import type {
 } from "ott-common/models/messages";
 import type { ClientId } from "ott-common/models/types";
 import { useConnection } from "@/plugins/connection";
-import { useStore } from "@/store";
+import { useUsersStore } from "@/store";
 import { useVolume } from "@/components/composables";
 
 /**
@@ -109,7 +109,7 @@ const VOICE_ERROR_VISIBLE_MS = 6000;
 
 export function useVoice() {
 	const connection = useConnection();
-	const store = useStore();
+	const usersStore = useUsersStore();
 	const volume = useVolume();
 
 	const available = ref(false);
@@ -152,7 +152,7 @@ export function useVoice() {
 	const summary = computed(() => summarizeVoicePeers(peerStates.value));
 
 	function selfId(): ClientId {
-		return store.state.users.you.id;
+		return usersStore.you.id;
 	}
 
 	function setPeerState(remoteId: ClientId, state: VoicePeerState) {

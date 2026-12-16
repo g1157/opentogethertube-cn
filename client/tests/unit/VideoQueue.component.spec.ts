@@ -10,9 +10,9 @@ function queued(id: string, title: string): QueueItem {
 
 function mountQueue(queue: QueueItem[] = [], queueMode: QueueMode = QueueMode.Manual) {
 	const result = mountComponent(VideoQueue);
-	result.store.state.room.name = "foo";
-	result.store.state.room.queue = queue;
-	result.store.commit("room/SYNC", { queueMode });
+	result.roomStore.name = "foo";
+	result.roomStore.queue = queue;
+	result.roomStore.applySync({ queueMode });
 	return result;
 }
 
@@ -35,17 +35,17 @@ describe("VideoQueue component", () => {
 	});
 
 	it("counts playable time after trims, including totals above a day, and suppresses partial sums", async () => {
-		const { wrapper, store } = mountQueue([
+		const { wrapper, roomStore } = mountQueue([
 			{ ...queued("1", "Long"), length: 86400 },
 			{ ...queued("2", "Short"), startAt: 10, endAt: 40 },
 		]);
 		await flush();
 		expect(wrapper.get(".queue-total").text()).toContain("24:00:30");
-		store.commit("room/SYNC", { queue: [{ ...queued("3", "Live"), isLive: true }] });
+		roomStore.applySync({ queue: [{ ...queued("3", "Live"), isLive: true }] });
 		await flush();
 		expect(wrapper.find(".queue-total").exists()).toBe(false);
 		expect(wrapper.get(".video-length").text()).toBe("直播");
-		store.commit("room/SYNC", { queue: [{ ...queued("4", "Unknown"), length: undefined }] });
+		roomStore.applySync({ queue: [{ ...queued("4", "Unknown"), length: undefined }] });
 		await flush();
 		expect(wrapper.find(".queue-total").exists()).toBe(false);
 		expect(wrapper.get(".video-length").text()).toBe("—");

@@ -5,9 +5,8 @@ import type { ServerMessageSync } from "ott-common/models/messages";
 import { PlayerStatus } from "ott-common/models/types";
 import type { QueueItem } from "ott-common/models/video";
 import { calculateCurrentPosition } from "ott-common/timestamp";
-import type { Store } from "vuex";
 import type { OttRoomConnection } from "@/plugins/connection";
-import type { FullOTTStoreState } from "@/store";
+import { useAppStore, useNotesStore, useRoomStore, useSettingsStore, useUsersStore } from "@/store";
 import type { RoomApi } from "@/util/roomapi";
 import { mediaSourceKey } from "@/util/media-access";
 import { mediaBufferWindow } from "@/util/media-buffer";
@@ -48,7 +47,6 @@ const PLAYBACK_SELF_HEAL_INTERVAL_MS = 1000;
 const PREPARED_START_CONFIRM_MS = 3000;
 
 export interface UseRoomPlaybackControllerOptions {
-	store: Store<FullOTTStoreState>;
 	connection: OttRoomConnection;
 	roomapi: RoomApi;
 	granted: (permission: PermissionName) => boolean;
@@ -68,8 +66,12 @@ export interface UseRoomPlaybackControllerOptions {
  * next-episode prefetching.
  */
 export function useRoomPlaybackController(options: UseRoomPlaybackControllerOptions) {
+	const appStore = useAppStore();
+	const notesStore = useNotesStore();
+	const roomStore = useRoomStore();
+	const settingsStore = useSettingsStore();
+	const usersStore = useUsersStore();
 	const {
-		store,
 		connection,
 		roomapi,
 		granted,
@@ -82,7 +84,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		activateVideoControls,
 		rewriteUrlToRoomName,
 	} = options;
-	const playerState = createPlayerStateWriter(store);
+	const playerState = createPlayerStateWriter();
 
 	let disposed = false;
 	let playbackApplication = 0;
@@ -112,15 +114,15 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 	const localStartIsActive = computed(
 		() =>
 			locallyStartedRound.value !== null &&
-			locallyStartedRound.value === store.state.room.playbackPreparation?.id &&
-			!store.state.room.isPlaying,
+			locallyStartedRound.value === roomStore.playbackPreparation?.id &&
+			!roomStore.isPlaying,
 	);
 
 	const waitingForPreparedPlayback = computed(
 		() =>
 			hasRoomSync.value &&
-			!!store.state.room.playbackPreparation &&
-			!store.state.room.isPlaying &&
+			!!roomStore.playbackPreparation &&
+			!roomStore.isPlaying &&
 			!localStartIsActive.value &&
 			(!playbackPreparationState.value.active ||
 				playbackPreparationState.value.phase === "waiting-ack"),
@@ -129,16 +131,16 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		const loading = localMediaState.value;
 		return loading !== null
 			? loading.phase === null
-			: store.state.playerStatus === PlayerStatus.ready;
+			: appStore.playerStatus === PlayerStatus.ready;
 	});
 	const shouldJoinPlayback = computed(
 		() =>
 			hasRoomSync.value &&
 			connection.connected.value &&
-			store.state.room.isPlaying &&
+			roomStore.isPlaying &&
 			!!currentSource.value?.id &&
 			player.apiReady.value &&
-			store.state.playerStatus !== PlayerStatus.error &&
+			appStore.playerStatus !== PlayerStatus.error &&
 			!localPlaying.value &&
 			!pendingLocalSeek.value &&
 			!mediaEnded.value &&
@@ -154,9 +156,9 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 	const showStartRoundPrompt = computed(
 		() =>
 			hasRoomSync.value &&
-			!store.state.room.isPlaying &&
+			!roomStore.isPlaying &&
 			granted("playback.play-pause") &&
-			store.state.room.playbackPreparation?.fallback === "none",
+			roomStore.playbackPreparation?.fallback === "none",
 	);
 
 	function startPreparedRound() {
@@ -171,7 +173,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		if (!video) {
 			return null;
 		}
-		const length = resolveVideoLength(video.length, store.state.playerDuration);
+		const length = resolveVideoLength(video.length, appStore.playerDuration);
 		if (length === null) {
 			return null;
 		}
@@ -184,14 +186,14 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		if (!currentSource.value?.id) {
 			return 0;
 		}
-		return store.state.room.isPlaying
+		return roomStore.isPlaying
 			? calculateCurrentPosition(
-					store.state.room.playbackStartTime,
+					roomStore.playbackStartTime,
 					new Date(),
-					store.state.room.playbackPosition,
-					store.state.room.playbackSpeed,
+					roomStore.playbackPosition,
+					roomStore.playbackSpeed,
 				)
-			: store.state.room.playbackPosition;
+			: roomStore.playbackPosition;
 	}
 
 	provide(PlayerActionsKey, {
@@ -201,32 +203,29 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 	});
 
 	function missingSourceDuration() {
-		if (
-			!store.state.room.playbackPreparation ||
-			isUsableDuration(currentSource.value?.length)
-		) {
+		if (!roomStore.playbackPreparation || isUsableDuration(currentSource.value?.length)) {
 			return undefined;
 		}
 		const measured = resolveVideoLength(
 			statsVideoElement.value?.duration,
-			store.state.playerDuration,
+			appStore.playerDuration,
 		);
 		return measured !== null && measured <= 7 * 24 * 60 * 60 ? measured : undefined;
 	}
 
 	const playbackPreparation = createPlaybackPreparation({
 		getState: () => ({
-			preparation: hasRoomSync.value ? store.state.room.playbackPreparation : null,
-			clientId: store.state.users.you.id,
+			preparation: hasRoomSync.value ? roomStore.playbackPreparation : null,
+			clientId: usersStore.you.id,
 			source: currentSource.value?.id ? currentSource.value : null,
 			durationSeconds: missingSourceDuration(),
 			player: player.player.value,
 			connected: connection.connected.value,
-			roomPlaying: store.state.room.isPlaying,
+			roomPlaying: roomStore.isPlaying,
 			ready: player.apiReady.value,
 			playing: localPlaying.value,
 			blocked: mediaPlaybackBlocked.value,
-			error: store.state.playerStatus === PlayerStatus.error,
+			error: appStore.playerStatus === PlayerStatus.error,
 			seeking: player.isSeeking(),
 			recovering: player.isRecovering(),
 			loading: localMediaState.value,
@@ -266,10 +265,10 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 
 	watch(
 		[
-			() => store.state.room.playbackPreparation,
-			() => store.state.room.isPlaying,
-			() => store.state.users.you.id,
-			() => store.state.playerStatus,
+			() => roomStore.playbackPreparation,
+			() => roomStore.isPlaying,
+			() => usersStore.you.id,
+			() => appStore.playerStatus,
 			hasRoomSync,
 			connection.connected,
 			player.apiReady,
@@ -291,9 +290,9 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 	let preparedStartRevokeTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const preparationSilence = computed(() =>
-		localStartIsActive.value || store.state.room.isPlaying
+		localStartIsActive.value || roomStore.isPlaying
 			? 1
-			: preparationSilenceFactor(playbackPreparationState.value, store.state.room.isPlaying),
+			: preparationSilenceFactor(playbackPreparationState.value, roomStore.isPlaying),
 	);
 	watch(
 		preparationSilence,
@@ -325,15 +324,10 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 
 	function firePreparedStart(roundId: string) {
 		preparedStartTimer = null;
-		if (
-			disposed ||
-			store.state.room.isPlaying ||
-			!connection.connected.value ||
-			document.hidden
-		) {
+		if (disposed || roomStore.isPlaying || !connection.connected.value || document.hidden) {
 			return;
 		}
-		if (store.state.room.playbackPreparation?.id !== roundId) {
+		if (roomStore.playbackPreparation?.id !== roundId) {
 			return;
 		}
 		if (
@@ -351,7 +345,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		});
 		preparedStartRevokeTimer = setTimeout(() => {
 			preparedStartRevokeTimer = null;
-			if (!store.state.room.isPlaying) {
+			if (!roomStore.isPlaying) {
 				revokePreparedStart();
 			}
 		}, PREPARED_START_CONFIRM_MS);
@@ -361,8 +355,8 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		if (disposed) {
 			return;
 		}
-		const preparation = store.state.room.playbackPreparation;
-		if (store.state.room.isPlaying) {
+		const preparation = roomStore.playbackPreparation;
+		if (roomStore.isPlaying) {
 			clearPreparedStartTimers();
 			locallyStartedRound.value = null;
 			return;
@@ -395,8 +389,8 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 
 	watch(
 		[
-			() => store.state.room.playbackPreparation,
-			() => store.state.room.isPlaying,
+			() => roomStore.playbackPreparation,
+			() => roomStore.isPlaying,
 			() => playbackPreparationState.value.phase,
 		],
 		() => reconcilePreparedStart(),
@@ -419,15 +413,15 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 				player.apiReady.value &&
 				!playbackPreparationState.value.active &&
 				!isServerClockUncertain(),
-			error: store.state.playerStatus === PlayerStatus.error,
+			error: appStore.playerStatus === PlayerStatus.error,
 			blocked: mediaPlaybackBlocked.value,
 			seeking: player.isSeeking(),
 			recovering: player.isRecovering(),
-			buffering: store.state.playerStatus === PlayerStatus.buffering,
+			buffering: appStore.playerStatus === PlayerStatus.buffering,
 			bufferAhead: localBufferAhead(),
 			live: currentSource.value?.isLive === true,
-			playing: store.state.room.isPlaying,
-			temporarySpeed: store.state.room.temporaryPlaybackSpeed != null,
+			playing: roomStore.isPlaying,
+			temporarySpeed: roomStore.temporaryPlaybackSpeed != null,
 			position: roomPosition(),
 		}),
 		getPosition: () => player.getPosition(),
@@ -435,8 +429,8 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 			playbackQuality.noteSeek();
 			return player.setPosition(position);
 		},
-		getBendBase: () => (player.supportsRateBend() ? store.state.room.playbackSpeed : null),
-		allowRateBend: () => store.state.settings.rateBendEnabled,
+		getBendBase: () => (player.supportsRateBend() ? roomStore.playbackSpeed : null),
+		allowRateBend: () => settingsStore.rateBendEnabled,
 		seekIsExpensive: () => !player.supportsRateBend(),
 		getSeekLimit: () => seekBounds()?.end ?? null,
 		setLocalRate: rate => {
@@ -458,9 +452,9 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 
 	watch(
 		[
-			() => store.state.room.playbackSpeed,
-			() => store.state.room.isPlaying,
-			() => store.state.room.temporaryPlaybackSpeed,
+			() => roomStore.playbackSpeed,
+			() => roomStore.isPlaying,
+			() => roomStore.temporaryPlaybackSpeed,
 		],
 		() => playbackSync.invalidateRate(),
 		{ flush: "post" },
@@ -576,16 +570,15 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 			}
 			return {
 				title: source.title,
-				artist: store.state.room.name,
+				artist: roomStore.name,
 				album: "OpenTogetherTube",
 				artwork: source.thumbnail || undefined,
 			};
 		},
 		getPositionState: () => ({
-			duration:
-				resolveVideoLength(currentSource.value?.length, store.state.playerDuration) ?? 0,
+			duration: resolveVideoLength(currentSource.value?.length, appStore.playerDuration) ?? 0,
 			position: truePosition.value,
-			playbackRate: store.state.room.playbackSpeed,
+			playbackRate: roomStore.playbackSpeed,
 		}),
 		getPlaybackState: () => {
 			if (!currentSource.value?.id) {
@@ -605,27 +598,24 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 
 	const nextPrefetch = createNextMediaPrefetch({
 		getRemainingSeconds: () => {
-			const length = resolveVideoLength(
-				currentSource.value?.length,
-				store.state.playerDuration,
-			);
+			const length = resolveVideoLength(currentSource.value?.length, appStore.playerDuration);
 			return length !== null ? length - truePosition.value : null;
 		},
-		getNext: () => store.state.room.queue[0],
+		getNext: () => roomStore.queue[0],
 		canWarm: () => {
 			if (
-				store.state.playerStatus === PlayerStatus.buffering ||
+				appStore.playerStatus === PlayerStatus.buffering ||
 				player.isSeeking() ||
 				player.isRecovering()
 			) {
 				return false;
 			}
 			const ahead = localBufferAhead();
-			return ahead === null || ahead >= 5 * Math.max(1, store.state.room.playbackSpeed);
+			return ahead === null || ahead >= 5 * Math.max(1, roomStore.playbackSpeed);
 		},
 	});
 	const nextQueueKey = computed(() => {
-		const next = store.state.room.queue[0];
+		const next = roomStore.queue[0];
 		return next?.id ? `${next.service}:${next.id}` : null;
 	});
 	watch([() => currentSource.value?.id, nextQueueKey], () => nextPrefetch.reset());
@@ -634,7 +624,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		beforeTick: getServerClockOffsetMs,
 		roomPosition,
 		getLength: () =>
-			resolveVideoLength(store.state.room.currentSource?.length, store.state.playerDuration),
+			resolveVideoLength(roomStore.currentSource?.length, appStore.playerDuration),
 		getPendingSeekTarget: () => pendingSeekTarget.value,
 		onTick: () => {
 			mediaSession.update();
@@ -652,7 +642,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 				syncMetrics.maxAbsDrift = metrics.maxAbsDrift;
 			}
 			if (
-				store.state.room.isPlaying &&
+				roomStore.isPlaying &&
 				!localPlaying.value &&
 				player.apiReady.value &&
 				!mediaPlaybackBlocked.value &&
@@ -675,7 +665,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 	}
 
 	watch(
-		() => store.state.settings.rateBendEnabled,
+		() => settingsStore.rateBendEnabled,
 		() => {
 			playbackSync.resetMetrics();
 			syncMetrics.rateWrites = 0;
@@ -687,7 +677,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 	function wantsPlayback() {
 		return (
 			!pendingLocalSeek.value &&
-			(store.state.room.isPlaying ||
+			(roomStore.isPlaying ||
 				playbackPreparationState.value.priming ||
 				localStartIsActive.value)
 		);
@@ -697,13 +687,13 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		const source = currentSource.value;
 		const currentPlayer = player.player.value;
 		const playing = wantsPlayback();
-		const preparationId = store.state.room.playbackPreparation?.id;
+		const preparationId = roomStore.playbackPreparation?.id;
 		if (
 			disposed ||
 			!source?.id ||
 			!currentPlayer ||
 			!player.apiReady.value ||
-			store.state.playerStatus === PlayerStatus.error ||
+			appStore.playerStatus === PlayerStatus.error ||
 			(playing && mediaPlaybackBlocked.value && !unblock)
 		) {
 			return false;
@@ -716,7 +706,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 			mediaKey.value === key &&
 			player.player.value === currentPlayer &&
 			playing === wantsPlayback() &&
-			preparationId === store.state.room.playbackPreparation?.id;
+			preparationId === roomStore.playbackPreparation?.id;
 		try {
 			if (playing) {
 				await player.play(unblock);
@@ -754,7 +744,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 			if (!hasRoomSync.value) {
 				playerState.setStatus(PlayerStatus.none);
 				playerState.resetBuffer();
-				store.commit("notes/CLEAR");
+				notesStore.clear();
 			}
 			hasRoomSync.value = true;
 		}
@@ -833,7 +823,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 			return;
 		}
 		playbackPreparation.cancel();
-		if (store.state.room.isPlaying) {
+		if (roomStore.isPlaying) {
 			roomapi.pause();
 		} else {
 			roomapi.play();
@@ -983,19 +973,20 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 
 	onMounted(() => {
 		diagnosticsTimer = setInterval(sendPlaybackDiagnostics, 5000);
-		playbackStatusUnsub = store.subscribe(mutation => {
-			if (mutation.type !== "PLAYBACK_STATUS") {
-				return;
-			}
-			const status = mutation.payload as PlayerStatus;
-			playbackQuality.noteBuffering(status === PlayerStatus.buffering);
-			if (status === PlayerStatus.error) {
-				playbackQuality.noteError();
-			}
-			if (status === PlayerStatus.buffering) {
-				sendPlaybackDiagnostics();
-			}
-		});
+		playbackStatusUnsub = watch(
+			() => appStore.playerStatus,
+			value => {
+				const status = value as PlayerStatus;
+				playbackQuality.noteBuffering(status === PlayerStatus.buffering);
+				if (status === PlayerStatus.error) {
+					playbackQuality.noteError();
+				}
+				if (status === PlayerStatus.buffering) {
+					sendPlaybackDiagnostics();
+				}
+			},
+			{ flush: "sync" },
+		);
 		window.addEventListener("pagehide", flushPlaybackQuality);
 		document.addEventListener("visibilitychange", onVisibilityFlush);
 	});

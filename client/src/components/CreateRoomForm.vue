@@ -117,13 +117,13 @@ import { createRoomHelper } from "@/util/roomcreator";
 import { ROOM_NAME_REGEX } from "ott-common/constants";
 import { Visibility, QueueMode } from "ott-common/models/types";
 import { useI18n } from "vue-i18n";
-import { useStore } from "@/store";
+import { useMiscStore } from "@/store";
 import { isEdgePreview } from "@/edge-preview";
 import { serverErrorMessage } from "@/util/server-error";
 
 const emit = defineEmits(["roomCreated", "cancel"]);
 
-const store = useStore();
+const miscStore = useMiscStore();
 const { t } = useI18n();
 
 const options = reactive({
@@ -178,7 +178,7 @@ const isFormValid = computed(
 		rules.queueMode.every(rule => rule(options.queueMode) === true) &&
 		rules.password.every(rule => rule(options.password) === true),
 );
-const isSubmitting = computed(() => store.state.misc.isLoadingCreateRoom);
+const isSubmitting = computed(() => miscStore.isLoadingCreateRoom);
 const isRoomNameTaken = ref(false);
 const error = ref("");
 const form: Ref<{ validate(): Promise<{ valid: boolean }> } | undefined> = ref();
@@ -206,7 +206,7 @@ async function submit(e): Promise<void> {
 			isTemporary: false,
 			...(password ? { password } : {}),
 		};
-		const created = await createRoomHelper(store, opts);
+		const created = await createRoomHelper(opts);
 		if (!created) {
 			return;
 		}

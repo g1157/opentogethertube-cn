@@ -40,7 +40,7 @@ describe("home", () => {
 		await flushPromises();
 
 		expect(createRoomHelperMock).toHaveBeenCalledTimes(1);
-		expect(createRoomHelperMock.mock.calls[0][2]).toEqual({
+		expect(createRoomHelperMock.mock.calls[0][1]).toEqual({
 			firstVideoUrl: "https://example.com/episode-03.mp4",
 		});
 	});
@@ -50,14 +50,14 @@ describe("home", () => {
 		const firstVideoUrl = window.location.origin + "/media/index.m3u8?clip=2";
 		await wrapper.get(".quickstart-field input").setValue(firstVideoUrl);
 		await wrapper.get("form").trigger("submit");
-		expect(createRoomHelperMock.mock.calls[0][2]).toEqual({ firstVideoUrl });
+		expect(createRoomHelperMock.mock.calls[0][1]).toEqual({ firstVideoUrl });
 	});
 
 	it("starts with an empty room only on the explicit button", async () => {
 		const { wrapper } = mountComponent(Home);
 		await wrapper.get('[data-cy="home-create"]').trigger("click");
 		expect(createRoomHelperMock).toHaveBeenCalledOnce();
-		expect(createRoomHelperMock.mock.calls[0][2]).toBeUndefined();
+		expect(createRoomHelperMock.mock.calls[0][1]).toBeUndefined();
 	});
 
 	it("joins a local invitation without creating a room or forwarding the query", async () => {

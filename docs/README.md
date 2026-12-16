@@ -17,6 +17,8 @@
 - [MP4 直链解析与排查](media-parsing.zh-CN.md)
 - [房间语音](voice.zh-CN.md) — P2P mesh、TURN 与成本刹车
 - [房间便签](room-notes.zh-CN.md) — 文字、共同进度、下次时间与发送确认
+- [通知与预约提醒](notifications.zh-CN.md) — Web Push、站内通知、关注房间与提醒调度
+- [小圈子社区功能](community.zh-CN.md) — 个人主页、关注房间、一起看过的人、举报与屏蔽、聚合指标
 - [房间密码](room-password.zh-CN.md)
 - [自定义媒体格式](custom-media-format.md)
 - [同步机制简述（上游）](synchronization.md)

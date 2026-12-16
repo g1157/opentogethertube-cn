@@ -64,12 +64,13 @@
 import { onMounted } from "vue";
 import { Theme } from "@/stores/settings";
 import VideoControls from "@/components/controls/VideoControls.vue";
-import { useStore } from "@/store";
+import { useRoomStore, useAppStore } from "@/store";
 import ToastNotification from "@/components/ToastNotification.vue";
 import { type Toast, ToastStyle } from "@/models/toast";
 import { enumKeys } from "@/util/misc";
 
-const store = useStore();
+const roomStore = useRoomStore();
+const appStore = useAppStore();
 // TODO: set type to ServerMessageSync
 const dummyRoomSync = {
 	action: "sync",
@@ -138,8 +139,8 @@ const dummyToasts: Toast[] = enumKeys(ToastStyle).map(style => ({
 }));
 
 onMounted(() => {
-	store.dispatch("sync", dummyRoomSync);
-	store.commit("PLAYBACK_BUFFER_SPANS", dummyBufferSpans);
+	roomStore.sync(dummyRoomSync);
+	appStore.setPlaybackBufferSpans(dummyBufferSpans);
 });
 </script>
 

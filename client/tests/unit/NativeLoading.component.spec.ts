@@ -305,8 +305,7 @@ describe("native player loading-state integration", () => {
 		const mounted = mountComponent(fixture.component, { props: fixture.props });
 		wrapper = mounted.wrapper;
 		return {
-			wrapper,
-			store: mounted.store,
+			...mounted,
 			video: wrapper.get("video").element as HTMLVideoElement,
 			api: wrapper.vm.$.exposed as MediaPlayer,
 		};
@@ -427,7 +426,7 @@ describe("native player loading-state integration", () => {
 
 	it("opens a DASH stream at the room position and leaves a live source on its own edge", async () => {
 		const target = mountPlayer(players[2]);
-		target.store.commit("room/SYNC", {
+		target.roomStore.applySync({
 			currentSource: { service: "dash", id: "episode" },
 			isPlaying: false,
 			playbackPosition: 310,
@@ -443,7 +442,7 @@ describe("native player loading-state integration", () => {
 			310,
 		);
 
-		target.store.commit("room/SYNC", {
+		target.roomStore.applySync({
 			currentSource: { service: "dash", id: "live", isLive: true },
 			isPlaying: false,
 			playbackPosition: 310,
@@ -456,7 +455,7 @@ describe("native player loading-state integration", () => {
 			live.updateSettings.mock.calls[0][0].streaming.buffer.syntheticStallEvents.enabled,
 		).toBe(false);
 		// The room Vuex module shares its state across mounts in this suite.
-		target.store.commit("room/SYNC", { currentSource: null, playbackPosition: 0 });
+		target.roomStore.applySync({ currentSource: null, playbackPosition: 0 });
 	});
 
 	it("holds both tracks on a DASH stall and restores a speed changed while waiting", async () => {
@@ -513,7 +512,7 @@ describe("native player loading-state integration", () => {
 		const target = mountPlayer(players[2]);
 		const engine = dashMock.instances.at(-1)!;
 		engine.updateSettings.mockClear();
-		target.store.commit("settings/UPDATE", { hlsBufferSeconds: 600 });
+		target.settingsStore.update({ hlsBufferSeconds: 600 });
 		await target.wrapper.vm.$nextTick();
 		expect(engine.updateSettings).toHaveBeenCalledWith({
 			streaming: {
@@ -529,13 +528,13 @@ describe("native player loading-state integration", () => {
 	});
 
 	it("rebudgets DASH forward and rewind windows when a video rendition changes", async () => {
-		const { store } = mountPlayer(players[2]);
-		store.commit("room/SYNC", {
+		const { roomStore, settingsStore } = mountPlayer(players[2]);
+		roomStore.applySync({
 			currentSource: { service: "dash", id: "feature", isLive: false },
 			playbackPosition: 0,
 		});
 		const engine = dashMock.instances.at(-1)!;
-		store.commit("settings/UPDATE", { hlsBufferSeconds: 600 });
+		settingsStore.update({ hlsBufferSeconds: 600 });
 		engine.getCurrentRepresentationForType.mockReturnValue({ index: 0, bandwidth: 1_000_000 });
 		engine.listeners.get("stream")!();
 		const buffer = () => engine.updateSettings.mock.calls.at(-1)![0].streaming.buffer;

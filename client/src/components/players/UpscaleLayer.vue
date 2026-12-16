@@ -20,7 +20,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { i18n } from "@/i18n";
 import { ToastStyle } from "@/models/toast";
-import { useStore } from "@/store";
+import { useSettingsStore, useToastStore } from "@/store";
 import { pictureInPictureActive } from "@/util/picture-in-picture";
 import {
 	createUpscaleLifecycle,
@@ -33,13 +33,14 @@ const props = defineProps<{
 	mode: UpscaleLayerMode;
 }>();
 
-const store = useStore();
+const settingsStore = useSettingsStore();
+const toastStore = useToastStore();
 const canvasHost = ref<HTMLElement | null>(null);
 const preparing = ref(false);
 
 function handleNotice(notice: UpscaleLifecycleNotice) {
 	if (notice.kind === "degraded") {
-		store.commit("toast/ADD_TOAST", {
+		toastStore.addToast({
 			style: ToastStyle.Neutral,
 			level: "content",
 			content: i18n.global.t(
@@ -57,7 +58,7 @@ function handleNotice(notice: UpscaleLifecycleNotice) {
 		return;
 	}
 	if (notice.kind === "fallback") {
-		store.commit("toast/ADD_TOAST", {
+		toastStore.addToast({
 			style: ToastStyle.Error,
 			level: "critical",
 			content: i18n.global.t(notice.messageKey),
@@ -65,7 +66,7 @@ function handleNotice(notice: UpscaleLifecycleNotice) {
 		});
 		return;
 	}
-	store.commit("toast/ADD_TOAST", {
+	toastStore.addToast({
 		style: ToastStyle.Neutral,
 		level: "critical",
 		content: i18n.global.t("room.upscale.savedata-sharpen"),
@@ -77,14 +78,14 @@ const lifecycle = createUpscaleLifecycle({
 	getHost: () => canvasHost.value,
 	getVideo: () => props.video,
 	getMode: () => props.mode,
-	getSettings: () => store.state.settings,
+	getSettings: () => settingsStore,
 	isPictureInPictureActive: () => pictureInPictureActive.value,
 	afterSaveDataUpdate: () => nextTick(),
 	onPreparingChange: value => {
 		preparing.value = value;
 	},
 	onTransientSettings: patch => {
-		store.commit("settings/UPDATE_TRANSIENT", patch);
+		settingsStore.updateTransient(patch);
 	},
 	onNotify: handleNotice,
 });
@@ -105,24 +106,24 @@ watch(
 watch(pictureInPictureActive, active => lifecycle.handlePictureInPictureChange(active));
 
 watch(
-	() => store.state.settings.upscaleAutoDegrade,
+	() => settingsStore.upscaleAutoDegrade,
 	() => lifecycle.handleAutoDegradeChange(),
 );
 
 watch(
-	() => store.state.settings.upscaleScale,
+	() => settingsStore.upscaleScale,
 	() => lifecycle.handleScaleChange(),
 );
 
 watch(
-	() => store.state.settings.upscaleStrength,
+	() => settingsStore.upscaleStrength,
 	() => lifecycle.handleStrengthChange(),
 );
 
 // Cover changes the displayed pixel size as well as the crop. WebGL chains re-plan for
 // the new canvas in place; WebGPU presets capture their output size and must be rebuilt.
 watch(
-	() => store.state.settings.videoFillMode,
+	() => settingsStore.videoFillMode,
 	() => lifecycle.handleFillModeChange(),
 );
 

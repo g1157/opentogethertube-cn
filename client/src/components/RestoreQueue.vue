@@ -8,7 +8,7 @@
 				:stacked="false"
 				lines="one"
 				sticky
-				v-if="(store.state.room.prevQueue?.length ?? 0) > 0"
+				v-if="(roomStore.prevQueue?.length ?? 0) > 0"
 			>
 				<template v-slot:actions>
 					<v-btn color="primary" @click="showDialog">{{ $t("common.show") }}</v-btn>
@@ -23,7 +23,7 @@
 				</v-card-title>
 				<v-card-text>
 					<div>{{ $t("video-queue.restore-queue-hint") }}</div>
-					<div v-for="video in store.state.room.prevQueue" :key="video.id">
+					<div v-for="video in roomStore.prevQueue" :key="video.id">
 						<VideoQueueItem :item="video" :hide-all-buttons="true" />
 					</div>
 				</v-card-text>
@@ -38,12 +38,12 @@
 
 <script lang="ts" setup>
 import { ref } from "vue";
-import { useStore } from "../store";
+import { useRoomStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 import VideoQueueItem from "./VideoQueueItem.vue";
 
-const store = useStore();
+const roomStore = useRoomStore();
 const connection = useConnection();
 const roomapi = useRoomApi(connection);
 

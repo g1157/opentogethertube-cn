@@ -77,7 +77,7 @@
 <script lang="ts" setup>
 import { ref, computed, inject, watch, onMounted, onBeforeUnmount } from "vue";
 import { useI18n } from "vue-i18n";
-import { useStore } from "@/store";
+import { useSettingsStore, useRoomStore, useAppStore } from "@/store";
 import { secondsToTimestamp } from "@/util/timestamp";
 import { resolveVideoLength } from "@/util/video-length";
 import { useConnection } from "@/plugins/connection";
@@ -103,7 +103,9 @@ const props = withDefaults(
 	},
 );
 
-const store = useStore();
+const settingsStore = useSettingsStore();
+const roomStore = useRoomStore();
+const appStore = useAppStore();
 const roomapi = useRoomApi(useConnection());
 const granted = useGrants();
 const actions = inject(PlayerActionsKey, undefined);
@@ -112,10 +114,10 @@ const { t } = useI18n();
 const trackEl = ref<HTMLElement | null>(null);
 const previewEl = ref<HTMLElement | null>(null);
 
-const hasSource = computed(() => Boolean(store.state.room.currentSource?.id));
+const hasSource = computed(() => Boolean(roomStore.currentSource?.id));
 
 const effectiveLength = computed(() =>
-	resolveVideoLength(store.state.room.currentSource?.length, store.state.playerDuration),
+	resolveVideoLength(roomStore.currentSource?.length, appStore.playerDuration),
 );
 
 const normalisedVideoLength = computed((): number => {
@@ -211,7 +213,7 @@ const bufferSegments = computed(() => {
 		return [] as Array<{ start: number; width: number }>;
 	}
 	const length = effectiveLength.value;
-	const spans = store.state.playerBufferSpans;
+	const spans = appStore.playerBufferSpans;
 	const out: Array<{ start: number; width: number }> = [];
 	if (spans) {
 		for (let i = 0; i < spans.length; i++) {
@@ -221,8 +223,8 @@ const bufferSegments = computed(() => {
 				out.push({ start, width: end - start });
 			}
 		}
-	} else if (store.state.playerBufferPercent) {
-		const width = clamp01(store.state.playerBufferPercent) * 100;
+	} else if (appStore.playerBufferPercent) {
+		const width = clamp01(appStore.playerBufferPercent) * 100;
 		if (width > 0) {
 			out.push({ start: 0, width });
 		}
@@ -231,7 +233,7 @@ const bufferSegments = computed(() => {
 });
 
 const sponsorSegments = computed(() => {
-	const segments = store.state.room.videoSegments;
+	const segments = roomStore.videoSegments;
 	if (!hasSource.value || !segments?.length) {
 		return [] as Array<{ start: number; width: number; color: string }>;
 	}
@@ -306,7 +308,7 @@ function onSliderKey(event: KeyboardEvent) {
 	if (event.altKey || event.metaKey || event.ctrlKey || isDragging.value) {
 		return;
 	}
-	const step = store.state.settings.seekSeconds;
+	const step = settingsStore.seekSeconds;
 	const target = {
 		ArrowLeft: displayPosition.value - step,
 		ArrowDown: displayPosition.value - step,
@@ -395,11 +397,7 @@ function cancelPreview() {
 // Metadata updates are not a new video. Cancel even a transient source or grant change
 // before another pointer event can commit against the new timeline.
 watch(
-	[
-		() => store.state.room.currentSource?.service,
-		() => store.state.room.currentSource?.id,
-		sliderDisabled,
-	],
+	[() => roomStore.currentSource?.service, () => roomStore.currentSource?.id, sliderDisabled],
 	cancelPreview,
 	{ flush: "sync" },
 );

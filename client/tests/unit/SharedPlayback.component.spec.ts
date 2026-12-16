@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import { Role } from "ott-common/models/types";
+import { PlayerStatus, Role } from "ott-common/models/types";
 import { RoomRequestType, type RoomNote } from "ott-common/models/messages";
 import SharedPlayback from "@/components/SharedPlayback.vue";
 import { mountComponent } from "./component-test-utils";
 
-const currentSource = { service: "direct", id: "test", length: 3000 };
+const currentSource = { service: "direct" as const, id: "test", length: 3000 };
 const source = "a".repeat(64);
 const mark = {
 	id: 2,
@@ -18,21 +18,29 @@ const cy = (id: string) => `[data-cy="moment-${id}"]`;
 
 async function mount(notes: RoomNote[] = []) {
 	const page = mountComponent(SharedPlayback, { props: { position: 1758 } });
-	const { store } = page;
-	store.commit("users/SET_YOU", { info: { id: "guest" } });
-	store.commit("users/INIT_USERS", [{ id: "guest", role: Role.UnregisteredUser }]);
-	store.state.room.grants.setRoleGrants(Role.UnregisteredUser, [
+	const { notesStore, roomStore, usersStore } = page;
+	usersStore.setYou({ action: "you", info: { id: "guest" } });
+	usersStore.initUsers([
+		{
+			id: "guest",
+			name: "Guest",
+			isLoggedIn: false,
+			role: Role.UnregisteredUser,
+			status: PlayerStatus.ready,
+		},
+	]);
+	roomStore.grants.setRoleGrants(Role.UnregisteredUser, [
 		"configure-room.set-notes",
 		"playback.seek",
 	]);
-	store.commit("room/SYNC", {
+	roomStore.applySync({
 		name: "club",
 		currentSource,
 		bookmarkSource: source,
 		isTemporary: false,
 	});
 	const sync = (list: RoomNote[], maxNotes = 200) =>
-		store.commit("notes/SET_NOTES", { notes: list, maxNotes, maxLength: 1000 });
+		notesStore.setNotes({ action: "notes", notes: list, maxNotes, maxLength: 1000 });
 	sync(notes);
 	await nextTick();
 	return { ...page, sync };
@@ -61,24 +69,24 @@ describe("shared playback", () => {
 	});
 
 	it("keeps read-only marks visible without write or seek controls", async () => {
-		const { wrapper, store } = await mount([mark]);
-		store.state.room.grants.setRoleGrants(Role.UnregisteredUser, []);
+		const { wrapper, roomStore } = await mount([mark]);
+		roomStore.grants.setRoleGrants(Role.UnregisteredUser, []);
 		await nextTick();
 		expect(wrapper.text()).toContain("24:18");
 		expect(wrapper.find("button").exists()).toBe(false);
 	});
 
 	it("cannot restore another film or inherit the capability on legacy or temporary rooms", async () => {
-		const { wrapper, store } = await mount([mark]);
-		store.commit("room/SYNC", {
+		const { wrapper, roomStore } = await mount([mark]);
+		roomStore.applySync({
 			bookmarkSource: "b",
 			currentSource: { ...currentSource, id: "b" },
 		});
 		await nextTick();
 		expect(wrapper.find(cy("resume")).exists()).toBe(false);
-		await store.dispatch("room/sync", { action: "sync", currentSource });
+		await roomStore.sync({ action: "sync", currentSource });
 		expect(wrapper.find("section").exists()).toBe(false);
-		store.commit("room/SYNC", { bookmarkSource: source, isTemporary: true });
+		roomStore.applySync({ bookmarkSource: source, isTemporary: true });
 		await nextTick();
 		expect(wrapper.find("section").exists()).toBe(false);
 	});
@@ -156,8 +164,8 @@ describe("shared playback", () => {
 
 	it("allows scheduling in an empty room and retains drafts if no confirmation arrives", async () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-		const { wrapper, connection, store } = await mount();
-		store.commit("room/SYNC", { currentSource: null, bookmarkSource: null });
+		const { wrapper, connection, roomStore } = await mount();
+		roomStore.applySync({ currentSource: null, bookmarkSource: null });
 		await nextTick();
 		expect(wrapper.find(cy("save")).exists()).toBe(false);
 		await wrapper.get(cy("plan")).trigger("click");

@@ -2,13 +2,13 @@
 	<v-btn
 		variant="text"
 		icon
-		v-if="!isMobile && !store.state.fullscreen"
+		v-if="!isMobile && !appStore.fullscreen"
 		@click="rotateRoomLayout"
 		class="media-control"
 		:aria-label="$t('room.theater-mode')"
 	>
 		<v-icon
-			v-if="store.state.settings.roomLayout === 'theater'"
+			v-if="settingsStore.roomLayout === 'theater'"
 			style="transform: scaleX(180%)"
 			:icon="mdiSquareOutline"
 		/>
@@ -16,7 +16,7 @@
 		<v-tooltip activator="parent" location="top" v-model="layoutTooltip" :disabled="!canHover">
 			<span>{{
 				$t(
-					store.state.settings.roomLayout === "theater"
+					settingsStore.roomLayout === "theater"
 						? "room.default-layout"
 						: "room.theater-mode",
 				)
@@ -30,7 +30,7 @@
 		class="media-control"
 		:aria-label="$t('room.toggle-fullscreen')"
 	>
-		<v-icon :icon="store.state.fullscreen ? mdiFullscreenExit : mdiFullscreen" />
+		<v-icon :icon="appStore.fullscreen ? mdiFullscreenExit : mdiFullscreen" />
 		<v-tooltip
 			activator="parent"
 			location="top"
@@ -46,19 +46,20 @@
 import { mdiSquareOutline, mdiFullscreen, mdiFullscreenExit } from "@mdi/js";
 import { inject, shallowRef, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
-import { useStore } from "@/store";
+import { useSettingsStore, useAppStore } from "@/store";
 import { RoomLayoutMode } from "@/stores/settings";
 import { PlayerFullscreenKey } from "@/util/player-fullscreen";
 import { PHONE_MAX_QUERY } from "@/util/breakpoints";
 
-const store = useStore();
+const settingsStore = useSettingsStore();
+const appStore = useAppStore();
 const fullscreen = inject(PlayerFullscreenKey);
 const layoutTooltip = shallowRef(false);
 const fullscreenTooltip = shallowRef(false);
 const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 const isMobile = useMediaQuery(PHONE_MAX_QUERY);
 
-watch([isMobile, () => store.state.fullscreen], () => {
+watch([isMobile, () => appStore.fullscreen], () => {
 	layoutTooltip.value = false;
 	fullscreenTooltip.value = false;
 });
@@ -70,9 +71,8 @@ function toggleFullscreen() {
 
 function rotateRoomLayout() {
 	const layouts = [RoomLayoutMode.default, RoomLayoutMode.theater];
-	const newLayout =
-		layouts[(layouts.indexOf(store.state.settings.roomLayout) + 1) % layouts.length];
-	store.commit("settings/UPDATE", { roomLayout: newLayout });
+	const newLayout = layouts[(layouts.indexOf(settingsStore.roomLayout) + 1) % layouts.length];
+	settingsStore.update({ roomLayout: newLayout });
 	layoutTooltip.value = false;
 }
 </script>

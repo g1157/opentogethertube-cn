@@ -8,6 +8,13 @@ import { createModel as createModelCachedVideo } from "./cachedvideo.js";
 import { createModel as createModelRoomNote } from "./roomnote.js";
 import { createModel as createModelSubtitleUpload } from "./subtitleupload.js";
 import { createModel as createModelUserAvatar } from "./useravatar.js";
+import { createModel as createModelPushSubscription } from "./pushsubscription.js";
+import { createModel as createModelRoomSubscription } from "./roomsubscription.js";
+import { createModel as createModelNotification } from "./notification.js";
+import { createModel as createModelUserBlock } from "./userblock.js";
+import { createModel as createModelReport } from "./report.js";
+import { createModel as createModelRoomVisit } from "./roomvisit.js";
+import { createModel as createModelCoWatchDaily } from "./cowatchdaily.js";
 
 const log = getLogger("db");
 
@@ -102,6 +109,13 @@ export let CachedVideo: ReturnType<typeof createModelCachedVideo>;
 export let RoomNote: ReturnType<typeof createModelRoomNote>;
 export let SubtitleUpload: ReturnType<typeof createModelSubtitleUpload>;
 export let UserAvatar: ReturnType<typeof createModelUserAvatar>;
+export let PushSubscription: ReturnType<typeof createModelPushSubscription>;
+export let RoomSubscription: ReturnType<typeof createModelRoomSubscription>;
+export let Notification: ReturnType<typeof createModelNotification>;
+export let UserBlock: ReturnType<typeof createModelUserBlock>;
+export let Report: ReturnType<typeof createModelReport>;
+export let RoomVisit: ReturnType<typeof createModelRoomVisit>;
+export let CoWatchDaily: ReturnType<typeof createModelCoWatchDaily>;
 function buildModels(sequelize: Sequelize.Sequelize) {
 	Room = createModelRoom(sequelize);
 	User = createModelUser(sequelize);
@@ -109,6 +123,13 @@ function buildModels(sequelize: Sequelize.Sequelize) {
 	RoomNote = createModelRoomNote(sequelize);
 	SubtitleUpload = createModelSubtitleUpload(sequelize);
 	UserAvatar = createModelUserAvatar(sequelize);
+	PushSubscription = createModelPushSubscription(sequelize);
+	RoomSubscription = createModelRoomSubscription(sequelize);
+	Notification = createModelNotification(sequelize);
+	UserBlock = createModelUserBlock(sequelize);
+	Report = createModelReport(sequelize);
+	RoomVisit = createModelRoomVisit(sequelize);
+	CoWatchDaily = createModelCoWatchDaily(sequelize);
 
 	Room.belongsTo(User, { foreignKey: "ownerId", as: "owner" });
 }

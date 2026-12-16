@@ -145,7 +145,7 @@ describe("room first viewer preparation integration", () => {
 		});
 		api.setPlayer(media);
 		api.markApiReady();
-		page.store.commit("PLAYBACK_STATUS", PlayerStatus.ready);
+		page.appStore.setPlaybackStatus(PlayerStatus.ready);
 		playerEvent("apiready");
 		await flushPromises();
 	}
@@ -170,7 +170,7 @@ describe("room first viewer preparation integration", () => {
 		await join();
 		expect(media.setPosition).toHaveBeenCalledWith(125);
 		expect(media.play).toHaveBeenCalled();
-		expect(page.store.state.room.isPlaying).toBe(false);
+		expect(page.roomStore.isPlaying).toBe(false);
 		await vi.advanceTimersByTimeAsync(5000);
 		expect(page.wrapper.vm.truePosition).toBe(125);
 		expect(media.setPosition).toHaveBeenCalledTimes(1);
@@ -198,7 +198,7 @@ describe("room first viewer preparation integration", () => {
 		await sync({ isPlaying: true, playbackPosition: 125, playbackPreparation: null });
 		expect(media.play.mock.calls.length).toBeGreaterThan(plays);
 		expect(page.wrapper.vm.playbackPreparationState.active).toBe(false);
-		expect(page.store.state.room.playbackStartTime).toBeDefined();
+		expect(page.roomStore.playbackStartTime).toBeDefined();
 	});
 
 	it("keeps the opening inaudible until the room starts playing", async () => {
@@ -240,7 +240,7 @@ describe("room first viewer preparation integration", () => {
 				message => message.action !== "status" || "playbackPrepared" in message,
 			),
 		).toEqual([]);
-		expect(page.store.state.room.isPlaying).toBe(true);
+		expect(page.roomStore.isPlaying).toBe(true);
 		expect(media.play).toHaveBeenCalled();
 		expect(media.pause).not.toHaveBeenCalled();
 	});
@@ -285,7 +285,7 @@ describe("room first viewer preparation integration", () => {
 			serverTime,
 		});
 		await vi.advanceTimersByTimeAsync(260);
-		expect(page.store.state.room.playbackAnchorServerTime).toBe(serverTime);
+		expect(page.roomStore.playbackAnchorServerTime).toBe(serverTime);
 		expect(media.play).not.toHaveBeenCalled();
 		expect(media.pause).not.toHaveBeenCalled();
 		expect(media.setPosition).not.toHaveBeenCalled();
@@ -379,7 +379,7 @@ describe("room first viewer preparation integration", () => {
 			isPlaying: false,
 			playbackPosition: 125,
 		});
-		expect(page.store.state.room.playbackPreparation).toBeNull();
+		expect(page.roomStore.playbackPreparation).toBeNull();
 		playerEvent("playing");
 		await frame();
 		expect(acknowledgements()).toEqual([]);
@@ -480,7 +480,7 @@ describe("room first viewer preparation integration", () => {
 			const startAt = await acknowledgeRound();
 			const playsBeforeStart = media.play.mock.calls.length;
 			const volume = useVolume();
-			expect(page.store.state.room.isPlaying).toBe(false);
+			expect(page.roomStore.isPlaying).toBe(false);
 
 			// Short of the instant the client armed its timer for, whatever real time has
 			// passed since: the remaining time only ever underestimates the timer's delay.
@@ -494,7 +494,7 @@ describe("room first viewer preparation integration", () => {
 			expect(media.play.mock.calls.length).toBe(playsBeforeStart + 1);
 			expect(volume.preparationFactor.value).toBe(1);
 			// The room has not confirmed it yet; only this viewer has started.
-			expect(page.store.state.room.isPlaying).toBe(false);
+			expect(page.roomStore.isPlaying).toBe(false);
 		});
 
 		it("treats the following isPlaying sync as a confirmation", async () => {
@@ -574,7 +574,7 @@ describe("room first viewer preparation integration", () => {
 
 			expect(media.play.mock.calls.length).toBe(plays);
 			expect(volume.preparationFactor.value).toBe(0);
-			expect(page.store.state.room.isPlaying).toBe(false);
+			expect(page.roomStore.isPlaying).toBe(false);
 
 			// The confirming sync is still the way in.
 			await sync({ isPlaying: true, playbackPosition: 125, playbackPreparation: null });
@@ -588,7 +588,7 @@ describe("room first viewer preparation integration", () => {
 
 			await vi.advanceTimersByTimeAsync(LEAD_MS + 4000);
 			expect(media.play.mock.calls.length).toBe(playsBeforeStart);
-			expect(page.store.state.room.isPlaying).toBe(false);
+			expect(page.roomStore.isPlaying).toBe(false);
 
 			await sync({ isPlaying: true, playbackPosition: 125, playbackPreparation: null });
 			expect(media.play.mock.calls.length).toBeGreaterThan(playsBeforeStart);
@@ -602,7 +602,7 @@ describe("room first viewer preparation integration", () => {
 			await vi.advanceTimersByTimeAsync(LEAD_MS + 4000);
 
 			expect(media.play.mock.calls.length).toBe(playsBeforeStart);
-			expect(page.store.state.room.isPlaying).toBe(false);
+			expect(page.roomStore.isPlaying).toBe(false);
 		});
 	});
 

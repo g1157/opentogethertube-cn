@@ -1,16 +1,12 @@
 import { parseIntoGrantMask, type PermissionName } from "ott-common/permissions";
-import { useStore } from "@/store";
+import { useUsersStore } from "@/store";
 
 export function useGrants() {
-	const store = useStore();
-	if (!store) {
-		console.error("useGrants: No store found.");
-		return () => true;
-	}
+	const usersStore = useUsersStore();
 
 	/** Checks if the current user is granted the given permission. */
 	function granted(permission: PermissionName) {
-		const usermask = store.getters["users/grants"];
+		const usermask = usersStore.grants;
 		const permMask = parseIntoGrantMask([permission]);
 		return (usermask & permMask) > 0;
 	}

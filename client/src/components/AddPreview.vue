@@ -285,7 +285,7 @@ import {
 } from "vue";
 const EmbyBrowser = defineAsyncComponent(() => import("@/components/EmbyBrowser.vue"));
 import { useRoute } from "vue-router";
-import { useStore } from "@/store";
+import { useSettingsStore, useAppStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import { API } from "@/common-http";
 import debounce from "lodash/debounce";
@@ -311,7 +311,8 @@ import { probeSameSeries, seriesKey } from "@/util/episode-series";
 
 const emit = defineEmits<{ (e: "video-added"): void }>();
 
-const store = useStore();
+const settingsStore = useSettingsStore();
+const appStore = useAppStore();
 const { t, te } = useI18n();
 const route = useRoute();
 
@@ -564,10 +565,10 @@ const production = computed(() => {
 	 * This is used so we can test for development/production only behavior in unit tests.
 	 * Do not change.
 	 */
-	return store.state.production;
+	return appStore.production;
 });
 const showAdapterSelector = computed(() => {
-	return !isEdgePreview && store.state.settings.enableAdapterSelector;
+	return !isEdgePreview && settingsStore.enableAdapterSelector;
 });
 const adapterOptions = computed(() => {
 	return [
@@ -760,7 +761,7 @@ async function runSeriesProbe(url: string): Promise<void> {
 	probingSeries.value = true;
 	try {
 		const found = await probeSameSeries(url, fetchPreviewQuiet, {
-			limit: store.state.settings.seriesProbeLimit,
+			limit: settingsStore.seriesProbeLimit,
 			isAborted: () => generation !== seriesProbeGeneration,
 			onProgress: count => {
 				if (generation === seriesProbeGeneration) {

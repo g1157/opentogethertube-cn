@@ -41,7 +41,7 @@
 				<VideoSettings
 					:compact="condensed"
 					:controls-height="barHeight"
-					:sheet="mobilePortrait && !store.state.fullscreen"
+					:sheet="mobilePortrait && !appStore.fullscreen"
 					@show-shortcuts="emit('show-shortcuts')"
 					@show-stats="emit('show-stats')"
 					@show-invite="emit('show-invite')"
@@ -70,7 +70,7 @@ import { computed, inject, onMounted, onUnmounted, ref, watch } from "vue";
 import { useMediaQuery, useResizeObserver } from "@vueuse/core";
 import { PlayerControlsActivityKey } from "@/util/player-controls";
 import { COMPACT_CONTROLS_MAX_QUERY } from "@/util/breakpoints";
-import { useStore } from "@/store";
+import { useRoomStore, useAppStore } from "@/store";
 
 const emit = defineEmits(["show-shortcuts", "show-stats", "show-invite", "resize"]);
 const controlsBar = ref<HTMLElement | null>(null);
@@ -92,22 +92,23 @@ useResizeObserver(controlsBar, entries => {
 	}
 });
 const controls = inject(PlayerControlsActivityKey, undefined);
-const store = useStore();
+const roomStore = useRoomStore();
+const appStore = useAppStore();
 const mobilePortrait = useMediaQuery(`${COMPACT_CONTROLS_MAX_QUERY} and (orientation: portrait)`);
 // Only use the viewport as a fallback until the first measurement. A desktop with its
 // companion panel open can offer less space than a phone in landscape.
 const compact = computed(() =>
-	barWidth.value ? barWidth.value < 528 : mobilePortrait.value && !store.state.fullscreen,
+	barWidth.value ? barWidth.value < 528 : mobilePortrait.value && !appStore.fullscreen,
 );
 const condensed = computed(() => (barWidth.value ? barWidth.value < 900 : compact.value));
-const hasSource = computed(() => Boolean(store.state.room.currentSource?.id));
+const hasSource = computed(() => Boolean(roomStore.currentSource?.id));
 const hoverKey = Symbol("player:hover");
 const dragKey = Symbol("player:drag");
 const focusKey = Symbol("player:focus");
 const hovered = ref(false);
 let pointerPressed = false;
 watch(
-	[hovered, () => store.state.fullscreen],
+	[hovered, () => appStore.fullscreen],
 	([hover, fullscreen]) => controls?.hold(hoverKey, hover && !fullscreen),
 	{ flush: "sync" },
 );

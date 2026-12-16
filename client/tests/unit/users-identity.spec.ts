@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildNewStore } from "@/store";
+import { createTestPinia, useUsersStore } from "@/store";
 
 const { API } = vi.hoisted(() => ({ API: { get: vi.fn() } }));
 vi.mock("@/common-http", () => ({ API }));
@@ -31,10 +31,11 @@ describe("guest identity", () => {
 				release = resolve;
 			}),
 		);
-		const store = buildNewStore();
+		createTestPinia();
+		const usersStore = useUsersStore();
 
-		const first = store.dispatch("users/getNewToken");
-		const second = store.dispatch("users/getNewToken");
+		const first = usersStore.getNewToken();
+		const second = usersStore.getNewToken();
 		release({ data: { token: "one-token" } });
 		await Promise.all([first, second]);
 
@@ -44,11 +45,12 @@ describe("guest identity", () => {
 
 	it("grants again once the previous one has settled", async () => {
 		API.get.mockResolvedValue({ data: { token: "first-token" } });
-		const store = buildNewStore();
+		createTestPinia();
+		const usersStore = useUsersStore();
 
-		await store.dispatch("users/getNewToken");
+		await usersStore.getNewToken();
 		API.get.mockResolvedValue({ data: { token: "second-token" } });
-		await store.dispatch("users/getNewToken");
+		await usersStore.getNewToken();
 
 		expect(API.get).toHaveBeenCalledTimes(2);
 		expect(saved.get("token")).toBe("second-token");
@@ -57,9 +59,10 @@ describe("guest identity", () => {
 	it("presents the stored token so a reload keeps the same identity", async () => {
 		saved.set("token", "existing-token");
 		API.get.mockResolvedValue({ data: { token: "existing-token" } });
-		const store = buildNewStore();
+		createTestPinia();
+		const usersStore = useUsersStore();
 
-		await store.dispatch("users/getNewToken");
+		await usersStore.getNewToken();
 
 		expect(API.get).toHaveBeenCalledWith(
 			"/auth/grant",

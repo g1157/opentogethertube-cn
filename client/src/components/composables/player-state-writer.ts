@@ -1,6 +1,5 @@
-import type { Store } from "vuex";
 import { PlayerStatus } from "ott-common/models/types";
-import type { FullOTTStoreState } from "@/store";
+import { useAppStore } from "@/store";
 
 export interface PlayerStateWriter {
 	setStatus(status: PlayerStatus): void;
@@ -12,31 +11,32 @@ export interface PlayerStateWriter {
 }
 
 /**
- * Single write gateway for local player playback status, duration, and buffer metrics in Vuex.
- * Keeps `OmniPlayer` and `useRoomPlaybackController` aligned on how buffering and errors are
- * reported to the room without scattering raw `PLAYBACK_*` store commits.
+ * Single write gateway for local player playback status, duration, and buffer metrics in the
+ * app store. Keeps `OmniPlayer` and `useRoomPlaybackController` aligned on how buffering and
+ * errors are reported to the room without scattering raw `PLAYBACK_*` store commits.
  */
-export function createPlayerStateWriter(store: Store<FullOTTStoreState>): PlayerStateWriter {
+export function createPlayerStateWriter(): PlayerStateWriter {
+	const appStore = useAppStore();
 	return {
 		setStatus(status: PlayerStatus) {
-			store.commit("PLAYBACK_STATUS", status);
+			appStore.setPlaybackStatus(status);
 		},
 		clearErrorStatus() {
-			if (store.state.playerStatus === PlayerStatus.error) {
-				store.commit("PLAYBACK_STATUS", PlayerStatus.none);
+			if (appStore.playerStatus === PlayerStatus.error) {
+				appStore.setPlaybackStatus(PlayerStatus.none);
 			}
 		},
 		setBufferProgress(percent: number) {
-			store.commit("PLAYBACK_BUFFER", percent);
+			appStore.setPlaybackBuffer(percent);
 		},
 		setBufferSpans(spans: TimeRanges) {
-			store.commit("PLAYBACK_BUFFER_SPANS", spans);
+			appStore.setPlaybackBufferSpans(spans);
 		},
 		resetBuffer() {
-			store.commit("PLAYBACK_BUFFER_RESET");
+			appStore.resetPlaybackBuffer();
 		},
 		setDuration(duration: number) {
-			store.commit("PLAYBACK_DURATION", duration);
+			appStore.setPlaybackDuration(duration);
 		},
 	};
 }

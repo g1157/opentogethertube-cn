@@ -2,15 +2,11 @@ import { it, describe, expect, beforeEach } from "vitest";
 import { mount } from "@vue/test-utils";
 import { createVuetify } from "vuetify";
 import Chat from "@/components/Chat.vue";
-import Vuex from "vuex";
+import { createPinia } from "pinia";
 import { i18n } from "@/i18n";
 
 function createStore() {
-	return new Vuex.Store({
-		state: {
-			room: {},
-		},
-	});
+	return createPinia();
 }
 
 function mountNewInstance(store) {

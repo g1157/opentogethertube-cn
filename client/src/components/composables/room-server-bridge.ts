@@ -1,29 +1,27 @@
 import { onUnmounted, watch, type Ref } from "vue";
 import debounce from "lodash/debounce";
-import type { ServerMessage, ServerMessageSync } from "ott-common/models/messages";
+import type {
+	ServerMessage,
+	ServerMessageActionType,
+	ServerMessageError,
+	ServerMessageEvent,
+	ServerMessageEventCustom,
+	ServerMessageNotes,
+	ServerMessageSync,
+	ServerMessageUser,
+	ServerMessageYou,
+} from "ott-common/models/messages";
 import { PlayerStatus } from "ott-common/models/types";
-import type { Store } from "vuex";
 import type { OttRoomConnection } from "@/plugins/connection";
-import type { FullOTTStoreState } from "@/store";
+import { useAppStore, useEventsStore, useNotesStore, useRoomStore, useUsersStore } from "@/store";
 import type { RoomApi } from "@/util/roomapi";
-
-const NON_SYNC_STORE_ROUTES = [
-	["announcement", "announcement"],
-	["user", "users/user"],
-	["you", "users/you"],
-	["event", "event"],
-	["eventcustom", "eventcustom"],
-	["error", "error"],
-	["notes", "notes/notes"],
-] as const;
 
 export interface UseRoomServerBridgeOptions {
 	connection: OttRoomConnection;
-	store: Store<FullOTTStoreState>;
 	roomapi?: RoomApi;
 	/**
 	 * Optional deterministic post-dispatch callback for `sync` messages. Runs strictly after
-	 * `store.dispatch("room/sync", message)` inside the single `"sync"` listener so room
+	 * `roomStore.sync(message)` inside the single `"sync"` listener so room
 	 * playback logic never depends on handler registration order across sibling components.
 	 */
 	onSync?: (message: ServerMessageSync) => void | Promise<void>;
@@ -32,19 +30,24 @@ export interface UseRoomServerBridgeOptions {
 }
 
 /**
- * Room-scoped WebSocket → Vuex message bridge and auth state notifier.
+ * Room-scoped WebSocket → store message bridge and auth state notifier.
  *
  * Replaces the legacy invisible `<ServerMessageHandler />` and `<WorkaroundUserStateNotifier />`
  * components so message routing and `sync` ordering live in one deterministic lifecycle.
  */
 export function useRoomServerBridge(options: UseRoomServerBridgeOptions) {
-	const { connection, store, roomapi, onSync, isSyncActive } = options;
+	const { connection, roomapi, onSync, isSyncActive } = options;
+	const appStore = useAppStore();
+	const eventsStore = useEventsStore();
+	const notesStore = useNotesStore();
+	const roomStore = useRoomStore();
+	const usersStore = useUsersStore();
 
 	const syncHandler = (message: ServerMessage) => {
 		const syncMessage = message as ServerMessageSync;
-		// Vuex `room/sync` commits synchronously before returning its Promise, so calling
+		// Pinia actions run synchronously before returning their Promise, so calling
 		// `onSync` immediately preserves deterministic synchronous ordering after store updates.
-		void store.dispatch("room/sync", syncMessage);
+		void roomStore.sync(syncMessage);
 		if (!onSync || (isSyncActive && !isSyncActive())) {
 			return;
 		}
@@ -56,17 +59,23 @@ export function useRoomServerBridge(options: UseRoomServerBridgeOptions) {
 	};
 	connection.addMessageHandler("sync", syncHandler);
 
-	const otherHandlers = NON_SYNC_STORE_ROUTES.map(([action, storeAction]) => {
-		const handler = (message: ServerMessage) => {
-			void store.dispatch(storeAction, message);
-		};
+	const nonSyncRoutes: Array<[ServerMessageActionType, (message: ServerMessage) => void]> = [
+		["announcement", message => appStore.announcement(message as { text: string })],
+		["user", message => usersStore.user(message as ServerMessageUser)],
+		["you", message => usersStore.setYou(message as ServerMessageYou)],
+		["event", message => eventsStore.event(message as ServerMessageEvent)],
+		["eventcustom", message => eventsStore.eventCustom(message as ServerMessageEventCustom)],
+		["error", message => appStore.error(message as ServerMessageError)],
+		["notes", message => notesStore.setNotes(message as ServerMessageNotes)],
+	];
+	const otherHandlers = nonSyncRoutes.map(([action, handler]) => {
 		connection.addMessageHandler(action, handler);
 		return { action, handler };
 	});
 
 	const loginUnsub = roomapi
-		? store.subscribe(mutation => {
-				if (mutation.type === "LOGIN" || mutation.type === "LOGOUT") {
+		? appStore.$onAction(({ name }) => {
+				if (name === "login" || name === "logout") {
 					roomapi.notify("usernameChanged");
 				}
 			})
@@ -87,7 +96,6 @@ export function useRoomServerBridge(options: UseRoomServerBridgeOptions) {
 
 export interface UsePlaybackStatusReporterOptions {
 	connection: OttRoomConnection;
-	store: Store<FullOTTStoreState>;
 	playbackBlocked?: Readonly<Ref<boolean>>;
 }
 
@@ -98,7 +106,8 @@ export interface UsePlaybackStatusReporterOptions {
  * Replaces the legacy `<WorkaroundPlaybackStatusUpdater />` component.
  */
 export function usePlaybackStatusReporter(options: UsePlaybackStatusReporterOptions) {
-	const { connection, store, playbackBlocked } = options;
+	const { connection, playbackBlocked } = options;
+	const appStore = useAppStore();
 	let lastReported: PlayerStatus | undefined;
 
 	function sendPlaybackStatus(status: PlayerStatus | null) {
@@ -126,19 +135,18 @@ export function usePlaybackStatusReporter(options: UsePlaybackStatusReporterOpti
 
 	const sendPlaybackStatusDebounced = debounce(sendPlaybackStatus, 200, { maxWait: 500 });
 
-	const playbackStatusUnsub = store.subscribe(mutation => {
-		// Subscribers run AFTER Vuex has updated state, so comparing state to the payload drops every update.
-		if (mutation.type === "PLAYBACK_STATUS") {
-			sendPlaybackStatusDebounced(mutation.payload as PlayerStatus | null);
-		}
-	});
+	const stopStatusWatch = watch(
+		() => appStore.playerStatus,
+		status => sendPlaybackStatusDebounced(status as PlayerStatus | null),
+		{ flush: "sync" },
+	);
 
 	function reportCurrentStatus(resetDedup = false) {
 		sendPlaybackStatusDebounced.cancel();
 		if (resetDedup) {
 			lastReported = undefined;
 		}
-		sendPlaybackStatus(store.state.playerStatus as PlayerStatus | null);
+		sendPlaybackStatus(appStore.playerStatus as PlayerStatus | null);
 	}
 
 	const onVisibilityChange = () => reportCurrentStatus(false);
@@ -154,7 +162,7 @@ export function usePlaybackStatusReporter(options: UsePlaybackStatusReporterOpti
 	);
 
 	function dispose() {
-		playbackStatusUnsub();
+		stopStatusWatch();
 		stopConnectedWatch();
 		stopBlockedWatch();
 		sendPlaybackStatusDebounced.cancel();

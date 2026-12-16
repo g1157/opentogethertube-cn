@@ -1,5 +1,5 @@
 import { computed, inject, onUnmounted, provide, useTemplateRef, watch } from "vue";
-import { useStore } from "@/store";
+import { useAppStore } from "@/store";
 import { createPlayerFullscreen, PlayerFullscreenKey } from "@/util/player-fullscreen";
 import { fullscreenNoticeHost } from "@/util/toast";
 
@@ -12,16 +12,16 @@ import { fullscreenNoticeHost } from "@/util/toast";
  * store's `fullscreen` flag.
  */
 export function useRoomFullscreen() {
-	const store = useStore();
+	const appStore = useAppStore();
 	const fullscreenContainer = useTemplateRef<HTMLDivElement>("fullscreenContainer");
 	const fullscreen = createPlayerFullscreen(
 		() => fullscreenContainer.value,
-		active => store.commit("SET_FULLSCREEN", active),
+		active => appStore.setFullscreen(active),
 	);
 	provide(PlayerFullscreenKey, fullscreen);
 	onUnmounted(() => fullscreen.dispose());
 	const fullscreenOverlayDefaults = computed(() => {
-		const attach = store.state.fullscreen ? fullscreenContainer.value : false;
+		const attach = appStore.fullscreen ? fullscreenContainer.value : false;
 		return {
 			VMenu: {
 				attach,
@@ -37,9 +37,9 @@ export function useRoomFullscreen() {
 	// silently lost (toasts already teleport there through this ref).
 	function syncFullscreenNoticeHost() {
 		fullscreenNoticeHost.value =
-			store.state.fullscreen && fullscreenContainer.value ? fullscreenContainer.value : null;
+			appStore.fullscreen && fullscreenContainer.value ? fullscreenContainer.value : null;
 	}
-	watch([() => store.state.fullscreen, fullscreenContainer], syncFullscreenNoticeHost, {
+	watch([() => appStore.fullscreen, fullscreenContainer], syncFullscreenNoticeHost, {
 		flush: "post",
 	});
 
@@ -54,12 +54,12 @@ export function useRoomFullscreen() {
 
 /** VDialog and VMenu reset Vuetify defaults. Nested menus still need the video host. */
 export function usePlayerMenuProps() {
-	const store = useStore();
+	const appStore = useAppStore();
 	const fullscreen = inject(PlayerFullscreenKey, null);
 	return computed(() => ({
-		attach: store.state.fullscreen ? ".player-fullscreen" : false,
+		attach: appStore.fullscreen ? ".player-fullscreen" : false,
 		locationStrategy:
-			store.state.fullscreen && fullscreen?.rotated
+			appStore.fullscreen && fullscreen?.rotated
 				? ("static" as const)
 				: ("connected" as const),
 	}));

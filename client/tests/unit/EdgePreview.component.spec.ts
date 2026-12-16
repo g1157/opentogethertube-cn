@@ -129,10 +129,10 @@ describe("Cloudflare guest identity and room ownership", () => {
 			},
 		});
 		API.patch.mockResolvedValue({ data: { success: true } });
-		const { wrapper, store } = mountComponent(RoomSettingsForm);
-		store.state.room.name = "edge-room";
-		store.state.room.hasOwner = true;
-		store.state.users.users = new Map([
+		const { wrapper, appStore, roomStore, usersStore } = mountComponent(RoomSettingsForm);
+		roomStore.name = "edge-room";
+		roomStore.hasOwner = true;
+		usersStore.users = new Map([
 			[
 				"owner",
 				{
@@ -144,11 +144,11 @@ describe("Cloudflare guest identity and room ownership", () => {
 				},
 			],
 		]);
-		store.state.users.you = { id: "owner" };
+		usersStore.you = { id: "owner" };
 		await flushPromises();
 		await new Promise(resolve => setTimeout(resolve, 0));
 
-		expect(store.state.user).toBeNull();
+		expect(appStore.user).toBeNull();
 		expect(wrapper.findComponent(PermissionsEditor).exists()).toBe(true);
 		// Panels are lazy and closed by default: open the group before touching a checkbox.
 		await wrapper
@@ -178,7 +178,7 @@ describe("Cloudflare guest identity and room ownership", () => {
 		expect(wrapper.find('[data-cy="select-restore-queue"]').exists()).toBe(false);
 		expect(wrapper.find('[data-cy="input-auto-skip"]').exists()).toBe(false);
 
-		store.state.users.users.get("owner")!.role = Role.UnregisteredUser;
+		usersStore.users.get("owner")!.role = Role.UnregisteredUser;
 		await flushPromises();
 		expect(wrapper.findComponent(PermissionsEditor).exists()).toBe(false);
 	}, 20_000);

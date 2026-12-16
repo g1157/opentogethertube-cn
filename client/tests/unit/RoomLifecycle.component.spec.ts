@@ -140,14 +140,15 @@ describe("room connection lifecycle", () => {
 	});
 
 	it("does not connect or register a sync handler when a token arrives after leaving", async () => {
-		const { wrapper, store, connection, connect, addMessageHandler } = await mountRoom();
+		const { wrapper, miscStore, usersStore, connection, connect, addMessageHandler } =
+			await mountRoom();
 		expect(connect).not.toHaveBeenCalled();
 		wrapper.unmount();
 
-		store.commit("users/SET_AUTH_TOKEN", "late-token");
+		usersStore.setAuthToken("late-token");
 		await flush();
 		await nextTick();
-		store.commit("misc/ROOM_CREATED", { name: "another-room" });
+		miscStore.roomCreated({ name: "another-room" });
 		await vi.advanceTimersByTimeAsync(1000);
 
 		expect(connect).not.toHaveBeenCalled();
@@ -156,8 +157,9 @@ describe("room connection lifecycle", () => {
 	});
 
 	it("cancels a pending room-created reconnect when the room unmounts", async () => {
-		const { wrapper, store, connection, connect, disconnect } = await mountRoom();
-		store.commit("users/SET_AUTH_TOKEN", "available-token");
+		const { wrapper, miscStore, usersStore, connection, connect, disconnect } =
+			await mountRoom();
+		usersStore.setAuthToken("available-token");
 		// The grant is shared between callers now, so the token reaches the room one microtask
 		// later than a single direct dispatch would.
 		await flushPromises();
@@ -166,7 +168,7 @@ describe("room connection lifecycle", () => {
 		expect(connect).toHaveBeenCalledOnce();
 		expect(connect).toHaveBeenCalledWith("lifecycle-room");
 
-		store.commit("misc/ROOM_CREATED", { name: "another-room" });
+		miscStore.roomCreated({ name: "another-room" });
 		expect(disconnect).toHaveBeenCalledOnce();
 		wrapper.unmount();
 		await vi.advanceTimersByTimeAsync(1000);
@@ -219,7 +221,7 @@ describe("room connection lifecycle", () => {
 			removeListener: vi.fn(),
 		}));
 		localStorage.setItem("token", "available-token");
-		const { wrapper, store, connection } = await mountRoom();
+		const { wrapper, appStore, connection } = await mountRoom();
 		await flushPromises();
 		connection.connected.value = true;
 		connection.mockReceive({
@@ -234,7 +236,7 @@ describe("room connection lifecycle", () => {
 		await nextTick();
 		expect(wrapper.get(".video-subcontainer").classes()).not.toContain("with-details");
 		expect(wrapper.find('[data-cy="now-playing"]').exists()).toBe(false);
-		store.commit("SET_FULLSCREEN", true);
+		appStore.setFullscreen(true);
 		await nextTick();
 		expect(wrapper.get(".video-subcontainer").classes()).toContain("with-details");
 		expect(wrapper.get(".video-subcontainer").classes()).toContain("player-fullscreen");
@@ -247,8 +249,8 @@ describe("room connection lifecycle", () => {
 		localStorage.setItem("token", "available-token");
 		const mounted = await mountRoom({ realInvite: true });
 		await flushPromises();
-		const { wrapper, store, connection } = mounted;
-		store.state.shortUrl = "watch.example";
+		const { wrapper, appStore, connection } = mounted;
+		appStore.shortUrl = "watch.example";
 		expect(wrapper.get('[data-cy="room-header-invite"]').attributes("disabled")).toBeDefined();
 		connection.connected.value = true;
 		connection.mockReceive({
@@ -263,8 +265,8 @@ describe("room connection lifecycle", () => {
 	}
 
 	it("keeps the manual invitation and preferences mounted when native fullscreen hides the header", async () => {
-		const { wrapper, store } = await joinForInvite();
-		store.commit("SET_FULLSCREEN", true);
+		const { wrapper, appStore } = await joinForInvite();
+		appStore.setFullscreen(true);
 		await nextTick();
 		expect(wrapper.get(".room-header").isVisible()).toBe(false);
 		expect(wrapper.findComponent({ name: "ClientSettingsDialog" }).exists()).toBe(true);
@@ -273,7 +275,7 @@ describe("room connection lifecycle", () => {
 		expect(wrapper.find(".video-subcontainer .room-invite-dialog").exists()).toBe(true);
 		await wrapper.get('[data-cy="invite-close"]').trigger("click");
 		await flushPromises();
-		expect(store.state.fullscreen).toBe(true);
+		expect(appStore.fullscreen).toBe(true);
 	});
 
 	it("ignores a stale failed copy after the synchronized room changes", async () => {
@@ -285,10 +287,10 @@ describe("room connection lifecycle", () => {
 				}),
 		);
 		vi.stubGlobal("navigator", { clipboard: { writeText }, userAgent: "", platform: "" });
-		const { wrapper, store } = await joinForInvite();
+		const { wrapper, roomStore } = await joinForInvite();
 		await wrapper.get('[data-cy="room-header-invite"]').trigger("click");
 		expect(writeText).toHaveBeenCalledExactlyOnceWith("https://watch.example/lifecycle-room");
-		store.state.room.name = "second-room";
+		roomStore.name = "second-room";
 		fail();
 		await flushPromises();
 		expect(document.querySelector(".room-invite-dialog")).toBeNull();
@@ -317,11 +319,11 @@ describe("room connection lifecycle", () => {
 			toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
 		});
 		localStorage.setItem("token", "available-token");
-		const { wrapper, store, connection } = await mountRoom({
+		const { wrapper, appStore, connection } = await mountRoom({
 			realPlayer: true,
 		});
-		store.commit("PLAYBACK_STATUS", PlayerStatus.error);
-		store.commit("PLAYBACK_BUFFER", 0.8);
+		appStore.setPlaybackStatus(PlayerStatus.error);
+		appStore.setPlaybackBuffer(0.8);
 		await flushPromises();
 		connection.connected.value = true;
 		connection.mockReceive({
@@ -335,8 +337,8 @@ describe("room connection lifecycle", () => {
 		expect(wrapper.find('[data-cy="room-player-loading"]').exists()).toBe(false);
 		expect(wrapper.find("video").exists()).toBe(false);
 		expect(wrapper.find(".playback-error").exists()).toBe(false);
-		expect(store.state.playerStatus).toBe(PlayerStatus.none);
-		expect(store.state.playerBufferPercent).toBeNull();
+		expect(appStore.playerStatus).toBe(PlayerStatus.none);
+		expect(appStore.playerBufferPercent).toBeNull();
 	});
 
 	it.each([true, false])(
@@ -370,11 +372,11 @@ describe("room connection lifecycle", () => {
 			const session = defineComponent({
 				setup: () => () => (joined.value ? h(Room) : null),
 			});
-			const { wrapper, store, connection, connect } = await mountRoom({
+			const { wrapper, usersStore, connection, connect } = await mountRoom({
 				component: session,
 				realPlayer: true,
 			});
-			store.commit("users/SET_AUTH_TOKEN", "available-token");
+			usersStore.setAuthToken("available-token");
 			await flushPromises();
 			const previousVideo: QueueItem = {
 				service: "direct",
@@ -485,10 +487,10 @@ describe("room connection lifecycle", () => {
 			vi.spyOn(HTMLMediaElement.prototype, "duration", "get").mockReturnValue(600);
 			vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(4);
 
-			const { wrapper, store, connection } = await mountRoom({
+			const { wrapper, usersStore, connection } = await mountRoom({
 				realPlayer: true,
 			});
-			store.commit("users/SET_AUTH_TOKEN", "available-token");
+			usersStore.setAuthToken("available-token");
 			await flushPromises();
 			connection.connected.value = true;
 			connection.mockReceive({

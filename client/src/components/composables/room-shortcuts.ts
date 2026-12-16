@@ -1,13 +1,11 @@
 import { onMounted, onUnmounted, provide, type Ref } from "vue";
 import clamp from "lodash/clamp";
 import type { PermissionName } from "ott-common/permissions";
-import type { Store } from "vuex";
-import type { FullOTTStoreState } from "@/store";
+import { useAppStore, useSettingsStore } from "@/store";
 import { KeyboardShortcuts, RoomKeyboardShortcutsKey } from "@/util/keyboard-shortcuts";
 import type { RoomApi } from "@/util/roomapi";
 
 export interface UseRoomShortcutsOptions {
-	store: Store<FullOTTStoreState>;
 	roomapi: RoomApi;
 	granted: (permission: PermissionName) => boolean;
 	mediaPlaybackBlocked: Readonly<Ref<boolean>>;
@@ -41,8 +39,9 @@ const HELD_SEEK_MIN_INTERVAL_MS = 150;
  * Room keyboard shortcut registry and right-arrow hold temporary-speed gesture.
  */
 export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
+	const appStore = useAppStore();
+	const settingsStore = useSettingsStore();
 	const {
-		store,
 		roomapi,
 		granted,
 		mediaPlaybackBlocked,
@@ -99,7 +98,7 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 			return;
 		}
 		if (granted("playback.seek")) {
-			seekDelta(store.state.settings.seekSeconds);
+			seekDelta(settingsStore.seekSeconds);
 		}
 		armArrowHold();
 	});
@@ -115,7 +114,7 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 			}
 			lastHeldSeekAt = now;
 			const backward = e.code === "ArrowLeft" || e.code === "KeyJ";
-			const step = store.state.settings.seekSeconds;
+			const step = settingsStore.seekSeconds;
 			seekDelta(backward ? -step : step);
 		},
 	);
@@ -152,8 +151,8 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 		if (!danmakuAvailable.value) {
 			return;
 		}
-		store.commit("settings/UPDATE", {
-			danmakuEnabled: !store.state.settings.danmakuEnabled,
+		settingsStore.update({
+			danmakuEnabled: !settingsStore.danmakuEnabled,
 		});
 		activateVideoControls();
 	});
@@ -176,7 +175,7 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 	shortcuts.bind({ code: "Escape" }, () => {
 		if (chatOpen.value) {
 			setChatActivated(false);
-		} else if (store.state.fullscreen) {
+		} else if (appStore.fullscreen) {
 			void exitFullscreen();
 		}
 	});

@@ -359,14 +359,14 @@ describe("native and HLS player reliability", () => {
 			});
 			video.currentTime = 2;
 			const loads = vi.mocked(video.load).mock.calls.length;
-			page.store.commit("settings/UPDATE", { simpleCaptions: simple });
+			page.settingsStore.update({ simpleCaptions: simple });
 			await wrapper.setProps({ subtitleUrl });
 			await flushPromises();
 			return { ...page, video, loads, request };
 		}
 
 		it("keeps the same text track until the first original frame without refetching", async () => {
-			const { store, video, request, loads } = await open(true);
+			const { settingsStore, video, request, loads } = await open(true);
 			const track = video.querySelector<HTMLTrackElement>("track[data-ass-dialogue]")!;
 			expect(track.track.mode).toBe("showing");
 			expect(captions.assPresentation.value).toBe("simple");
@@ -377,7 +377,7 @@ describe("native and HLS player reliability", () => {
 				new Promise(resolve => {
 					finish = resolve;
 				});
-			store.commit("settings/UPDATE", { simpleCaptions: false });
+			settingsStore.update({ simpleCaptions: false });
 			await flushPromises();
 			expect(video.querySelector("track")).toBe(track);
 			expect(captions.assPresentation.value).toBe("preview");
@@ -394,7 +394,7 @@ describe("native and HLS player reliability", () => {
 			expect(track.track.mode).toBe("disabled");
 			expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:dialogue");
 
-			store.commit("settings/UPDATE", { simpleCaptions: true });
+			settingsStore.update({ simpleCaptions: true });
 			await flushPromises();
 			expect(jassubMock.created[0].destroy).toHaveBeenCalledOnce();
 			expect(captions.assPresentation.value).toBe("simple");
@@ -459,11 +459,14 @@ describe("native and HLS player reliability", () => {
 
 		it("does not replace positioned subtitles with plain text on a hung renderer", async () => {
 			jassubMock.ready = () => new Promise(() => undefined);
-			const { video, store } = await open(false, plain.replace("Hello", "{\\pos(25,40)}Hi"));
+			const { video, toastStore } = await open(
+				false,
+				plain.replace("Hello", "{\\pos(25,40)}Hi"),
+			);
 			await vi.advanceTimersByTimeAsync(15_001);
 			expect(captions.isCaptionsEnabled.value).toBe(false);
 			expect(video.querySelector("track")).toBeNull();
-			expect(store.state.toast.notifications.at(-1)?.level).toBe("content");
+			expect(toastStore.notifications.at(-1)?.level).toBe("content");
 		});
 
 		it("leaves positioned lines in the source renderer despite the local preference", async () => {
@@ -563,19 +566,19 @@ describe("native and HLS player reliability", () => {
 		await playable(wrapper);
 		const { setStyle } = jassubMock.created[0];
 		expect(setStyle).not.toHaveBeenCalled();
-		page.store.commit("settings/UPDATE", { largeCaptions: true });
+		page.settingsStore.update({ largeCaptions: true });
 		await flushPromises();
 		expect(setStyle).toHaveBeenLastCalledWith(
 			expect.objectContaining({ FontSize: 35, BorderStyle: 1 }),
 			1,
 		);
-		page.store.commit("settings/UPDATE", { boxedCaptions: true });
+		page.settingsStore.update({ boxedCaptions: true });
 		await flushPromises();
 		expect(setStyle).toHaveBeenLastCalledWith(
 			expect.objectContaining({ FontSize: 35, BorderStyle: 3, Shadow: 0 }),
 			1,
 		);
-		page.store.commit("settings/UPDATE", { largeCaptions: false, boxedCaptions: false });
+		page.settingsStore.update({ largeCaptions: false, boxedCaptions: false });
 		await flushPromises();
 		expect(setStyle).toHaveBeenLastCalledWith(
 			{ Alignment: 2, FontSize: 25, Name: "Dialogue", BorderStyle: 1, Outline: 2 },
@@ -585,7 +588,7 @@ describe("native and HLS player reliability", () => {
 		expect(request).toHaveBeenCalledOnce();
 		expect(jassubMock.created).toHaveLength(1);
 		await wrapper.setProps({ subtitleUrl: undefined });
-		page.store.commit("settings/UPDATE", { boxedCaptions: true });
+		page.settingsStore.update({ boxedCaptions: true });
 		await flushPromises();
 		expect(setStyle).toHaveBeenCalledTimes(3);
 	});
@@ -662,11 +665,11 @@ describe("native and HLS player reliability", () => {
 		await oldTrack.trigger("error");
 		await flushPromises();
 		expect(wrapper.find("track").exists()).toBe(false);
-		const failure = page.store.state.toast.notifications.at(-1);
+		const failure = page.toastStore.notifications.at(-1);
 		expect(failure?.level).toBe("content");
 		api.setCaptionsEnabled(true);
 		await flushPromises();
-		expect(page.store.state.toast.notifications).not.toContain(failure);
+		expect(page.toastStore.notifications).not.toContain(failure);
 		const replacement = wrapper.get("track").element;
 		expect(replacement).not.toBe(oldTrack.element);
 		oldTrack.element.dispatchEvent(new Event("error"));
@@ -906,7 +909,7 @@ describe("native and HLS player reliability", () => {
 		const changed = HLS_BUFFER_SECONDS_OPTIONS.find(
 			value => value !== DEFAULT_HLS_BUFFER_SECONDS,
 		)!;
-		page.store.commit("settings/UPDATE", { hlsBufferSeconds: changed });
+		page.settingsStore.update({ hlsBufferSeconds: changed });
 		await nextTick();
 		const changedBudget = hlsBufferBudget(changed, 256 * 1024 * 1024, 5_000_000, 180);
 		expect(engine.config.maxBufferLength).toBe(changedBudget.forwardSeconds);
@@ -920,7 +923,7 @@ describe("native and HLS player reliability", () => {
 		});
 		wrapper = page.wrapper;
 
-		page.store.commit("room/SYNC", {
+		page.roomStore.applySync({
 			currentSource: { service: "hls", id: "episode" },
 			isPlaying: false,
 			playbackPosition: 100,
@@ -931,7 +934,7 @@ describe("native and HLS player reliability", () => {
 		// is parsed, so the position has to travel here rather than in the startLoad argument.
 		expect(config.startPosition).toBeCloseTo(100, 6);
 
-		page.store.commit("room/SYNC", {
+		page.roomStore.applySync({
 			currentSource: { service: "hls", id: "live", isLive: true },
 			isPlaying: false,
 			playbackPosition: 100,
@@ -1096,8 +1099,8 @@ describe("native and HLS player reliability", () => {
 		const direct = wrapper.getComponent(DirectPlayer);
 		const video = await playable(direct);
 		video.currentTime = 156;
-		page.store.state.room.isPlaying = false;
-		page.store.state.room.playbackPosition = 156;
+		page.roomStore.isPlaying = false;
+		page.roomStore.playbackPosition = 156;
 		// MEDIA_ERR_SRC_NOT_SUPPORTED may only mean the host sends no CORS headers.
 		// Retry without crossorigin first instead of showing a format error.
 		expect(video.getAttribute("crossorigin")).toBe("anonymous");
@@ -1107,21 +1110,21 @@ describe("native and HLS player reliability", () => {
 		expect(video.hasAttribute("crossorigin")).toBe(false);
 		expect(api.getVideoElement?.()).toBe(video);
 		expect(api.isVideoEnhancementSupported?.()).toBe(false);
-		expect(page.store.state.playerStatus).not.toBe(PlayerStatus.error);
+		expect(page.appStore.playerStatus).not.toBe(PlayerStatus.error);
 		// The same failure again is a real playback error; the message waits for the reachability
 		// probe so a reachable host is not blamed on the network.
 		await nativeError(direct, 4);
 		await flushPromises();
-		expect(page.store.state.playerStatus).toBe(PlayerStatus.error);
+		expect(page.appStore.playerStatus).toBe(PlayerStatus.error);
 		expect(wrapper.text()).toContain("无法播放此视频源");
 		expect(wrapper.text()).toContain("源站限制了防盗链");
 		await wrapper.get('[data-cy="retry-local-media"]').trigger("click");
-		expect(page.store.state.playerStatus).toBe(PlayerStatus.buffering);
+		expect(page.appStore.playerStatus).toBe(PlayerStatus.buffering);
 		await playable(direct);
 		expect(video.currentTime).toBe(156);
 		expect(video.paused).toBe(true);
-		expect(page.store.state.room.isPlaying).toBe(false);
-		expect(page.store.state.room.playbackPosition).toBe(156);
+		expect(page.roomStore.isPlaying).toBe(false);
+		expect(page.roomStore.playbackPosition).toBe(156);
 		expect(page.connection.sent).toEqual([]);
 		expect(wrapper.find('[data-cy="retry-local-media"]').exists()).toBe(false);
 		const readyCount = wrapper.emitted("apiready")?.length ?? 0;
@@ -1147,7 +1150,7 @@ describe("native and HLS player reliability", () => {
 		await nativeError(direct, 4);
 		await nativeError(direct, 4);
 		await flushPromises();
-		expect(page.store.state.playerStatus).toBe(PlayerStatus.error);
+		expect(page.appStore.playerStatus).toBe(PlayerStatus.error);
 		expect(wrapper.text()).toContain("无法播放此视频源");
 		expect(wrapper.text()).toContain("连不上视频源");
 	});

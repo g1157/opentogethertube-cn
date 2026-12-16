@@ -1,12 +1,10 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
-import type { Store } from "vuex";
-import type { FullOTTStoreState } from "@/store";
+import { useAppStore, useNotesStore, useRoomStore, useSettingsStore, useUsersStore } from "@/store";
 import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "@/stores/settings";
 
 export type RoomSidebarTab = "chat" | "members" | "notes";
 
 export interface UseRoomSidebarOptions {
-	store: Store<FullOTTStoreState>;
 	hasRoomSync: Ref<boolean>;
 	mdAndUp: Ref<boolean>;
 	videoSideEl: Readonly<Ref<HTMLDivElement | null>>;
@@ -17,27 +15,31 @@ export function clampSidebarWidth(width: number, maxWidth = MAX_SIDEBAR_WIDTH): 
 }
 
 export function useRoomSidebar(options: UseRoomSidebarOptions) {
-	const { store, hasRoomSync, mdAndUp, videoSideEl } = options;
+	const appStore = useAppStore();
+	const notesStore = useNotesStore();
+	const roomStore = useRoomStore();
+	const settingsStore = useSettingsStore();
+	const usersStore = useUsersStore();
+	const { hasRoomSync, mdAndUp, videoSideEl } = options;
 
 	// Notes are append-only and only permanent rooms have storage for them.
-	const showNotesTab = computed(() => hasRoomSync.value && !store.state.room.isTemporary);
+	const showNotesTab = computed(() => hasRoomSync.value && !roomStore.isTemporary);
 	// Desktop docks the companion sidebar (chat, members, and notes for permanent rooms)
 	// next to the video for EVERY room including temporary rooms.
-	const notesPanelOpen = computed(() => store.state.settings.notesPanelOpen);
+	const notesPanelOpen = computed(() => settingsStore.notesPanelOpen);
 	const showNotesSidebar = computed(
-		() => hasRoomSync.value && mdAndUp.value && !store.state.fullscreen && notesPanelOpen.value,
+		() => hasRoomSync.value && mdAndUp.value && !appStore.fullscreen && notesPanelOpen.value,
 	);
 	const showNotesExpandButton = computed(
-		() =>
-			hasRoomSync.value && mdAndUp.value && !store.state.fullscreen && !notesPanelOpen.value,
+		() => hasRoomSync.value && mdAndUp.value && !appStore.fullscreen && !notesPanelOpen.value,
 	);
 	const showNotesTabButton = computed(() => showNotesTab.value && !mdAndUp.value);
 	const canToggleSidebar = computed(
-		() => hasRoomSync.value && mdAndUp.value && !store.state.fullscreen,
+		() => hasRoomSync.value && mdAndUp.value && !appStore.fullscreen,
 	);
 
 	function setNotesPanelOpen(open: boolean) {
-		store.commit("settings/UPDATE", { notesPanelOpen: open });
+		settingsStore.update({ notesPanelOpen: open });
 	}
 
 	// Companion sidebar defaults to Chat so every room (including temporary rooms) opens
@@ -49,8 +51,8 @@ export function useRoomSidebar(options: UseRoomSidebarOptions) {
 		}
 	});
 
-	const roomUsersList = computed(() => Array.from(store.state.users.users.values()));
-	const notesCount = computed(() => store.state.notes.notes.length);
+	const roomUsersList = computed(() => Array.from(usersStore.users.values()));
+	const notesCount = computed(() => notesStore.notes.length);
 	const chatDockedInSidebar: ComputedRef<boolean> = computed(
 		() => showNotesSidebar.value && sidebarTab.value === "chat",
 	);
@@ -61,7 +63,7 @@ export function useRoomSidebar(options: UseRoomSidebarOptions) {
 	let resizeStartWidth = 340;
 	let resizeMaxWidth = MAX_SIDEBAR_WIDTH;
 	const activeSidebarWidth = computed(
-		() => draggingSidebarWidth.value ?? store.state.settings.sidebarWidth,
+		() => draggingSidebarWidth.value ?? settingsStore.sidebarWidth,
 	);
 
 	function onSidebarResizeStart(e: PointerEvent) {
@@ -104,13 +106,13 @@ export function useRoomSidebar(options: UseRoomSidebarOptions) {
 		const finalWidth = draggingSidebarWidth.value;
 		draggingSidebarWidth.value = null;
 		if (finalWidth !== null) {
-			store.commit("settings/UPDATE", { sidebarWidth: finalWidth });
+			settingsStore.update({ sidebarWidth: finalWidth });
 		}
 	}
 
 	function resetSidebarWidth() {
 		draggingSidebarWidth.value = null;
-		store.commit("settings/UPDATE", { sidebarWidth: null });
+		settingsStore.update({ sidebarWidth: null });
 	}
 
 	function onSidebarResizeKeydown(e: KeyboardEvent) {
@@ -126,7 +128,7 @@ export function useRoomSidebar(options: UseRoomSidebarOptions) {
 		const current =
 			activeSidebarWidth.value ?? videoSideEl.value?.getBoundingClientRect().width ?? 340;
 		const delta = e.key === "ArrowLeft" ? 16 : -16;
-		store.commit("settings/UPDATE", {
+		settingsStore.update({
 			sidebarWidth: clampSidebarWidth(current + delta),
 		});
 	}

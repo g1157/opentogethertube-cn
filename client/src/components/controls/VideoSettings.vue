@@ -135,7 +135,7 @@
 						</v-list-item>
 						<v-divider class="menu-divider" />
 						<v-list-item
-							v-if="store.state.fullscreen"
+							v-if="appStore.fullscreen"
 							link
 							class="menu-item"
 							:prepend-icon="mdiLinkVariant"
@@ -374,10 +374,9 @@
 								{{ $t(`client-settings.${notice.label}`) }}
 							</v-list-item-title>
 							<v-btn-toggle
-								:model-value="store.state.settings[notice.setting]"
+								:model-value="settingsStore[notice.setting]"
 								@update:model-value="
-									value =>
-										store.commit('settings/UPDATE', { [notice.setting]: value })
+									value => settingsStore.update({ [notice.setting]: value })
 								"
 								mandatory
 								density="compact"
@@ -451,7 +450,7 @@
 								v-for="option in audioEqOptions"
 								:key="option.value"
 								link
-								:active="store.state.settings.audioEqPreset === option.value"
+								:active="settingsStore.audioEqPreset === option.value"
 								:data-cy="`audio-eq-${option.value}`"
 								@click="selectAudioEq(option.value)"
 							>
@@ -462,11 +461,11 @@
 								<div class="audio-boost-inline-head">
 									<span>{{ $t("client-settings.audio-boost") }}</span>
 									<span class="audio-boost-inline-val"
-										>{{ store.state.settings.audioBoost }}%</span
+										>{{ settingsStore.audioBoost }}%</span
 									>
 								</div>
 								<v-slider
-									:model-value="store.state.settings.audioBoost"
+									:model-value="settingsStore.audioBoost"
 									:aria-label="$t('client-settings.audio-boost')"
 									min="100"
 									max="300"
@@ -819,7 +818,7 @@ import { ToastStyle } from "@/models/toast";
 import toast from "@/util/toast";
 import { usePlayerMenuProps } from "@/components/composables/room-fullscreen";
 import { usePlayerControlsActivity } from "@/util/player-controls";
-import { useStore } from "@/store";
+import { useSettingsStore, useAppStore } from "@/store";
 import {
 	AUDIO_EQ_PRESETS,
 	CHAT_OVERLAY_SECONDS_OPTIONS,
@@ -850,7 +849,8 @@ const props = withDefaults(
 	},
 );
 const emit = defineEmits(["show-shortcuts", "show-stats", "show-invite"]);
-const store = useStore();
+const settingsStore = useSettingsStore();
+const appStore = useAppStore();
 const { t } = useI18n();
 
 /** Hover-open only where a pointer can actually hover; touch taps must toggle on click. */
@@ -870,7 +870,7 @@ const enhancementSupported = computed(
 );
 const upscaleLabel = computed(() =>
 	enhancementSupported.value
-		? t(`room.upscale.${store.state.settings.upscaleMode}`)
+		? t(`room.upscale.${settingsStore.upscaleMode}`)
 		: t("room.upscale.source-unsupported"),
 );
 const upscaleOptions = computed(() =>
@@ -882,8 +882,8 @@ const upscaleOptions = computed(() =>
 /** The tiers whose shader actually reads `upscaleStrength`; the CNN tiers replace it wholesale. */
 const SLIDER_STRENGTH_MODES: UpscaleMode[] = ["sharpen", "film"];
 const upscaleMode = computed({
-	get: () => store.state.settings.upscaleMode as UpscaleMode,
-	set: value => store.commit("settings/UPDATE", { upscaleMode: value }),
+	get: () => settingsStore.upscaleMode as UpscaleMode,
+	set: value => settingsStore.update({ upscaleMode: value }),
 });
 /**
  * Which GPU the browser will render the enhancement on. A heavy tier stays selectable on an
@@ -901,16 +901,16 @@ const heavyTierOnIntegratedGpu = computed(
 );
 const integratedGpuName = computed(() => shortRendererName(adapter.value.renderer));
 const upscaleStrength = computed({
-	get: () => store.state.settings.upscaleStrength,
-	set: value => store.commit("settings/UPDATE", { upscaleStrength: value }),
+	get: () => settingsStore.upscaleStrength,
+	set: value => settingsStore.update({ upscaleStrength: value }),
 });
 const upscaleScale = computed({
-	get: () => store.state.settings.upscaleScale,
-	set: value => store.commit("settings/UPDATE", { upscaleScale: value }),
+	get: () => settingsStore.upscaleScale,
+	set: value => settingsStore.update({ upscaleScale: value }),
 });
 const upscaleAutoDegrade = computed({
-	get: () => store.state.settings.upscaleAutoDegrade,
-	set: value => store.commit("settings/UPDATE", { upscaleAutoDegrade: value }),
+	get: () => settingsStore.upscaleAutoDegrade,
+	set: value => settingsStore.update({ upscaleAutoDegrade: value }),
 });
 const upscaleScaleOptions = computed(() =>
 	UPSCALE_SCALES.map(option => ({
@@ -924,7 +924,7 @@ const danmakuLabel = computed(() => {
 	if (!danmakuAvailable.value) {
 		return t("player.settings.disabled");
 	}
-	return store.state.settings.danmakuEnabled ? t("common.on") : t("common.off");
+	return settingsStore.danmakuEnabled ? t("common.on") : t("common.off");
 });
 
 function implementsAudioBoost(p: MediaPlayer | null): p is MediaPlayerWithAudioBoost {
@@ -952,18 +952,18 @@ const audioLabel = computed(() =>
 	!audioEqBrowserSupported
 		? t("player.settings.disabled")
 		: nativeSurfaceSupported.value
-			? t(`room.audio.${store.state.settings.audioEqPreset}`)
+			? t(`room.audio.${settingsStore.audioEqPreset}`)
 			: t("player.settings.disabled"),
 );
 
 function selectAudioBoost(value: number): void {
-	store.commit("settings/UPDATE", {
+	settingsStore.update({
 		audioBoost: Math.min(300, Math.max(100, Math.round(value))),
 	});
 }
 
 function selectAudioEq(preset: AudioEqPreset): void {
-	store.commit("settings/UPDATE", { audioEqPreset: preset });
+	settingsStore.update({ audioEqPreset: preset });
 	closeMenu();
 	if (preset === "off") {
 		return;
@@ -982,12 +982,12 @@ function selectAudioEq(preset: AudioEqPreset): void {
 }
 
 const videoFillMode = computed({
-	get: () => store.state.settings.videoFillMode,
-	set: value => store.commit("settings/UPDATE", { videoFillMode: value }),
+	get: () => settingsStore.videoFillMode,
+	set: value => settingsStore.update({ videoFillMode: value }),
 });
 const videoMirror = computed({
-	get: () => store.state.settings.videoMirror,
-	set: value => store.commit("settings/UPDATE", { videoMirror: value }),
+	get: () => settingsStore.videoMirror,
+	set: value => settingsStore.update({ videoMirror: value }),
 });
 const fillModeOptions = computed(() =>
 	VIDEO_FILL_MODES.map(mode => ({
@@ -1035,35 +1035,35 @@ const sheetProps = {
 };
 const preferenceMenuProps = usePlayerMenuProps();
 const seekSeconds = computed({
-	get: () => store.state.settings.seekSeconds,
-	set: value => store.commit("settings/UPDATE", { seekSeconds: value }),
+	get: () => settingsStore.seekSeconds,
+	set: value => settingsStore.update({ seekSeconds: value }),
 });
 /** WebKit stalls and rewinds audio/video on live playbackRate writes; rate bending stays off there. */
 const rateBendBrowserSupported = rateBendSupported();
 const rateBendEnabled = computed({
-	get: () => rateBendBrowserSupported && store.state.settings.rateBendEnabled,
+	get: () => rateBendBrowserSupported && settingsStore.rateBendEnabled,
 	set: enabled => {
 		if (!rateBendBrowserSupported) {
 			return;
 		}
-		store.commit("settings/UPDATE", { rateBendEnabled: enabled });
+		settingsStore.update({ rateBendEnabled: enabled });
 	},
 });
 const sfxEnabled = computed({
-	get: () => store.state.settings.sfxEnabled,
-	set: value => store.commit("settings/UPDATE", { sfxEnabled: value }),
+	get: () => settingsStore.sfxEnabled,
+	set: value => settingsStore.update({ sfxEnabled: value }),
 });
 const chatOverlaySeconds = computed({
-	get: () => store.state.settings.chatOverlaySeconds,
-	set: value => store.commit("settings/UPDATE", { chatOverlaySeconds: value }),
+	get: () => settingsStore.chatOverlaySeconds,
+	set: value => settingsStore.update({ chatOverlaySeconds: value }),
 });
 const controlsHideSeconds = computed({
-	get: () => store.state.settings.controlsHideSeconds,
-	set: value => store.commit("settings/UPDATE", { controlsHideSeconds: value }),
+	get: () => settingsStore.controlsHideSeconds,
+	set: value => settingsStore.update({ controlsHideSeconds: value }),
 });
 const hlsBufferSeconds = computed({
-	get: () => store.state.settings.hlsBufferSeconds,
-	set: value => store.commit("settings/UPDATE", { hlsBufferSeconds: value }),
+	get: () => settingsStore.hlsBufferSeconds,
+	set: value => settingsStore.update({ hlsBufferSeconds: value }),
 });
 const roomNotices = [
 	{ setting: "presenceNoticeSeconds", label: "presence-notice-duration" },
@@ -1105,7 +1105,7 @@ watch(currentMenu, async () => {
 	}
 });
 // Fullscreen changes the overlay's containing block. Reopen using its new attachment.
-watch(() => [store.state.fullscreen, store.state.settings.roomLayout], closeMenu);
+watch(() => [appStore.fullscreen, settingsStore.roomLayout], closeMenu);
 
 function showShortcuts() {
 	closeMenu();

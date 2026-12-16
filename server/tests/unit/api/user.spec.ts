@@ -216,6 +216,7 @@ describe("User API", () => {
 				email: "forced@localhost",
 				discordLinked: false,
 				hasPassword: true,
+				profileHidden: false,
 				avatarUrl: null,
 				bio: null,
 			});
@@ -244,6 +245,7 @@ describe("User API", () => {
 				email: null,
 				discordLinked: true,
 				hasPassword: false,
+				profileHidden: false,
 				avatarUrl: null,
 				bio: null,
 			});

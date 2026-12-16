@@ -1,18 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { toastModule, type ToastState } from "@/stores/toast";
+import { createTestPinia, useToastStore } from "@/store";
 import { ToastStyle } from "@/models/toast";
 
 describe("toast queue", () => {
 	it("keeps a bounded history and drops the oldest notices", () => {
-		const state: ToastState = { notifications: [] };
+		createTestPinia();
+		const toastStore = useToastStore();
 		for (let index = 0; index < 100; index++) {
-			toastModule.mutations!.ADD_TOAST(state, {
+			toastStore.addToast({
 				content: `notice-${index}`,
 				style: ToastStyle.Neutral,
 			});
 		}
-		expect(state.notifications).toHaveLength(30);
-		expect(state.notifications[0].content).toBe("notice-70");
-		expect(state.notifications.at(-1)?.content).toBe("notice-99");
+		expect(toastStore.notifications).toHaveLength(30);
+		expect(toastStore.notifications[0].content).toBe("notice-70");
+		expect(toastStore.notifications.at(-1)?.content).toBe("notice-99");
 	});
 });

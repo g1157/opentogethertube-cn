@@ -228,7 +228,7 @@
 							>
 								{{ registerFailureMessage }}
 							</v-alert>
-							<div v-if="!store.state.production" class="mt-2">
+							<div v-if="!appStore.production" class="mt-2">
 								<v-btn
 									@click="
 										() => {
@@ -266,10 +266,11 @@
 <script lang="ts" setup>
 import { mdiClose, mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
 import { API } from "@/common-http";
+import { syncPushSubscriptionOnLogin } from "@/util/push-notifications";
 import isEmail from "validator/es/lib/isEmail";
 import { USERNAME_LENGTH_MAX } from "ott-common/constants";
 import { reactive, ref, watch } from "vue";
-import { useStore } from "@/store";
+import { useUsersStore, useAppStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import type { VForm } from "vuetify/lib/components/VForm/VForm.mjs";
 import { goLoginDiscord } from "@/util/discord";
@@ -280,7 +281,8 @@ import { useConnection } from "@/plugins/connection";
 
 const emit = defineEmits(["shouldClose"]);
 
-const store = useStore();
+const usersStore = useUsersStore();
+const appStore = useAppStore();
 const { t } = useI18n();
 const connection = useConnection();
 
@@ -372,15 +374,16 @@ async function login() {
 			password: password.value,
 		});
 		if (resp.data.success) {
-			store.commit("LOGIN", resp.data.user);
+			appStore.login(resp.data.user);
 			// The server rotates the token on login; persist the new one so the
 			// websocket auth (which reads localStorage) uses the logged-in identity.
 			if (resp.data.token) {
-				store.commit("users/SET_AUTH_TOKEN", resp.data.token);
+				usersStore.setAuthToken(resp.data.token);
 			}
 			// An open room socket still carries the old (guest) identity. Hand it the
 			// new token so the viewer keeps their seat and picks up their new role.
 			connection.reauthenticate();
+			void syncPushSubscriptionOnLogin();
 			emit("shouldClose");
 			emailOrUsername.value = "";
 			password.value = "";
@@ -426,12 +429,13 @@ async function register() {
 			password: password.value,
 		});
 		if (resp.data.success) {
-			store.commit("LOGIN", resp.data.user);
+			appStore.login(resp.data.user);
 			// Registration also logs the user in; persist the rotated token if provided.
 			if (resp.data.token) {
-				store.commit("users/SET_AUTH_TOKEN", resp.data.token);
+				usersStore.setAuthToken(resp.data.token);
 			}
 			connection.reauthenticate();
+			void syncPushSubscriptionOnLogin();
 			emit("shouldClose");
 			email.value = "";
 			username.value = "";

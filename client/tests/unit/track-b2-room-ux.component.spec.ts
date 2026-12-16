@@ -23,16 +23,16 @@ describe("Track B-2 room UX overhaul", () => {
 	});
 
 	it("renders OmniPlayer Zero-State Action Stage with quick-add, Emby, and invite actions", async () => {
-		const { wrapper, store } = mountComponent(OmniPlayer, {
+		const { wrapper, roomStore, usersStore } = mountComponent(OmniPlayer, {
 			props: {
 				source: null,
 			},
 		});
 		const grants = new Grants();
 		grants.setRoleGrants(Role.UnregisteredUser, ["manage-queue.add"]);
-		store.state.room.grants = grants;
-		store.commit("users/SET_YOU", { info: { id: "u1" } });
-		store.commit("users/INIT_USERS", [
+		roomStore.grants = grants;
+		usersStore.setYou({ action: "you", info: { id: "u1" } });
+		usersStore.initUsers([
 			{
 				id: "u1",
 				name: "Host",
@@ -61,16 +61,16 @@ describe("Track B-2 room UX overhaul", () => {
 	});
 
 	it("hides quick-add form in OmniPlayer Zero-State when lacking manage-queue.add", async () => {
-		const { wrapper, store } = mountComponent(OmniPlayer, {
+		const { wrapper, roomStore, usersStore } = mountComponent(OmniPlayer, {
 			props: {
 				source: null,
 			},
 		});
 		const grants = new Grants();
 		grants.setRoleGrants(Role.UnregisteredUser, []);
-		store.state.room.grants = grants;
-		store.commit("users/SET_YOU", { info: { id: "u2" } });
-		store.commit("users/INIT_USERS", [
+		roomStore.grants = grants;
+		usersStore.setYou({ action: "you", info: { id: "u2" } });
+		usersStore.initUsers([
 			{
 				id: "u2",
 				name: "Viewer",
@@ -87,7 +87,7 @@ describe("Track B-2 room UX overhaul", () => {
 	});
 
 	it("applies ClientSettingsDialog preferences immediately across grouped tabs", async () => {
-		const { wrapper, store } = mountComponent(ClientSettingsDialog, {
+		const { wrapper, settingsStore } = mountComponent(ClientSettingsDialog, {
 			attachTo: document.body,
 		});
 		const vm = wrapper.vm as unknown as { open: () => void };
@@ -110,10 +110,10 @@ describe("Track B-2 room UX overhaul", () => {
 			'[data-cy="chat-sound-enabled"]',
 		);
 		expect(sfxSwitch).not.toBeNull();
-		const initialSfx = store.state.settings.sfxEnabled;
+		const initialSfx = settingsStore.sfxEnabled;
 		sfxSwitch?.querySelector<HTMLInputElement>("input")?.click();
 		await flushPromises();
-		expect(store.state.settings.sfxEnabled).toBe(!initialSfx);
+		expect(settingsStore.sfxEnabled).toBe(!initialSfx);
 		wrapper.unmount();
 	});
 
@@ -165,13 +165,13 @@ describe("Track B-2 room UX overhaul", () => {
 	);
 
 	it("attaches every nested preferences list to the rotated fullscreen player", async () => {
-		const { wrapper, store } = mountComponent(ClientSettingsDialog, {
+		const { wrapper, appStore } = mountComponent(ClientSettingsDialog, {
 			global: { provide: { [PlayerFullscreenKey as symbol]: { rotated: true } } },
 		});
 		const player = document.createElement("div");
 		player.classList.add("player-fullscreen", "player-rotated");
 		document.body.appendChild(player);
-		store.commit("SET_FULLSCREEN", true);
+		appStore.setFullscreen(true);
 		(wrapper.vm as unknown as { open: () => void }).open();
 		await flushPromises();
 		document.querySelector<HTMLElement>('[data-cy="prefs-tab-playback"]')!.click();
@@ -184,7 +184,7 @@ describe("Track B-2 room UX overhaul", () => {
 				locationStrategy: "static",
 			});
 		}
-		store.commit("SET_FULLSCREEN", false);
+		appStore.setFullscreen(false);
 		await nextTick();
 		expect(selects[0].props("menuProps")).toMatchObject({
 			attach: false,
@@ -201,7 +201,7 @@ describe("Track B-2 room UX overhaul", () => {
 			},
 			template: "<VideoSettings />",
 		});
-		const { wrapper, store } = mountComponent(Harness, {
+		const { wrapper, roomStore } = mountComponent(Harness, {
 			attachTo: document.body,
 		});
 		const controls = (wrapper.vm as unknown as { controls: ReturnType<typeof useMediaPlayer> })
@@ -219,7 +219,7 @@ describe("Track B-2 room UX overhaul", () => {
 			isAudioBoostSupported: () => true,
 		} as unknown as MediaPlayerWithAudioBoost);
 		controls.apiReady.value = true;
-		store.commit("room/SYNC", {
+		roomStore.applySync({
 			currentSource: {
 				service: "direct",
 				id: "https://example.test/video.mp4",
@@ -247,7 +247,7 @@ describe("Track B-2 room UX overhaul", () => {
 	it("opens companion sidebar with Chat and Members tabs in temporary rooms and handles KeyT/Escape cleanly", async () => {
 		localStorage.setItem("token", "component-test-token");
 		vi.spyOn(OttSfx.prototype, "loadSfx").mockResolvedValue(undefined);
-		const { wrapper, store, connection } = mountComponent(Room, {
+		const { wrapper, usersStore, connection } = mountComponent(Room, {
 			attachTo: document.body,
 			global: {
 				stubs: {
@@ -266,8 +266,8 @@ describe("Track B-2 room UX overhaul", () => {
 		});
 		connection.connected.value = true;
 		connection.active.value = true;
-		store.commit("users/SET_YOU", { info: { id: "u1" } });
-		store.commit("users/INIT_USERS", [
+		usersStore.setYou({ action: "you", info: { id: "u1" } });
+		usersStore.initUsers([
 			{
 				id: "u1",
 				name: "Host",

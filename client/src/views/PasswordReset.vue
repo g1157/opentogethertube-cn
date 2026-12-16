@@ -65,14 +65,15 @@ import { API } from "@/common-http";
 import { useRoute, useRouter } from "vue-router";
 import type { OttResponseBody } from "ott-common/models/rest-api";
 import { useI18n } from "vue-i18n";
-import { useStore } from "@/store";
+import { useUsersStore, useAppStore } from "@/store";
 import toast from "@/util/toast";
 import { ToastStyle } from "@/models/toast";
 
 const router = useRouter();
 const route = useRoute();
 const i18n = useI18n();
-const store = useStore();
+const usersStore = useUsersStore();
+const appStore = useAppStore();
 
 const verifyKey = ref(route.query.verifyKey);
 const password = ref("");
@@ -118,13 +119,13 @@ async function submitPasswordReset() {
 			// The server rotates the token when the reset grants a login, so the client has
 			// to adopt the new one before asking for the user.
 			if (resp.data.token) {
-				store.commit("users/SET_AUTH_TOKEN", resp.data.token);
+				usersStore.setAuthToken(resp.data.token);
 			}
 			const userResponse = await API.get("/user");
 			if (userResponse.data.loggedIn) {
 				const user = userResponse.data;
 				delete user.loggedIn;
-				store.commit("LOGIN", user);
+				appStore.login(user);
 			} else {
 				console.warn("Didn't get logged in user after password reset.");
 			}

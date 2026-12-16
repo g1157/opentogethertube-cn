@@ -4,7 +4,7 @@ import { flush, mountComponent } from "../../tests/unit/component-test-utils";
 import Account from "./Account.vue";
 
 const { API } = vi.hoisted(() => ({
-	API: { get: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+	API: { get: vi.fn(), patch: vi.fn(), delete: vi.fn(), put: vi.fn() },
 }));
 
 vi.mock("@/common-http", () => ({ API }));
@@ -39,9 +39,29 @@ describe("account view load failure", () => {
 	});
 
 	it("renders an alert panel with a retry button that refetches", async () => {
-		API.get
-			.mockRejectedValueOnce(new Error("network down"))
-			.mockResolvedValueOnce(accountResponse);
+		let accountCalls = 0;
+		API.get.mockImplementation((url: string) => {
+			if (url === "/user/account") {
+				accountCalls++;
+				return accountCalls === 1
+					? Promise.reject(new Error("network down"))
+					: Promise.resolve(accountResponse);
+			}
+			if (url === "/notifications/config") {
+				return Promise.resolve({
+					data: { success: true, enabled: false, publicKey: null, leadMinutes: 10 },
+				});
+			}
+			if (url === "/notifications/preferences") {
+				return Promise.resolve({
+					data: { success: true, screeningReminders: true, roomActivity: true },
+				});
+			}
+			if (url === "/user/co-watchers") {
+				return Promise.resolve({ data: { success: true, data: [] } });
+			}
+			return Promise.resolve({ data: { success: true } });
+		});
 
 		const { wrapper } = mountComponent(Account);
 		await flush();
@@ -59,13 +79,31 @@ describe("account view load failure", () => {
 		await flush();
 		await flush();
 
-		expect(API.get).toHaveBeenCalledTimes(2);
+		expect(accountCalls).toBe(2);
 		expect(wrapper.find('[data-cy="account-load-error"]').exists()).toBe(false);
 		expect(wrapper.text()).toContain("viewer");
 	});
 
 	it("keeps redirecting home on 401 instead of showing the panel", async () => {
-		API.get.mockRejectedValueOnce(unauthorized());
+		API.get.mockImplementation((url: string) => {
+			if (url === "/user/account") {
+				return Promise.reject(unauthorized());
+			}
+			if (url === "/notifications/config") {
+				return Promise.resolve({
+					data: { success: true, enabled: false, publicKey: null, leadMinutes: 10 },
+				});
+			}
+			if (url === "/notifications/preferences") {
+				return Promise.resolve({
+					data: { success: true, screeningReminders: true, roomActivity: true },
+				});
+			}
+			if (url === "/user/co-watchers") {
+				return Promise.resolve({ data: { success: true, data: [] } });
+			}
+			return Promise.resolve({ data: { success: true } });
+		});
 
 		const { wrapper, router } = mountComponent(Account);
 		const push = vi.spyOn(router, "push");

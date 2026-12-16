@@ -78,7 +78,7 @@ describe("video enhancement source support", () => {
 		}
 		controls.setPlayer(player);
 		controls.markApiReady();
-		page.store.commit("settings/UPDATE", { upscaleMode: "film" });
+		page.settingsStore.update({ upscaleMode: "film" });
 		await settle();
 		await page.wrapper.get('[data-cy="player-settings-toggle"]').trigger("click");
 		await settle();
@@ -96,7 +96,7 @@ describe("video enhancement source support", () => {
 	] as const)(
 		"explains why a %s cannot enhance and preserves the preference",
 		async (_kind, supported) => {
-			const { wrapper, store } = await mountSettings(supported);
+			const { wrapper, settingsStore } = await mountSettings(supported);
 			expect(
 				document.querySelector('[data-cy="player-upscale-toggle"]')!.textContent,
 			).toContain("当前片源不支持");
@@ -114,13 +114,13 @@ describe("video enhancement source support", () => {
 			expect(wrapper.getComponent(VSlider).props("disabled")).toBe(true);
 			expect(wrapper.getComponent(VSelect).props("disabled")).toBe(true);
 			expect(wrapper.getComponent(VCheckbox).props("disabled")).toBe(true);
-			expect(store.state.settings.upscaleMode).toBe("film");
+			expect(settingsStore.upscaleMode).toBe("film");
 			expect(JSON.parse(saved.get("settings")!).upscaleMode).toBe("film");
 		},
 	);
 
 	it("updates the menu when a live CORS fallback keeps the same video element", async () => {
-		const { wrapper, store, allowed, video } = await mountSettings(true);
+		const { wrapper, settingsStore, allowed, video } = await mountSettings(true);
 		await openEnhancement();
 		const originalVideo = video.value;
 		const sharpen = document.querySelector<HTMLButtonElement>(
@@ -129,7 +129,7 @@ describe("video enhancement source support", () => {
 		expect(sharpen.disabled).toBe(false);
 		sharpen.click();
 		await settle();
-		expect(store.state.settings.upscaleMode).toBe("sharpen");
+		expect(settingsStore.upscaleMode).toBe("sharpen");
 		expect(wrapper.getComponent(VSlider).props("disabled")).toBe(false);
 		allowed.value = false;
 		video.value.removeAttribute("crossorigin");
@@ -141,23 +141,23 @@ describe("video enhancement source support", () => {
 		allowed.value = true;
 		await settle();
 		expect(sharpen.disabled).toBe(false);
-		expect(store.state.settings.upscaleMode).toBe("sharpen");
+		expect(settingsStore.upscaleMode).toBe("sharpen");
 	});
 
 	it("lets the viewer turn off the saved enhancement on an unsupported source", async () => {
-		const { store } = await mountSettings(false);
+		const { settingsStore } = await mountSettings(false);
 		await openEnhancement();
 		const off = document.querySelector<HTMLButtonElement>('[data-cy="upscale-tier-off"]')!;
 		expect(off.disabled).toBe(false);
 		off.click();
 		await settle();
-		expect(store.state.settings.upscaleMode).toBe("off");
+		expect(settingsStore.upscaleMode).toBe("off");
 		expect(JSON.parse(saved.get("settings")!).upscaleMode).toBe("off");
 	});
 
 	it("offers 44px tiers and opens details from the actual output instead of a forecast", async () => {
-		const { wrapper, store } = await mountSettings(true);
-		store.commit("settings/UPDATE", { upscaleMode: "anime4k" });
+		const { wrapper, settingsStore } = await mountSettings(true);
+		settingsStore.update({ upscaleMode: "anime4k" });
 		await openEnhancement();
 		const menu = wrapper.getComponent(VideoSettings);
 		const tiers = [...document.querySelectorAll<HTMLElement>('[data-cy^="upscale-tier-"]')];
@@ -182,11 +182,11 @@ describe("video enhancement source support", () => {
 	});
 
 	it("does not open a WebGL probe for the main settings menu or light tiers", async () => {
-		const { store } = await mountSettings(true);
+		const { settingsStore } = await mountSettings(true);
 		expect(probeAdapter).not.toHaveBeenCalled();
 		await openEnhancement();
 		expect(probeAdapter).not.toHaveBeenCalled();
-		store.commit("settings/UPDATE", { upscaleMode: "anime4k-quality" });
+		settingsStore.update({ upscaleMode: "anime4k-quality" });
 		await settle();
 		expect(probeAdapter).toHaveBeenCalledOnce();
 	});
@@ -199,8 +199,8 @@ describe("video enhancement source support", () => {
 			class: "integrated",
 			renderer: "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A78B) Direct3D11 vs_5_0 ps_5_0)",
 		};
-		const { store } = await mountSettings(true);
-		store.commit("settings/UPDATE", { upscaleMode: "anime4k-quality" });
+		const { settingsStore } = await mountSettings(true);
+		settingsStore.update({ upscaleMode: "anime4k-quality" });
 		await settle();
 		await openEnhancement();
 
@@ -213,7 +213,7 @@ describe("video enhancement source support", () => {
 		useSharpen.click();
 		await settle();
 
-		expect(store.state.settings.upscaleMode).toBe("sharpen");
+		expect(settingsStore.upscaleMode).toBe("sharpen");
 		expect(document.querySelector('[data-cy="upscale-integrated-gpu"]')).toBeNull();
 	});
 
@@ -223,8 +223,8 @@ describe("video enhancement source support", () => {
 			renderer:
 				"ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0)",
 		};
-		const { store } = await mountSettings(true);
-		store.commit("settings/UPDATE", { upscaleMode: "anime4k-ultra" });
+		const { settingsStore } = await mountSettings(true);
+		settingsStore.update({ upscaleMode: "anime4k-ultra" });
 		await settle();
 		await openEnhancement();
 		expect(document.querySelector('[data-cy="upscale-integrated-gpu"]')).toBeNull();
@@ -233,7 +233,7 @@ describe("video enhancement source support", () => {
 			class: "integrated",
 			renderer: "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics, OpenGL 4.5)",
 		};
-		store.commit("settings/UPDATE", { upscaleMode: "sharpen" });
+		settingsStore.update({ upscaleMode: "sharpen" });
 		await settle();
 		expect(document.querySelector('[data-cy="upscale-integrated-gpu"]')).toBeNull();
 	});

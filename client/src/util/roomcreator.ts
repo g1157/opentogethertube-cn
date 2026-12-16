@@ -8,8 +8,7 @@ import type {
 	OttApiRequestRoomCreate,
 	OttApiRequestRoomGenerate,
 } from "ott-common/models/rest-api";
-import type { Store } from "vuex";
-import type { FullOTTStoreState } from "@/store";
+import { useMiscStore, useSettingsStore, useToastStore } from "@/store";
 
 /** Generate a temporary room. */
 export async function generateRoom(
@@ -77,18 +76,19 @@ export async function promoteRoom(name: string): Promise<void> {
 }
 
 export async function createRoomHelper(
-	store: Store<FullOTTStoreState>,
 	options?: OttApiRequestRoomCreate,
 	extra?: { firstVideoUrl?: string },
 ): Promise<string | undefined> {
-	if (store.state.misc.isLoadingCreateRoom) {
+	const miscStore = useMiscStore();
+	const settingsStore = useSettingsStore();
+	const toastStore = useToastStore();
+	if (miscStore.isLoadingCreateRoom) {
 		return;
 	}
-	store.commit("misc/CREATING_ROOM");
-	const requestId = store.state.misc.roomCreationId;
+	miscStore.creatingRoom();
+	const requestId = miscStore.roomCreationId;
 	const defaults = {
-		autoSkipSegmentCategories:
-			store.state.settings.defaultRoomSettings?.autoSkipSegmentCategories,
+		autoSkipSegmentCategories: settingsStore.defaultRoomSettings?.autoSkipSegmentCategories,
 	};
 	try {
 		let name: string;
@@ -98,7 +98,7 @@ export async function createRoomHelper(
 		} else {
 			name = (await generateRoom(defaults)).room;
 		}
-		if (requestId !== store.state.misc.roomCreationId) {
+		if (requestId !== miscStore.roomCreationId) {
 			return;
 		}
 		if (extra?.firstVideoUrl) {
@@ -107,29 +107,29 @@ export async function createRoomHelper(
 			try {
 				await addVideoUrlToRoom(name, extra.firstVideoUrl);
 			} catch (err) {
-				if (requestId !== store.state.misc.roomCreationId) {
+				if (requestId !== miscStore.roomCreationId) {
 					return;
 				}
 				console.error(err);
-				store.commit("toast/ADD_TOAST", {
+				toastStore.addToast({
 					style: ToastStyle.Error,
 					content: i18n.global.t("landing.quickstart.failed"),
 					duration: 9000,
 				});
 			}
-			if (requestId !== store.state.misc.roomCreationId) {
+			if (requestId !== miscStore.roomCreationId) {
 				return;
 			}
 		}
-		store.commit("misc/ROOM_CREATED", { name });
+		miscStore.roomCreated({ name });
 		return name;
 	} catch (err) {
-		if (requestId !== store.state.misc.roomCreationId) {
+		if (requestId !== miscStore.roomCreationId) {
 			return;
 		}
-		store.commit("misc/ROOM_CREATE_FAILED");
+		miscStore.roomCreateFailed();
 		console.error(err);
-		store.commit("toast/ADD_TOAST", {
+		toastStore.addToast({
 			style: ToastStyle.Error,
 			content: i18n.global.t("create-room-form.create-failed"),
 			duration: 6000,

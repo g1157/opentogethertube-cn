@@ -273,11 +273,11 @@ describe("Chat component", () => {
 	it("opens the emoji panel inside the player while fullscreen is up", async () => {
 		// A native fullscreen element only renders its own subtree: the panel has to attach to
 		// the player container there, and to the page body otherwise.
-		const { wrapper, store } = mountComponent(Chat);
+		const { wrapper, appStore } = mountComponent(Chat);
 		await wrapper.get('[data-cy="chat-activate"]').trigger("click");
 		expect(wrapper.getComponent(VMenu).props("attach")).toBe(false);
 
-		store.state.fullscreen = true;
+		appStore.fullscreen = true;
 		await nextTick();
 		expect(wrapper.getComponent(VMenu).props("attach")).toBe(".player-fullscreen");
 	});
@@ -434,7 +434,7 @@ describe("Chat component", () => {
 	it("shows incoming message preview and unread count in the below-video portrait bar without obscuring video", async () => {
 		vi.useFakeTimers();
 		try {
-			const { wrapper, connection, store } = mountComponent(Chat, {
+			const { wrapper, connection, settingsStore } = mountComponent(Chat, {
 				props: { belowVideo: true },
 			});
 			expect(wrapper.find(".portrait-chat-bar").exists()).toBe(true);
@@ -460,7 +460,7 @@ describe("Chat component", () => {
 			expect(wrapper.get('[data-cy="chat-unread-count"]').text()).toBe("1");
 
 			// Turning message overlay duration off hides the text preview while keeping unread count.
-			store.commit("settings/UPDATE", { chatOverlaySeconds: 0 });
+			settingsStore.update({ chatOverlaySeconds: 0 });
 			await nextTick();
 			expect(wrapper.get('[data-cy="portrait-chat-preview"]').text()).not.toContain("12313");
 			expect(wrapper.get('[data-cy="chat-unread-count"]').text()).toBe("1");
@@ -506,8 +506,8 @@ describe("chat overlay duration", () => {
 	}
 
 	it("expires each message five seconds after receipt and keeps the history", async () => {
-		const { wrapper, connection, store } = mountComponent(Chat);
-		store.commit("settings/UPDATE", { chatOverlaySeconds: 5 });
+		const { wrapper, connection, settingsStore } = mountComponent(Chat);
+		settingsStore.update({ chatOverlaySeconds: 5 });
 		connection.mockReceive(message("first"));
 		await vi.advanceTimersByTimeAsync(2000);
 		connection.mockReceive(message("second"));
@@ -528,17 +528,17 @@ describe("chat overlay duration", () => {
 	});
 
 	it("applies shorter and longer durations using original receipt times", async () => {
-		const { wrapper, connection, store } = mountComponent(Chat);
+		const { wrapper, connection, settingsStore } = mountComponent(Chat);
 		connection.mockReceive(message("first"));
 		await vi.advanceTimersByTimeAsync(4000);
 		connection.mockReceive(message("second"));
-		store.commit("settings/UPDATE", { chatOverlaySeconds: 3 });
+		settingsStore.update({ chatOverlaySeconds: 3 });
 		await nextTick();
 		expect(wrapper.findAll(".message.recent .text").map(item => item.text())).toEqual([
 			"second",
 		]);
 
-		store.commit("settings/UPDATE", { chatOverlaySeconds: 10 });
+		settingsStore.update({ chatOverlaySeconds: 10 });
 		await nextTick();
 		expect(wrapper.findAll(".message.recent")).toHaveLength(2);
 		await vi.advanceTimersByTimeAsync(6000);
@@ -550,11 +550,11 @@ describe("chat overlay duration", () => {
 	});
 
 	it("turns overlays off immediately without dropping current or subsequent messages", async () => {
-		const { wrapper, connection, store } = mountComponent(Chat);
+		const { wrapper, connection, settingsStore } = mountComponent(Chat);
 		connection.mockReceive(message("before"));
 		await nextTick();
 		expect(wrapper.findAll(".message.recent")).toHaveLength(1);
-		store.commit("settings/UPDATE", { chatOverlaySeconds: 0 });
+		settingsStore.update({ chatOverlaySeconds: 0 });
 		await nextTick();
 		connection.mockReceive(message("after"));
 		await nextTick();

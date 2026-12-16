@@ -4,7 +4,7 @@
 			lines="one"
 			density="compact"
 			class="vote-skip"
-			v-if="store.state.room.enableVoteSkip && currentVotes > 0"
+			v-if="roomStore.enableVoteSkip && currentVotes > 0"
 		>
 			<v-banner-text>
 				{{ $t("vote-skip.remaining", { count: votesRemaining }) }}
@@ -15,19 +15,20 @@
 
 <script lang="ts" setup>
 import { computed } from "vue";
-import { useStore } from "@/store";
+import { useRoomStore, useUsersStore } from "@/store";
 import { voteSkipThreshold, countEligibleVoters } from "ott-common/voteskip";
 
-const store = useStore();
+const roomStore = useRoomStore();
+const usersStore = useUsersStore();
 
 const votesRemaining = computed(() => {
-	const users = Array.from(store.state.users.users.values());
-	const eligibleVoters = countEligibleVoters(users, store.state.room.grants);
-	return voteSkipThreshold(eligibleVoters) - store.state.room.votesToSkip.size;
+	const users = Array.from(usersStore.users.values());
+	const eligibleVoters = countEligibleVoters(users, roomStore.grants);
+	return voteSkipThreshold(eligibleVoters) - roomStore.votesToSkip.size;
 });
 
 const currentVotes = computed(() => {
-	return store.state.room.votesToSkip.size;
+	return roomStore.votesToSkip.size;
 });
 </script>
 

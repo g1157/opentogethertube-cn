@@ -1,5 +1,15 @@
 # 版本记录（简体中文分支）
 
+-   **v1.5.13（2026-12-16）**
+    -   **通知与回访** 新增 Web Push 订阅与预约放映提醒：永久房“约下次”可勾选“到点提醒我”并自动关注房间，房间头部提供关注铃铛；顶栏新增站内通知铃铛与未读角标（60 秒轮询、页面隐藏暂停），账户页可开关浏览器通知、预约提醒偏好并查看权限状态。见[通知与预约提醒](notifications.zh-CN.md)。
+    -   **个人主页与名片** 成员名片改为可点击/触屏的 `v-menu` 资料卡并可进入公开主页 `/u/<username>`；主页仅展示签名、加入时间与公开永久房，账户页可一键隐藏主页。房间列表卡片显示房主与头像。见[头像与个人资料](avatars-and-profiles.zh-CN.md)。
+    -   **小圈子社区** “我的房间”显示我关注的房间；账户页显示“一起看过的人”并可清除记录；新增屏蔽与举报（成员名片/主页入口、管理端 apikey 查询与状态流转）。明确不做公开动态流、关注数与私信。见[小圈子社区功能](community.zh-CN.md)。
+    -   **状态管理与组件拆分** 客户端状态从 Vuex 迁移到 Pinia（`app`、`room`、`settings`、`users`、`events`、`misc`、`notes` store），并消除 store 与 HTTP/token 工具间的静态循环依赖；将 `Room.vue`、`Chat.vue`、`Account.vue`、`AddPreview.vue`、`EmbyBrowser.vue` 等大组件拆分为头部、侧栏、语音条、竖屏聊天栏、通知设置、资料卡等子组件与 composable，行为与路由保持不变；修复拆分后 `Chat.vue` 样式块残留导致的生产构建失败。
+    -   **依赖与组件整理** 音量滑块从 `vue-slider-component`（beta）迁移到 Vuetify `v-slider`；队列拖拽改用 `sortablejs` 直接封装并保留权限与键盘排序；清理 `sortablejs-vue3`、common 未使用的 `lodash` 以及根目录错位运行时依赖。修复 SQLite 并发写入等待与测试隔离问题。
+    -   **基线与留存指标** 新增低基数 Prometheus 计数（建房、入房、多人播放秒数、预约创建、通知发送/失败）；新增 `CoWatchDaily` 按天聚合共同观看秒数（HMAC 哈希、60 秒批量落库、90 天清理）。可选 CSP 强制开关 `security.csp_enforce` 默认关闭。
+    -   **回归** 新增通知订阅/偏好/收件箱、预约提醒调度、房间关注、公开主页与隐私、举报/屏蔽、共同观看指标、滑块与拖拽排序、通知铃铛等测试；全量测试、lint、构建通过。
+    -   **升级** 相对 v1.5.12 新增 11 个数据库迁移：`20261220000000-create-push-subscriptions.js`、`20261220010000-create-room-subscriptions.js`、`20261220020000-add-room-note-reminder-sent.js`、`20261220030000-add-user-notification-preferences.js`、`20261220040000-create-notifications.js`、`20261220045000-add-room-owner-index.js`、`20261220050000-add-user-profile-visibility.js`、`20261220060000-create-user-blocks.js`、`20261220070000-create-reports.js`、`20261220080000-create-room-visits.js`、`20261220090000-create-cowatch-daily.js`。新增服务端依赖 `web-push`；按部署指南备份数据库后执行 `yarn db:migrate`，按需在 `env/<环境>.toml` 或环境变量中配置 `[push]` 与 `[security]`（`deploy/next-compose.yml` 与 `.env.example` 已透传 `PUSH_*` 配置）。回退应用可保留新建表与可空列。
+
 -   **v1.5.12（2026-12-15）**
     -   **账户与个人资料** 账户页改为紧凑的双栏布局：个人资料卡内联保存签名，邮箱、密码与 Discord 关联改为摘要行加对话框编辑。支持上传/移除头像（浏览器居中裁剪并压缩为 256×256，服务端按魔数校验 JPEG/PNG/WebP、上限 256 KiB），未上传时使用稳定的渐变首字母头像；签名上限 160 字。资料变更会通知同账号的其他连接刷新房间成员信息。见[头像与个人资料](avatars-and-profiles.zh-CN.md)。
     -   **成员名片** 房间成员列表中的注册用户显示头像名片；悬浮资料卡展示封面渐变、头像、身份/播放状态、个人签名、本房间停留时长、加入 OTT 时间与调试用成员 ID，并标记“这是你”。签名使用与卡片一致的纯文本样式。

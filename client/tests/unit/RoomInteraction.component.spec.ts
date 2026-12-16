@@ -56,7 +56,7 @@ describe("room player interactions", () => {
 		});
 		page.connection.connected.value = true;
 		page.connection.active.value = true;
-		page.store.commit("room/SYNC", {
+		page.roomStore.applySync({
 			currentSource: {
 				service: "direct",
 				id: "https://example.test/03.mp4",
@@ -67,13 +67,13 @@ describe("room player interactions", () => {
 			playbackPosition: 100,
 			playbackSpeed: 1,
 		});
-		page.store.state.room.grants.setRoleGrants(Role.UnregisteredUser, [
+		page.roomStore.grants.setRoleGrants(Role.UnregisteredUser, [
 			"playback.speed",
 			"playback.seek",
 			"playback.play-pause",
 		]);
-		page.store.commit("users/SET_YOU", { info: { id: "alice" } });
-		page.store.commit("users/INIT_USERS", [
+		page.usersStore.setYou({ action: "you", info: { id: "alice" } });
+		page.usersStore.initUsers([
 			{
 				id: "alice",
 				name: "Alice",
@@ -82,13 +82,13 @@ describe("room player interactions", () => {
 				status: PlayerStatus.ready,
 			},
 		]);
-		page.store.commit("PLAYBACK_STATUS", PlayerStatus.ready);
+		page.appStore.setPlaybackStatus(PlayerStatus.ready);
 		usePlaybackRate().availablePlaybackRates.value = [1, 1.5, 2];
 		await flush();
 		page.connection.mockReceive({
 			action: "sync",
 			name: "interaction-room",
-			currentSource: page.store.state.room.currentSource,
+			currentSource: page.roomStore.currentSource,
 			isPlaying: true,
 			playbackPosition: 100,
 		});
@@ -384,7 +384,7 @@ describe("room player interactions", () => {
 		await nextTick();
 		page.connection.mockReceive({
 			action: "voice",
-			participants: [page.store.state.users.you.id],
+			participants: [page.usersStore.you.id],
 			iceServers: [],
 			relay: true,
 		});
@@ -413,7 +413,7 @@ describe("room player interactions", () => {
 		expect(roomRate.value).toBe(1);
 		expect(page.wrapper.get('[data-cy="playback-rate-toggle"]').text()).toBe("1x");
 
-		page.store.commit("room/SYNC", { playbackSpeed: 1.5 });
+		page.roomStore.applySync({ playbackSpeed: 1.5 });
 		// OmniPlayer's room-rate watcher is stubbed in this suite; emulate its baseline write.
 		media.setPlaybackRate(1.5);
 		roomRate.value = 1.5;
@@ -423,7 +423,7 @@ describe("room player interactions", () => {
 		expect(roomRate.value).toBe(1.5);
 		expect(page.wrapper.get('[data-cy="playback-rate-toggle"]').text()).toBe("1.5x");
 
-		page.store.commit("room/SYNC", { isPlaying: false });
+		page.roomStore.applySync({ isPlaying: false });
 		await nextTick();
 		expect(media.setPlaybackRate).toHaveBeenLastCalledWith(1.5);
 	});
@@ -548,7 +548,7 @@ describe("room player interactions", () => {
 		await tap();
 		expect(page.wrapper.get(".video-controls").attributes("inert")).toBeUndefined();
 		expect(page.connection.sent).toEqual([]);
-		expect(page.store.state.room.isPlaying).toBe(true);
+		expect(page.roomStore.isPlaying).toBe(true);
 	});
 
 	it("double-taps pause and resume the room once without triggering mobile fullscreen", async () => {
@@ -558,8 +558,8 @@ describe("room player interactions", () => {
 		expect(page.connection.sent).toEqual([
 			{ action: "req", request: { type: RoomRequestType.PlaybackRequest, state: false } },
 		]);
-		expect(page.store.state.fullscreen).toBe(false);
-		page.store.commit("room/SYNC", { isPlaying: false });
+		expect(page.appStore.fullscreen).toBe(false);
+		page.roomStore.applySync({ isPlaying: false });
 		await nextTick();
 		await doubleTap();
 		await vi.advanceTimersByTimeAsync(300);
@@ -567,16 +567,16 @@ describe("room player interactions", () => {
 			{ action: "req", request: { type: RoomRequestType.PlaybackRequest, state: false } },
 			{ action: "req", request: { type: RoomRequestType.PlaybackRequest, state: true } },
 		]);
-		expect(page.store.state.fullscreen).toBe(false);
+		expect(page.appStore.fullscreen).toBe(false);
 	});
 
 	it("enforces play/pause permission for a mobile double-tap", async () => {
-		page.store.state.room.grants.setRoleGrants(Role.UnregisteredUser, []);
+		page.roomStore.grants.setRoleGrants(Role.UnregisteredUser, []);
 		await nextTick();
 		await doubleTap();
 		expect(page.connection.sent).toEqual([]);
 		expect(page.wrapper.get(".player-gesture-hint").text()).toContain("权限");
-		expect(page.store.state.room.isPlaying).toBe(true);
+		expect(page.roomStore.isPlaying).toBe(true);
 	});
 
 	it("does not send mobile playback requests while disconnected", async () => {
@@ -586,11 +586,11 @@ describe("room player interactions", () => {
 		expect(page.connection.sent).toEqual([]);
 	});
 
-	it.each(["direct", "hls", "vimeo"])(
+	it.each(["direct", "hls", "vimeo"] as const)(
 		"restores %s readiness to the room's paused or playing state",
 		async service => {
 			const media = installPlayer();
-			page.store.commit("room/SYNC", {
+			page.roomStore.applySync({
 				currentSource: { service, id: "https://example.test/source", length: 600 },
 				isPlaying: false,
 			});
@@ -599,7 +599,7 @@ describe("room player interactions", () => {
 			await vi.advanceTimersByTimeAsync(0);
 			expect(media.pause).toHaveBeenCalledOnce();
 			expect(media.play).not.toHaveBeenCalled();
-			page.store.commit("room/SYNC", { isPlaying: true });
+			page.roomStore.applySync({ isPlaying: true });
 			playerEvent("ready");
 			// The room re-applies playback while the device has not started, so a player that
 			// reports playback - as a real one does - ends the retrying.
@@ -616,7 +616,7 @@ describe("room player interactions", () => {
 	it("applies the latest room state when the player becomes ready after an earlier play request", async () => {
 		const media = installPlayer(false);
 		page.connection.mockReceive({ action: "sync", isPlaying: true });
-		page.store.commit("room/SYNC", { isPlaying: false });
+		page.roomStore.applySync({ isPlaying: false });
 		page.connection.mockReceive({ action: "sync", isPlaying: false });
 		expect(media.play).not.toHaveBeenCalled();
 		expect(media.pause).not.toHaveBeenCalled();
@@ -632,7 +632,7 @@ describe("room player interactions", () => {
 		playerEvent("apiready");
 		await vi.advanceTimersByTimeAsync(0);
 		media.setPosition.mockClear();
-		page.store.commit("room/SYNC", { playbackPosition: 350 });
+		page.roomStore.applySync({ playbackPosition: 350 });
 		page.connection.mockReceive({ action: "sync", playbackPosition: 350 });
 		expect(media.setPosition).toHaveBeenCalledOnce();
 		expect(media.setPosition).toHaveBeenCalledWith(350);
@@ -649,7 +649,7 @@ describe("room player interactions", () => {
 		expect(page.wrapper.vm.mediaPlaybackBlocked).toBe(true);
 		expect(page.wrapper.find(".playback-blocked-prompt").exists()).toBe(false);
 		// Local playback remains available even to a viewer without room playback permission.
-		page.store.state.room.grants.setRoleGrants(Role.UnregisteredUser, []);
+		page.roomStore.grants.setRoleGrants(Role.UnregisteredUser, []);
 		playerEvent("ready");
 		await vi.advanceTimersByTimeAsync(0);
 		// The automatic attempts themselves are not what this test is about; the click must
@@ -671,13 +671,13 @@ describe("room player interactions", () => {
 		expect(media.play).toHaveBeenCalledTimes(automaticAttempts + 1);
 		expect(page.wrapper.vm.mediaPlaybackBlocked).toBe(false);
 		expect(page.connection.sent).toEqual([]);
-		expect(page.store.state.room.isPlaying).toBe(true);
+		expect(page.roomStore.isPlaying).toBe(true);
 	});
 
 	it("offers to join playback when the room plays but this device does not", async () => {
 		const media = installPlayer();
 		// A native player reports readiness through OmniPlayer; the stub commits nothing.
-		page.store.commit("PLAYBACK_STATUS", PlayerStatus.ready);
+		page.appStore.setPlaybackStatus(PlayerStatus.ready);
 		await vi.advanceTimersByTimeAsync(0);
 		// The room is playing and this device is not: show an explicit join action instead of
 		// leaving a frozen picture whose play button would pause everyone.
@@ -687,12 +687,12 @@ describe("room player interactions", () => {
 		await page.wrapper.get('[data-cy="join-playback-btn"]').trigger("click");
 		expect(media.play.mock.calls.length).toBeGreaterThan(playCalls);
 		expect(page.connection.sent).toEqual([]);
-		expect(page.store.state.room.isPlaying).toBe(true);
+		expect(page.roomStore.isPlaying).toBe(true);
 	});
 
 	it("stops offering to join a video that already ended", async () => {
 		installPlayer();
-		page.store.commit("PLAYBACK_STATUS", PlayerStatus.ready);
+		page.appStore.setPlaybackStatus(PlayerStatus.ready);
 		await vi.advanceTimersByTimeAsync(0);
 		expect(page.wrapper.find('[data-cy="join-playback"]').exists()).toBe(true);
 
@@ -742,8 +742,8 @@ describe("room player interactions", () => {
 		playerEvent("paused");
 		await vi.advanceTimersByTimeAsync(500);
 		expect(media.play).not.toHaveBeenCalled();
-		expect(page.store.state.room.isPlaying).toBe(true);
-		page.store.commit("room/SYNC", { playbackPosition: 350 });
+		expect(page.roomStore.isPlaying).toBe(true);
+		page.roomStore.applySync({ playbackPosition: 350 });
 		page.connection.mockReceive({ action: "sync", playbackPosition: 350 });
 		await vi.advanceTimersByTimeAsync(0);
 		expect(media.setPosition).toHaveBeenLastCalledWith(350);
@@ -755,7 +755,7 @@ describe("room player interactions", () => {
 		let reject!: (error: Error) => void;
 		media.play.mockReturnValueOnce(new Promise<void>((_, fail) => (reject = fail)));
 		playerEvent("ready");
-		page.store.commit("room/SYNC", {
+		page.roomStore.applySync({
 			currentSource: { service: "direct", id: "https://example.test/next.mp4", length: 600 },
 		});
 		await nextTick();
@@ -779,7 +779,7 @@ describe("room player interactions", () => {
 				(button.element as HTMLButtonElement).focus();
 				await button.trigger("pointerup", { pointerType: "mouse" });
 				await button.trigger("click");
-				expect(page.store.state.fullscreen).toBe(true);
+				expect(page.appStore.fullscreen).toBe(true);
 				await vi.advanceTimersByTimeAsync(3000);
 				expect(controls.classes()).toContain("hide");
 				expect(container.classes()).toContain("player-fullscreen");
@@ -818,11 +818,11 @@ describe("room player interactions", () => {
 	it("keeps the fullscreen cursor and controls while paused or using a menu", async () => {
 		key("KeyF");
 		await nextTick();
-		page.store.commit("room/SYNC", { isPlaying: false });
+		page.roomStore.applySync({ isPlaying: false });
 		await nextTick();
 		await vi.advanceTimersByTimeAsync(4000);
 		expect(page.wrapper.get(".video-subcontainer").classes()).not.toContain("cursor-hidden");
-		page.store.commit("room/SYNC", { isPlaying: true });
+		page.roomStore.applySync({ isPlaying: true });
 		await nextTick();
 		await page.wrapper.findComponent(VideoSettings).get("button").trigger("click");
 		await vi.advanceTimersByTimeAsync(4000);
@@ -831,7 +831,7 @@ describe("room player interactions", () => {
 	});
 
 	it("keeps reading chat visible and lets a picture tap close it without losing the draft", async () => {
-		page.store.commit("settings/UPDATE", { notesPanelOpen: false });
+		page.settingsStore.update({ notesPanelOpen: false });
 		await nextTick();
 		await page.wrapper.get('[data-cy="chat-activate"]').trigger("click");
 		const input = page.wrapper.get('[data-cy="chat-input"] input');
@@ -853,7 +853,7 @@ describe("room player interactions", () => {
 
 	it("commits one room seek only after releasing a swipe", async () => {
 		// Pin the step so this asserts the gesture, not the shipped default.
-		page.store.commit("settings/UPDATE", { seekSeconds: 30 });
+		page.settingsStore.update({ seekSeconds: 30 });
 		await nextTick();
 		const position = page.wrapper.vm.truePosition;
 		pointer("pointerdown");
@@ -885,7 +885,7 @@ describe("room player interactions", () => {
 	it.each(["Enter", "NumpadEnter"])(
 		"uses %s to focus chat first and sends only on the next press",
 		async code => {
-			page.store.commit("settings/UPDATE", { notesPanelOpen: false });
+			page.settingsStore.update({ notesPanelOpen: false });
 			await nextTick();
 			const opening = key(code);
 			await nextTick();
@@ -908,7 +908,7 @@ describe("room player interactions", () => {
 	);
 
 	it("keeps an escaped draft when reopening with Enter and ignores the held key", async () => {
-		page.store.commit("settings/UPDATE", { notesPanelOpen: false });
+		page.settingsStore.update({ notesPanelOpen: false });
 		await nextTick();
 		key("Enter");
 		await nextTick();
@@ -941,7 +941,7 @@ describe("room player interactions", () => {
 	});
 
 	it("does not open chat for modified, composing or repeated Enter shortcuts", async () => {
-		page.store.commit("settings/UPDATE", { notesPanelOpen: false });
+		page.settingsStore.update({ notesPanelOpen: false });
 		await nextTick();
 		for (const code of ["Enter", "NumpadEnter"]) {
 			for (const options of [
@@ -962,7 +962,7 @@ describe("room player interactions", () => {
 	});
 
 	it("keeps Enter available to interactive elements and open dialogs", async () => {
-		page.store.commit("settings/UPDATE", { notesPanelOpen: false });
+		page.settingsStore.update({ notesPanelOpen: false });
 		await nextTick();
 		const targets = document.createElement("div");
 		targets.innerHTML =
@@ -989,7 +989,7 @@ describe("room player interactions", () => {
 	});
 
 	it("keeps shortcuts working after source changes and does not steal typed characters", async () => {
-		page.store.commit("settings/UPDATE", { notesPanelOpen: false });
+		page.settingsStore.update({ notesPanelOpen: false });
 		await nextTick();
 		key("KeyT");
 		await nextTick();
@@ -1001,7 +1001,7 @@ describe("room player interactions", () => {
 		key("KeyT");
 		await nextTick();
 		expect(page.wrapper.find('[data-cy="chat-input"]').exists()).toBe(false);
-		page.store.commit("room/SYNC", {
+		page.roomStore.applySync({
 			currentSource: { service: "youtube", id: "test-episode", title: "EP04", length: 600 },
 		});
 		await nextTick();
@@ -1015,7 +1015,7 @@ describe("room player interactions", () => {
 		await nextTick();
 		key("KeyF");
 		await nextTick();
-		expect(page.store.state.fullscreen).toBe(true);
+		expect(page.appStore.fullscreen).toBe(true);
 		key("KeyT");
 		await nextTick();
 		expect(page.wrapper.find('[data-cy="chat-input"]').exists()).toBe(true);
@@ -1041,7 +1041,7 @@ describe("room player interactions", () => {
 		];
 		seekButtons.find(button => button.textContent?.includes("30"))!.click();
 		await nextTick();
-		expect(page.store.state.settings.seekSeconds).toBe(30);
+		expect(page.settingsStore.seekSeconds).toBe(30);
 		key("Escape");
 		await nextTick();
 		expect(document.querySelector(".settings-menu-container")).toBeNull();
@@ -1049,8 +1049,8 @@ describe("room player interactions", () => {
 
 	it("seeks by the same interval from the keyboard as from a swipe", async () => {
 		installPlayer();
-		page.store.commit("settings/UPDATE", { seekSeconds: 30 });
-		page.store.commit("room/SYNC", {
+		page.settingsStore.update({ seekSeconds: 30 });
+		page.roomStore.applySync({
 			currentSource: { service: "direct", id: "https://example.test/source", length: 600 },
 			isPlaying: false,
 		});
@@ -1071,8 +1071,8 @@ describe("room player interactions", () => {
 		// Two presses inside one round trip used to compute from the same stale room
 		// position and collapse into a single step; the pending target accumulates instead.
 		installPlayer();
-		page.store.commit("settings/UPDATE", { seekSeconds: 30 });
-		page.store.commit("room/SYNC", {
+		page.settingsStore.update({ seekSeconds: 30 });
+		page.roomStore.applySync({
 			currentSource: { service: "direct", id: "https://example.test/source", length: 600 },
 			isPlaying: false,
 		});
@@ -1095,8 +1095,8 @@ describe("room player interactions", () => {
 
 	it("seeks backward with J and forward with L", async () => {
 		installPlayer();
-		page.store.commit("settings/UPDATE", { seekSeconds: 10 });
-		page.store.commit("room/SYNC", {
+		page.settingsStore.update({ seekSeconds: 10 });
+		page.roomStore.applySync({
 			currentSource: { service: "direct", id: "https://example.test/source", length: 600 },
 			isPlaying: false,
 		});
@@ -1115,8 +1115,8 @@ describe("room player interactions", () => {
 
 	it("seeks forward with L", async () => {
 		installPlayer();
-		page.store.commit("settings/UPDATE", { seekSeconds: 10 });
-		page.store.commit("room/SYNC", {
+		page.settingsStore.update({ seekSeconds: 10 });
+		page.roomStore.applySync({
 			currentSource: { service: "direct", id: "https://example.test/source", length: 600 },
 			isPlaying: false,
 		});
@@ -1135,8 +1135,8 @@ describe("room player interactions", () => {
 
 	it("seeks once per tap even when the key auto-repeats", async () => {
 		installPlayer();
-		page.store.commit("settings/UPDATE", { seekSeconds: 10 });
-		page.store.commit("room/SYNC", {
+		page.settingsStore.update({ seekSeconds: 10 });
+		page.roomStore.applySync({
 			currentSource: { service: "direct", id: "https://example.test/source", length: 600 },
 			isPlaying: false,
 		});
@@ -1164,7 +1164,7 @@ describe("room player interactions", () => {
 		installPlayer();
 		// The gesture is only offered where the player can actually bend the rate.
 		usePlaybackRate().availablePlaybackRates.value = [0.5, 1, 2];
-		page.store.commit("room/SYNC", {
+		page.roomStore.applySync({
 			currentSource: { service: "direct", id: "https://example.test/source", length: 600 },
 			isPlaying: true,
 		});
@@ -1200,11 +1200,11 @@ describe("room player interactions", () => {
 		// absolute offset — with the absolute mapping the user would have to drag the whole
 		// way back before the picture brightened at all.
 		playerBrightness.setBrightness(MIN_PLAYER_BRIGHTNESS);
-		page.store.commit("room/SYNC", {
+		page.roomStore.applySync({
 			currentSource: { service: "direct", id: "https://example.test/source", length: 600 },
 			isPlaying: true,
 		});
-		page.store.commit("SET_FULLSCREEN", true);
+		page.appStore.setFullscreen(true);
 		await nextTick();
 
 		const surface = page.wrapper.get(".player-gesture-surface").element as HTMLElement;
@@ -1269,13 +1269,13 @@ describe("room player interactions", () => {
 	it.each(["fallback", "native"])(
 		"preserves one chat, its history and draft across %s fullscreen and source changes",
 		async mode => {
-			page.store.commit("settings/UPDATE", { notesPanelOpen: false });
+			page.settingsStore.update({ notesPanelOpen: false });
 			await nextTick();
 			const target = page.wrapper.get(".video-subcontainer").element as HTMLElement;
 			const fullscreen = stubFullscreen(mode, target);
 
 			try {
-				page.store.commit("room/SYNC", {
+				page.roomStore.applySync({
 					currentSource: {
 						service: "youtube",
 						id: "test-episode",
@@ -1342,15 +1342,15 @@ describe("room player interactions", () => {
 				expectPreserved(".out-video-chat");
 				key("KeyF");
 				await nextTick();
-				expect(page.store.state.fullscreen).toBe(true);
+				expect(page.appStore.fullscreen).toBe(true);
 				expectPreserved(".in-video-chat");
 				await receive("全屏内的新消息");
 				expected.push("全屏内的新消息");
 				fullscreen.exit();
 				await nextTick();
-				expect(page.store.state.fullscreen).toBe(false);
+				expect(page.appStore.fullscreen).toBe(false);
 				expectPreserved(".out-video-chat");
-				page.store.commit("room/SYNC", {
+				page.roomStore.applySync({
 					currentSource: {
 						service: "direct",
 						id: "https://example.test/05.mp4",
@@ -1359,7 +1359,7 @@ describe("room player interactions", () => {
 				});
 				await nextTick();
 				expectPreserved(".in-video-chat");
-				page.store.commit("room/SYNC", {
+				page.roomStore.applySync({
 					currentSource: { service: "youtube", id: "test-episode-6", length: 600 },
 				});
 				await nextTick();

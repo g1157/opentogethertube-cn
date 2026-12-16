@@ -205,11 +205,11 @@ describe("enhancement layer lifecycle", () => {
 		drivers.sharpen.mockReturnValueOnce(live);
 		const { video } = fakeVideo();
 		Object.defineProperty(video, "paused", { value: true });
-		const { wrapper, store } = mountComponent(UpscaleLayer, {
+		const { wrapper, settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video, mode: "sharpen" },
 		});
 		await settle();
-		store.commit("settings/UPDATE", { upscaleScale: 2 });
+		settingsStore.update({ upscaleScale: 2 });
 		await settle();
 
 		expect(wrapper.find("canvas").element.width).toBe(3840);
@@ -265,13 +265,13 @@ describe("enhancement layer lifecycle", () => {
 			videoHeight: { value: 720 },
 		});
 		resizeVideo(video, 1000, 1000);
-		const { wrapper, store } = mountComponent(UpscaleLayer, {
+		const { wrapper, settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video, mode: "anime4k-ultra" },
 		});
 		await settle();
 		const canvas = wrapper.find("canvas").element;
 		expect(canvas.height).toBeLessThan(1000);
-		store.commit("settings/UPDATE", { videoFillMode: "cover" });
+		settingsStore.update({ videoFillMode: "cover" });
 		await settle();
 
 		expect([canvas.width, canvas.height]).toEqual([1778, 1000]);
@@ -287,12 +287,12 @@ describe("enhancement layer lifecycle", () => {
 			videoHeight: { value: 720 },
 		});
 		resizeVideo(video, 1000, 1000);
-		const { wrapper, store } = mountComponent(UpscaleLayer, {
+		const { wrapper, settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video, mode: "anime4k" },
 		});
 		await settle();
 		expect(drivers.anime4k).toHaveBeenCalledTimes(1);
-		store.commit("settings/UPDATE", { videoFillMode: "cover" });
+		settingsStore.update({ videoFillMode: "cover" });
 		await settle();
 
 		expect(drivers.anime4k).toHaveBeenCalledTimes(2);
@@ -307,16 +307,16 @@ describe("enhancement layer lifecycle", () => {
 			fatal = onFatal;
 			return live;
 		});
-		const { wrapper, store } = mountComponent(UpscaleLayer, {
+		const { wrapper, settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video: fakeVideo().video, mode: "sharpen" },
 		});
-		store.commit("settings/UPDATE", { upscaleMode: "sharpen" });
+		settingsStore.update({ upscaleMode: "sharpen" });
 		await settle();
 
 		expect(fatal).toBeTypeOf("function");
 		fatal?.("WebGL context lost");
 		await settle();
-		expect(store.state.settings.upscaleMode).toBe("off");
+		expect(settingsStore.upscaleMode).toBe("off");
 		expect(live.stop).toHaveBeenCalledTimes(1);
 		wrapper.unmount();
 	});
@@ -379,7 +379,7 @@ describe("enhancement layer lifecycle", () => {
 
 	it("does not count a pause as a slow window", async () => {
 		const { video, fire } = fakeVideo();
-		const { store } = mountComponent(UpscaleLayer, {
+		const { settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video, mode: "sharpen" },
 		});
 		await settle();
@@ -396,7 +396,7 @@ describe("enhancement layer lifecycle", () => {
 			fire(33);
 		}
 
-		expect(store.state.settings.upscaleScale).toBe("auto");
+		expect(settingsStore.upscaleScale).toBe("auto");
 	});
 
 	it("shows a preparing badge while the AI driver is on its way", async () => {
@@ -446,7 +446,7 @@ describe("enhancement layer lifecycle", () => {
 			configurable: true,
 		});
 		try {
-			const { wrapper, store } = mountComponent(UpscaleLayer, {
+			const { wrapper, settingsStore } = mountComponent(UpscaleLayer, {
 				props: { video: fakeVideo().video, mode: "anime4k" },
 			});
 			await settle();
@@ -456,7 +456,7 @@ describe("enhancement layer lifecycle", () => {
 			expect(drivers.sharpen).toHaveBeenCalledTimes(1);
 			// The video settings have to show what actually renders; the stored tier survives for a
 			// session where saving data is off again.
-			expect(store.state.settings.upscaleMode).toBe("sharpen");
+			expect(settingsStore.upscaleMode).toBe("sharpen");
 			expect(wrapper.find('[data-cy="upscale-preparing"]').exists()).toBe(false);
 			wrapper.unmount();
 		} finally {
@@ -550,15 +550,15 @@ describe("enhancement layer lifecycle", () => {
 		drivers.anime4k.mockImplementationOnce(() =>
 			Promise.reject(new Error("WebGPU adapter unavailable")),
 		);
-		const { store } = mountComponent(UpscaleLayer, {
+		const { settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video: fakeVideo().video, mode: "anime4k" },
 		});
-		store.commit("settings/UPDATE", { upscaleMode: "anime4k" });
+		settingsStore.update({ upscaleMode: "anime4k" });
 		await settle();
 
 		expect(drivers.anime4kWebGL).toHaveBeenCalledTimes(1);
 		// The tier ran, so it must not step down to sharpening or off.
-		expect(store.state.settings.upscaleMode).toBe("anime4k");
+		expect(settingsStore.upscaleMode).toBe("anime4k");
 		// A canvas keeps the context type it was first asked for, so the WebGL2 chain gets one
 		// of its own rather than the canvas the failed start may have claimed.
 		expect(drivers.anime4kWebGL.mock.calls[0][1]).not.toBe(drivers.anime4k.mock.calls[0][1]);
@@ -598,7 +598,7 @@ describe("enhancement layer lifecycle", () => {
 	it("drops the quality tier to the fast preset before touching the scale", async () => {
 		// The heavy chain is the first thing to give up: same upscale, about half the cost.
 		const { video, fire } = fakeVideo();
-		const { store } = mountComponent(UpscaleLayer, {
+		const { settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video, mode: "anime4k-quality" },
 		});
 		await settle();
@@ -609,7 +609,7 @@ describe("enhancement layer lifecycle", () => {
 			fire(100);
 		}
 
-		expect(store.state.settings.upscaleMode).toBe("anime4k");
+		expect(settingsStore.upscaleMode).toBe("anime4k");
 	});
 
 	it("steps down when the driver gives up after starting", async () => {
@@ -628,7 +628,9 @@ describe("enhancement layer lifecycle", () => {
 			},
 		);
 		const { video } = fakeVideo();
-		const { store } = mountComponent(UpscaleLayer, { props: { video, mode: "anime4k" } });
+		const { settingsStore } = mountComponent(UpscaleLayer, {
+			props: { video, mode: "anime4k" },
+		});
 		await settle();
 
 		expect(fatal).toBeTypeOf("function");
@@ -636,19 +638,19 @@ describe("enhancement layer lifecycle", () => {
 		await settle();
 
 		// A failed AI tier still lands on the tier that works everywhere.
-		expect(store.state.settings.upscaleMode).toBe("sharpen");
+		expect(settingsStore.upscaleMode).toBe("sharpen");
 	});
 
 	it("steps the film chain down to plain sharpening when the device cannot keep up", async () => {
 		const { video, fire } = fakeVideo();
-		const { store } = mountComponent(UpscaleLayer, { props: { video, mode: "film" } });
+		const { settingsStore } = mountComponent(UpscaleLayer, { props: { video, mode: "film" } });
 		await settle();
 
 		for (let i = 0; i < 200; i++) {
 			fire(100);
 		}
 
-		expect(store.state.settings.upscaleMode).toBe("sharpen");
+		expect(settingsStore.upscaleMode).toBe("sharpen");
 	});
 
 	it("runs the film chain for the live-action tier", async () => {
@@ -665,11 +667,11 @@ describe("enhancement layer lifecycle", () => {
 		// lands in the window that begins with it, and judging that window would make the
 		// ladder step down on a cost it just paid.
 		const { video, fire } = fakeVideo();
-		const { store } = mountComponent(UpscaleLayer, {
+		const { settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video, mode: "sharpen" },
 		});
 		// The ladder writes the store, so it has to start from the tier under test.
-		store.commit("settings/UPDATE", { upscaleMode: "sharpen" });
+		settingsStore.update({ upscaleMode: "sharpen" });
 		await settle();
 
 		// One window (6s) of 10fps, which the ladder skips because it began at a rebuild.
@@ -677,13 +679,13 @@ describe("enhancement layer lifecycle", () => {
 			fire(100);
 		}
 
-		expect(store.state.settings.upscaleMode).toBe("sharpen");
-		expect(store.state.settings.upscaleScale).toBe("auto");
+		expect(settingsStore.upscaleMode).toBe("sharpen");
+		expect(settingsStore.upscaleScale).toBe("auto");
 	});
 
 	it("still steps down when playback is genuinely slow", async () => {
 		const { video, fire } = fakeVideo();
-		const { store } = mountComponent(UpscaleLayer, {
+		const { settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video, mode: "sharpen" },
 		});
 		await settle();
@@ -696,14 +698,16 @@ describe("enhancement layer lifecycle", () => {
 		// The canvas is at the source resolution, and this box (1280x720 at dpr 1) is below
 		// it, so one rung down is still above what the screen can show and the ladder may take
 		// it. The floor itself is covered by the next test.
-		expect(store.state.settings.upscaleScale).toBe(0.75);
+		expect(settingsStore.upscaleScale).toBe(0.75);
 	});
 
 	it.each(["waiting", "pause", "seeking", "visibilitychange"])(
 		"restarts measured loss windows after %s",
 		async event => {
 			const { video, fire } = fakeVideo();
-			const { store } = mountComponent(UpscaleLayer, { props: { video, mode: "sharpen" } });
+			const { settingsStore } = mountComponent(UpscaleLayer, {
+				props: { video, mode: "sharpen" },
+			});
 			await settle();
 			let presented = 0;
 			const runWindow = () => {
@@ -718,10 +722,10 @@ describe("enhancement layer lifecycle", () => {
 			(event === "visibilitychange" ? document : video).dispatchEvent(new Event(event));
 			runWindow();
 			runWindow();
-			expect(store.state.settings.upscaleScale).toBe("auto");
+			expect(settingsStore.upscaleScale).toBe("auto");
 			runWindow();
 			fire(40, 40, presented + 2);
-			expect(store.state.settings.upscaleScale).toBe(0.75);
+			expect(settingsStore.upscaleScale).toBe(0.75);
 		},
 	);
 
@@ -729,7 +733,7 @@ describe("enhancement layer lifecycle", () => {
 		// A single bad window is a hiccup — another app taking the GPU, a heavy scene — and
 		// taking the viewer's tier away for it is what made the ladder feel trigger-happy.
 		const { video, fire } = fakeVideo();
-		const { store } = mountComponent(UpscaleLayer, {
+		const { settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video, mode: "sharpen" },
 		});
 		await settle();
@@ -738,13 +742,13 @@ describe("enhancement layer lifecycle", () => {
 		for (let i = 0; i < 130; i++) {
 			fire(100);
 		}
-		expect(store.state.settings.upscaleScale).toBe("auto");
+		expect(settingsStore.upscaleScale).toBe("auto");
 
 		// One more bad window confirms it, and the ladder steps.
 		for (let i = 0; i < 60; i++) {
 			fire(100);
 		}
-		expect(store.state.settings.upscaleScale).toBe(0.75);
+		expect(settingsStore.upscaleScale).toBe(0.75);
 	});
 
 	it("steps down when the device presents one frame per second", async () => {
@@ -755,10 +759,10 @@ describe("enhancement layer lifecycle", () => {
 		// it there. Measured on an Intel UHD: HQ at 1080p, 916 ms per frame.
 		const { video, fire } = fakeVideo();
 		drivers.probe.mockImplementationOnce(() => Promise.resolve(false));
-		const { store } = mountComponent(UpscaleLayer, {
+		const { settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video, mode: "anime4k" },
 		});
-		store.commit("settings/UPDATE", { upscaleMode: "anime4k" });
+		settingsStore.update({ upscaleMode: "anime4k" });
 		await settle();
 
 		// Two long gaps after the rebuild's own first one, which is discounted.
@@ -766,7 +770,7 @@ describe("enhancement layer lifecycle", () => {
 			fire(1100);
 		}
 
-		expect(store.state.settings.upscaleMode).toBe("film");
+		expect(settingsStore.upscaleMode).toBe("film");
 	});
 
 	it("leaves the tier alone when a playing video simply stopped presenting", async () => {
@@ -774,10 +778,10 @@ describe("enhancement layer lifecycle", () => {
 		// element reports it through `readyState`. That is a rebuffer, not a slow renderer.
 		const { video, fire } = fakeVideo();
 		drivers.probe.mockImplementationOnce(() => Promise.resolve(false));
-		const { store } = mountComponent(UpscaleLayer, {
+		const { settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video, mode: "anime4k" },
 		});
-		store.commit("settings/UPDATE", { upscaleMode: "anime4k" });
+		settingsStore.update({ upscaleMode: "anime4k" });
 		await settle();
 		Object.defineProperty(video, "readyState", { value: 1, configurable: true });
 
@@ -786,7 +790,7 @@ describe("enhancement layer lifecycle", () => {
 			fire(1500, 0);
 		}
 
-		expect(store.state.settings.upscaleMode).toBe("anime4k");
+		expect(settingsStore.upscaleMode).toBe("anime4k");
 	});
 
 	it("keeps a WebGL2 CNN tier at the displayed size instead of the 1.25x floor", async () => {
@@ -825,17 +829,17 @@ describe("enhancement layer lifecycle", () => {
 			vi.stubGlobal("matchMedia", (query: string) => ({
 				matches: device === "touch" && query === "(pointer: coarse)",
 			}));
-			const { wrapper, store } = mountComponent(UpscaleLayer, {
+			const { wrapper, settingsStore } = mountComponent(UpscaleLayer, {
 				props: { video: fakeVideo().video, mode: "anime4k" },
 			});
-			store.commit("settings/UPDATE", { upscaleAutoDegrade: true });
+			settingsStore.update({ upscaleAutoDegrade: true });
 			await settle();
 			expect(drivers.anime4k.mock.calls.at(-1)?.[2]).toBe("smooth");
-			store.commit("settings/UPDATE", { upscaleAutoDegrade: false });
+			settingsStore.update({ upscaleAutoDegrade: false });
 			await settle();
 			expect(drivers.anime4k.mock.calls.at(-1)?.[2]).toBe("fast");
 			await wrapper.setProps({ mode: "anime4k-quality" });
-			store.commit("settings/UPDATE", { upscaleAutoDegrade: true });
+			settingsStore.update({ upscaleAutoDegrade: true });
 			await settle();
 			expect(drivers.anime4k.mock.calls.at(-1)?.[2]).toBe("quality");
 		},
@@ -849,17 +853,17 @@ describe("enhancement layer lifecycle", () => {
 			renderer: "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A78B) Direct3D11 vs_5_0 ps_5_0)",
 		};
 		const { video, fire } = fakeVideo();
-		const { store } = mountComponent(UpscaleLayer, { props: { video, mode: "sharpen" } });
+		const { settingsStore, toastStore } = mountComponent(UpscaleLayer, {
+			props: { video, mode: "sharpen" },
+		});
 		await settle();
 
 		for (let i = 0; i < 200; i++) {
 			fire(100);
 		}
 
-		expect(store.state.settings.upscaleScale).not.toBe("auto");
-		const notices = (
-			store.state as unknown as { toast: { notifications: { content: string }[] } }
-		).toast.notifications;
+		expect(settingsStore.upscaleScale).not.toBe("auto");
+		const notices = toastStore.notifications;
 		// The notice is translated, and the interface language is detected per visitor now, so
 		// this checks the claim rather than one translation of it.
 		expect(notices.map(n => n.content).join(" ")).toMatch(GPU_NOTICE);
@@ -892,7 +896,7 @@ describe("enhancement layer lifecycle", () => {
 		// and the media clock jumps with it. Counting that jump as frames the renderer never
 		// presented used to step the tier down for something it had no part in.
 		const { video, fire, seekBy } = fakeVideo();
-		const { store } = mountComponent(UpscaleLayer, {
+		const { settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video, mode: "sharpen" },
 		});
 		await settle();
@@ -909,14 +913,14 @@ describe("enhancement layer lifecycle", () => {
 			fire(33);
 		}
 
-		expect(store.state.settings.upscaleScale).toBe("auto");
+		expect(settingsStore.upscaleScale).toBe("auto");
 	});
 
 	it("ignores what the frames do while the tab is hidden", async () => {
 		// A background tab is throttled by the browser, and nobody is looking at the picture:
 		// the ladder must not strip the tier for frames the viewer never saw.
 		const { video, fire } = fakeVideo();
-		const { store } = mountComponent(UpscaleLayer, {
+		const { settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video, mode: "sharpen" },
 		});
 		await settle();
@@ -926,7 +930,7 @@ describe("enhancement layer lifecycle", () => {
 			for (let i = 0; i < 300; i++) {
 				fire(200);
 			}
-			expect(store.state.settings.upscaleScale).toBe("auto");
+			expect(settingsStore.upscaleScale).toBe("auto");
 		} finally {
 			Reflect.deleteProperty(document, "hidden");
 		}
@@ -935,7 +939,7 @@ describe("enhancement layer lifecycle", () => {
 		for (let i = 0; i < 400; i++) {
 			fire(33);
 		}
-		expect(store.state.settings.upscaleScale).toBe("auto");
+		expect(settingsStore.upscaleScale).toBe("auto");
 	});
 
 	it("ends the ladder at the display box instead of rendering below the source", async () => {
@@ -945,7 +949,7 @@ describe("enhancement layer lifecycle", () => {
 		const { video, fire } = fakeVideo();
 		// A box larger than the 1080p source: nothing below 1x can be justified here.
 		resizeVideo(video, 2560, 1440);
-		const { store } = mountComponent(UpscaleLayer, {
+		const { settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video, mode: "sharpen" },
 		});
 		await settle();
@@ -954,23 +958,23 @@ describe("enhancement layer lifecycle", () => {
 			fire(100);
 		}
 
-		expect(store.state.settings.upscaleMode).toBe("off");
-		expect(store.state.settings.upscaleScale).toBe(1);
+		expect(settingsStore.upscaleMode).toBe("off");
+		expect(settingsStore.upscaleScale).toBe(1);
 	});
 
 	it("leaves the tier alone when the viewer turned auto-degrade off", async () => {
 		const { video, fire } = fakeVideo();
-		const { store } = mountComponent(UpscaleLayer, {
+		const { settingsStore } = mountComponent(UpscaleLayer, {
 			props: { video, mode: "sharpen" },
 		});
-		store.commit("settings/UPDATE", { upscaleAutoDegrade: false });
+		settingsStore.update({ upscaleAutoDegrade: false });
 		await settle();
 
 		for (let i = 0; i < 80; i++) {
 			fire(100);
 		}
 
-		expect(store.state.settings.upscaleScale).toBe("auto");
+		expect(settingsStore.upscaleScale).toBe("auto");
 	});
 
 	function resizeVideo(video: HTMLVideoElement, width: number, height: number) {
@@ -1157,8 +1161,10 @@ describe("enhancement layer lifecycle", () => {
 			frameAttempts: () => attempts,
 			skippedFrames: () => skipped,
 		});
-		const { store } = mountComponent(UpscaleLayer, { props: { video, mode: "anime4k" } });
-		store.commit("settings/UPDATE", { upscaleMode: "anime4k", upscaleAutoDegrade: true });
+		const { settingsStore } = mountComponent(UpscaleLayer, {
+			props: { video, mode: "anime4k" },
+		});
+		settingsStore.update({ upscaleMode: "anime4k", upscaleAutoDegrade: true });
 		await settle();
 		function play(seconds: number, blocked: boolean) {
 			for (let i = 0; i < seconds * 25; i++) {
@@ -1172,9 +1178,9 @@ describe("enhancement layer lifecycle", () => {
 		}
 		play(9, false);
 		expect(enableFrameAssist).toHaveBeenCalledOnce();
-		expect(store.state.settings.upscaleMode).toBe("anime4k");
+		expect(settingsStore.upscaleMode).toBe("anime4k");
 		play(6, true);
-		expect(store.state.settings.upscaleMode).toBe("film");
+		expect(settingsStore.upscaleMode).toBe("film");
 	});
 
 	it("rebuilds the AI tier at the displayed size when the viewport changes", async () => {

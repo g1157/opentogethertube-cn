@@ -28,7 +28,7 @@ describe("Track A-2 regressions", () => {
 	});
 
 	it("computes vote count in VideoQueueItem without calling useStore inside computed (A-U2)", async () => {
-		const { wrapper, store } = mountComponent(VideoQueueItem, {
+		const { wrapper, roomStore } = mountComponent(VideoQueueItem, {
 			props: {
 				item: {
 					service: "youtube",
@@ -39,8 +39,8 @@ describe("Track A-2 regressions", () => {
 				isPreview: false,
 			},
 		});
-		store.state.room.queueMode = QueueMode.Vote;
-		store.state.room.voteCounts = new Map([["youtubeabc123", 4]]);
+		roomStore.queueMode = QueueMode.Vote;
+		roomStore.voteCounts = new Map([["youtubeabc123", 4]]);
 		await flushPromises();
 		expect(wrapper.text()).toContain("4");
 	});
@@ -68,22 +68,22 @@ describe("Track A-2 regressions", () => {
 			role: Role.UnregisteredUser,
 			status: PlayerStatus.ready,
 		};
-		const { wrapper, store } = mountComponent(UserList, {
+		const { wrapper, roomStore, usersStore } = mountComponent(UserList, {
 			props: { users: [viewer, other] },
 		});
-		store.state.users.you = viewer;
-		store.state.users.users = new Map([
+		usersStore.you = viewer;
+		usersStore.users = new Map([
 			[viewer.id, viewer],
 			[other.id, other],
 		]);
-		store.state.room.grants = new Grants();
+		roomStore.grants = new Grants();
 		expect(wrapper.find(".user-actions").exists()).toBe(false);
 	});
 
 	it("arms auto-dismiss timer when ToastNotification switches from persistent to normal (A-U7)", async () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		const toastId = Symbol("t-persist");
-		const { wrapper, store } = mountComponent(ToastNotification, {
+		const { wrapper, toastStore } = mountComponent(ToastNotification, {
 			props: {
 				toast: {
 					id: toastId,
@@ -94,7 +94,7 @@ describe("Track A-2 regressions", () => {
 				persistent: true,
 			},
 		});
-		store.state.toast.notifications = [
+		toastStore.notifications = [
 			{
 				id: toastId,
 				content: "arrived while expanded",
@@ -103,10 +103,10 @@ describe("Track A-2 regressions", () => {
 			},
 		];
 		await vi.advanceTimersByTimeAsync(5000);
-		expect(store.state.toast.notifications).toHaveLength(1);
+		expect(toastStore.notifications).toHaveLength(1);
 
 		await wrapper.setProps({ persistent: false });
 		await vi.advanceTimersByTimeAsync(2100);
-		expect(store.state.toast.notifications).toHaveLength(0);
+		expect(toastStore.notifications).toHaveLength(0);
 	});
 });

@@ -1,15 +1,15 @@
+import { defineStore } from "pinia";
 import type {
 	ServerMessageUser,
 	ServerMessageYou,
 	PartialUserInfo,
 } from "ott-common/models/messages";
 import { type ClientId, Role, type RoomUserInfo } from "ott-common/models/types";
-import type { Module } from "vuex/types";
 import { API } from "@/common-http";
 import { getAuthToken, setAuthToken } from "@/util/token";
-import { reactive } from "vue";
 import type { GrantMask } from "ott-common/permissions";
-import type { FullOTTStoreState } from "../store";
+import { useRoomStore } from "./room";
+import { useSettingsStore } from "./settings";
 
 export interface UsersState {
 	users: Map<ClientId, RoomUserInfo>;
@@ -29,14 +29,13 @@ function writeToken(token: string | null): void {
 	setAuthToken(token);
 }
 
-export const usersModule: Module<UsersState, FullOTTStoreState> = {
-	namespaced: true,
-	state: {
-		users: reactive(new Map()),
+export const useUsersStore = defineStore("users", {
+	state: (): UsersState => ({
+		users: new Map(),
 		you: {
 			id: "",
 		},
-	},
+	}),
 	getters: {
 		token(): string | null {
 			return readToken();
@@ -44,53 +43,49 @@ export const usersModule: Module<UsersState, FullOTTStoreState> = {
 		self(state): RoomUserInfo | undefined {
 			return state.users.get(state.you.id);
 		},
-		grants(state, getters, rootState): GrantMask {
-			return rootState.room.grants.getMask(getters.self?.role ?? Role.Owner);
+		grants(): GrantMask {
+			const room = useRoomStore();
+			return room.grants.getMask(this.self?.role ?? Role.Owner);
 		},
 	},
-	mutations: {
-		INIT_USERS(state, payload: RoomUserInfo[]) {
-			state.users = new Map(payload.map(u => [u.id, u]));
+	actions: {
+		initUsers(payload: RoomUserInfo[]) {
+			this.users = new Map(payload.map(u => [u.id, u]));
 		},
-		UPDATE_USER(state, payload: PartialUserInfo) {
-			const user = state.users.get(payload.id);
+		updateUser(payload: PartialUserInfo) {
+			const user = this.users.get(payload.id);
 			if (!user) {
-				state.users.set(payload.id, payload as RoomUserInfo);
+				this.users.set(payload.id, payload as RoomUserInfo);
 			} else {
 				Object.assign(user, payload);
 			}
 		},
-		REMOVE_USER(state, payload: ClientId) {
-			state.users.delete(payload);
+		removeUser(payload: ClientId) {
+			this.users.delete(payload);
 		},
-		SET_YOU(state, payload: ServerMessageYou) {
-			state.you = payload.info;
+		setYou(payload: ServerMessageYou) {
+			this.you = payload.info;
 		},
-		SET_AUTH_TOKEN(_state, token: string) {
+		setAuthToken(token: string) {
 			writeToken(token);
 		},
-	},
-	actions: {
-		user(context, message: ServerMessageUser) {
+		user(message: ServerMessageUser) {
 			switch (message.update.kind) {
 				case "init":
-					context.commit("INIT_USERS", message.update.value);
+					this.initUsers(message.update.value);
 					break;
 				case "update":
-					context.commit("UPDATE_USER", message.update.value);
+					this.updateUser(message.update.value);
 					break;
 				case "remove":
-					context.commit("REMOVE_USER", message.update.value);
+					this.removeUser(message.update.value);
 					break;
 				default:
 					console.error("Unknown user update kind", message.update);
 					break;
 			}
 		},
-		you(context, message: ServerMessageYou) {
-			context.commit("SET_YOU", message);
-		},
-		async getNewToken(context) {
+		async getNewToken() {
 			// A page loaded straight into a room asks for a token twice: the app bootstrap and the
 			// room's own wait. Two grants in flight mint two guests for one device, and the second
 			// name then shows up next to the first. One grant, shared by both callers, keeps the
@@ -99,6 +94,7 @@ export const usersModule: Module<UsersState, FullOTTStoreState> = {
 				await pendingGrant;
 				return;
 			}
+			const settings = useSettingsStore();
 			pendingGrant = (async () => {
 				// Re-present the stored token so the server returns the same identity instead of
 				// minting a fresh guest on every load (which splits a browser's tabs into separate
@@ -108,11 +104,11 @@ export const usersModule: Module<UsersState, FullOTTStoreState> = {
 				// instead of relying on the browser's own Accept-Language.
 				const resp = await API.get("/auth/grant", {
 					headers: {
-						"Accept-Language": context.rootState.settings.locale,
+						"Accept-Language": settings.locale,
 						...(existing ? { Authorization: `Bearer ${existing}` } : {}),
 					},
 				});
-				context.commit("SET_AUTH_TOKEN", resp.data.token);
+				this.setAuthToken(resp.data.token);
 			})();
 			try {
 				await pendingGrant;
@@ -121,4 +117,46 @@ export const usersModule: Module<UsersState, FullOTTStoreState> = {
 			}
 		},
 	},
-};
+});
+
+function hasStoredToken(): boolean {
+	return Boolean(getAuthToken()?.trim());
+}
+
+const RETRY_INTERVAL_MS = 3000;
+const DEFAULT_TIMEOUT_MS = 15000;
+
+/**
+ * Wait until the browser holds an auth token, actively re-requesting one while we wait.
+ *
+ * A single failed /api/auth/grant used to wedge the room page forever: the old promise
+ * only resolved when a token was written, never rejected, and nothing ever retried the
+ * grant — leaving the page on "connecting..." with no websocket and no error. Now the
+ * wait is bounded, grants are retried while we wait, and the timeout rejects so the
+ * caller can show an error and try again.
+ */
+export async function waitForToken(timeoutMs = DEFAULT_TIMEOUT_MS): Promise<void> {
+	const usersStore = useUsersStore();
+	if (hasStoredToken()) {
+		return;
+	}
+	const deadline = Date.now() + timeoutMs;
+	let lastError: unknown;
+	while (!hasStoredToken()) {
+		if (Date.now() >= deadline) {
+			throw new Error(
+				`Timed out waiting for an auth token${lastError ? `: ${String(lastError)}` : ""}`,
+			);
+		}
+		try {
+			await usersStore.getNewToken();
+		} catch (e) {
+			// Rate limits, tunnel blips, cold servers: keep trying until the deadline.
+			lastError = e;
+		}
+		if (hasStoredToken()) {
+			return;
+		}
+		await new Promise(resolve => setTimeout(resolve, RETRY_INTERVAL_MS));
+	}
+}

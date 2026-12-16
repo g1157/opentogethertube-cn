@@ -1,6 +1,6 @@
 <template>
 	<div class="video-queue">
-		<div class="empty-queue" v-if="store.state.room.queue.length === 0">
+		<div class="empty-queue" v-if="roomStore.queue.length === 0">
 			<span>{{ $t("video-queue.no-videos") }}</span>
 			<v-btn
 				v-if="granted('manage-queue.add')"
@@ -18,7 +18,7 @@
 				$t("video-queue.total", { time: totalTime })
 			}}</span>
 			<v-btn
-				v-if="store.state.room.queue.length > 1 && granted('manage-queue.order')"
+				v-if="roomStore.queue.length > 1 && granted('manage-queue.order')"
 				variant="text"
 				:aria-label="$t('video-queue.shuffle')"
 				@click="roomapi.shuffle()"
@@ -57,40 +57,31 @@
 				</v-card>
 			</v-dialog>
 		</div>
-		<!-- Sortable renders each item as a direct child of this element, so it is the list.
+		<!-- SortableJS reorders the direct children of this element, so it is the list.
 		     The wrapper above also holds the empty state and the queue controls. -->
-		<Sortable
-			:list="store.state.room.queue"
-			@move.capture="() => granted('manage-queue.order')"
-			@end="onQueueDragDrop"
-			:options="{ animation: reducedMotion ? 0 : 200, handle: '.drag-handle' }"
-			item-key="id"
-			role="list"
-			:aria-label="$t('video-queue.label')"
-		>
-			<template #item="{ element, index }">
-				<VideoQueueItem
-					:key="element.id"
-					:item="element"
-					:index="index"
-					:compact="compact"
-					:shared-host="sharedHost"
-					role="listitem"
-				/>
-			</template>
-		</Sortable>
+		<div ref="queueList" role="list" :aria-label="$t('video-queue.label')">
+			<VideoQueueItem
+				v-for="(element, index) in roomStore.queue"
+				:key="element.id"
+				:item="element"
+				:index="index"
+				:compact="compact"
+				:shared-host="sharedHost"
+				role="listitem"
+			/>
+		</div>
 	</div>
 </template>
 
 <script lang="ts" setup>
 import { mdiPlus, mdiShuffleVariant, mdiExportVariant } from "@mdi/js";
-import { ref, computed } from "vue";
+import { ref, computed, onBeforeUnmount, onMounted, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
+import Sortable, { type SortableEvent } from "sortablejs";
 import { videoHost } from "@/util/now-playing";
 import { PHONE_MAX_QUERY } from "@/util/breakpoints";
 import VideoQueueItem from "@/components/VideoQueueItem.vue";
-import { useStore } from "@/store";
-import { Sortable } from "sortablejs-vue3";
+import { useRoomStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 import { exportQueue } from "ott-common/queueexport";
@@ -99,18 +90,50 @@ import { useGrants } from "./composables/grants";
 
 defineEmits(["switchtab"]);
 
-const store = useStore();
+const roomStore = useRoomStore();
 const compact = useMediaQuery(PHONE_MAX_QUERY);
 const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 const roomapi = useRoomApi(useConnection());
 const granted = useGrants();
+const queueList = ref<HTMLElement | null>(null);
+let sortable: Sortable | null = null;
+
+onMounted(() => {
+	if (!queueList.value) {
+		return;
+	}
+	sortable = Sortable.create(queueList.value, {
+		animation: reducedMotion.value ? 0 : 200,
+		handle: ".drag-handle",
+		onMove: () => granted("manage-queue.order"),
+		onEnd: (event: SortableEvent) => {
+			if (
+				event.oldIndex === undefined ||
+				event.newIndex === undefined ||
+				event.oldIndex === event.newIndex
+			) {
+				return;
+			}
+			onQueueDragDrop({ oldIndex: event.oldIndex, newIndex: event.newIndex });
+		},
+	});
+});
+
+watch(reducedMotion, value => {
+	sortable?.option("animation", value ? 0 : 200);
+});
+
+onBeforeUnmount(() => {
+	sortable?.destroy();
+	sortable = null;
+});
 
 function onQueueDragDrop(e: { oldIndex: number; newIndex: number }) {
 	roomapi.queueMove(e.oldIndex, e.newIndex);
 }
 
 const sharedHost = computed(() => {
-	const queue = store.state.room.queue;
+	const queue = roomStore.queue;
 	if (queue.length < 2) {
 		return "";
 	}
@@ -121,7 +144,7 @@ const sharedHost = computed(() => {
 // A partial runtime would mislead the room when a live or unprobed source is queued.
 const totalTime = computed(() => {
 	let total = 0;
-	for (const item of store.state.room.queue) {
+	for (const item of roomStore.queue) {
 		const end = Math.min(item.endAt || Infinity, item.length || Infinity);
 		const duration = end - (item.startAt ?? 0);
 		if (item.isLive || !Number.isFinite(duration) || duration <= 0) {
@@ -137,9 +160,9 @@ const totalTime = computed(() => {
 
 const exportDialog = ref(false);
 const exportedQueue = computed(() => {
-	const queue = [...store.state.room.queue];
-	if (store.state.room.currentSource) {
-		queue.unshift(store.state.room.currentSource);
+	const queue = [...roomStore.queue];
+	if (roomStore.currentSource) {
+		queue.unshift(roomStore.currentSource);
 	}
 	return exportQueue(queue);
 });

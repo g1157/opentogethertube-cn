@@ -20,6 +20,7 @@
 				<span>{{ $t("command-palette.open") }}</span>
 				<kbd class="cmd-trigger-kbd">{{ commandPaletteShortcut }}</kbd>
 			</v-btn>
+			<RoomFollowButton />
 			<v-btn
 				variant="tonal"
 				class="header-invite-btn"
@@ -55,6 +56,7 @@ import { ref } from "vue";
 import { mdiCheck, mdiCircle, mdiLinkVariant, mdiMagnify, mdiShareVariant } from "@mdi/js";
 import ClientSettingsDialog from "@/components/ClientSettingsDialog.vue";
 import RoomVisibilityMenu from "@/components/RoomVisibilityMenu.vue";
+import RoomFollowButton from "@/components/RoomFollowButton.vue";
 
 defineProps<{
 	roomDisplayTitle: string;

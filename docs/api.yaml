@@ -26,6 +26,10 @@ tags:
       description: Operations on Users
     - name: dev
       description: Endpoints only available when not in production mode
+    - name: notifications
+      description: Web Push subscriptions, preferences, and in-app notifications
+    - name: admin
+      description: Admin endpoints guarded by an API key
 paths:
     /api/room/list:
         get:
@@ -708,6 +712,190 @@ paths:
                     $ref: "#/components/responses/Success"
                 "400":
                     $ref: "#/components/responses/Error"
+    /api/notifications/config:
+        get:
+            tags: [notifications]
+            summary: Web Push configuration (enabled state, public key, lead time).
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "429": { $ref: "#/components/responses/Error" }
+    /api/notifications/subscriptions:
+        post:
+            tags: [notifications]
+            summary: Register or rebind the browser push subscription for the current account.
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "400": { $ref: "#/components/responses/Error" }
+                "401": { $ref: "#/components/responses/Error" }
+        delete:
+            tags: [notifications]
+            summary: Remove the browser push subscription binding for the current account.
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "401": { $ref: "#/components/responses/Error" }
+    /api/notifications/preferences:
+        get:
+            tags: [notifications]
+            summary: Read notification preferences for the current account.
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "401": { $ref: "#/components/responses/Error" }
+        put:
+            tags: [notifications]
+            summary: Update screeningReminders, roomActivity, and locale preferences.
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "400": { $ref: "#/components/responses/Error" }
+                "401": { $ref: "#/components/responses/Error" }
+    /api/notifications:
+        get:
+            tags: [notifications]
+            summary: List in-app notifications for the current account.
+            parameters:
+                - { name: before, in: query, schema: { type: integer } }
+                - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50 } }
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "401": { $ref: "#/components/responses/Error" }
+    /api/notifications/read:
+        post:
+            tags: [notifications]
+            summary: Mark selected notifications (body.ids) or all notifications (body.all) as read.
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "400": { $ref: "#/components/responses/Error" }
+                "401": { $ref: "#/components/responses/Error" }
+    /api/room/{RoomName}/follow:
+        get:
+            tags: [room]
+            summary: Whether the current user follows this permanent room.
+            parameters: [{ $ref: "#/components/parameters/RoomName" }]
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+        put:
+            tags: [room]
+            summary: Follow a permanent room for screening reminders.
+            parameters: [{ $ref: "#/components/parameters/RoomName" }]
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "400": { $ref: "#/components/responses/Error" }
+                "401": { $ref: "#/components/responses/Error" }
+                "404": { $ref: "#/components/responses/Error" }
+        delete:
+            tags: [room]
+            summary: Unfollow a permanent room.
+            parameters: [{ $ref: "#/components/parameters/RoomName" }]
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "401": { $ref: "#/components/responses/Error" }
+    /api/user/followed-rooms:
+        get:
+            tags: [user]
+            summary: List rooms followed by the current account.
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "401": { $ref: "#/components/responses/Error" }
+    /api/user/profile/{username}:
+        get:
+            tags: [user]
+            summary: Public profile of a user (404 when hidden or missing).
+            parameters:
+                - { name: username, in: path, required: true, schema: { type: string } }
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "404": { $ref: "#/components/responses/Error" }
+    /api/user/blocks:
+        get:
+            tags: [user]
+            summary: List usernames blocked by the current account.
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "401": { $ref: "#/components/responses/Error" }
+    /api/user/blocks/{username}:
+        post:
+            tags: [user]
+            summary: Block a user.
+            parameters:
+                - { name: username, in: path, required: true, schema: { type: string } }
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "400": { $ref: "#/components/responses/Error" }
+                "401": { $ref: "#/components/responses/Error" }
+                "404": { $ref: "#/components/responses/Error" }
+        delete:
+            tags: [user]
+            summary: Unblock a user.
+            parameters:
+                - { name: username, in: path, required: true, schema: { type: string } }
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "401": { $ref: "#/components/responses/Error" }
+    /api/user/co-watchers:
+        get:
+            tags: [user]
+            summary: Users who visited the same permanent rooms as the current account (self only).
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "401": { $ref: "#/components/responses/Error" }
+        delete:
+            tags: [user]
+            summary: Clear the current account's room visit history.
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "401": { $ref: "#/components/responses/Error" }
+    /api/reports:
+        post:
+            tags: [user]
+            summary: Submit a report for a user, room, note, or chat message.
+            security: [{ tokenAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "400": { $ref: "#/components/responses/Error" }
+                "401": { $ref: "#/components/responses/Error" }
+                "404": { $ref: "#/components/responses/Error" }
+    /api/admin/reports:
+        get:
+            tags: [admin]
+            summary: List reports (admin apikey required).
+            parameters:
+                - {
+                      name: status,
+                      in: query,
+                      schema: { type: string, enum: [open, resolved, dismissed] },
+                  }
+            security: [{ tokenAuth: [], apikeyAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "401": { $ref: "#/components/responses/Error" }
+    /api/admin/reports/{id}:
+        patch:
+            tags: [admin]
+            summary: Update a report status (admin apikey required).
+            parameters:
+                - { name: id, in: path, required: true, schema: { type: integer } }
+            security: [{ tokenAuth: [], apikeyAuth: [] }]
+            responses:
+                "200": { $ref: "#/components/responses/Success" }
+                "400": { $ref: "#/components/responses/Error" }
+                "401": { $ref: "#/components/responses/Error" }
+                "404": { $ref: "#/components/responses/Error" }
+
 components:
     schemas:
         visibility:

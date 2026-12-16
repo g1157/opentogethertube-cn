@@ -3,6 +3,8 @@ import type { Room as DbRoom, RoomAttributes } from "../models/room.js";
 import { Role, Visibility, type RoomOptions } from "ott-common/models/types.js";
 import type { RoomListItem } from "ott-common/models/rest-api.js";
 import { getLogger } from "../logger.js";
+import { avatarUrlForUser } from "../avatar.js";
+import type { User as UserRow } from "../models/user.js";
 import Sequelize from "sequelize";
 import permissions from "ott-common/permissions.js";
 import type { RoomStatePersistable } from "../room.js";
@@ -62,6 +64,30 @@ function getRoomListCache(): RoomListCache {
 }
 
 /** List saved rooms without loading them or making unlisted rooms public. */
+function ownerInclude() {
+	if (!UserModel) {
+		return [];
+	}
+	return [
+		{
+			model: UserModel,
+			as: "owner",
+			attributes: ["id", "username", "avatarVersion"],
+			required: false,
+		},
+	];
+}
+
+function ownerSummary(owner: UserRow | null | undefined): RoomListItem["owner"] {
+	if (!owner) {
+		return null;
+	}
+	return {
+		username: owner.username,
+		avatarUrl: avatarUrlForUser(owner),
+	};
+}
+
 export async function getPermanentRoomList(
 	includeUnlisted = false,
 	limit = ROOM_LIST_DEFAULT_LIMIT,
@@ -124,7 +150,9 @@ export async function getPermanentRoomList(
 			"queueMode",
 			firstSource ? [firstSource, "listCurrentSource"] : "prevQueue",
 			"passwordHash",
+			"ownerId",
 		],
+		include: ownerInclude(),
 		order: [
 			[nameOrder, "ASC"],
 			["id", "ASC"],
@@ -146,6 +174,7 @@ export async function getPermanentRoomList(
 			users: 0,
 			// Only the boolean leaves storage; the hash itself stays in the row.
 			hasPassword: !!room.passwordHash,
+			owner: ownerSummary(room.owner),
 		} satisfies RoomListItem;
 	});
 	// A write racing this read must not resurrect a stale public/privileged entry.
@@ -156,6 +185,109 @@ export async function getPermanentRoomList(
 		cache.entries.set(key, { expiresAt: Date.now() + ROOM_LIST_CACHE_TTL, rooms: result });
 	}
 	return structuredClone(result);
+}
+
+/** Saved room summaries for a fixed set of room names (used by the followed-room list). */
+export async function getRoomListByNames(
+	names: string[],
+	includeUnlisted = true,
+): Promise<RoomListItem[]> {
+	if (names.length === 0) {
+		return [];
+	}
+	const lowerNames = names.map(name => name.toLowerCase());
+	const dialect = DbRoomModel.sequelize!.getDialect();
+	const firstSource =
+		dialect === "postgres"
+			? Sequelize.literal('"prevQueue"->0')
+			: dialect === "sqlite" || dialect === "mysql" || dialect === "mariadb"
+				? Sequelize.fn(
+						"json_extract",
+						Sequelize.col("prevQueue"),
+						Sequelize.literal("'$[0]'"),
+					)
+				: null;
+	const rooms = await DbRoomModel.findAll({
+		where: Sequelize.and(
+			Sequelize.where(Sequelize.fn("lower", Sequelize.col("name")), {
+				[Sequelize.Op.in]: lowerNames,
+			}),
+			includeUnlisted ? {} : { visibility: Visibility.Public },
+		),
+		attributes: [
+			"name",
+			"title",
+			"description",
+			"visibility",
+			"queueMode",
+			firstSource ? [firstSource, "listCurrentSource"] : "prevQueue",
+			"passwordHash",
+			"ownerId",
+		],
+		include: ownerInclude(),
+		order: [["id", "ASC"]],
+	});
+	return rooms.map(room => {
+		const source = firstSource ? room.get("listCurrentSource") : room.prevQueue?.[0];
+		return {
+			name: room.name,
+			title: room.title,
+			description: room.description,
+			visibility: room.visibility,
+			queueMode: room.queueMode,
+			isTemporary: false,
+			// SQLite returns JSON text for an extracted object; PostgreSQL returns an object.
+			currentSource: (typeof source === "string" ? JSON.parse(source) : source) ?? null,
+			users: 0,
+			hasPassword: !!room.passwordHash,
+			owner: ownerSummary(room.owner),
+		} satisfies RoomListItem;
+	});
+}
+
+/** Public permanent rooms owned by a user, for their public profile page. */
+export async function getPublicRoomsByOwner(ownerId: number): Promise<RoomListItem[]> {
+	const dialect = DbRoomModel.sequelize!.getDialect();
+	const firstSource =
+		dialect === "postgres"
+			? Sequelize.literal('"prevQueue"->0')
+			: dialect === "sqlite" || dialect === "mysql" || dialect === "mariadb"
+				? Sequelize.fn(
+						"json_extract",
+						Sequelize.col("prevQueue"),
+						Sequelize.literal("'$[0]'"),
+					)
+				: null;
+	const rooms = await DbRoomModel.findAll({
+		where: { ownerId, visibility: Visibility.Public },
+		attributes: [
+			"name",
+			"title",
+			"description",
+			"visibility",
+			"queueMode",
+			firstSource ? [firstSource, "listCurrentSource"] : "prevQueue",
+			"passwordHash",
+			"ownerId",
+		],
+		include: ownerInclude(),
+		order: [["id", "ASC"]],
+	});
+	return rooms.map(room => {
+		const source = firstSource ? room.get("listCurrentSource") : room.prevQueue?.[0];
+		return {
+			name: room.name,
+			title: room.title,
+			description: room.description,
+			visibility: room.visibility,
+			queueMode: room.queueMode,
+			isTemporary: false,
+			currentSource: (typeof source === "string" ? JSON.parse(source) : source) ?? null,
+			users: 0,
+			hasPassword: !!room.passwordHash,
+			owner: ownerSummary(room.owner),
+		} satisfies RoomListItem;
+	});
 }
 
 function buildFindRoomWhere(roomName: string) {

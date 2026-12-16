@@ -48,7 +48,7 @@ import { useMediaQuery } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { loadLanguageAsync, selectedLanguage } from "@/i18n";
-import { useStore } from "@/store";
+import { useSettingsStore, useAppStore } from "@/store";
 
 // English and Simplified Chinese are complete; the other translations only cover a part of
 // the interface, which the menu says out loud instead of pretending otherwise.
@@ -91,11 +91,12 @@ const locales = [
 	},
 ];
 
-const store = useStore();
+const settingsStore = useSettingsStore();
+const appStore = useAppStore();
 const route = useRoute();
 const menuOpen = ref(false);
 const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
-watch([() => store.state.fullscreen, () => route.fullPath], () => {
+watch([() => appStore.fullscreen, () => route.fullPath], () => {
 	menuOpen.value = false;
 });
 const locale = computed(() => selectedLanguage.value);
@@ -107,7 +108,7 @@ function selectLocale(language: string) {
 	menuOpen.value = false;
 	void loadLanguageAsync(language).then(active => {
 		if (selectedLanguage.value === active) {
-			store.commit("settings/UPDATE", { locale: active });
+			settingsStore.update({ locale: active });
 		}
 	});
 }

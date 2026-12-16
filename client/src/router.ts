@@ -28,6 +28,11 @@ export const routes: RouteRecordRaw[] = [
 		component: () => import("./views/Account.vue"),
 	},
 	{
+		path: "/u/:username",
+		name: "user-profile",
+		component: () => import("./views/UserProfile.vue"),
+	},
+	{
 		path: "/room/:roomId",
 		name: "room",
 		component: () => import("./views/Room.vue"),

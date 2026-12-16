@@ -34,7 +34,7 @@ import { type Toast, ToastStyle } from "@/models/toast";
 import { RoomRequestType } from "ott-common/models/messages";
 import { API } from "@/common-http";
 import toasts from "@/util/toast";
-import { useStore } from "@/store";
+import { useRoomStore } from "@/store";
 import ProcessedText from "./ProcessedText.vue";
 import axios from "axios";
 import { serverErrorMessage } from "@/util/server-error";
@@ -42,7 +42,7 @@ import { serverErrorMessage } from "@/util/server-error";
 const props = defineProps<{ toast: Toast; number?: number; persistent?: boolean }>();
 
 const { toast } = toRefs(props);
-const store = useStore();
+const roomStore = useRoomStore();
 const closeTimeoutId: Ref<ReturnType<typeof setTimeout> | null> = ref(null);
 
 function clearCloseTimer() {
@@ -116,7 +116,7 @@ const undoable = computed(() => {
 
 async function undo() {
 	try {
-		await API.post(`/room/${store.state.room.name}/undo`, {
+		await API.post(`/room/${roomStore.name}/undo`, {
 			data: { event: toast.value.event },
 		});
 		close();

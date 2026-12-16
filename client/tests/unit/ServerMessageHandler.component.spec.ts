@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, onUnmounted, ref } from "vue";
-import type { ServerMessage, ServerMessageSync } from "ott-common/models/messages";
+import {
+	RoomRequestType,
+	type ServerMessage,
+	type ServerMessageSync,
+} from "ott-common/models/messages";
 import { useRoomServerBridge } from "@/components/composables/room-server-bridge";
 import { useConnection } from "@/plugins/connection";
-import { useStore } from "@/store";
+import { useRoomStore } from "@/store";
 import { mountComponent } from "./component-test-utils";
 
 const BridgeHost = defineComponent({
@@ -12,10 +16,8 @@ const BridgeHost = defineComponent({
 	},
 	setup(props) {
 		const connection = useConnection();
-		const store = useStore();
 		useRoomServerBridge({
 			connection,
-			store,
 			onSync: props.onSync as ((msg: ServerMessageSync) => void) | undefined,
 		});
 		return () => null;
@@ -42,20 +44,20 @@ describe("room server bridge ownership", () => {
 		const harness = defineComponent({
 			setup: () => () => h(roomView, { key: room.value, name: room.value }),
 		});
-		const { connection, store } = mountComponent(harness);
-		const dispatch = vi.spyOn(store, "dispatch");
+		const { connection, roomStore } = mountComponent(harness);
+		const sync = vi.spyOn(roomStore, "sync");
 		connection.mockReceive({
 			action: "sync",
 			currentSource: { service: "direct", id: "https://media.example/first.mp4" },
 			playbackPosition: 10,
 			isPlaying: true,
 		});
-		expect(store.state.room.currentSource?.id).toBe("https://media.example/first.mp4");
+		expect(roomStore.currentSource?.id).toBe("https://media.example/first.mp4");
 
 		room.value = "second";
 		await nextTick();
 		expect(lifecycle).toEqual(["setup:first", "setup:second", "unmounted:first"]);
-		dispatch.mockClear();
+		sync.mockClear();
 		const message: ServerMessageSync = {
 			action: "sync",
 			currentSource: { service: "direct", id: "https://media.example/second.mp4" },
@@ -64,24 +66,23 @@ describe("room server bridge ownership", () => {
 		};
 		connection.mockReceive(message);
 		await nextTick();
-		expect(store.state.room.currentSource?.id).toBe("https://media.example/second.mp4");
-		expect(store.state.room.playbackPosition).toBe(25);
-		expect(dispatch).toHaveBeenCalledOnce();
-		expect(dispatch).toHaveBeenCalledWith("room/sync", message);
+		expect(roomStore.currentSource?.id).toBe("https://media.example/second.mp4");
+		expect(roomStore.playbackPosition).toBe(25);
+		expect(sync).toHaveBeenCalledOnce();
+		expect(sync).toHaveBeenCalledWith(message);
 	});
 
-	it("runs onSync strictly after room/sync has updated store state", async () => {
+	it("runs onSync strictly after room.sync has updated store state", async () => {
 		const observedSourceIds: Array<string | undefined> = [];
-		const { connection, store } = mountComponent(
+		const { connection, roomStore } = mountComponent(
 			defineComponent({
 				setup() {
 					const conn = useConnection();
-					const st = useStore();
+					const room = useRoomStore();
 					useRoomServerBridge({
 						connection: conn,
-						store: st,
 						onSync: () => {
-							observedSourceIds.push(st.state.room.currentSource?.id);
+							observedSourceIds.push(room.currentSource?.id);
 						},
 					});
 					return () => null;
@@ -95,12 +96,12 @@ describe("room server bridge ownership", () => {
 			isPlaying: true,
 		});
 		await nextTick();
-		expect(store.state.room.currentSource?.id).toBe("https://media.example/ordered.mp4");
+		expect(roomStore.currentSource?.id).toBe("https://media.example/ordered.mp4");
 		expect(observedSourceIds).toEqual(["https://media.example/ordered.mp4"]);
 	});
 
 	it("localizes a server error for the toast and logs the raw text instead of showing it", async () => {
-		const { connection, store } = mountComponent(BridgeHost);
+		const { connection, toastStore } = mountComponent(BridgeHost);
 		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
 		connection.mockReceive({
 			action: "error",
@@ -108,7 +109,7 @@ describe("room server bridge ownership", () => {
 			message: "Could not read video information (raw detail)",
 		});
 		await nextTick();
-		const notifications = store.state.toast.notifications;
+		const notifications = toastStore.notifications;
 		expect(notifications).toHaveLength(1);
 		expect(notifications[0].content).toBe("无法读取视频信息，请确认链接可公开访问后重试。");
 		expect(notifications[0].content).not.toContain("raw detail");
@@ -120,38 +121,63 @@ describe("room server bridge ownership", () => {
 			message: "english",
 		});
 		await nextTick();
-		expect(store.state.toast.notifications.at(-1)?.content).toBe("操作失败，请稍后再试。");
+		expect(toastStore.notifications.at(-1)?.content).toBe("操作失败，请稍后再试。");
 	});
 
 	it("removes only its own subscriptions and preserves other sync and chat listeners", () => {
-		const { wrapper, connection, store } = mountComponent(BridgeHost);
-		const dispatch = vi.spyOn(store, "dispatch").mockResolvedValue(undefined);
+		const { wrapper, connection, appStore, eventsStore, notesStore, roomStore, usersStore } =
+			mountComponent(BridgeHost);
+		const spies = {
+			sync: vi.spyOn(roomStore, "sync"),
+			announcement: vi.spyOn(appStore, "announcement"),
+			user: vi.spyOn(usersStore, "user"),
+			you: vi.spyOn(usersStore, "setYou"),
+			event: vi.spyOn(eventsStore, "event"),
+			eventcustom: vi.spyOn(eventsStore, "eventCustom"),
+			error: vi.spyOn(appStore, "error"),
+			notes: vi.spyOn(notesStore, "setNotes"),
+		};
 		const externalSync = vi.fn();
 		const externalChat = vi.fn();
 		connection.addMessageHandler("sync", externalSync);
 		connection.addMessageHandler("chat", externalChat);
-		const actions = [
-			"sync",
-			"announcement",
-			"user",
-			"you",
-			"event",
-			"eventcustom",
-			"error",
-		] as const;
-		for (const action of actions) {
-			connection.mockReceive({ action } as ServerMessage);
+		const messages: ServerMessage[] = [
+			{ action: "sync" },
+			{ action: "announcement", text: "hello" },
+			{ action: "user", update: { kind: "init", value: [] } },
+			{ action: "you", info: { id: "viewer" } },
+			{
+				action: "event",
+				request: { type: RoomRequestType.JoinRequest } as never,
+				user: { name: "Alice", isLoggedIn: false },
+				additional: {},
+			},
+			{ action: "eventcustom", text: "custom" },
+			{ action: "error", name: "SomeUnexpectedError" },
+			{ action: "notes", notes: [], maxNotes: 200, maxLength: 1000 },
+		];
+		for (const message of messages) {
+			connection.mockReceive(message);
 		}
-		expect(dispatch).toHaveBeenCalledTimes(actions.length);
+		for (const spy of Object.values(spies)) {
+			expect(spy).toHaveBeenCalledTimes(1);
+		}
 
 		wrapper.unmount();
-		dispatch.mockClear();
+		for (const spy of Object.values(spies)) {
+			spy.mockClear();
+		}
 		externalSync.mockClear();
 		externalChat.mockClear();
-		for (const action of [...actions, "chat" as const]) {
-			connection.mockReceive({ action } as ServerMessage);
+		for (const message of [
+			...messages,
+			{ action: "chat", from: {} as never, text: "hi" } as ServerMessage,
+		]) {
+			connection.mockReceive(message);
 		}
-		expect(dispatch).not.toHaveBeenCalled();
+		for (const spy of Object.values(spies)) {
+			expect(spy).not.toHaveBeenCalled();
+		}
 		expect(externalSync).toHaveBeenCalledOnce();
 		expect(externalChat).toHaveBeenCalledOnce();
 	});

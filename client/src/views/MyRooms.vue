@@ -103,6 +103,15 @@
 			</li>
 		</ul>
 
+		<section v-if="followedRooms.length > 0" class="followed-rooms" data-cy="followed-rooms">
+			<h2 class="followed-title">{{ $t("my-rooms.followed-title") }}</h2>
+			<ul class="followed-room-grid">
+				<li v-for="room in followedRooms" :key="room.name">
+					<RoomCard :room="room" />
+				</li>
+			</ul>
+		</section>
+
 		<v-dialog
 			v-model="showDeleteDialog"
 			:persistent="isDeleting"
@@ -164,11 +173,13 @@ import { canRememberMoments, forgetRoom } from "@/util/recent-rooms";
 import { API } from "@/common-http";
 import PageHeader from "@/components/PageHeader.vue";
 import RoomCardSkeleton from "@/components/RoomCardSkeleton.vue";
-import { useStore } from "@/store";
+import RoomCard from "@/components/RoomCard.vue";
+import { useMiscStore, useAppStore } from "@/store";
 
 const isLoading = ref(false);
 const loadFailed = ref(false);
 const rooms = ref<RoomListItem[]>([]);
+const followedRooms = ref<RoomListItem[]>([]);
 const { visits, refresh } = useRecentRooms();
 const ownedRooms = computed(() =>
 	rooms.value.map(room => ({
@@ -178,13 +189,32 @@ const ownedRooms = computed(() =>
 			: undefined,
 	})),
 );
-const store = useStore();
+const miscStore = useMiscStore();
+const appStore = useAppStore();
 const showDeleteDialog = ref(false);
 const roomPendingDelete = ref<RoomListItem | null>(null);
 const isDeleting = ref(false);
 const deleteFailed = ref(false);
 
-onMounted(loadRooms);
+onMounted(() => {
+	void loadRooms();
+	void loadFollowedRooms();
+});
+
+async function loadFollowedRooms() {
+	if (!appStore.user) {
+		return;
+	}
+	try {
+		const result =
+			await API.get<OttResponseBody<{ data: RoomListItem[] }>>("/user/followed-rooms");
+		if (result.data.success === true && Array.isArray(result.data.data)) {
+			followedRooms.value = result.data.data;
+		}
+	} catch {
+		// The followed section is supplementary; keep the owned-room list usable.
+	}
+}
 
 async function loadRooms() {
 	if (isLoading.value) {
@@ -208,7 +238,7 @@ async function loadRooms() {
 
 /** This page only lists permanent rooms, so its button opens the permanent room form. */
 function openCreateRoomForm() {
-	store.commit("misc/SET_CREATE_ROOM_FORM", true);
+	miscStore.setCreateRoomForm(true);
 }
 
 function openDeleteDialog(room: RoomListItem) {
@@ -421,5 +451,29 @@ async function confirmDelete() {
 	.owned-room {
 		transition: none;
 	}
+}
+
+.followed-rooms {
+	margin-top: 2rem;
+}
+
+.followed-title {
+	margin-bottom: 0.85rem;
+	font-family: var(--font-display);
+	font-size: 1.2rem;
+	font-weight: 600;
+}
+
+.followed-room-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+	gap: 1rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.followed-room-grid > li {
+	min-width: 0;
 }
 </style>

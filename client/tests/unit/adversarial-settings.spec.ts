@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createStore } from "vuex";
 import vuetify from "@/plugins/vuetify";
-import { RoomLayoutMode, settingsModule, Theme, type SettingsState } from "@/stores/settings";
+import { createTestPinia, useSettingsStore } from "@/store";
+import { RoomLayoutMode, Theme } from "@/stores/settings";
 import {
 	getOneWayDelayMs,
 	noteLatencySample,
@@ -10,8 +10,12 @@ import {
 
 describe("corrupted persisted settings", () => {
 	let saved: Map<string, string>;
-	const newStore = () =>
-		createStore<{ settings: SettingsState }>({ modules: { settings: settingsModule } });
+	let settingsStore: ReturnType<typeof useSettingsStore>;
+	const newStore = () => {
+		createTestPinia();
+		settingsStore = useSettingsStore();
+		return settingsStore;
+	};
 
 	beforeEach(() => {
 		saved = new Map();
@@ -46,9 +50,9 @@ describe("corrupted persisted settings", () => {
 			}),
 		);
 
-		const store = newStore();
-		await store.dispatch("settings/load");
-		const state = store.state.settings;
+		newStore();
+		await settingsStore.load();
+		const state = settingsStore;
 
 		expect(state.volume).toBe(100);
 		expect(state.muted).toBe(false);
@@ -67,10 +71,10 @@ describe("corrupted persisted settings", () => {
 	it("survives invalid JSON and arrays in storage", async () => {
 		for (const value of ["not json", "[]", "null", '"string"', "42"]) {
 			saved.set("settings", value);
-			const store = newStore();
-			await expect(store.dispatch("settings/load")).resolves.toBeUndefined();
-			expect(Number.isFinite(store.state.settings.volume)).toBe(true);
-			expect(store.state.settings.volume).toBe(100);
+			newStore();
+			await expect(settingsStore.load()).resolves.toBeUndefined();
+			expect(Number.isFinite(settingsStore.volume)).toBe(true);
+			expect(settingsStore.volume).toBe(100);
 		}
 	});
 
@@ -85,13 +89,13 @@ describe("corrupted persisted settings", () => {
 				theme: Theme.oled,
 			}),
 		);
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.volume).toBe(0);
-		expect(store.state.settings.muted).toBe(true);
-		expect(store.state.settings.audioBoost).toBe(150);
-		expect(store.state.settings.roomLayout).toBe(RoomLayoutMode.theater);
-		expect(store.state.settings.theme).toBe(Theme.oled);
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.volume).toBe(0);
+		expect(settingsStore.muted).toBe(true);
+		expect(settingsStore.audioBoost).toBe(150);
+		expect(settingsStore.roomLayout).toBe(RoomLayoutMode.theater);
+		expect(settingsStore.theme).toBe(Theme.oled);
 	});
 });
 

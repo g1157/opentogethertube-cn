@@ -72,7 +72,7 @@
 						</v-btn>
 					</div>
 					<span
-						v-if="note.moment.bookmark.source !== store.state.room.bookmarkSource"
+						v-if="note.moment.bookmark.source !== roomStore.bookmarkSource"
 						class="note-other"
 						>{{ $t("room-notes.other") }}</span
 					>
@@ -102,7 +102,7 @@
 import { computed, inject } from "vue";
 import { useI18n } from "vue-i18n";
 import { mdiTrashCanOutline } from "@mdi/js";
-import { useStore } from "@/store";
+import { useRoomStore, useNotesStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 import type { RoomMoment, RoomNote } from "ott-common/models/messages";
@@ -114,21 +114,22 @@ import { secondsToTimestamp } from "@/util/timestamp";
 import { useGrants } from "./composables/grants";
 import { NoteComposerKey, useNoteComposer } from "./composables/note-submission";
 
-const store = useStore();
+const roomStore = useRoomStore();
+const notesStore = useNotesStore();
 const { t, locale } = useI18n();
 const granted = useGrants();
 const canWrite = computed(() => granted("configure-room.set-notes"));
 const roomapi = useRoomApi(useConnection());
 
 const { draft, send, pending, unconfirmed } = inject(NoteComposerKey, useNoteComposer, true);
-const notes = computed(() => store.state.notes.notes);
+const notes = computed(() => notesStore.notes);
 const now = useScreeningClock();
 const orderedNotes = computed(() => {
 	const next = nextScreening(notes.value, now.value);
 	return next ? [next, ...notes.value.filter(note => note !== next)] : notes.value;
 });
-const maxNotes = computed(() => store.state.notes.maxNotes);
-const maxLength = computed(() => store.state.notes.maxLength);
+const maxNotes = computed(() => notesStore.maxNotes);
+const maxLength = computed(() => notesStore.maxLength);
 const isFull = computed(() => notes.value.length >= maxNotes.value);
 const canSubmit = computed(
 	() => canWrite.value && !pending.value && !isFull.value && draft.value.trim().length > 0,
@@ -139,7 +140,7 @@ const composeHint = computed(() =>
 
 const formatLabel = useMediaLabel();
 function labelFor(mark: NonNullable<RoomMoment["bookmark"]>) {
-	const room = store.state.room;
+	const room = roomStore;
 	return formatLabel(
 		mark.media ??
 			(mark.source === room.bookmarkSource ? mediaLabel(room.currentSource) : undefined),
@@ -148,7 +149,7 @@ function labelFor(mark: NonNullable<RoomMoment["bookmark"]>) {
 
 function canReturn(note: RoomNote) {
 	const mark = note.moment?.bookmark;
-	const room = store.state.room;
+	const room = roomStore;
 	return (
 		!!mark &&
 		granted("playback.seek") &&

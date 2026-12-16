@@ -4,8 +4,8 @@ import { mountComponent } from "./component-test-utils";
 
 describe("ShareInvite component", () => {
 	it("renders full url without query params if there is no short url present", () => {
-		const { wrapper, store } = mountComponent(ShareInvite);
-		store.state.room.name = "foobar";
+		const { wrapper, roomStore } = mountComponent(ShareInvite);
+		roomStore.name = "foobar";
 
 		expect(
 			(wrapper.get('[data-cy="share-invite-link"] input').element as HTMLInputElement).value,
@@ -13,9 +13,9 @@ describe("ShareInvite component", () => {
 	});
 
 	it("renders with short url if present", async () => {
-		const { wrapper, store } = mountComponent(ShareInvite);
-		store.state.room.name = "foobar";
-		store.state.shortUrl = "ottr.cc";
+		const { wrapper, appStore, roomStore } = mountComponent(ShareInvite);
+		roomStore.name = "foobar";
+		appStore.shortUrl = "ottr.cc";
 		await wrapper.vm.$nextTick();
 
 		expect(
@@ -24,9 +24,11 @@ describe("ShareInvite component", () => {
 	});
 
 	it("selects the entire current URL on dialog entry after the focus trap opens", async () => {
-		const { wrapper, store } = mountComponent(ShareInvite, { attachTo: document.body });
-		store.state.room.name = "Friday";
-		store.state.shortUrl = "ott.example";
+		const { wrapper, appStore, roomStore } = mountComponent(ShareInvite, {
+			attachTo: document.body,
+		});
+		roomStore.name = "Friday";
+		appStore.shortUrl = "ott.example";
 		await wrapper.vm.$nextTick();
 		(wrapper.vm as unknown as { selectLink: () => void }).selectLink();
 		const input = wrapper.get("input").element as HTMLInputElement;
@@ -42,9 +44,9 @@ describe("ShareInvite component", () => {
 			configurable: true,
 			value: { writeText },
 		});
-		const { wrapper, store } = mountComponent(ShareInvite);
-		store.state.room.name = "foobar";
-		store.state.shortUrl = "ottr.cc";
+		const { wrapper, appStore, roomStore } = mountComponent(ShareInvite);
+		roomStore.name = "foobar";
+		appStore.shortUrl = "ottr.cc";
 		await wrapper.vm.$nextTick();
 
 		await wrapper.get('[data-cy="share-invite-link"] [role="button"]').trigger("click");
@@ -58,9 +60,9 @@ describe("ShareInvite component", () => {
 			configurable: true,
 			value: { writeText: vi.fn() },
 		});
-		const { wrapper, store } = mountComponent(ShareInvite);
-		store.state.room.name = "foobar";
-		store.state.shortUrl = "ottr.cc";
+		const { wrapper, appStore, roomStore } = mountComponent(ShareInvite);
+		roomStore.name = "foobar";
+		appStore.shortUrl = "ottr.cc";
 		await wrapper.vm.$nextTick();
 
 		await wrapper.get('[data-cy="share-invite-link"] [role="button"]').trigger("click");
@@ -85,9 +87,9 @@ describe("ShareInvite component", () => {
 			configurable: true,
 			value: execCommand,
 		});
-		const { wrapper, store } = mountComponent(ShareInvite);
-		store.state.room.name = "foobar";
-		store.state.shortUrl = "ottr.cc";
+		const { wrapper, appStore, roomStore } = mountComponent(ShareInvite);
+		roomStore.name = "foobar";
+		appStore.shortUrl = "ottr.cc";
 		await wrapper.vm.$nextTick();
 
 		await wrapper.get('[data-cy="share-invite-link"] [role="button"]').trigger("click");

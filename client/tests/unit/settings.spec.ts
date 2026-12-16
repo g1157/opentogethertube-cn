@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createStore } from "vuex";
 import vuetify from "@/plugins/vuetify";
+import { createTestPinia, useSettingsStore } from "@/store";
 import {
 	MAX_CHAT_WIDTH,
 	MIN_CHAT_HEIGHT,
 	RoomLayoutMode,
-	settingsModule,
 	type SettingsState,
 	Theme,
 } from "@/stores/settings";
@@ -16,8 +15,12 @@ describe("saved settings and default migrations", () => {
 		getItem: ReturnType<typeof vi.fn>;
 		setItem: ReturnType<typeof vi.fn>;
 	};
-	const newStore = () =>
-		createStore<{ settings: SettingsState }>({ modules: { settings: settingsModule } });
+	let settingsStore: ReturnType<typeof useSettingsStore>;
+	const newStore = () => {
+		createTestPinia();
+		settingsStore = useSettingsStore();
+		return settingsStore;
+	};
 
 	beforeEach(() => {
 		saved = new Map();
@@ -33,11 +36,11 @@ describe("saved settings and default migrations", () => {
 	});
 
 	it("starts new visitors in Simplified Chinese on the obsidian theme and records the defaults", async () => {
-		const store = newStore();
-		expect(store.state.settings.locale).toBe("zh-CN");
-		expect(store.state.settings.theme).toBe(Theme.obsidian);
-		await store.dispatch("settings/load");
-		expect(store.state.settings.locale).toBe("zh-CN");
+		newStore();
+		expect(settingsStore.locale).toBe("zh-CN");
+		expect(settingsStore.theme).toBe(Theme.obsidian);
+		await settingsStore.load();
+		expect(settingsStore.locale).toBe("zh-CN");
 		expect(JSON.parse(saved.get("settings")!)).toMatchObject({
 			locale: "zh-CN",
 			defaultLocaleVersion: "v0.15.0-cn3",
@@ -55,64 +58,64 @@ describe("saved settings and default migrations", () => {
 			sfxEnabled: false,
 			danmakuEnabled: false,
 		});
-		expect(store.state.settings).not.toHaveProperty("defaultLocaleVersion");
-		expect(store.state.settings).not.toHaveProperty("defaultSfxVersion");
-		expect(store.state.settings).not.toHaveProperty("defaultDanmakuOpacityVersion");
-		expect(store.state.settings).not.toHaveProperty("defaultDanmakuEnabledVersion");
-		expect(store.state.settings).not.toHaveProperty("defaultUpscaleVersion");
-		expect(store.state.settings).not.toHaveProperty("defaultNoticeVersion");
-		expect(store.state.settings).not.toHaveProperty("defaultThemeVersion");
-		expect(store.state.settings).not.toHaveProperty("defaultDanmakuDensityVersion");
-		expect(store.state.settings).not.toHaveProperty("defaultSeekSecondsVersion");
-		expect(store.state.settings.sfxEnabled).toBe(false);
-		expect(store.state.settings.theme).toBe(Theme.obsidian);
-		expect(store.state.settings.danmakuEnabled).toBe(false);
-		expect(store.state.settings.chatOverlaySeconds).toBe(3);
-		expect(store.state.settings.presenceNoticeSeconds).toBe(1);
-		expect(store.state.settings.seekNoticeSeconds).toBe(1);
-		expect(store.state.settings.controlsHideSeconds).toBe(3);
-		expect(store.state.settings.hlsBufferSeconds).toBe(300);
-		expect(store.state.settings.rateBendEnabled).toBe(true);
-		expect(store.state.settings.danmakuOpacity).toBe(0.5);
+		expect(settingsStore).not.toHaveProperty("defaultLocaleVersion");
+		expect(settingsStore).not.toHaveProperty("defaultSfxVersion");
+		expect(settingsStore).not.toHaveProperty("defaultDanmakuOpacityVersion");
+		expect(settingsStore).not.toHaveProperty("defaultDanmakuEnabledVersion");
+		expect(settingsStore).not.toHaveProperty("defaultUpscaleVersion");
+		expect(settingsStore).not.toHaveProperty("defaultNoticeVersion");
+		expect(settingsStore).not.toHaveProperty("defaultThemeVersion");
+		expect(settingsStore).not.toHaveProperty("defaultDanmakuDensityVersion");
+		expect(settingsStore).not.toHaveProperty("defaultSeekSecondsVersion");
+		expect(settingsStore.sfxEnabled).toBe(false);
+		expect(settingsStore.theme).toBe(Theme.obsidian);
+		expect(settingsStore.danmakuEnabled).toBe(false);
+		expect(settingsStore.chatOverlaySeconds).toBe(3);
+		expect(settingsStore.presenceNoticeSeconds).toBe(1);
+		expect(settingsStore.seekNoticeSeconds).toBe(1);
+		expect(settingsStore.controlsHideSeconds).toBe(3);
+		expect(settingsStore.hlsBufferSeconds).toBe(300);
+		expect(settingsStore.rateBendEnabled).toBe(true);
+		expect(settingsStore.danmakuOpacity).toBe(0.5);
 	});
 
 	it("keeps original subtitles by default and remembers an explicit dialogue preference", async () => {
-		const store = newStore();
-		expect(store.state.settings.simpleCaptions).toBe(false);
+		newStore();
+		expect(settingsStore.simpleCaptions).toBe(false);
 		saved.set("settings", JSON.stringify({ simpleCaptions: "true" }));
-		await store.dispatch("settings/load");
-		expect(store.state.settings.simpleCaptions).toBe(false);
-		store.commit("settings/UPDATE", { simpleCaptions: true });
+		await settingsStore.load();
+		expect(settingsStore.simpleCaptions).toBe(false);
+		settingsStore.update({ simpleCaptions: true });
 		const next = newStore();
-		await next.dispatch("settings/load");
-		expect(next.state.settings.simpleCaptions).toBe(true);
+		await next.load();
+		expect(next.simpleCaptions).toBe(true);
 	});
 
 	it("moves the old dark and teal default themes to obsidian once and keeps picked themes", async () => {
 		saved.set("settings", JSON.stringify({ theme: "dark", volume: 37 }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.theme).toBe(Theme.obsidian);
-		expect(store.state.settings.volume).toBe(37);
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.theme).toBe(Theme.obsidian);
+		expect(settingsStore.volume).toBe(37);
 
 		saved.set("settings", JSON.stringify({ theme: "teal", defaultThemeVersion: "v1.3.11" }));
 		const fromTeal = newStore();
-		await fromTeal.dispatch("settings/load");
-		expect(fromTeal.state.settings.theme).toBe(Theme.obsidian);
+		await fromTeal.load();
+		expect(fromTeal.theme).toBe(Theme.obsidian);
 
 		// A theme the visitor picked is not the shipped default and stays theirs.
 		saved.set("settings", JSON.stringify({ theme: "deepblue" }));
 		const picked = newStore();
-		await picked.dispatch("settings/load");
-		expect(picked.state.settings.theme).toBe(Theme.deepblue);
+		await picked.load();
+		expect(picked.theme).toBe(Theme.deepblue);
 
 		// Once the marker is stored, picking dark or teal again is a choice that survives.
 		const firstVisit = newStore();
-		await firstVisit.dispatch("settings/load");
-		firstVisit.commit("settings/UPDATE", { theme: Theme.dark });
+		await firstVisit.load();
+		firstVisit.update({ theme: Theme.dark });
 		const nextVisit = newStore();
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings.theme).toBe(Theme.dark);
+		await nextVisit.load();
+		expect(nextVisit.theme).toBe(Theme.dark);
 	});
 
 	it("mutes the old sound default once without changing language or other preferences", async () => {
@@ -127,9 +130,9 @@ describe("saved settings and default migrations", () => {
 			chatOverlaySeconds: 3,
 		};
 		saved.set("settings", JSON.stringify({ ...previous, defaultLocaleVersion: "v0.15.0-cn3" }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings).toMatchObject({ ...previous, sfxEnabled: false });
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore).toMatchObject({ ...previous, sfxEnabled: false });
 		expect(JSON.parse(saved.get("settings")!)).toMatchObject({
 			...previous,
 			sfxEnabled: false,
@@ -142,18 +145,18 @@ describe("saved settings and default migrations", () => {
 		"preserves a deliberate sound choice across visits: %s",
 		async enabled => {
 			const firstVisit = newStore();
-			await firstVisit.dispatch("settings/load");
-			firstVisit.commit("settings/UPDATE", {
+			await firstVisit.load();
+			firstVisit.update({
 				sfxEnabled: enabled,
 				sfxVolume: 0.23,
 				locale: "en",
 			});
 			const nextVisit = newStore();
-			await nextVisit.dispatch("settings/load");
-			await nextVisit.dispatch("settings/load");
-			expect(nextVisit.state.settings.sfxEnabled).toBe(enabled);
-			expect(nextVisit.state.settings.sfxVolume).toBe(0.23);
-			expect(nextVisit.state.settings.locale).toBe("en");
+			await nextVisit.load();
+			await nextVisit.load();
+			expect(nextVisit.sfxEnabled).toBe(enabled);
+			expect(nextVisit.sfxVolume).toBe(0.23);
+			expect(nextVisit.locale).toBe("en");
 		},
 	);
 
@@ -168,11 +171,11 @@ describe("saved settings and default migrations", () => {
 				sfxVolume: volume,
 			}),
 		);
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.sfxEnabled).toBe(false);
-		expect(store.state.settings.sfxVolume).toBe(0.8);
-		expect(store.state.settings.locale).toBe("en");
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.sfxEnabled).toBe(false);
+		expect(settingsStore.sfxVolume).toBe(0.8);
+		expect(settingsStore.locale).toBe("en");
 	});
 
 	it.each([
@@ -191,61 +194,61 @@ describe("saved settings and default migrations", () => {
 				defaultSfxVersion: "v0.15.0-cn6",
 			}),
 		);
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.danmakuOpacity).toBe(expected);
-		expect(store.state.settings.danmakuFontSize).toBe("large");
-		expect(store.state.settings.volume).toBe(37);
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.danmakuOpacity).toBe(expected);
+		expect(settingsStore.danmakuFontSize).toBe("large");
+		expect(settingsStore.volume).toBe(37);
 	});
 
 	it("keeps a deliberately chosen danmaku opacity across visits", async () => {
 		const firstVisit = newStore();
-		await firstVisit.dispatch("settings/load");
-		firstVisit.commit("settings/UPDATE", { danmakuOpacity: 0.55 });
+		await firstVisit.load();
+		firstVisit.update({ danmakuOpacity: 0.55 });
 		const nextVisit = newStore();
-		await nextVisit.dispatch("settings/load");
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings.danmakuOpacity).toBe(0.55);
+		await nextVisit.load();
+		await nextVisit.load();
+		expect(nextVisit.danmakuOpacity).toBe(0.55);
 	});
 
 	it("moves the old danmaku-on default to off once and keeps a later choice", async () => {
 		saved.set("settings", JSON.stringify({ danmakuEnabled: true, volume: 37 }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.danmakuEnabled).toBe(false);
-		expect(store.state.settings.volume).toBe(37);
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.danmakuEnabled).toBe(false);
+		expect(settingsStore.volume).toBe(37);
 
 		// Once the marker is stored, turning danmaku on is a choice that survives.
 		const firstVisit = newStore();
-		await firstVisit.dispatch("settings/load");
-		firstVisit.commit("settings/UPDATE", { danmakuEnabled: true });
+		await firstVisit.load();
+		firstVisit.update({ danmakuEnabled: true });
 		const nextVisit = newStore();
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings.danmakuEnabled).toBe(true);
+		await nextVisit.load();
+		expect(nextVisit.danmakuEnabled).toBe(true);
 	});
 
 	it("keeps the rate-bend preference per device across visits", async () => {
 		const firstVisit = newStore();
-		await firstVisit.dispatch("settings/load");
-		expect(firstVisit.state.settings.rateBendEnabled).toBe(true);
-		firstVisit.commit("settings/UPDATE", { rateBendEnabled: false });
+		await firstVisit.load();
+		expect(firstVisit.rateBendEnabled).toBe(true);
+		firstVisit.update({ rateBendEnabled: false });
 
 		const nextVisit = newStore();
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings.rateBendEnabled).toBe(false);
+		await nextVisit.load();
+		expect(nextVisit.rateBendEnabled).toBe(false);
 	});
 
 	it.each([null, "false", 0])("repairs a damaged rate-bend setting: %s", async value => {
 		saved.set("settings", JSON.stringify({ rateBendEnabled: value }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.rateBendEnabled).toBe(true);
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.rateBendEnabled).toBe(true);
 	});
 
 	it("persists viewing preferences across visits, including disabled message overlays", async () => {
 		const firstVisit = newStore();
-		await firstVisit.dispatch("settings/load");
-		firstVisit.commit("settings/UPDATE", {
+		await firstVisit.load();
+		firstVisit.update({
 			chatOverlaySeconds: 0,
 			presenceNoticeSeconds: 0,
 			seekNoticeSeconds: 2,
@@ -253,24 +256,24 @@ describe("saved settings and default migrations", () => {
 			hlsBufferSeconds: 600,
 		});
 		const nextVisit = newStore();
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings.chatOverlaySeconds).toBe(0);
-		expect(nextVisit.state.settings.presenceNoticeSeconds).toBe(0);
-		expect(nextVisit.state.settings.seekNoticeSeconds).toBe(2);
-		expect(nextVisit.state.settings.controlsHideSeconds).toBe(10);
-		expect(nextVisit.state.settings.hlsBufferSeconds).toBe(600);
+		await nextVisit.load();
+		expect(nextVisit.chatOverlaySeconds).toBe(0);
+		expect(nextVisit.presenceNoticeSeconds).toBe(0);
+		expect(nextVisit.seekNoticeSeconds).toBe(2);
+		expect(nextVisit.controlsHideSeconds).toBe(10);
+		expect(nextVisit.hlsBufferSeconds).toBe(600);
 	});
 
 	it("moves the shipped buffer target to 300 seconds once and keeps a chosen one", async () => {
 		saved.set("settings", JSON.stringify({ hlsBufferSeconds: 120 }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.hlsBufferSeconds).toBe(300);
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.hlsBufferSeconds).toBe(300);
 
 		saved.set("settings", JSON.stringify({ hlsBufferSeconds: 60 }));
 		const picked = newStore();
-		await picked.dispatch("settings/load");
-		expect(picked.state.settings.hlsBufferSeconds).toBe(60);
+		await picked.load();
+		expect(picked.hlsBufferSeconds).toBe(60);
 	});
 
 	it.each([null, -1, 100000, "5"])(
@@ -286,13 +289,13 @@ describe("saved settings and default migrations", () => {
 					hlsBufferSeconds: value,
 				}),
 			);
-			const store = newStore();
-			await store.dispatch("settings/load");
-			expect(store.state.settings.chatOverlaySeconds).toBe(3);
-			expect(store.state.settings.presenceNoticeSeconds).toBe(1);
-			expect(store.state.settings.seekNoticeSeconds).toBe(1);
-			expect(store.state.settings.controlsHideSeconds).toBe(3);
-			expect(store.state.settings.hlsBufferSeconds).toBe(300);
+			newStore();
+			await settingsStore.load();
+			expect(settingsStore.chatOverlaySeconds).toBe(3);
+			expect(settingsStore.presenceNoticeSeconds).toBe(1);
+			expect(settingsStore.seekNoticeSeconds).toBe(1);
+			expect(settingsStore.controlsHideSeconds).toBe(3);
+			expect(settingsStore.hlsBufferSeconds).toBe(300);
 		},
 	);
 
@@ -306,52 +309,52 @@ describe("saved settings and default migrations", () => {
 				controlsHideSeconds: 10,
 			}),
 		);
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.chatOverlaySeconds).toBe(3);
-		expect(store.state.settings.presenceNoticeSeconds).toBe(1);
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.chatOverlaySeconds).toBe(3);
+		expect(settingsStore.presenceNoticeSeconds).toBe(1);
 		// Only the exact old defaults move; a shorter or disabled choice stays.
-		expect(store.state.settings.seekNoticeSeconds).toBe(2);
-		expect(store.state.settings.controlsHideSeconds).toBe(10);
+		expect(settingsStore.seekNoticeSeconds).toBe(2);
+		expect(settingsStore.controlsHideSeconds).toBe(10);
 	});
 
 	it("moves the shipped danmaku density default to medium once", async () => {
 		saved.set("settings", JSON.stringify({ danmakuDensity: "high", volume: 37 }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.danmakuDensity).toBe("medium");
-		expect(store.state.settings.volume).toBe(37);
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.danmakuDensity).toBe("medium");
+		expect(settingsStore.volume).toBe(37);
 
 		// A density the visitor picked is not the shipped default and stays theirs.
 		saved.set("settings", JSON.stringify({ danmakuDensity: "low" }));
 		const picked = newStore();
-		await picked.dispatch("settings/load");
-		expect(picked.state.settings.danmakuDensity).toBe("low");
+		await picked.load();
+		expect(picked.danmakuDensity).toBe("low");
 	});
 
 	it("moves the shipped seek step default to seven seconds once", async () => {
 		saved.set("settings", JSON.stringify({ seekSeconds: 10, volume: 37 }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.seekSeconds).toBe(7);
-		expect(store.state.settings.volume).toBe(37);
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.seekSeconds).toBe(7);
+		expect(settingsStore.volume).toBe(37);
 
 		// Once the marker is stored, a step the visitor picks survives (including 10).
 		const firstVisit = newStore();
-		await firstVisit.dispatch("settings/load");
-		firstVisit.commit("settings/UPDATE", { seekSeconds: 10 });
+		await firstVisit.load();
+		firstVisit.update({ seekSeconds: 10 });
 		const nextVisit = newStore();
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings.seekSeconds).toBe(10);
+		await nextVisit.load();
+		expect(nextVisit.seekSeconds).toBe(10);
 	});
 
 	it.each([null, -1, 100000, "5"])(
 		"replaces an invalid saved seek step with the default: %s",
 		async value => {
 			saved.set("settings", JSON.stringify({ seekSeconds: value }));
-			const store = newStore();
-			await store.dispatch("settings/load");
-			expect(store.state.settings.seekSeconds).toBe(7);
+			newStore();
+			await settingsStore.load();
+			expect(settingsStore.seekSeconds).toBe(7);
 		},
 	);
 
@@ -370,9 +373,9 @@ describe("saved settings and default migrations", () => {
 		saved.set("settings", JSON.stringify(previous));
 		saved.set("token", "saved-login-token");
 		saved.set("chat-draft", "稍后发送");
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings).toMatchObject({ ...previous, locale: "zh-CN" });
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.$state).toMatchObject({ ...previous, locale: "zh-CN" });
 		expect(JSON.parse(saved.get("settings")!)).toMatchObject({ ...previous, locale: "zh-CN" });
 		expect(vuetify.theme.global.name.value).toBe(Theme.deepblue);
 		expect(saved.get("token")).toBe("saved-login-token");
@@ -382,15 +385,15 @@ describe("saved settings and default migrations", () => {
 	it("allows a deliberate language selection after migration to survive another visit", async () => {
 		saved.set("settings", JSON.stringify({ locale: "en" }));
 		const firstVisit = newStore();
-		await firstVisit.dispatch("settings/load");
-		expect(firstVisit.state.settings.locale).toBe("zh-CN");
-		firstVisit.commit("settings/UPDATE", { locale: "en", volume: 48 });
+		await firstVisit.load();
+		expect(firstVisit.locale).toBe("zh-CN");
+		firstVisit.update({ locale: "en", volume: 48 });
 		const nextVisit = newStore();
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings.locale).toBe("en");
-		expect(nextVisit.state.settings.volume).toBe(48);
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings.locale).toBe("en");
+		await nextVisit.load();
+		expect(nextVisit.locale).toBe("en");
+		expect(nextVisit.volume).toBe(48);
+		await nextVisit.load();
+		expect(nextVisit.locale).toBe("en");
 	});
 
 	it("applies the new default when the saved migration version is older", async () => {
@@ -398,19 +401,19 @@ describe("saved settings and default migrations", () => {
 			"settings",
 			JSON.stringify({ locale: "en", defaultLocaleVersion: "v0.15.0-cn2" }),
 		);
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.locale).toBe("zh-CN");
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.locale).toBe("zh-CN");
 	});
 
 	it.each(["invalid-json", "null", "[]", '"en"', "17"])(
 		"loads usable defaults when saved settings are damaged: %s",
 		async value => {
 			saved.set("settings", value);
-			const store = newStore();
-			await expect(store.dispatch("settings/load")).resolves.toBeUndefined();
-			expect(store.state.settings.locale).toBe("zh-CN");
-			expect(store.state.settings.volume).toBe(100);
+			newStore();
+			await expect(settingsStore.load()).resolves.toBeUndefined();
+			expect(settingsStore.locale).toBe("zh-CN");
+			expect(settingsStore.volume).toBe(100);
 		},
 	);
 
@@ -419,9 +422,9 @@ describe("saved settings and default migrations", () => {
 			"settings",
 			JSON.stringify({ locale: null, defaultLocaleVersion: "v0.15.0-cn3" }),
 		);
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.locale).toBe("zh-CN");
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.locale).toBe("zh-CN");
 	});
 
 	it("keeps settings usable when browser storage is blocked", async () => {
@@ -430,17 +433,17 @@ describe("saved settings and default migrations", () => {
 		};
 		storage.getItem.mockImplementation(blocked);
 		storage.setItem.mockImplementation(blocked);
-		const store = newStore();
-		await expect(store.dispatch("settings/load")).resolves.toBeUndefined();
-		expect(store.state.settings.locale).toBe("zh-CN");
-		expect(() => store.commit("settings/UPDATE", { locale: "en" })).not.toThrow();
-		expect(store.state.settings.locale).toBe("en");
+		newStore();
+		await expect(settingsStore.load()).resolves.toBeUndefined();
+		expect(settingsStore.locale).toBe("zh-CN");
+		expect(() => settingsStore.update({ locale: "en" })).not.toThrow();
+		expect(settingsStore.locale).toBe("en");
 	});
 
 	it("persists danmaku preferences across visits", async () => {
 		const firstVisit = newStore();
-		await firstVisit.dispatch("settings/load");
-		firstVisit.commit("settings/UPDATE", {
+		await firstVisit.load();
+		firstVisit.update({
 			danmakuEnabled: false,
 			danmakuOpacity: 0.5,
 			danmakuFontSize: "large",
@@ -452,8 +455,8 @@ describe("saved settings and default migrations", () => {
 			danmakuAntiCollision: false,
 		});
 		const nextVisit = newStore();
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings).toMatchObject({
+		await nextVisit.load();
+		expect(nextVisit.$state).toMatchObject({
 			danmakuEnabled: false,
 			danmakuOpacity: 0.5,
 			danmakuFontSize: "large",
@@ -476,9 +479,9 @@ describe("saved settings and default migrations", () => {
 		[0.5, 0.5],
 	])("clamps a saved danmaku opacity of %s to %s", async (stored, expected) => {
 		saved.set("settings", JSON.stringify({ danmakuOpacity: stored }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.danmakuOpacity).toBe(expected);
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.danmakuOpacity).toBe(expected);
 	});
 
 	it.each([
@@ -490,45 +493,45 @@ describe("saved settings and default migrations", () => {
 		["danmakuDensity", "huge"],
 	])("repairs a damaged danmaku setting: %s", async (key, value) => {
 		saved.set("settings", JSON.stringify({ [key]: value }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.danmakuFontSize).toBe("medium");
-		expect(store.state.settings.danmakuSpeed).toBe(1);
-		expect(store.state.settings.danmakuEnabled).toBe(false);
-		expect(store.state.settings.danmakuBlockTop).toBe(false);
-		expect(store.state.settings.danmakuDisplayArea).toBe("full");
-		expect(store.state.settings.danmakuDensity).toBe("medium");
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.danmakuFontSize).toBe("medium");
+		expect(settingsStore.danmakuSpeed).toBe(1);
+		expect(settingsStore.danmakuEnabled).toBe(false);
+		expect(settingsStore.danmakuBlockTop).toBe(false);
+		expect(settingsStore.danmakuDisplayArea).toBe("full");
+		expect(settingsStore.danmakuDensity).toBe("medium");
 	});
 
 	it("starts the series probe at ten episodes and keeps a chosen limit", async () => {
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.seriesProbeLimit).toBe(10);
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.seriesProbeLimit).toBe(10);
 
-		store.commit("settings/UPDATE", { seriesProbeLimit: 20 });
+		settingsStore.update({ seriesProbeLimit: 20 });
 		const nextVisit = newStore();
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings.seriesProbeLimit).toBe(20);
+		await nextVisit.load();
+		expect(nextVisit.seriesProbeLimit).toBe(20);
 	});
 
 	it("repairs a damaged series probe limit", async () => {
 		saved.set("settings", JSON.stringify({ seriesProbeLimit: 999 }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.seriesProbeLimit).toBe(10);
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.seriesProbeLimit).toBe(10);
 	});
 
 	it("persists the audio and display preferences across visits", async () => {
 		const firstVisit = newStore();
-		await firstVisit.dispatch("settings/load");
-		firstVisit.commit("settings/UPDATE", {
+		await firstVisit.load();
+		firstVisit.update({
 			audioEqPreset: "vocal",
 			videoFillMode: "cover",
 			videoMirror: true,
 		});
 		const nextVisit = newStore();
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings).toMatchObject({
+		await nextVisit.load();
+		expect(nextVisit.$state).toMatchObject({
 			audioEqPreset: "vocal",
 			videoFillMode: "cover",
 			videoMirror: true,
@@ -541,65 +544,65 @@ describe("saved settings and default migrations", () => {
 		["videoMirror", "yes"],
 	])("repairs a damaged audio/display setting: %s", async (key, value) => {
 		saved.set("settings", JSON.stringify({ [key]: value }));
-		const store = newStore();
-		await store.dispatch("settings/load");
-		expect(store.state.settings.audioEqPreset).toBe("off");
-		expect(store.state.settings.videoFillMode).toBe("contain");
-		expect(store.state.settings.videoMirror).toBe(false);
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.audioEqPreset).toBe("off");
+		expect(settingsStore.videoFillMode).toBe("contain");
+		expect(settingsStore.videoMirror).toBe(false);
 	});
 
 	it("persists and clamps the floating chat size", async () => {
 		const firstVisit = newStore();
-		await firstVisit.dispatch("settings/load");
-		firstVisit.commit("settings/UPDATE", { chatWidth: 900, chatHeight: 50 });
+		await firstVisit.load();
+		firstVisit.update({ chatWidth: 900, chatHeight: 50 });
 		const nextVisit = newStore();
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings.chatWidth).toBe(MAX_CHAT_WIDTH);
-		expect(nextVisit.state.settings.chatHeight).toBe(MIN_CHAT_HEIGHT);
+		await nextVisit.load();
+		expect(nextVisit.chatWidth).toBe(MAX_CHAT_WIDTH);
+		expect(nextVisit.chatHeight).toBe(MIN_CHAT_HEIGHT);
 
-		nextVisit.commit("settings/UPDATE", { chatWidth: "wide", chatHeight: null });
-		expect(nextVisit.state.settings.chatWidth).toBeNull();
-		expect(nextVisit.state.settings.chatHeight).toBeNull();
+		nextVisit.update({ chatWidth: "wide", chatHeight: null } as never);
+		expect(nextVisit.chatWidth).toBeNull();
+		expect(nextVisit.chatHeight).toBeNull();
 	});
 
 	it("keeps a transient update out of the saved settings", async () => {
 		const firstVisit = newStore();
-		await firstVisit.dispatch("settings/load");
-		firstVisit.commit("settings/UPDATE", { upscaleMode: "anime4k-quality" });
+		await firstVisit.load();
+		firstVisit.update({ upscaleMode: "anime4k-quality" });
 		expect(JSON.parse(saved.get("settings")!)).toMatchObject({
 			upscaleMode: "anime4k-quality",
 		});
 
 		// The auto-degrade ladder commits this way: the correction applies to this session,
 		// and the user's own choice is what the next visit starts from.
-		firstVisit.commit("settings/UPDATE_TRANSIENT", {
+		firstVisit.updateTransient({
 			upscaleMode: "sharpen",
 			upscaleScale: 1.5,
 		});
-		expect(firstVisit.state.settings.upscaleMode).toBe("sharpen");
-		expect(firstVisit.state.settings.upscaleScale).toBe(1.5);
+		expect(firstVisit.upscaleMode).toBe("sharpen");
+		expect(firstVisit.upscaleScale).toBe(1.5);
 		expect(JSON.parse(saved.get("settings")!)).toMatchObject({
 			upscaleMode: "anime4k-quality",
 			upscaleScale: "auto",
 		});
 
 		const nextVisit = newStore();
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings.upscaleMode).toBe("anime4k-quality");
-		expect(nextVisit.state.settings.upscaleScale).toBe("auto");
+		await nextVisit.load();
+		expect(nextVisit.upscaleMode).toBe("anime4k-quality");
+		expect(nextVisit.upscaleScale).toBe("auto");
 	});
 
 	it("keeps a transient degrade out of the saved tier when another setting changes", async () => {
-		const store = newStore();
-		await store.dispatch("settings/load");
-		store.commit("settings/UPDATE", { upscaleMode: "anime4k-quality" });
-		store.commit("settings/UPDATE_TRANSIENT", {
+		newStore();
+		await settingsStore.load();
+		settingsStore.update({ upscaleMode: "anime4k-quality" });
+		settingsStore.updateTransient({
 			upscaleMode: "sharpen",
 			upscaleScale: 1.5,
 		});
 
 		// Any later persisted change (here: the volume) must write the visitor's pick.
-		store.commit("settings/UPDATE", { volume: 42 });
+		settingsStore.update({ volume: 42 });
 		expect(JSON.parse(saved.get("settings")!)).toMatchObject({
 			volume: 42,
 			upscaleMode: "anime4k-quality",
@@ -607,7 +610,7 @@ describe("saved settings and default migrations", () => {
 		});
 
 		// A change the visitor makes themselves still persists.
-		store.commit("settings/UPDATE", { upscaleMode: "film" });
+		settingsStore.update({ upscaleMode: "film" });
 		expect(JSON.parse(saved.get("settings")!)).toMatchObject({ upscaleMode: "film" });
 	});
 
@@ -617,14 +620,14 @@ describe("saved settings and default migrations", () => {
 			throw new DOMException("Storage full", "QuotaExceededError");
 		});
 		const firstVisit = newStore();
-		await firstVisit.dispatch("settings/load");
-		expect(firstVisit.state.settings.locale).toBe("zh-CN");
+		await firstVisit.load();
+		expect(firstVisit.locale).toBe("zh-CN");
 		expect(JSON.parse(saved.get("settings")!)).toEqual({ locale: "en", volume: 37 });
 		storage.setItem.mockImplementation((key: string, value: string) => saved.set(key, value));
 		const nextVisit = newStore();
-		await nextVisit.dispatch("settings/load");
-		expect(nextVisit.state.settings.locale).toBe("zh-CN");
-		expect(nextVisit.state.settings.volume).toBe(37);
+		await nextVisit.load();
+		expect(nextVisit.locale).toBe("zh-CN");
+		expect(nextVisit.volume).toBe(37);
 		expect(JSON.parse(saved.get("settings")!)).toMatchObject({
 			locale: "zh-CN",
 			defaultLocaleVersion: "v0.15.0-cn3",

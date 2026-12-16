@@ -5,7 +5,7 @@
 				{{ $t("share-invite.title") }}
 			</v-card-title>
 			<v-card-text>
-				<span v-if="!store.state.fullscreen">{{ $t("share-invite.text") }}</span>
+				<span v-if="!appStore.fullscreen">{{ $t("share-invite.text") }}</span>
 				<v-text-field
 					readonly
 					variant="outlined"
@@ -33,12 +33,13 @@
 <script lang="ts" setup>
 import { mdiClipboardOutline } from "@mdi/js";
 import { ref, computed } from "vue";
-import { useStore } from "@/store";
+import { useRoomStore, useAppStore } from "@/store";
 import { useCopyFromTextbox } from "./composables";
 import { inviteLink as buildInviteLink } from "@/util/room-invite";
 
 defineProps<{ autofocus?: boolean }>();
-const store = useStore();
+const roomStore = useRoomStore();
+const appStore = useAppStore();
 
 const inviteLinkText = ref();
 
@@ -50,7 +51,7 @@ function selectLink() {
 defineExpose({ selectLink });
 
 function getInviteLink() {
-	return buildInviteLink(window.location.href, store.state.room.name, store.state.shortUrl);
+	return buildInviteLink(window.location.href, roomStore.name, appStore.shortUrl);
 }
 const inviteLink = computed(getInviteLink);
 

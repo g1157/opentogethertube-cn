@@ -1,6 +1,5 @@
+import { defineStore } from "pinia";
 import omit from "lodash/omit";
-import type { Store } from "vuex";
-import type { Module } from "vuex/types";
 import { Grants } from "ott-common/permissions";
 import {
 	QueueMode,
@@ -16,13 +15,13 @@ import type {
 	TemporaryPlaybackSpeed,
 } from "ott-common/models/messages";
 import { deserializeMap, deserializeSet } from "ott-common/serialize";
-import type { FullOTTStoreState } from "@/store";
 import { mediaSourceKey } from "@/util/media-access";
 import {
 	getOneWayDelayMs,
 	getServerClockOffsetMs,
 	subscribeServerClock,
 } from "@/util/connection-latency";
+import { useAppStore } from "./app";
 
 export interface RoomState {
 	name: string;
@@ -91,21 +90,8 @@ function anchorFromServerTime(serverTime: number | null): Dayjs | null {
 	return dayjs(serverTime - offsetMs);
 }
 
-export const roomModule: Module<RoomState, FullOTTStoreState> = {
-	namespaced: true,
-	getters: {
-		queuedKeySet(state): Set<string> {
-			const keys = new Set<string>();
-			if (state.currentSource?.id) {
-				keys.add(`${state.currentSource.service}:${state.currentSource.id}`);
-			}
-			for (const video of state.queue) {
-				keys.add(`${video.service}:${video.id}`);
-			}
-			return keys;
-		},
-	},
-	state: {
+export const useRoomStore = defineStore("room", {
+	state: (): RoomState => ({
 		name: "",
 		title: "",
 		description: "",
@@ -131,29 +117,40 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 		danmakuSource: null,
 		votesToSkip: new Set(),
 		videoSegments: [],
+	}),
+	getters: {
+		queuedKeySet(state): Set<string> {
+			const keys = new Set<string>();
+			if (state.currentSource?.id) {
+				keys.add(`${state.currentSource.service}:${state.currentSource.id}`);
+			}
+			for (const video of state.queue) {
+				keys.add(`${video.service}:${video.id}`);
+			}
+			return keys;
+		},
 	},
-	mutations: {
-		SYNC(state, stateupdate: Partial<RoomState>) {
+	actions: {
+		/** Apply a partial room state update. */
+		applySync(stateupdate: Partial<RoomState>) {
 			// HACK: this lets vue detect the changes and react to them
-			Object.assign(state, stateupdate);
+			Object.assign(this, stateupdate);
 		},
 		/**
 		 * Rebuild the anchor from the remembered sampling instant. The offset arrives with the
 		 * first pong, which is after the syncs of a join, so without this a late joiner keeps
 		 * the anchor it guessed at arrival time for the rest of the room's playback.
 		 */
-		REANCHOR_FROM_SERVER_CLOCK(state) {
-			if (!state.isPlaying) {
+		reanchorFromServerClock() {
+			if (!this.isPlaying) {
 				return;
 			}
-			const anchor = anchorFromServerTime(state.playbackAnchorServerTime);
-			if (anchor !== null && anchor !== state.playbackStartTime) {
-				state.playbackStartTime = anchor;
+			const anchor = anchorFromServerTime(this.playbackAnchorServerTime);
+			if (anchor !== null && anchor !== this.playbackStartTime) {
+				this.playbackStartTime = anchor;
 			}
 		},
-	},
-	actions: {
-		sync(context, message: ServerMessageSync) {
+		sync(message: ServerMessageSync) {
 			const stateupdate: Partial<RoomState> = {
 				...omit(message, ["action", "grants", "voteCounts", "votesToSkip", "serverTime"]),
 			} as any;
@@ -169,10 +166,7 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 					: null;
 			// The instant the carried position was sampled, when the server shared it.
 			const positionAnchor = hasPosition ? anchorFromServerTime(serverTime) : null;
-			if (
-				message.isPlaying !== undefined &&
-				this.state.room.isPlaying !== message.isPlaying
-			) {
+			if (message.isPlaying !== undefined && this.isPlaying !== message.isPlaying) {
 				if (message.isPlaying) {
 					stateupdate.playbackStartTime = positionAnchor ?? syncAnchorNow();
 				}
@@ -180,7 +174,7 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 			// A metadata-only `currentSource` (a subtitle, a learned duration) describes the same
 			// media, and the message carries no new position: re-anchoring the clock around the
 			// old position would move every viewer by its own drift.
-			const previousSource = this.state.room.currentSource;
+			const previousSource = this.currentSource;
 			const sourceIdentityChanged =
 				"currentSource" in message &&
 				(message.currentSource?.service !== previousSource?.service ||
@@ -188,7 +182,7 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 			if (hasPosition || sourceIdentityChanged) {
 				stateupdate.playbackAnchorServerTime = serverTime;
 			}
-			if ((hasPosition || sourceIdentityChanged) && this.state.room.isPlaying) {
+			if ((hasPosition || sourceIdentityChanged) && this.isPlaying) {
 				// The sampling instant is independent of when this message was read, so a sync
 				// delayed behind a retransmit or a busy main thread no longer becomes an anchor.
 				stateupdate.playbackStartTime = positionAnchor ?? syncAnchorNow();
@@ -197,7 +191,7 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 				// A source from an older server must not inherit another video's bookmark.
 				stateupdate.bookmarkSource = message.bookmarkSource;
 				if (mediaSourceKey(message.currentSource) !== mediaSourceKey(previousSource)) {
-					this.commit("PLAYBACK_BUFFER_RESET");
+					useAppStore().resetPlaybackBuffer();
 				}
 			}
 			if (message.voteCounts) {
@@ -209,10 +203,12 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 			if (message.votesToSkip) {
 				stateupdate.votesToSkip = deserializeSet(message.votesToSkip);
 			}
-			context.commit("SYNC", stateupdate);
+			this.applySync(stateupdate);
 		},
 	},
-};
+});
+
+export type RoomStore = ReturnType<typeof useRoomStore>;
 
 /**
  * Keep the materialised room anchor in step with the measured server-clock offset. The
@@ -220,8 +216,8 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
  * that changes it would otherwise leave the anchor stale until the next position-bearing
  * sync. Returns an unsubscribe; the caller owns the lifetime.
  */
-export function attachServerClock(store: Store<FullOTTStoreState>): () => void {
+export function attachServerClock(roomStore: RoomStore): () => void {
 	return subscribeServerClock(() => {
-		store.commit("room/REANCHOR_FROM_SERVER_CLOCK");
+		roomStore.reanchorFromServerClock();
 	});
 }

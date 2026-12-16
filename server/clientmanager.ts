@@ -2,6 +2,7 @@ import type express from "express";
 import type WebSocket from "ws";
 import { wss } from "./websockets.js";
 import { getLogger } from "./logger.js";
+import storage from "./storage.js";
 import type { Request } from "express";
 import { createSubscriber } from "./redisclient.js";
 import {
@@ -498,6 +499,16 @@ async function joinAuthenticatedClient(client: Client, token: AuthToken, session
 	const room = result.value;
 	if (!(await hasRoomAccess(room, token, session))) {
 		client.kick(OttWebsocketError.ROOM_PASSWORD_REQUIRED);
+		return;
+	}
+	if (
+		room.owner &&
+		session.isLoggedIn &&
+		session.user_id &&
+		(await storage.hasBlocked(room.owner.id, session.user_id))
+	) {
+		// Do not reveal that the room exists but is blocked.
+		client.kick(OttWebsocketError.ROOM_NOT_FOUND);
 		return;
 	}
 	if (!connections.includes(client)) {

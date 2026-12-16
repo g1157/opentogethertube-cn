@@ -1,6 +1,6 @@
 import { it, describe, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount } from "@vue/test-utils";
-import Vuex from "vuex";
+import { createPinia } from "pinia";
 import { createVuetify } from "vuetify";
 import Room from "@/views/Room.vue";
 import { i18n } from "@/i18n";
@@ -13,34 +13,7 @@ const $route = {
 };
 
 function createStore() {
-	return new Vuex.Store({
-		state: {
-			socket: {
-				isConnected: false,
-				message: "",
-				reconnectError: false,
-			},
-			joinFailureReason: null,
-			production: true,
-			room: {
-				name: "example",
-				title: "",
-				description: "",
-				isTemporary: false,
-				currentSource: { length: 0 },
-				queue: [],
-				isPlaying: false,
-				playbackPosition: 0,
-				users: [],
-				events: [],
-			},
-			users: {
-				you: {
-					grants: 0b1111111111111111111111111111111111111111,
-				},
-			},
-		},
-	});
+	return createPinia();
 }
 
 function mountNewInstance(store) {

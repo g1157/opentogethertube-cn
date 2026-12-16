@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildNewStore } from "@/store";
+import { createTestPinia, useMiscStore } from "@/store";
 import { createRoomHelper } from "@/util/roomcreator";
 
 const post = vi.hoisted(() => vi.fn());
@@ -12,55 +12,59 @@ describe("room creation requests", () => {
 		post.mockReset();
 	});
 
+	function setupStores() {
+		createTestPinia();
+		const miscStore = useMiscStore();
+		const actions: string[] = [];
+		miscStore.$onAction(({ name }) => actions.push(name));
+		return { miscStore, actions };
+	}
+
 	it.each([
 		["success", () => post.mockResolvedValueOnce({ data: { success: true, room: "old" } })],
 		["failure", () => post.mockRejectedValueOnce(new Error("offline"))],
 	])("ignores a cancelled %s after a new attempt", async (_label, queueFirstResult) => {
-		const store = buildNewStore();
-		const mutations: string[] = [];
-		store.subscribe(mutation => mutations.push(mutation.type));
+		const { miscStore, actions } = setupStores();
 		queueFirstResult();
 		post.mockResolvedValueOnce({ data: { success: true, room: "new" } });
-		const first = createRoomHelper(store);
-		store.commit("misc/CANCELLED_ROOM_CREATION");
-		const second = createRoomHelper(store);
+		const first = createRoomHelper();
+		miscStore.cancelledRoomCreation();
+		const second = createRoomHelper();
 		await expect(first).resolves.toBeUndefined();
 		await expect(second).resolves.toBe("new");
-		expect(mutations).toEqual([
-			"misc/CREATING_ROOM",
-			"misc/CANCELLED_ROOM_CREATION",
-			"misc/CREATING_ROOM",
-			"misc/ROOM_CREATED",
+		expect(actions).toEqual([
+			"creatingRoom",
+			"cancelledRoomCreation",
+			"creatingRoom",
+			"roomCreated",
 		]);
-		expect(store.state.misc.isLoadingCreateRoom).toBe(false);
+		expect(miscStore.isLoadingCreateRoom).toBe(false);
 	});
 
 	it.each([
 		["success", (queued: PendingEnqueue) => queued.resolve({ data: { success: true } })],
 		["failure", (queued: PendingEnqueue) => queued.reject(new Error("offline"))],
 	])("ignores a cancelled initial enqueue on %s", async (_label, finish) => {
-		const store = buildNewStore();
-		const mutations: string[] = [];
-		store.subscribe(mutation => mutations.push(mutation.type));
+		const { miscStore, actions } = setupStores();
 		const queued = Promise.withResolvers<unknown>();
 		post.mockResolvedValueOnce({ data: { success: true, room: "old" } }).mockImplementationOnce(
 			() => queued.promise,
 		);
-		const first = createRoomHelper(store, undefined, {
+		const first = createRoomHelper(undefined, {
 			firstVideoUrl: "https://example.org/v.mp4",
 		});
 		await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2));
-		store.commit("misc/CANCELLED_ROOM_CREATION");
+		miscStore.cancelledRoomCreation();
 		finish(queued);
 		await expect(first).resolves.toBeUndefined();
-		expect(mutations).toEqual(["misc/CREATING_ROOM", "misc/CANCELLED_ROOM_CREATION"]);
+		expect(actions).toEqual(["creatingRoom", "cancelledRoomCreation"]);
 	});
 
 	it("sends a single request for a double click", async () => {
-		const store = buildNewStore();
+		setupStores();
 		post.mockResolvedValue({ data: { success: true, room: "new" } });
-		const first = createRoomHelper(store);
-		const duplicate = createRoomHelper(store);
+		const first = createRoomHelper();
+		const duplicate = createRoomHelper();
 		await expect(duplicate).resolves.toBeUndefined();
 		await expect(first).resolves.toBe("new");
 		expect(post).toHaveBeenCalledOnce();

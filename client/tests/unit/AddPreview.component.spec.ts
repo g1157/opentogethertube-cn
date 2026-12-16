@@ -36,10 +36,10 @@ describe("AddPreview component", () => {
 				],
 			},
 		});
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
 
-		store.state.production = true;
+		appStore.production = true;
 		await wrapper.vm.$nextTick();
 		await wrapper
 			.get('[data-cy="add-preview-input"] textarea')
@@ -63,10 +63,10 @@ describe("AddPreview component", () => {
 				],
 			},
 		});
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
 
-		store.state.production = true;
+		appStore.production = true;
 		await wrapper.vm.$nextTick();
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue("foo");
 		await flush();
@@ -80,8 +80,8 @@ describe("AddPreview component", () => {
 	});
 
 	it("offers keyboard-accessible sample links and leaves composition Enter to the IME", async () => {
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
 		await flush();
 		const samples = wrapper.findAll(".samples button");
 		expect(samples).toHaveLength(5);
@@ -100,8 +100,8 @@ describe("AddPreview component", () => {
 	});
 
 	it("does not show test videos in prod environment", async () => {
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
 		await wrapper.vm.$nextTick();
 
 		expect(wrapper.find('[data-cy="test-video"]').exists()).toBe(false);
@@ -110,8 +110,8 @@ describe("AddPreview component", () => {
 	it("stops a request that never responds, explains the timeout, and allows retry", async () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 		API.get.mockImplementation(() => new Promise(() => undefined));
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
 		await wrapper
 			.get('[data-cy="add-preview-input"] textarea')
 			.setValue("https://example.com/slow.mp4");
@@ -150,8 +150,8 @@ describe("AddPreview component", () => {
 					second = resolve;
 				}),
 		);
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
 		const input = wrapper.get('[data-cy="add-preview-input"] textarea');
 		await input.setValue("https://example.com/old.mp4");
 		await vi.advanceTimersByTimeAsync(1000);
@@ -187,8 +187,8 @@ describe("AddPreview component", () => {
 				},
 			});
 		});
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(url);
 		await new Promise(resolve => setTimeout(resolve, 1100));
 		await flush();
@@ -221,9 +221,9 @@ describe("AddPreview component", () => {
 				},
 			});
 		});
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
-		store.state.settings.seriesProbeLimit = 5;
+		const { wrapper, appStore, settingsStore } = mountComponent(AddPreview);
+		appStore.production = true;
+		settingsStore.seriesProbeLimit = 5;
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(url);
 		await new Promise(resolve => setTimeout(resolve, 1100));
 		await flush();
@@ -254,8 +254,8 @@ describe("AddPreview component", () => {
 			});
 		});
 		API.post.mockResolvedValue({ data: { success: true } });
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(url);
 		await new Promise(resolve => setTimeout(resolve, 1100));
 		await flush();
@@ -293,8 +293,8 @@ describe("AddPreview component", () => {
 				},
 			});
 		});
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(url);
 		await new Promise(resolve => setTimeout(resolve, 1100));
 		await flush();
@@ -313,8 +313,8 @@ describe("AddPreview component", () => {
 	it("clearing the input cancels pending and in-flight lookups", async () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 		API.get.mockImplementation(() => new Promise(() => undefined));
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
 		const input = wrapper.get('[data-cy="add-preview-input"] textarea');
 		await input.setValue("https://example.com/cancel.mp4");
 		await input.setValue("");
@@ -346,9 +346,9 @@ describe("AddPreview component", () => {
 			},
 		});
 		API.post.mockResolvedValueOnce({ data: { success: true } });
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
-		store.state.room.name = "demo";
+		const { wrapper, appStore, roomStore } = mountComponent(AddPreview);
+		appStore.production = true;
+		roomStore.name = "demo";
 		await wrapper.vm.$nextTick();
 
 		const input = wrapper.get('[data-cy="add-preview-input"] textarea');
@@ -373,8 +373,8 @@ describe("AddPreview component", () => {
 				result: urls.map(url => ({ service: "direct", id: url, title: url })),
 			},
 		});
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
 		await flush();
 
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(urls.join("\n"));
@@ -406,8 +406,8 @@ describe("AddPreview component", () => {
 				},
 			});
 		});
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
 		await flush();
 
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(urls.join("\n"));
@@ -444,8 +444,8 @@ describe("AddPreview component", () => {
 				],
 			},
 		});
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
 
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(urls.join("\n"));
 		await new Promise(resolve => setTimeout(resolve, 1100));
@@ -476,8 +476,8 @@ describe("AddPreview component", () => {
 
 	it("explains invalid URLs instead of repeating the placeholder when search is disabled", async () => {
 		searchStatus.enabled = false;
-		const { wrapper, store } = mountComponent(AddPreview);
-		store.state.production = true;
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
 		await flush();
 
 		const input = wrapper.get('[data-cy="add-preview-input"] textarea');

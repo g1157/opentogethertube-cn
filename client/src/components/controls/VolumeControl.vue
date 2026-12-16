@@ -15,43 +15,32 @@
 		</v-tooltip>
 	</v-btn>
 	<div class="volume">
-		<vue-slider
-			ref="slider"
+		<v-slider
 			:model-value="volume.volume.value"
 			:disabled="disabled"
+			:aria-label="t('player.volume')"
+			:aria-valuetext="`${Math.round(volume.volume.value)}%`"
+			color="primary"
+			hide-details
+			density="compact"
+			:min="0"
+			:max="100"
+			:step="1"
+			:ripple="false"
+			thumb-label="hover"
 			@update:model-value="changed"
-			:tooltip-placement="'bottom'"
-			:tooltip="'hover'"
-			:tooltip-formatter="value => `${value}%`"
-			:tooltip-style="{
-				backgroundColor: 'rgb(var(--v-theme-surface-variant))',
-				color: 'rgb(var(--v-theme-on-surface-variant))',
-			}"
-			:process="
-				dotsPos => [
-					[
-						0,
-						dotsPos[0],
-						{
-							backgroundColor: 'rgb(var(--v-theme-primary))',
-						},
-					],
-				]
-			"
-			:drag-on-click="true"
 			data-cy="volume-slider"
-		/>
+		>
+			<template #thumb-label="{ modelValue }">{{ Math.round(modelValue) }}%</template>
+		</v-slider>
 	</div>
 </template>
 
 <script lang="ts" setup>
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { useMediaQuery } from "@vueuse/core";
-import VueSlider from "vue-slider-component";
-import "vue-slider-component/theme/default.css";
 import { useI18n } from "vue-i18n";
 import { useVolume } from "../composables";
-import { useSliderHandleAttrs } from "./slider-a11y";
 import { mdiVolumeHigh, mdiVolumeMedium, mdiVolumeLow, mdiVolumeOff } from "@mdi/js";
 
 withDefaults(
@@ -67,20 +56,12 @@ const emit = defineEmits(["update:volume"]);
 
 const { t } = useI18n();
 const volume = useVolume();
-const slider = ref<{ $el?: HTMLElement } | null>(null);
 const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 
 /** The button announces what it will do, so mute and unmute must not share a name. */
 const muteLabel = computed(() =>
 	volume.isMuted.value ? t("player.volume-unmute") : t("player.volume-mute"),
 );
-
-// The slider's handle carries its own `role="slider"`; name it and give it the value in
-// words, the same way the progress bar labels its handle.
-useSliderHandleAttrs(slider, () => ({
-	"aria-label": t("player.volume"),
-	"aria-valuetext": `${Math.round(volume.volume.value)}%`,
-}));
 
 const volumeIcon = computed(() => {
 	const volumeLevel = volume.volume.value;
@@ -112,9 +93,15 @@ function toggleMute() {
 @use "../../variables.scss";
 
 .volume {
+	display: flex;
+	align-items: center;
 	width: 150px;
 	margin-left: 10px;
 	margin-right: 20px;
+
+	:deep(.v-slider) {
+		margin: 0;
+	}
 
 	@media (max-width: variables.$md-max) {
 		width: 100px;

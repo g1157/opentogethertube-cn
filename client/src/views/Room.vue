@@ -6,9 +6,9 @@
 			:class="{
 				'room': true,
 				'is-watching': !!currentSource?.id,
-				'fullscreen': store.state.fullscreen,
-				'layout-default': store.state.settings.roomLayout === 'default',
-				'layout-theater': store.state.settings.roomLayout === 'theater',
+				'fullscreen': appStore.fullscreen,
+				'layout-default': settingsStore.roomLayout === 'default',
+				'layout-theater': settingsStore.roomLayout === 'theater',
 				'has-sidebar': showNotesSidebar,
 				'is-resizing-sidebar': isResizingSidebar,
 				'is-resizing-chat': isResizingChat,
@@ -20,7 +20,7 @@
 		>
 			<RoomHeader
 				ref="roomHeader"
-				v-show="!store.state.fullscreen"
+				v-show="!appStore.fullscreen"
 				:room-display-title="roomDisplayTitle"
 				:connection-status="connectionStatus"
 				:connection-status-color="connectionStatusColor"
@@ -41,10 +41,10 @@
 				<div
 					class="video-subcontainer"
 					:class="{
-						'player-fullscreen': store.state.fullscreen,
+						'player-fullscreen': appStore.fullscreen,
 						'player-rotated': fullscreen.rotated,
 						'portrait-chat-pinned': portraitChatOpen,
-						'cursor-hidden': store.state.fullscreen && !controlsVisible,
+						'cursor-hidden': appStore.fullscreen && !controlsVisible,
 						'with-transport': controlsVisible && controlsMode === 'in-video',
 						'with-details': statsOpen && !statsBelow,
 					}"
@@ -60,99 +60,23 @@
 						/>
 						<BufferGateNotice v-if="hasRoomSync" />
 						<Transition name="cinema-fade">
-							<div
-								class="voice-bar"
-								:class="{ 'voice-bar-collapsed': voiceBarCollapsed }"
+							<RoomVoiceBar
 								v-if="voiceAvailable && controlsVisible"
-								data-cy="voice-bar"
-							>
-								<v-btn
-									:color="voiceSpeaking ? 'primary' : undefined"
-									:variant="voiceJoined && !voiceMuted ? 'flat' : 'plain'"
-									size="small"
-									density="comfortable"
-									:aria-label="voiceToggleLabel"
-									:aria-pressed="voiceJoined ? voiceMuted : undefined"
-									:data-cy="voiceJoined ? 'voice-mute' : 'voice-join'"
-									@click="voiceJoined ? toggleVoiceMute() : joinVoice()"
-								>
-									<v-icon
-										:icon="
-											voiceJoined && !voiceMuted
-												? mdiMicrophone
-												: mdiMicrophoneOff
-										"
-									/>
-									<v-tooltip activator="parent" location="top">
-										{{ voiceToggleLabel }}
-									</v-tooltip>
-								</v-btn>
-								<template v-if="!voiceBarCollapsed">
-									<v-btn
-										v-if="voiceJoined"
-										variant="plain"
-										size="small"
-										density="comfortable"
-										:aria-label="$t('room.voice-leave')"
-										data-cy="voice-leave"
-										@click="leaveVoice()"
-									>
-										<v-icon :icon="mdiPhoneHangup" />
-										<v-tooltip activator="parent" location="top">
-											{{ $t("room.voice-leave") }}
-										</v-tooltip>
-									</v-btn>
-									<span class="voice-count" v-if="voiceParticipants.length > 0">
-										{{
-											$t("room.voice-participants", {
-												count: voiceParticipants.length,
-											})
-										}}
-									</span>
-									<span
-										v-if="voiceStatus"
-										class="voice-status"
-										:class="`voice-status-${voiceStatus.tone}`"
-										:title="voiceStatusDetail"
-										data-cy="voice-status"
-									>
-										{{ voiceStatus.text }}
-									</span>
-									<span class="voice-error" v-if="voiceError">
-										{{ voiceErrorText }}
-									</span>
-								</template>
-								<!-- The expand/collapse handle only makes sense once voice is joined: before that
-							     the pill is just the microphone button. -->
-								<v-btn
-									v-if="voiceJoined"
-									variant="plain"
-									size="small"
-									density="comfortable"
-									:aria-label="
-										$t(
-											voiceBarCollapsed
-												? 'room.voice-expand'
-												: 'room.voice-collapse',
-										)
-									"
-									:data-cy="voiceBarCollapsed ? 'voice-expand' : 'voice-collapse'"
-									@click="toggleVoiceBar()"
-								>
-									<v-icon
-										:icon="voiceBarCollapsed ? mdiChevronRight : mdiChevronLeft"
-									/>
-									<v-tooltip activator="parent" location="top">
-										{{
-											$t(
-												voiceBarCollapsed
-													? "room.voice-expand"
-													: "room.voice-collapse",
-											)
-										}}
-									</v-tooltip>
-								</v-btn>
-							</div>
+								:voice-bar-collapsed="voiceBarCollapsed"
+								:voice-speaking="voiceSpeaking"
+								:voice-joined="voiceJoined"
+								:voice-muted="voiceMuted"
+								:voice-toggle-label="voiceToggleLabel"
+								:voice-participants="voiceParticipants"
+								:voice-status="voiceStatus"
+								:voice-status-detail="voiceStatusDetail"
+								:voice-error="voiceError"
+								:voice-error-text="voiceErrorText"
+								@join="joinVoice"
+								@leave="leaveVoice"
+								@toggle-mute="toggleVoiceMute"
+								@toggle-bar="toggleVoiceBar"
+							/>
 						</Transition>
 						<OmniPlayer
 							v-if="hasRoomSync"
@@ -241,11 +165,11 @@
 							}}</span>
 						</div>
 						<div
-							v-if="currentSource?.id && store.state.playerStatus !== 'error'"
+							v-if="currentSource?.id && appStore.playerStatus !== 'error'"
 							class="player-gesture-surface"
 							:class="{
 								'controls-hidden': !controlsVisible,
-								'level-gestures': store.state.fullscreen,
+								'level-gestures': appStore.fullscreen,
 							}"
 							data-cy="player-gesture-surface"
 							aria-hidden="true"
@@ -261,7 +185,7 @@
 						></div>
 						<!-- The windowed layout keeps these outside the player; a native
 						     fullscreen element only renders its own subtree. -->
-						<div v-if="store.state.fullscreen" class="fullscreen-notices">
+						<div v-if="appStore.fullscreen" class="fullscreen-notices">
 							<RoomConnectionNotice />
 							<div class="banners">
 								<RestoreQueue />
@@ -310,7 +234,7 @@
 							v-model="showInvite"
 							max-width="440"
 							content-class="room-invite-dialog"
-							:scrim="!store.state.fullscreen"
+							:scrim="!appStore.fullscreen"
 							:aria-label="$t('share-invite.title')"
 							@after-enter="inviteCard?.selectLink()"
 						>
@@ -404,18 +328,18 @@
 					/>
 				</Teleport>
 			</div>
-			<div class="banners" v-show="!store.state.fullscreen">
+			<div class="banners" v-show="!appStore.fullscreen">
 				<RestoreQueue />
 				<VoteSkip />
 				<SharedPlayback
-					v-if="showNotesTab && store.state.room.bookmarkSource !== undefined"
+					v-if="showNotesTab && roomStore.bookmarkSource !== undefined"
 					:position="truePosition"
 				/>
 			</div>
 			<div
 				class="under-video-grid"
 				:class="{ 'single-column': showNotesSidebar && !debugMode }"
-				v-show="!store.state.fullscreen"
+				v-show="!appStore.fullscreen"
 			>
 				<div class="under-video-tabs">
 					<v-tabs
@@ -494,7 +418,7 @@
 						>
 							<RoomSettingsForm
 								v-if="settingsTabLoaded"
-								:key="store.state.room.name"
+								:key="roomStore.name"
 								ref="settings"
 							/>
 						</v-window-item>
@@ -514,32 +438,30 @@
 					<div v-if="debugMode" class="debug-container">
 						<v-card>
 							<v-card-title> Debug (prod: {{ production }}) </v-card-title>
-							<v-list-item>
-								Player status: {{ store.state.playerStatus }}
-							</v-list-item>
-							<v-list-item v-if="store.state.playerBufferPercent">
+							<v-list-item> Player status: {{ appStore.playerStatus }} </v-list-item>
+							<v-list-item v-if="appStore.playerBufferPercent">
 								Buffered:
-								{{ Math.round(store.state.playerBufferPercent * 10000) / 100 }}%
+								{{ Math.round(appStore.playerBufferPercent * 10000) / 100 }}%
 							</v-list-item>
 							<v-list-item
 								v-if="
-									store.state.playerBufferSpans &&
-									store.state.playerBufferSpans.length > 0
+									appStore.playerBufferSpans &&
+									appStore.playerBufferSpans.length > 0
 								"
 							>
 								Buffered spans:
-								{{ store.state.playerBufferSpans.length }}
+								{{ appStore.playerBufferSpans.length }}
 								{{
 									Array.from(
-										{ length: store.state.playerBufferSpans.length },
+										{ length: appStore.playerBufferSpans.length },
 										(v, k) => k++,
 									)
 										.map(
 											i =>
 												`${i}: [${secondsToTimestamp(
-													store.state.playerBufferSpans?.start(i) ?? 0,
+													appStore.playerBufferSpans?.start(i) ?? 0,
 												)} => ${secondsToTimestamp(
-													store.state.playerBufferSpans?.end(i) ?? 0,
+													appStore.playerBufferSpans?.end(i) ?? 0,
 												)}]`,
 										)
 										.join(" ")
@@ -573,10 +495,7 @@
 				</div>
 			</div>
 		</v-container>
-		<AppFooter
-			class="room-footer"
-			v-show="!store.state.fullscreen && !showDisconnectedOverlay"
-		/>
+		<AppFooter class="room-footer" v-show="!appStore.fullscreen && !showDisconnectedOverlay" />
 		<v-overlay
 			class="overlay-disconnected"
 			:model-value="showDisconnectedOverlay"
@@ -606,7 +525,7 @@
 			:voice-muted="voiceMuted"
 			:can-toggle-sidebar="canToggleSidebar"
 			:sidebar-open="notesPanelOpen"
-			:has-custom-sidebar-width="store.state.settings.sidebarWidth !== null"
+			:has-custom-sidebar-width="settingsStore.sidebarWidth !== null"
 			:available-playback-rates="playbackRate.availablePlaybackRates.value"
 			@toggle-playback="togglePlayback"
 			@skip="skipVideo"
@@ -680,6 +599,7 @@ import { useDisplay, useGoTo } from "vuetify";
 
 import ShareInvite from "@/components/ShareInvite.vue";
 import RoomHeader from "@/components/RoomHeader.vue";
+import RoomVoiceBar from "@/components/RoomVoiceBar.vue";
 import RoomSidebar from "@/components/RoomSidebar.vue";
 import type RoomSettingsFormComponent from "@/components/RoomSettingsForm.vue";
 
@@ -703,7 +623,15 @@ import RoomConnectionNotice from "@/components/RoomConnectionNotice.vue";
 import BufferGateNotice from "@/components/BufferGateNotice.vue";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
-import { useStore } from "@/store";
+import {
+	useAppStore,
+	useMiscStore,
+	useNotesStore,
+	useRoomStore,
+	useSettingsStore,
+	useToastStore,
+	waitForToken,
+} from "@/store";
 import { useI18n } from "vue-i18n";
 import { useRouter, useRoute } from "vue-router";
 import { useMediaQuery, useScreenOrientation } from "@vueuse/core";
@@ -715,7 +643,6 @@ import { NoteComposerKey, useNoteComposer } from "@/components/composables/note-
 import { useScreeningClock } from "@/components/composables/screening-clock";
 import { latestBookmark, nextScreening } from "@/util/room-moments";
 import VoteSkip from "@/components/VoteSkip.vue";
-import { waitForToken } from "@/util/token";
 import { secondsToTimestamp } from "@/util/timestamp";
 import {
 	useCaptions,
@@ -766,6 +693,7 @@ export default defineComponent({
 		SharedPlayback,
 		ShareInvite,
 		RoomHeader,
+		RoomVoiceBar,
 		RoomSidebar,
 		RoomDisconnected,
 		RoomPasswordDialog,
@@ -780,7 +708,12 @@ export default defineComponent({
 		AppFooter,
 	},
 	setup() {
-		const store = useStore();
+		const settingsStore = useSettingsStore();
+		const roomStore = useRoomStore();
+		const toastStore = useToastStore();
+		const notesStore = useNotesStore();
+		const appStore = useAppStore();
+		const miscStore = useMiscStore();
 		const connection = useConnection();
 		const roomapi = useRoomApi(connection);
 		provide(NoteComposerKey, useNoteComposer());
@@ -789,13 +722,13 @@ export default defineComponent({
 		const route = useRoute();
 		const goTo = useGoTo();
 		const roomDisplayTitle = computed(() =>
-			store.state.room.title !== ""
-				? store.state.room.title
-				: store.state.room.isTemporary
+			roomStore.title !== ""
+				? roomStore.title
+				: roomStore.isTemporary
 					? t("room.title-temp")
-					: store.state.room.name,
+					: roomStore.name,
 		);
-		const queueCount = computed(() => store.state.room.queue.length);
+		const queueCount = computed(() => roomStore.queue.length);
 		const queueTabAriaLabel = computed(
 			() =>
 				t("room.tabs.queue") +
@@ -805,9 +738,7 @@ export default defineComponent({
 		// The shared store survives navigation. Never start its previous video before
 		// this visit receives the room's current source and playback state.
 		const hasRoomSync = ref(false);
-		const currentSource = computed(() =>
-			hasRoomSync.value ? store.state.room.currentSource : null,
-		);
+		const currentSource = computed(() => (hasRoomSync.value ? roomStore.currentSource : null));
 		const { mdAndUp } = useDisplay();
 		const videoSideEl = useTemplateRef<HTMLDivElement>("videoSideEl");
 		const {
@@ -818,7 +749,7 @@ export default defineComponent({
 			onChatResizeEnd,
 			onChatResizeKeydown,
 			resetChatSize,
-		} = useFloatingChatResize(store);
+		} = useFloatingChatResize();
 		const {
 			showNotesTab,
 			notesPanelOpen,
@@ -843,7 +774,6 @@ export default defineComponent({
 			toggleSidebar,
 			switchSidebarTab,
 		} = useRoomSidebar({
-			store,
 			hasRoomSync,
 			mdAndUp,
 			videoSideEl,
@@ -902,7 +832,6 @@ export default defineComponent({
 			shareRoom,
 			copyRoomInvite,
 		} = useRoomInvite({
-			store,
 			hasRoomSync,
 			t,
 			inviteCard,
@@ -910,7 +839,7 @@ export default defineComponent({
 		const commandPaletteOpenRef = ref(false);
 		const statsOpen = ref(false);
 		const narrowPortrait = useMediaQuery("(max-width: 519px) and (orientation: portrait)");
-		const statsBelow = computed(() => narrowPortrait.value && !store.state.fullscreen);
+		const statsBelow = computed(() => narrowPortrait.value && !appStore.fullscreen);
 		const statsVideoElement = computed(() => player.player.value?.getVideoElement?.());
 		function toggleStats() {
 			statsOpen.value = !statsOpen.value;
@@ -924,16 +853,14 @@ export default defineComponent({
 		const controlsHeight = ref(90);
 
 		function rewriteUrlToRoomName() {
-			if (store.state.room.name.length === 0) {
+			if (roomStore.name.length === 0) {
 				return;
 			}
-			if (route.params.roomId !== store.state.room.name) {
-				console.debug(
-					`room name does not match URL, rewriting to "${store.state.room.name}"`,
-				);
+			if (route.params.roomId !== roomStore.name) {
+				console.debug(`room name does not match URL, rewriting to "${roomStore.name}"`);
 				router.replace({
 					name: "room",
-					params: { roomId: store.state.room.name },
+					params: { roomId: roomStore.name },
 				});
 			}
 		}
@@ -950,7 +877,7 @@ export default defineComponent({
 		const portraitChatBelow = computed(
 			() =>
 				!mdAndUp.value &&
-				!store.state.fullscreen &&
+				!appStore.fullscreen &&
 				!(shortLandscape.value && isPhysicalLandscape.value),
 		);
 		const portraitChatOpen = computed(() => portraitChatBelow.value && chatOpen.value);
@@ -960,7 +887,7 @@ export default defineComponent({
 		);
 		const portraitViewport = usePortraitChatViewport(
 			portraitChatOpen,
-			computed(() => store.state.fullscreen),
+			computed(() => appStore.fullscreen),
 			() => chat.value?.enforceStickToBottom?.(),
 		);
 		const portraitKeyboardOpen = portraitViewport.keyboardOpen;
@@ -979,16 +906,16 @@ export default defineComponent({
 		const playbackBlockedRef = ref(false);
 		const controls = usePlayerControls(
 			() =>
-				!store.state.room.isPlaying ||
+				!roomStore.isPlaying ||
 				!currentSource.value?.id ||
 				playbackBlockedRef.value ||
-				store.state.playerStatus === PlayerStatus.error ||
+				appStore.playerStatus === PlayerStatus.error ||
 				floatingChatOpen.value ||
 				statsOpen.value ||
 				showInvite.value ||
 				commandPaletteOpenRef.value ||
 				shortcutHelp.value,
-			() => store.state.settings.controlsHideSeconds,
+			() => settingsStore.controlsHideSeconds,
 		);
 		const controlsVisible = controls.visible;
 		const videoControlsHideTimeout = controls.timeout;
@@ -1015,7 +942,7 @@ export default defineComponent({
 		);
 		const chatInside = computed(
 			() =>
-				store.state.fullscreen ||
+				appStore.fullscreen ||
 				(controlsMode.value === "in-video" && !portraitChatBelow.value),
 		);
 		const inVideoChatTarget = useTemplateRef<HTMLDivElement>("inVideoChatTarget");
@@ -1029,7 +956,6 @@ export default defineComponent({
 		});
 
 		const playback = useRoomPlaybackController({
-			store,
 			connection,
 			roomapi,
 			granted,
@@ -1083,16 +1009,13 @@ export default defineComponent({
 		// visit, rewrite localStorage or undo a dismissal in a different tab.
 		watch(
 			[
-				() => store.state.room.name,
-				() => store.state.room.title,
-				() => store.state.room.isTemporary,
-				() => store.state.room.visibility,
-				() => store.state.room.hasPassword,
-				() =>
-					latestBookmark(store.state.notes.notes, store.state.room.bookmarkSource)
-						?.position,
-				() =>
-					nextScreening(store.state.notes.notes, screeningClock.value)?.moment?.startsAt,
+				() => roomStore.name,
+				() => roomStore.title,
+				() => roomStore.isTemporary,
+				() => roomStore.visibility,
+				() => roomStore.hasPassword,
+				() => latestBookmark(notesStore.notes, roomStore.bookmarkSource)?.position,
+				() => nextScreening(notesStore.notes, screeningClock.value)?.moment?.startsAt,
 				hasRoomSync,
 			] as const,
 			([name, title, isTemporary, visibility, hasPassword, position, startsAt, joined]) => {
@@ -1116,14 +1039,12 @@ export default defineComponent({
 		let syncActive = false;
 		useRoomServerBridge({
 			connection,
-			store,
 			roomapi,
 			onSync: onSyncMsg,
 			isSyncActive: () => syncActive && !disposed,
 		});
 		usePlaybackStatusReporter({
 			connection,
-			store,
 			playbackBlocked: needsLocalPlayback,
 		});
 
@@ -1148,13 +1069,13 @@ export default defineComponent({
 		const roomNameForPassword = computed(() => {
 			const routeRoomId = (route.params.roomId as string) || "";
 			if (
-				store.state.room.name &&
+				roomStore.name &&
 				routeRoomId &&
-				store.state.room.name.toLowerCase() === routeRoomId.toLowerCase()
+				roomStore.name.toLowerCase() === routeRoomId.toLowerCase()
 			) {
-				return store.state.room.name;
+				return roomStore.name;
 			}
-			return routeRoomId || store.state.room.name || "";
+			return routeRoomId || roomStore.name || "";
 		});
 		const showDisconnectedOverlay = computed(
 			() => !!connection.kickReason.value && !passwordPromptVisible.value,
@@ -1203,13 +1124,13 @@ export default defineComponent({
 			syncFullscreenNoticeHost();
 			while (!disposed) {
 				try {
-					await waitForToken(store);
+					await waitForToken();
 					break;
 				} catch {
 					if (disposed) {
 						return;
 					}
-					store.commit("toast/ADD_TOAST", {
+					toastStore.addToast({
 						style: ToastStyle.Error,
 						content: t("room.con-status.token-retry"),
 						duration: 6000,
@@ -1223,14 +1144,14 @@ export default defineComponent({
 
 			syncActive = true;
 			stopServerClockSubscription = subscribeServerClock(() => reconcilePreparedStart());
-			stopRoomAnchorSubscription = attachServerClock(store);
+			stopRoomAnchorSubscription = attachServerClock(roomStore);
 			if (!connection.active.value) {
 				connection.connect(route.params.roomId as string);
 			}
 
-			roomCreatedUnsub = store.subscribe(mutation => {
-				if (mutation.type === "misc/ROOM_CREATED") {
-					onRoomCreated();
+			roomCreatedUnsub = miscStore.$onAction(({ name, after }) => {
+				if (name === "roomCreated") {
+					after(() => onRoomCreated());
 				}
 			});
 		});
@@ -1360,8 +1281,8 @@ export default defineComponent({
 		const notices = useRoomNotices({
 			t,
 			brightness: playerBrightness,
-			getVolume: () => store.state.settings.volume,
-			setVolume: volume => store.commit("settings/UPDATE", { volume }),
+			getVolume: () => settingsStore.volume,
+			setVolume: volume => settingsStore.update({ volume }),
 		});
 		const { showInteractionNotice } = notices;
 		const {
@@ -1376,14 +1297,13 @@ export default defineComponent({
 			getBounds: seekBounds,
 			granted,
 			connected: connection.connected,
-			store,
 			requestRoomSeek,
 			toggleFullscreen: () => {
 				void fullscreen.toggle();
 			},
 			onTap: onVideoTap,
 			onDoubleTap: onVideoDoubleTap,
-			isPlaying: () => store.state.room.isPlaying && !mediaPlaybackBlocked.value,
+			isPlaying: () => roomStore.isPlaying && !mediaPlaybackBlocked.value,
 			mediaPlaybackBlocked: () => mediaPlaybackBlocked.value,
 			availablePlaybackRates: () => playbackRate.availablePlaybackRates.value,
 			roomapi,
@@ -1435,14 +1355,13 @@ export default defineComponent({
 		}
 
 		// small helper aliases
-		const production = computed(() => store.state.production);
+		const production = computed(() => appStore.production);
 
 		// debug mode
 		const debugMode = ref(!unref(production));
 		provide("debugMode", debugMode);
 
 		useRoomShortcuts({
-			store,
 			roomapi,
 			granted,
 			mediaPlaybackBlocked,
@@ -1522,7 +1441,6 @@ export default defineComponent({
 			openEmbyFromPalette,
 			playQueueItem,
 		} = useRoomCommands({
-			store,
 			router,
 			roomapi,
 			granted,
@@ -1565,7 +1483,12 @@ export default defineComponent({
 		);
 
 		return {
-			store,
+			appStore,
+			settingsStore,
+			roomStore,
+			toastStore,
+			notesStore,
+			miscStore,
 			roomapi,
 			granted,
 
@@ -2084,78 +2007,6 @@ html.ott-portrait-chat-lock body {
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
-	}
-}
-
-.voice-bar {
-	position: absolute;
-	left: 12px;
-	bottom: calc(var(--player-controls-height, 0px) + 12px);
-	z-index: 4;
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px;
-	max-width: calc(100% - 24px);
-	padding: 4px;
-	border-radius: 999px;
-	background: rgba(0, 0, 0, 0.55);
-	color: white;
-
-	&.voice-bar-collapsed {
-		flex-wrap: nowrap;
-		gap: 4px;
-		padding: 3px 5px 3px 3px;
-	}
-
-	.voice-count,
-	.voice-status,
-	.voice-error {
-		padding-right: 8px;
-		font-size: 12px;
-		white-space: nowrap;
-	}
-
-	.voice-status {
-		font-weight: 500;
-	}
-
-	.voice-status-direct {
-		color: #81c784;
-	}
-
-	.voice-status-relay {
-		color: #ffd54f;
-	}
-
-	.voice-status-connected,
-	.voice-status-connecting {
-		color: #b0bec5;
-	}
-
-	.voice-status-failed {
-		color: #ff8a80;
-	}
-
-	.voice-error {
-		color: rgb(var(--v-theme-error));
-		max-width: 240px;
-		white-space: normal;
-		line-height: 1.25;
-	}
-
-	@media (max-width: 800px) {
-		left: 8px;
-		bottom: calc(var(--player-controls-height, 0px) + 8px);
-		gap: 4px;
-		padding: 3px 5px 3px 3px;
-
-		.voice-count,
-		.voice-status,
-		.voice-error {
-			padding-right: 4px;
-			font-size: 11px;
-		}
 	}
 }
 

@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import { Role } from "ott-common/models/types";
-import { RoomRequestType } from "ott-common/models/messages";
+import { PlayerStatus, Role } from "ott-common/models/types";
+import { RoomRequestType, type RoomNote } from "ott-common/models/messages";
 import { MAX_NOTE_LENGTH, MAX_NOTES_PER_ROOM } from "ott-common/constants";
 import RoomNotes from "@/components/RoomNotes.vue";
 import { mountComponent } from "./component-test-utils";
 
-function note(id: number, text: string) {
+function note(id: number, text: string): RoomNote {
 	return {
 		id,
 		authorName: "Alice",
@@ -15,16 +15,28 @@ function note(id: number, text: string) {
 	};
 }
 
-function setNotes(store, notes, maxNotes = MAX_NOTES_PER_ROOM, maxLength = MAX_NOTE_LENGTH) {
-	store.commit("notes/SET_NOTES", { action: "notes", notes, maxNotes, maxLength });
+function setNotes(
+	notesStore: {
+		setNotes: (message: {
+			action: "notes";
+			notes: ReturnType<typeof note>[];
+			maxNotes: number;
+			maxLength: number;
+		}) => void;
+	},
+	notes: ReturnType<typeof note>[],
+	maxNotes = MAX_NOTES_PER_ROOM,
+	maxLength = MAX_NOTE_LENGTH,
+) {
+	notesStore.setNotes({ action: "notes", notes, maxNotes, maxLength });
 }
 
 describe("RoomNotes component", () => {
 	afterEach(() => vi.useRealTimers());
 
 	it("shows the empty state and appends a trimmed note", async () => {
-		const { wrapper, store, connection } = mountComponent(RoomNotes);
-		setNotes(store, []);
+		const { wrapper, notesStore, connection } = mountComponent(RoomNotes);
+		setNotes(notesStore, []);
 		await wrapper.vm.$nextTick();
 
 		expect(wrapper.find('[data-cy="notes-empty"]').exists()).toBe(true);
@@ -44,14 +56,14 @@ describe("RoomNotes component", () => {
 		]);
 		const draft = wrapper.get('[data-cy="note-input"] textarea').element as HTMLTextAreaElement;
 		expect(draft.value.trim()).toBe("今晚看什么");
-		setNotes(store, [note(1, "今晚看什么")]); // legacy server
+		setNotes(notesStore, [note(1, "今晚看什么")]); // legacy server
 		await nextTick();
 		expect(draft.value).toBe("");
 	});
 
 	it("does not confuse another viewer's identical note or a join snapshot with our acknowledgement", async () => {
-		const { wrapper, store, connection } = mountComponent(RoomNotes);
-		setNotes(store, []);
+		const { wrapper, notesStore, connection } = mountComponent(RoomNotes);
+		setNotes(notesStore, []);
 		const input = wrapper.get('[data-cy="note-input"] textarea');
 		const button = wrapper.get('[data-cy="note-add"]');
 		await input.setValue("Friday");
@@ -60,7 +72,8 @@ describe("RoomNotes component", () => {
 		expect(connection.sent).toHaveLength(1);
 		const sent = connection.sent[0] as { request: { submissionId: string } };
 		const ack = (submissionId: string | null) =>
-			store.commit("notes/SET_NOTES", {
+			notesStore.setNotes({
+				action: "notes",
 				submissionId,
 				notes: [note(1, "Friday")],
 				maxNotes: 200,
@@ -80,8 +93,8 @@ describe("RoomNotes component", () => {
 
 	it("keeps the draft on socket failure or timeout, never retries automatically, and resets on room change", async () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-		const { wrapper, store, connection } = mountComponent(RoomNotes);
-		setNotes(store, []);
+		const { wrapper, notesStore, roomStore, connection } = mountComponent(RoomNotes);
+		setNotes(notesStore, []);
 		const input = wrapper.get('[data-cy="note-input"] textarea');
 		const button = wrapper.get('[data-cy="note-add"]');
 		await input.setValue("Friday");
@@ -95,15 +108,15 @@ describe("RoomNotes component", () => {
 		expect(connection.sent).toHaveLength(1);
 		expect(wrapper.text()).toContain("尚未收到确认");
 		expect((input.element as HTMLTextAreaElement).value).toBe("Friday");
-		store.commit("room/SYNC", { name: "another" });
+		roomStore.applySync({ name: "another" });
 		await nextTick();
 		expect((input.element as HTMLTextAreaElement).value).toBe("");
 		expect(wrapper.find(".notes-status").exists()).toBe(false);
 	});
 
 	it("renders note text as plain text and deletes a note", async () => {
-		const { wrapper, store, connection } = mountComponent(RoomNotes);
-		setNotes(store, [note(1, "<b>hello</b>")]);
+		const { wrapper, notesStore, connection } = mountComponent(RoomNotes);
+		setNotes(notesStore, [note(1, "<b>hello</b>")]);
 		await wrapper.vm.$nextTick();
 
 		expect(wrapper.get('[data-cy="note-1"]').text()).toContain("<b>hello</b>");
@@ -120,8 +133,8 @@ describe("RoomNotes component", () => {
 	});
 
 	it("keeps a different episode readable and only infers labels for the matching fingerprint", async () => {
-		const { wrapper, store, connection } = mountComponent(RoomNotes);
-		store.commit("room/SYNC", {
+		const { wrapper, notesStore, roomStore, connection } = mountComponent(RoomNotes);
+		roomStore.applySync({
 			currentSource: {
 				service: "direct",
 				id: "https://media.example/08.mp4?token=secret",
@@ -130,7 +143,7 @@ describe("RoomNotes component", () => {
 			},
 			bookmarkSource: "active",
 		});
-		setNotes(store, [
+		setNotes(notesStore, [
 			{
 				...note(1, ""),
 				moment: {
@@ -157,12 +170,13 @@ describe("RoomNotes component", () => {
 	});
 
 	it("pins the next plan and only seeks valid bookmarks for the active film", async () => {
-		const { wrapper, store, connection } = mountComponent(RoomNotes);
-		store.commit("room/SYNC", {
+		const { wrapper, notesStore, roomStore, usersStore, connection } =
+			mountComponent(RoomNotes);
+		roomStore.applySync({
 			currentSource: { service: "direct", id: "one", length: 500 },
 			bookmarkSource: "first",
 		});
-		setNotes(store, [
+		setNotes(notesStore, [
 			{ ...note(1, "elsewhere"), moment: { bookmark: { source: "other", position: 5 } } },
 			{
 				...note(2, "soon"),
@@ -188,19 +202,27 @@ describe("RoomNotes component", () => {
 				},
 			},
 		]);
-		store.commit("users/SET_YOU", { info: { id: "guest" } });
-		store.commit("users/INIT_USERS", [{ id: "guest", role: Role.UnregisteredUser }]);
-		store.state.room.grants.setRoleGrants(Role.UnregisteredUser, []);
+		usersStore.setYou({ action: "you", info: { id: "guest" } });
+		usersStore.initUsers([
+			{
+				id: "guest",
+				name: "Guest",
+				isLoggedIn: false,
+				role: Role.UnregisteredUser,
+				status: PlayerStatus.ready,
+			},
+		]);
+		roomStore.grants.setRoleGrants(Role.UnregisteredUser, []);
 		await wrapper.vm.$nextTick();
 		expect(wrapper.find('[data-cy="note-bookmark-2"]').exists()).toBe(false);
 		expect(wrapper.find('[data-cy="note-delete-1"]').exists()).toBe(false);
 		expect(wrapper.find('[data-cy="note-add"]').exists()).toBe(false);
-		store.commit("users/INIT_USERS", []);
+		usersStore.initUsers([]);
 	});
 
 	it("refuses to add another note once the room is full", async () => {
-		const { wrapper, store } = mountComponent(RoomNotes);
-		setNotes(store, [note(1, "first"), note(2, "second")], 2);
+		const { wrapper, notesStore } = mountComponent(RoomNotes);
+		setNotes(notesStore, [note(1, "first"), note(2, "second")], 2);
 		await wrapper.vm.$nextTick();
 
 		await wrapper.get('[data-cy="note-input"] textarea').setValue("more");

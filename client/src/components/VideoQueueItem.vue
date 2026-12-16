@@ -9,7 +9,7 @@
 				:aria-label="
 					$t('video-queue-item.reorder', {
 						position: (index ?? 0) + 1,
-						total: store.state.room.queue.length,
+						total: roomStore.queue.length,
 					})
 				"
 				aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
@@ -71,7 +71,7 @@
 					:color="voted ? 'primary' : undefined"
 					:aria-label="$t(voted ? 'common.unvote' : 'common.vote')"
 					:aria-pressed="voted"
-					v-if="!isPreview && store.state.room.queueMode === QueueMode.Vote"
+					v-if="!isPreview && roomStore.queueMode === QueueMode.Vote"
 					data-cy="btn-vote"
 				>
 					<span>{{ votes }}</span>
@@ -84,7 +84,7 @@
 					icon
 					variant="text"
 					@click="playNow"
-					v-if="store.state.room.queueMode !== QueueMode.Vote"
+					v-if="roomStore.queueMode !== QueueMode.Vote"
 					:disabled="!granted('manage-queue.play-now')"
 					:aria-label="$t('video.playnow')"
 					data-cy="btn-play-now"
@@ -99,7 +99,7 @@
 					variant="text"
 					:loading="isLoadingAdd"
 					@click="addToQueue"
-					v-if="isPreview && store.state.room.queueMode !== QueueMode.Dj"
+					v-if="isPreview && roomStore.queueMode !== QueueMode.Dj"
 					:aria-label="$t('common.add')"
 					data-cy="btn-add-to-queue"
 				>
@@ -118,9 +118,7 @@
 								variant="text"
 								:loading="isLoadingAdd"
 								v-if="
-									!isPreview &&
-									!compact &&
-									store.state.room.queueMode !== QueueMode.Dj
+									!isPreview && !compact && roomStore.queueMode !== QueueMode.Dj
 								"
 								:disabled="!granted('manage-queue.remove')"
 								@click="removeFromQueue"
@@ -157,7 +155,7 @@
 						<v-list-item
 							class="button-with-icon"
 							@click="playNow"
-							v-if="store.state.room.queueMode !== QueueMode.Vote"
+							v-if="roomStore.queueMode !== QueueMode.Vote"
 							:disabled="!granted('manage-queue.play-now')"
 							data-cy="menu-btn-play-now"
 						>
@@ -207,8 +205,8 @@
 							@click="moveToTop"
 							v-if="
 								!isPreview &&
-								store.state.room.queueMode !== QueueMode.Vote &&
-								store.state.room.queueMode !== QueueMode.Dj
+								roomStore.queueMode !== QueueMode.Vote &&
+								roomStore.queueMode !== QueueMode.Dj
 							"
 							data-cy="menu-btn-move-to-top"
 						>
@@ -218,7 +216,7 @@
 						<v-list-item
 							class="button-with-icon"
 							@click="moveToBottom"
-							v-if="!isPreview && store.state.room.queueMode !== QueueMode.Vote"
+							v-if="!isPreview && roomStore.queueMode !== QueueMode.Vote"
 							data-cy="menu-btn-move-to-bottom"
 						>
 							<v-icon :icon="mdiSortAscending" />
@@ -226,7 +224,7 @@
 						</v-list-item>
 						<v-list-item
 							:loading="isLoadingAdd"
-							v-if="isPreview && store.state.room.queueMode === QueueMode.Dj"
+							v-if="isPreview && roomStore.queueMode === QueueMode.Dj"
 							@click="addToQueue"
 							data-cy="menu-btn-add-to-queue"
 						>
@@ -238,10 +236,7 @@
 						<v-list-item
 							class="button-with-icon"
 							@click="removeFromQueue"
-							v-if="
-								!isPreview &&
-								(compact || store.state.room.queueMode === QueueMode.Dj)
-							"
+							v-if="!isPreview && (compact || roomStore.queueMode === QueueMode.Dj)"
 							:disabled="!granted('manage-queue.remove')"
 							data-cy="menu-btn-remove-from-queue"
 							:subtitle="
@@ -257,75 +252,14 @@
 				</v-menu>
 			</div>
 		</div>
-		<v-dialog v-model="showEditDialog" max-width="480" data-cy="edit-preview-dialog">
-			<v-card>
-				<v-card-title>{{ $t("video-queue-item.edit.title") }}</v-card-title>
-				<v-card-text>
-					<v-text-field
-						v-if="isUrlEditable"
-						v-model="editedVideoUrl"
-						:label="$t('video-queue-item.edit.video-url')"
-						variant="underlined"
-						:hint="$t('video-queue-item.edit.video-url-hint')"
-						:persistent-hint="true"
-						data-cy="edit-video-url"
-					/>
-					<v-text-field
-						v-else
-						:model-value="item.id"
-						:label="$t('video-queue-item.edit.video-id')"
-						variant="underlined"
-						readonly
-						data-cy="edit-video-id"
-					/>
-					<v-text-field
-						v-model="editedSubtitleUrl"
-						:label="$t('video-queue-item.edit.subtitle-url')"
-						variant="underlined"
-						clearable
-						:disabled="!supportsSubtitleUrl"
-						:hint="$t('video-queue-item.edit.subtitle-url-supported-services')"
-						:persistent-hint="true"
-						data-cy="edit-subtitle-url"
-					/>
-					<div v-if="canUploadSubtitle" class="subtitle-upload-row">
-						<input
-							ref="subtitleFileInput"
-							type="file"
-							accept=".vtt,.ass,.ssa,.srt,text/vtt"
-							class="d-none"
-							@change="onSubtitleFileSelected"
-							data-cy="edit-subtitle-file"
-						/>
-						<v-btn
-							variant="tonal"
-							size="small"
-							:loading="isUploadingSubtitle"
-							@click="subtitleFileInput?.click()"
-							data-cy="edit-subtitle-upload"
-						>
-							{{ $t("video-queue-item.edit.upload-subtitle") }}
-						</v-btn>
-						<span class="text-caption">{{
-							$t("video-queue-item.edit.upload-subtitle-hint")
-						}}</span>
-					</div>
-				</v-card-text>
-				<v-card-actions>
-					<v-spacer />
-					<v-btn @click="showEditDialog = false" data-cy="edit-cancel">{{
-						$t("common.cancel")
-					}}</v-btn>
-					<v-btn
-						color="primary"
-						:loading="isLoadingEdit"
-						@click="saveEdit"
-						data-cy="edit-save"
-						>{{ $t("common.save") }}</v-btn
-					>
-				</v-card-actions>
-			</v-card>
-		</v-dialog>
+		<VideoQueueItemEditDialog
+			v-model="showEditDialog"
+			:item="item"
+			:is-preview="isPreview"
+			:can-edit-item="canEditItem"
+			@result="onEditResult"
+			@preview-update="onPreviewUpdate"
+		/>
 	</div>
 </template>
 
@@ -348,13 +282,11 @@ import {
 } from "@mdi/js";
 import { ref, toRefs, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { API } from "@/common-http";
-import { getAuthToken } from "@/util/token";
 import { secondsToTimestamp } from "@/util/timestamp";
 import { ToastStyle } from "@/models/toast";
-import type { ClientVideoMetadata, QueueItem } from "ott-common/models/video";
-import { MAX_SUBTITLE_UPLOAD_BYTES } from "ott-common/constants";
+import type { QueueItem } from "ott-common/models/video";
 import { QueueMode } from "ott-common/models/types";
-import { useStore } from "@/store";
+import { useSettingsStore, useRoomStore, useAppStore } from "@/store";
 import toast from "@/util/toast";
 import { safeMediaText } from "ott-common/media-label";
 import { useVideoTitle, videoHost } from "@/util/now-playing";
@@ -365,8 +297,8 @@ import { useConnection } from "@/plugins/connection";
 import type { OttResponseBody } from "ott-common/models/rest-api";
 import { useGrants } from "./composables/grants";
 import { serverErrorMessage } from "@/util/server-error";
+import VideoQueueItemEditDialog from "./VideoQueueItemEditDialog.vue";
 
-const HTTP_URL_PREFIX = /^https?:\/\//i;
 import { MAX_DPR, usesCnnSupersampling } from "@/util/upscale/scale";
 import { enhancementBackend } from "@/util/upscale/status";
 import { computeRenderedTarget, measurePlayerBox } from "@/util/upscale/target-preview";
@@ -395,41 +327,35 @@ const { item, index } = toRefs(props);
 function requestSeriesProbe() {
 	emit("probe-series", item.value.id);
 }
-const store = useStore();
+const settingsStore = useSettingsStore();
+const roomStore = useRoomStore();
+const appStore = useAppStore();
 const { t } = useI18n();
 const roomapi = useRoomApi(useConnection());
 const granted = useGrants();
 const menuOpen = ref(false);
-watch([() => store.state.fullscreen, () => item.value.service, () => item.value.id], () => {
+watch([() => appStore.fullscreen, () => item.value.service, () => item.value.id], () => {
 	menuOpen.value = false;
 });
 
 const isLoadingAdd = ref(false);
 const isLoadingVote = ref(false);
-const isLoadingEdit = ref(false);
+const hasBeenAddedLocally = ref(false);
 const hasBeenAdded = computed(() => {
 	if (!props.isPreview) {
 		return false;
 	}
-	const keys = store.getters["room/queuedKeySet"] as Set<string> | undefined;
-	return keys ? keys.has(`${item.value.service}:${item.value.id}`) : false;
+	const keys = roomStore.queuedKeySet as Set<string> | undefined;
+	return (
+		hasBeenAddedLocally.value ||
+		(keys ? keys.has(`${item.value.service}:${item.value.id}`) : false)
+	);
 });
 const thumbnailHasError = ref(false);
 const hasError = ref(false);
 const voted = ref(false);
 const showEditDialog = ref(false);
-const editedSubtitleUrl = props.isPreview ? ref("") : ref(item.value.subtitleUrl);
-const editedVideoUrl = ref("");
-const subtitleFileInput = ref<HTMLInputElement | null>(null);
-const isUploadingSubtitle = ref(false);
 const canEditItem = computed(() => props.isPreview || granted("manage-queue.edit"));
-const isUrlEditable = computed(() => ["direct", "hls", "dash"].includes(item.value.service));
-const supportsSubtitleUrl = computed(() =>
-	["direct", "hls", "dash", "googledrive"].includes(item.value.service),
-);
-const canUploadSubtitle = computed(
-	() => !props.isPreview && supportsSubtitleUrl.value && canEditItem.value,
-);
 const order = computed(() => String((index.value ?? 0) + 1).padStart(2, "0"));
 const videoLength = computed(() => {
 	if (item.value.isLive) {
@@ -461,7 +387,7 @@ onBeforeUnmount(() => {
 	}
 });
 const renderedTarget = computed(() => {
-	if (!props.isPreview || store.state.settings.upscaleMode === "off" || !playerBox.value) {
+	if (!props.isPreview || settingsStore.upscaleMode === "off" || !playerBox.value) {
 		return null;
 	}
 	const target = computeRenderedTarget({
@@ -470,12 +396,9 @@ const renderedTarget = computed(() => {
 		boxWidth: playerBox.value.width,
 		boxHeight: playerBox.value.height,
 		dpr: Math.min(window.devicePixelRatio || 1, MAX_DPR),
-		requestedScale: store.state.settings.upscaleScale,
-		cnnUpscale: usesCnnSupersampling(
-			store.state.settings.upscaleMode,
-			enhancementBackend.value,
-		),
-		fillMode: store.state.settings.videoFillMode,
+		requestedScale: settingsStore.upscaleScale,
+		cnnUpscale: usesCnnSupersampling(settingsStore.upscaleMode, enhancementBackend.value),
+		fillMode: settingsStore.videoFillMode,
 	});
 	return target && target.scale > 1.01 ? target : null;
 });
@@ -506,12 +429,11 @@ watch(
 	},
 );
 const votes = computed(() => {
-	return store.state.room.voteCounts?.get(item.value.service + item.value.id) ?? 0;
+	return roomStore.voteCounts?.get(item.value.service + item.value.id) ?? 0;
 });
 
 function getPostData(emptySubtitle: "omit" | "clear" = "omit") {
-	const edited = (props.isPreview ? item.value.subtitleUrl : editedSubtitleUrl.value) ?? "";
-	const subtitleUrl = edited.trim();
+	const subtitleUrl = (item.value.subtitleUrl ?? "").trim();
 	return {
 		service: item.value.service,
 		id: item.value.id,
@@ -522,176 +444,24 @@ function getPostData(emptySubtitle: "omit" | "clear" = "omit") {
 	};
 }
 
-// Ensure that the editedSubtitleUrl is reflected to the current subtitle URL after a failed update request
-watch(showEditDialog, open => {
-	if (!open) {
-		return;
-	}
-	editedVideoUrl.value = item.value.id;
-	if (!props.isPreview) {
-		editedSubtitleUrl.value = item.value.subtitleUrl ?? "";
-	}
-});
-
-function buildSourceMetadata(source: QueueItem): ClientVideoMetadata | undefined {
-	if (!source.title || !source.mime) {
-		return undefined;
-	}
-	const metadata: ClientVideoMetadata = {
-		title: source.title,
-		mime: source.mime,
-	};
-	if (source.description) {
-		metadata.description = source.description;
-	}
-	if (typeof source.length === "number" && source.length > 0) {
-		metadata.length = source.length;
-	}
-	if (source.isLive) {
-		metadata.isLive = true;
-	}
-	if (source.width) {
-		metadata.width = source.width;
-	}
-	if (source.height) {
-		metadata.height = source.height;
-	}
-	if (source.cors !== undefined) {
-		metadata.cors = source.cors;
-	}
-	if (source.mediaAccess) {
-		metadata.mediaAccess = source.mediaAccess;
-	}
-	if (source.thumbnail && HTTP_URL_PREFIX.test(source.thumbnail)) {
-		metadata.thumbnail = source.thumbnail;
-	}
-	return metadata;
+function onEditResult(success: boolean) {
+	hasError.value = !success;
 }
 
-async function onSubtitleFileSelected(event: Event) {
-	const input = event.target as HTMLInputElement;
-	const file = input.files?.[0];
-	input.value = "";
-	if (!file) {
-		return;
-	}
-	if (file.size > MAX_SUBTITLE_UPLOAD_BYTES) {
-		toast.add({
-			style: ToastStyle.Error,
-			content: t("video-queue-item.messages.subtitle-too-large").toString(),
-			duration: 6000,
-		});
-		return;
-	}
-	isUploadingSubtitle.value = true;
-	try {
-		const content = await file.text();
-		const resp = await API.post(`/room/${store.state.room.name}/subtitle`, content, {
-			params: { filename: file.name },
-			headers: { "Content-Type": "text/plain" },
-			transformRequest: [
-				(data, headers) => {
-					const token = getAuthToken();
-					if (token) {
-						headers.Authorization = `Bearer ${token}`;
-					}
-					return data;
-				},
-			],
-		});
-		const url = resp.data?.url;
-		if (!resp.data?.success || typeof url !== "string") {
-			throw new Error("Subtitle upload did not return a URL");
-		}
-		editedSubtitleUrl.value = url;
-		toast.add({
-			style: ToastStyle.Success,
-			content: t("video-queue-item.messages.subtitle-uploaded").toString(),
-			duration: 5000,
-		});
-	} catch (e) {
-		if (axios.isAxiosError(e)) {
-			toast.add({
-				style: ToastStyle.Error,
-				content: serverErrorMessage(e.response?.data?.error),
-				duration: 6000,
-			});
-		} else {
-			console.error("Failed to upload subtitle", e);
-			toast.add({
-				style: ToastStyle.Error,
-				content: t("video-queue-item.messages.subtitle-upload-failed").toString(),
-				duration: 6000,
-			});
-		}
-	} finally {
-		isUploadingSubtitle.value = false;
-	}
-}
-
-async function saveEdit() {
-	if (props.isPreview) {
-		// Update the subtitle URL for playNow(); an emptied field means "no subtitle".
-		item.value.subtitleUrl = editedSubtitleUrl.value.trim() || undefined;
-		if (isUrlEditable.value && editedVideoUrl.value.trim()) {
-			item.value.id = editedVideoUrl.value.trim();
-		}
-		showEditDialog.value = false;
-	} else {
-		const nextUrl = editedVideoUrl.value.trim();
-		if (isUrlEditable.value && nextUrl.length === 0) {
-			toast.add({
-				style: ToastStyle.Error,
-				content: t("video-queue-item.edit.video-url-required").toString(),
-				duration: 6000,
-			});
-			return;
-		}
-		isLoadingEdit.value = true;
-		try {
-			const body: Record<string, unknown> = { ...getPostData("clear") };
-			if (isUrlEditable.value && nextUrl !== item.value.id) {
-				const source: Record<string, unknown> = {
-					service: item.value.service,
-					id: nextUrl,
-				};
-				const metadata = buildSourceMetadata(item.value);
-				if (metadata) {
-					source.metadata = metadata;
-				}
-				body.source = source;
-			}
-			const resp = await API.patch(`/room/${store.state.room.name}/queue`, body);
-			hasError.value = !resp.data.success;
-			showEditDialog.value = false;
-			toast.add({
-				style: ToastStyle.Success,
-				content: t("video-queue-item.messages.video-updated").toString(),
-				duration: 5000,
-			});
-		} catch (e) {
-			hasError.value = true;
-			if (axios.isAxiosError(e)) {
-				toast.add({
-					style: ToastStyle.Error,
-					content: serverErrorMessage(e.response?.data?.error),
-					duration: 6000,
-				});
-			} else {
-				console.error("Failed to update the queue item", e);
-			}
-		}
-		isLoadingEdit.value = false;
+function onPreviewUpdate(patch: { subtitleUrl?: string; id?: string }) {
+	item.value.subtitleUrl = patch.subtitleUrl;
+	if (patch.id !== undefined) {
+		item.value.id = patch.id;
 	}
 }
 
 async function addToQueue() {
 	isLoadingAdd.value = true;
 	try {
-		const resp = await API.post(`/room/${store.state.room.name}/queue`, getPostData());
+		const resp = await API.post(`/room/${roomStore.name}/queue`, getPostData());
 		hasError.value = !resp.data.success;
 		if (resp.data.success) {
-			hasBeenAdded.value = true;
+			hasBeenAddedLocally.value = true;
 			toast.add({
 				style: ToastStyle.Success,
 				content: t("video-queue-item.messages.video-added").toString(),
@@ -719,7 +489,7 @@ async function addToQueue() {
 async function removeFromQueue() {
 	isLoadingAdd.value = true;
 	try {
-		const resp = await API.delete(`/room/${store.state.room.name}/queue`, {
+		const resp = await API.delete(`/room/${roomStore.name}/queue`, {
 			data: getPostData(),
 		});
 		hasError.value = !resp.data.success;
@@ -748,10 +518,10 @@ async function vote() {
 	try {
 		let resp: AxiosResponse<OttResponseBody>;
 		if (!voted.value) {
-			resp = await API.post(`/room/${store.state.room.name}/vote`, getPostData());
+			resp = await API.post(`/room/${roomStore.name}/vote`, getPostData());
 			voted.value = true;
 		} else {
-			resp = await API.delete(`/room/${store.state.room.name}/vote`, {
+			resp = await API.delete(`/room/${roomStore.name}/vote`, {
 				data: getPostData(),
 			});
 			voted.value = false;
@@ -792,7 +562,7 @@ function moveUp() {
  */
 function moveDown() {
 	const from = index.value ?? 0;
-	if (from < store.state.room.queue.length - 1) {
+	if (from < roomStore.queue.length - 1) {
 		roomapi.queueMove(from, from + 1);
 	}
 }
@@ -800,12 +570,10 @@ function moveDown() {
 /** The drag handle is the pointer path to reordering; these are its keyboard twin. */
 const canReorder = computed(
 	() =>
-		!props.isPreview &&
-		store.state.room.queueMode !== QueueMode.Vote &&
-		granted("manage-queue.order"),
+		!props.isPreview && roomStore.queueMode !== QueueMode.Vote && granted("manage-queue.order"),
 );
 const canMoveUp = computed(() => (index.value ?? 0) > 0);
-const canMoveDown = computed(() => (index.value ?? 0) < store.state.room.queue.length - 1);
+const canMoveDown = computed(() => (index.value ?? 0) < roomStore.queue.length - 1);
 
 /**
  * Moves the video to the top of the queue.
@@ -818,10 +586,7 @@ function moveToTop() {
  * Moves the video to the bottom of the queue.
  */
 function moveToBottom() {
-	roomapi.queueMove(
-		index.value ?? store.state.room.queue.length - 1,
-		store.state.room.queue.length - 1,
-	);
+	roomapi.queueMove(index.value ?? roomStore.queue.length - 1, roomStore.queue.length - 1);
 }
 
 function onThumbnailError() {
@@ -830,14 +595,6 @@ function onThumbnailError() {
 </script>
 
 <style lang="scss" scoped>
-.subtitle-upload-row {
-	display: flex;
-	align-items: center;
-	gap: 12px;
-	flex-wrap: wrap;
-	margin-bottom: 12px;
-}
-
 .video {
 	display: flex;
 	align-items: center;

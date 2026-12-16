@@ -166,14 +166,73 @@ export const OttApiRequestAccountUpdateSchema = z
 		currentPassword: z.string().optional(),
 		newPassword: z.string().optional(),
 		bio: z.string().max(160).optional(),
+		profileHidden: z.boolean().optional(),
 	})
 	.refine(
 		body =>
-			body.email !== undefined || body.newPassword !== undefined || body.bio !== undefined,
+			body.email !== undefined ||
+			body.newPassword !== undefined ||
+			body.bio !== undefined ||
+			body.profileHidden !== undefined,
 		{
 			message: "At least one field must be provided",
 		},
 	);
+
+export const PushSubscriptionSchema = z.object({
+	endpoint: z
+		.string()
+		.min(1)
+		.max(2048)
+		.refine(value => {
+			try {
+				return new URL(value).protocol === "https:";
+			} catch {
+				return false;
+			}
+		}, "endpoint must be an https URL"),
+	keys: z.object({
+		p256dh: z.string().min(1).max(255),
+		auth: z.string().min(1).max(255),
+	}),
+});
+
+export const NotificationPreferencesSchema = z
+	.object({
+		screeningReminders: z.boolean().optional(),
+		roomActivity: z.boolean().optional(),
+		locale: z
+			.string()
+			.min(2)
+			.max(16)
+			.regex(/^[a-zA-Z-]+$/)
+			.optional(),
+	})
+	.strict();
+
+export const ReportSchema = z
+	.object({
+		targetType: z.enum(["user", "room", "note", "chat"]),
+		targetId: z.string().min(1).max(256),
+		reason: z.enum(["spam", "harassment", "impersonation", "content", "other"]),
+		details: z.string().max(1000).optional(),
+	})
+	.strict();
+
+export const UpdateReportStatusSchema = z
+	.object({
+		status: z.enum(["open", "resolved", "dismissed"]),
+	})
+	.strict();
+
+export const MarkNotificationsReadSchema = z.union([
+	z.object({ all: z.literal(true) }).strict(),
+	z.object({ ids: z.array(z.number().int().positive()).min(1).max(100) }).strict(),
+]);
+
+export const PushSubscriptionDeleteSchema = z.object({
+	endpoint: z.string().min(1).max(2048),
+});
 
 const GrantSchema = z.tuple([z.nativeEnum(Role), z.number().int().min(0).max(0xffffffff)]);
 

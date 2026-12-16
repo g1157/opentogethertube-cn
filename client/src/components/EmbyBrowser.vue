@@ -50,151 +50,12 @@
 					{{ error }}
 				</v-alert>
 
-				<v-form v-if="!connected" data-cy="emby-connect-form" @submit.prevent="connect">
-					<p class="emby-help">{{ t("emby-browser.help") }}</p>
-
-					<p class="emby-section-label">{{ t("emby-browser.server") }}</p>
-					<div class="emby-server-row">
-						<v-select
-							v-model="schemeInput"
-							:items="schemeOptions"
-							item-title="title"
-							item-value="value"
-							:label="t('emby-browser.server-scheme')"
-							variant="outlined"
-							density="comfortable"
-							hide-details
-							data-cy="emby-scheme"
-						/>
-						<v-text-field
-							v-model="hostInput"
-							:label="t('emby-browser.server-host')"
-							:placeholder="t('emby-browser.server-host-placeholder')"
-							autocomplete="url"
-							inputmode="url"
-							variant="outlined"
-							density="comfortable"
-							hide-details
-							data-cy="emby-host"
-							@update:model-value="absorbServerText"
-						/>
-						<v-text-field
-							v-model="portInput"
-							:label="t('emby-browser.server-port')"
-							:placeholder="t('emby-browser.server-port-placeholder')"
-							inputmode="numeric"
-							variant="outlined"
-							density="comfortable"
-							hide-details
-							data-cy="emby-port"
-							@update:model-value="absorbPortText"
-						/>
-					</div>
-
-					<v-text-field
-						v-if="showPath"
-						v-model="pathInput"
-						:label="t('emby-browser.server-path')"
-						:placeholder="t('emby-browser.server-path-placeholder')"
-						variant="outlined"
-						density="comfortable"
-						hide-details
-						class="mt-3"
-						data-cy="emby-path"
-					/>
-					<v-btn
-						v-else
-						variant="text"
-						size="small"
-						class="emby-path-toggle"
-						data-cy="emby-path-toggle"
-						@click="showPath = true"
-					>
-						<v-icon :icon="mdiFolderOutline" start size="16" />
-						{{ t("emby-browser.server-add-path") }}
-					</v-btn>
-					<v-btn
-						v-if="showPath && pathInput === ''"
-						variant="text"
-						size="small"
-						class="emby-path-toggle"
-						@click="showPath = false"
-					>
-						{{ t("emby-browser.server-hide-path") }}
-					</v-btn>
-
-					<p v-if="hostInput !== ''" class="emby-endpoint" data-cy="emby-endpoint">
-						<span class="emby-section-label">{{
-							t("emby-browser.server-preview")
-						}}</span>
-						<code>{{ serverUrl }}</code>
-					</p>
-
-					<p class="emby-section-label emby-section-gap">
-						{{ t("emby-browser.account-section") }}
-					</p>
-					<div class="emby-credentials">
-						<v-text-field
-							v-model="usernameInput"
-							:label="t('emby-browser.username')"
-							autocomplete="username"
-							variant="outlined"
-							density="comfortable"
-							hide-details
-							data-cy="emby-username"
-						/>
-						<v-text-field
-							v-model="passwordInput"
-							:label="t('emby-browser.password')"
-							:type="showPassword ? 'text' : 'password'"
-							autocomplete="current-password"
-							variant="outlined"
-							density="comfortable"
-							hide-details
-							data-cy="emby-password"
-						>
-							<template #append-inner>
-								<v-btn
-									icon
-									variant="text"
-									size="x-small"
-									tabindex="-1"
-									:aria-label="
-										t(
-											showPassword
-												? 'emby-browser.hide-password'
-												: 'emby-browser.show-password',
-										)
-									"
-									@click="showPassword = !showPassword"
-								>
-									<v-icon
-										:icon="showPassword ? mdiEyeOffOutline : mdiEyeOutline"
-										size="18"
-									/>
-								</v-btn>
-							</template>
-						</v-text-field>
-					</div>
-
-					<div class="emby-connect-actions">
-						<v-btn
-							type="submit"
-							color="primary"
-							size="large"
-							class="emby-connect-button"
-							:loading="connecting"
-							data-cy="emby-connect"
-						>
-							{{
-								connecting
-									? t("emby-browser.connecting")
-									: t("emby-browser.connect")
-							}}
-						</v-btn>
-					</div>
-					<p class="emby-note">{{ t("emby-browser.privacy") }}</p>
-				</v-form>
+				<EmbyConnectForm
+					v-if="!connected"
+					@started="error = ''"
+					@connected="onConnected"
+					@failed="error = $event"
+				/>
 
 				<template v-else>
 					<div class="emby-toolbar">
@@ -266,113 +127,12 @@
 						</v-btn>
 					</div>
 
-					<section
+					<EmbyTranscoderSettings
 						v-if="showTranscoderSettings"
-						class="emby-transcoder-box"
-						data-cy="emby-transcoder-box"
-					>
-						<div class="emby-transcoder-head">
-							<span class="emby-section-label">
-								{{ t("emby-browser.transcoder-title") }}
-							</span>
-							<v-chip
-								v-if="transcoderConfigured"
-								size="x-small"
-								color="success"
-								variant="tonal"
-							>
-								{{ t("emby-browser.transcoder-configured-badge") }}
-							</v-chip>
-						</div>
-						<p class="emby-transcoder-help">{{ t("emby-browser.transcoder-help") }}</p>
-						<div class="emby-transcoder-fields">
-							<v-text-field
-								v-model="transcoderUrlInput"
-								:label="t('emby-browser.transcoder-url')"
-								:placeholder="t('emby-browser.transcoder-url-placeholder')"
-								inputmode="url"
-								variant="outlined"
-								density="compact"
-								hide-details
-								data-cy="emby-transcoder-url"
-								@update:model-value="persistTranscoderConfig"
-							/>
-							<v-text-field
-								v-model="transcoderTokenInput"
-								:label="t('emby-browser.transcoder-token')"
-								:type="showTranscoderToken ? 'text' : 'password'"
-								variant="outlined"
-								density="compact"
-								hide-details
-								data-cy="emby-transcoder-token"
-								@update:model-value="persistTranscoderConfig"
-							>
-								<template #append-inner>
-									<v-btn
-										icon
-										variant="text"
-										size="x-small"
-										tabindex="-1"
-										@click="showTranscoderToken = !showTranscoderToken"
-									>
-										<v-icon
-											:icon="
-												showTranscoderToken
-													? mdiEyeOffOutline
-													: mdiEyeOutline
-											"
-											size="18"
-										/>
-									</v-btn>
-								</template>
-							</v-text-field>
-							<v-select
-								v-model="transcoderModeInput"
-								:items="transcoderModeOptions"
-								item-title="title"
-								item-value="value"
-								:label="t('emby-browser.transcoder-mode')"
-								variant="outlined"
-								density="compact"
-								hide-details
-								data-cy="emby-transcoder-mode"
-								@update:model-value="persistTranscoderConfig"
-							/>
-						</div>
-						<div class="emby-transcoder-actions">
-							<v-btn
-								size="small"
-								variant="tonal"
-								color="primary"
-								:loading="testingTranscoder"
-								:disabled="transcoderUrlInput.trim() === ''"
-								data-cy="emby-transcoder-test"
-								@click="testTranscoder"
-							>
-								{{ t("emby-browser.transcoder-test") }}
-							</v-btn>
-							<v-btn
-								v-if="
-									transcoderUrlInput.trim() !== '' ||
-									transcoderTokenInput.trim() !== ''
-								"
-								size="small"
-								variant="text"
-								data-cy="emby-transcoder-clear"
-								@click="clearTranscoder"
-							>
-								{{ t("emby-browser.transcoder-clear") }}
-							</v-btn>
-							<span
-								v-if="transcoderStatusText"
-								class="emby-transcoder-status"
-								:class="`emby-transcoder-status-${transcoderStatusKind}`"
-								data-cy="emby-transcoder-status"
-							>
-								{{ transcoderStatusText }}
-							</span>
-						</div>
-					</section>
+						:configured="transcoderConfigured"
+						:initial="transcoderConfig"
+						@update:config="transcoderConfig = $event"
+					/>
 
 					<div class="emby-layout">
 						<div class="emby-main">
@@ -688,14 +448,7 @@ import {
 	mdiAccountCircle,
 	mdiAlertOutline,
 	mdiArrowLeft,
-	mdiCheckCircleOutline,
 	mdiClose,
-	mdiCloseCircleOutline,
-	mdiEyeOffOutline,
-	mdiEyeOutline,
-	mdiFolderOutline,
-	mdiHelpCircleOutline,
-	mdiLinkVariant,
 	mdiMagnify,
 	mdiMovieOpenOutline,
 	mdiPlay,
@@ -708,18 +461,23 @@ import type { VideoAdd } from "ott-common/models/video.js";
 import { API } from "@/common-http";
 import { Visibility } from "ott-common/models/types";
 import { serverErrorMessage } from "@/util/server-error";
-import { useStore } from "@/store";
+import { useRoomStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 import { ToastStyle } from "@/models/toast";
 import toast from "@/util/toast";
 import {
-	EMBY_SERVER_STORAGE_KEY,
-	EMBY_USERNAME_STORAGE_KEY,
-	EmbyError,
-	authenticateEmby,
+	buildEmbyCompatibilityWarnings,
+	describeEmbyError,
+	embyPlayabilityColor,
+	embyPlayabilityHint,
+	embyPlayabilityIcon,
+	embyPlayabilityLabel,
+	embySubtitleSelectItems,
+	formatEmbySpecs,
+} from "@/util/emby-browser";
+import {
 	buildEmbyRawDirectUrl,
-	embyDeviceId,
 	embyItemImageUrl,
 	embyItemToVideoAdd,
 	extractEmbyAudioTracks,
@@ -727,15 +485,10 @@ import {
 	formatEmbyEpisodeCode,
 	formatEmbyRuntime,
 	getEmbyPlaybackInfo,
-	getEmbyServerName,
-	getEmbyViews,
 	isCurrentBrowserLikelyNonChromium,
 	listEmbyItems,
-	normalizeEmbyServer,
 	pickDefaultEmbySubtitle,
 	pickPlayableEmbySource,
-	rememberEmbyServer,
-	rememberEmbyUsername,
 	summarizeEmbyItemMedia,
 	summarizeEmbyPlaybackMedia,
 	type EmbyAudioTrack,
@@ -748,14 +501,12 @@ import {
 	type PlayableEmbySource,
 } from "@/util/emby";
 import {
-	TranscoderError,
-	checkTranscoderHealth,
 	createTranscoderSession,
 	loadTranscoderConfig,
 	normalizeTranscoderUrl,
-	saveTranscoderConfig,
-	type TranscoderMode,
 } from "@/util/transcoder";
+import EmbyConnectForm, { type EmbyConnectPayload } from "./EmbyConnectForm.vue";
+import EmbyTranscoderSettings from "./EmbyTranscoderSettings.vue";
 
 const props = defineProps<{ modelValue: boolean }>();
 const emit = defineEmits<{
@@ -764,7 +515,7 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
-const store = useStore();
+const roomStore = useRoomStore();
 const roomapi = useRoomApi(useConnection());
 
 const isOpen = computed({
@@ -773,97 +524,8 @@ const isOpen = computed({
 });
 
 const isPublicUnprotectedRoom = computed(
-	() => store.state.room.visibility === Visibility.Public && !store.state.room.hasPassword,
+	() => roomStore.visibility === Visibility.Public && !roomStore.hasPassword,
 );
-
-function storedValue(key: string): string {
-	try {
-		return localStorage.getItem(key) ?? "";
-	} catch {
-		return "";
-	}
-}
-
-const serverInput = ref(storedValue(EMBY_SERVER_STORAGE_KEY));
-const usernameInput = ref(storedValue(EMBY_USERNAME_STORAGE_KEY));
-const passwordInput = ref("");
-const showPassword = ref(false);
-
-const SERVER_SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//i;
-const TRAILING_SLASHES = /\/+$/;
-const WEB_UI_PATH = /\/web(?:\/index\.html)?$/;
-const INDEX_HTML_PATH = /\/index\.html$/;
-
-/** Split the stored or pasted server address into the fields the form shows. */
-function splitServerInput(raw: string): {
-	scheme: "http" | "https";
-	host: string;
-	port: string;
-	path: string;
-} {
-	const trimmed = raw.trim();
-	if (trimmed === "") {
-		return { scheme: "https", host: "", port: "", path: "" };
-	}
-	// Users leave the scheme off as often as not; https is the safer guess for a remote
-	// host, and the local-network case is the one that needs an explicit http:// anyway.
-	const withScheme = SERVER_SCHEME_PATTERN.test(trimmed) ? trimmed : `https://${trimmed}`;
-	try {
-		const url = new URL(withScheme);
-		const path = url.pathname
-			.replace(TRAILING_SLASHES, "")
-			.replace(WEB_UI_PATH, "")
-			.replace(INDEX_HTML_PATH, "");
-		return {
-			scheme: url.protocol === "http:" ? "http" : "https",
-			host: url.hostname,
-			port: url.port,
-			path,
-		};
-	} catch {
-		return { scheme: "https", host: trimmed, port: "", path: "" };
-	}
-}
-
-const initialServer = splitServerInput(serverInput.value);
-const schemeInput = ref<"http" | "https">(initialServer.scheme);
-const hostInput = ref(initialServer.host);
-const portInput = ref(initialServer.port);
-const pathInput = ref(initialServer.path);
-const showPath = ref(initialServer.path !== "");
-
-const schemeOptions = computed(() => [
-	{ value: "https", title: t("emby-browser.server-scheme-https") },
-	{ value: "http", title: t("emby-browser.server-scheme-http") },
-]);
-
-const serverUrl = computed(() => {
-	const host = hostInput.value.trim();
-	const port = portInput.value.trim();
-	const path = pathInput.value.trim().replace(TRAILING_SLASHES, "");
-	const authority = port === "" ? host : `${host}:${port}`;
-	return `${schemeInput.value}://${authority}${path}`;
-});
-
-/** A pasted URL in the host field would otherwise be treated as a hostname. */
-function absorbServerText(value: string): void {
-	if (!SERVER_SCHEME_PATTERN.test(value) && !value.includes("/")) {
-		return;
-	}
-	const parts = splitServerInput(value);
-	schemeInput.value = parts.scheme;
-	hostInput.value = parts.host;
-	portInput.value = parts.port;
-	pathInput.value = parts.path;
-	showPath.value = showPath.value || parts.path !== "";
-}
-
-function absorbPortText(value: string): void {
-	const digits = value.replace(/[^\d]/g, "");
-	if (digits !== value) {
-		portInput.value = digits;
-	}
-}
 
 const server = ref("");
 const serverName = ref("");
@@ -871,7 +533,6 @@ const userName = ref("");
 const token = ref("");
 const userId = ref("");
 const connected = ref(false);
-const connecting = ref(false);
 const error = ref("");
 
 const views = ref<EmbyView[]>([]);
@@ -900,25 +561,12 @@ const playbackSummary = ref<EmbyMediaSummary>();
 /** Set while the grid shows one series' episodes, so "back" can return to the library. */
 const seriesContext = ref<{ id: string; name: string }>();
 
-const initialTranscoder = loadTranscoderConfig();
+const transcoderConfig = ref(loadTranscoderConfig());
 const showTranscoderSettings = ref(false);
-const transcoderUrlInput = ref(initialTranscoder.url);
-const transcoderTokenInput = ref(initialTranscoder.token);
-const transcoderModeInput = ref<TranscoderMode>(initialTranscoder.mode);
-const showTranscoderToken = ref(false);
-const testingTranscoder = ref(false);
-const transcoderStatusText = ref("");
-const transcoderStatusKind = ref<"ok" | "warn" | "error">("ok");
 const useTranscoder = ref(false);
 
-const transcoderModeOptions = computed(() => [
-	{ value: "auto" as TranscoderMode, title: t("emby-browser.transcoder-mode-auto") },
-	{ value: "remux" as TranscoderMode, title: t("emby-browser.transcoder-mode-remux") },
-	{ value: "transcode" as TranscoderMode, title: t("emby-browser.transcoder-mode-transcode") },
-]);
-
 const transcoderConfigured = computed(() => {
-	const raw = transcoderUrlInput.value.trim();
+	const raw = transcoderConfig.value.url.trim();
 	if (raw === "") {
 		return false;
 	}
@@ -949,92 +597,8 @@ const canSubmitSelection = computed(
 	() => Boolean(selectedSource.value) || canUseTranscoderForSelection.value,
 );
 
-function persistTranscoderConfig(): void {
-	transcoderStatusText.value = "";
-	saveTranscoderConfig({
-		url: transcoderUrlInput.value,
-		token: transcoderTokenInput.value,
-		mode: transcoderModeInput.value,
-	});
-}
-
-function clearTranscoder(): void {
-	transcoderUrlInput.value = "";
-	transcoderTokenInput.value = "";
-	transcoderModeInput.value = "auto";
-	useTranscoder.value = false;
-	transcoderStatusText.value = "";
-	saveTranscoderConfig({ url: "", token: "", mode: "auto" });
-}
-
-async function testTranscoder(): Promise<void> {
-	if (testingTranscoder.value) {
-		return;
-	}
-	testingTranscoder.value = true;
-	transcoderStatusText.value = "";
-	try {
-		const normalized = normalizeTranscoderUrl(transcoderUrlInput.value);
-		transcoderUrlInput.value = normalized;
-		saveTranscoderConfig({
-			url: normalized,
-			token: transcoderTokenInput.value,
-			mode: transcoderModeInput.value,
-		});
-		const health = await checkTranscoderHealth(normalized, transcoderTokenInput.value);
-		if (health.authRequired && !health.authorized) {
-			transcoderStatusKind.value = "warn";
-			transcoderStatusText.value = t("emby-browser.transcoder-status-unauthorized");
-		} else {
-			transcoderStatusKind.value = "ok";
-			transcoderStatusText.value = t("emby-browser.transcoder-status-ok");
-		}
-	} catch (value) {
-		transcoderStatusKind.value = "error";
-		transcoderStatusText.value = describeError(value);
-	} finally {
-		testingTranscoder.value = false;
-	}
-}
-
 let listGeneration = 0;
 let prepareGeneration = 0;
-
-function describeError(value: unknown): string {
-	if (value instanceof TranscoderError) {
-		switch (value.kind) {
-			case "invalid":
-				return t("emby-browser.errors.transcoder-invalid");
-			case "unauthorized":
-				return t("emby-browser.errors.transcoder-unauthorized");
-			case "timeout":
-				return t("emby-browser.errors.transcoder-timeout");
-			case "network":
-				return t("emby-browser.errors.transcoder-network");
-			case "http":
-				return t("emby-browser.errors.transcoder-http", { message: value.message });
-		}
-	}
-	if (value instanceof EmbyError) {
-		switch (value.kind) {
-			case "invalid":
-				return t("emby-browser.errors.invalid-server");
-			case "unauthorized":
-				return t("emby-browser.errors.unauthorized");
-			case "timeout":
-				return t("emby-browser.errors.timeout");
-			case "network":
-				return t("emby-browser.errors.network");
-			case "http":
-				return value.status === 403
-					? t("emby-browser.errors.forbidden")
-					: t("emby-browser.errors.http", { status: value.status ?? "?" });
-			case "unsupported":
-				return t("emby-browser.errors.unsupported");
-		}
-	}
-	return t("emby-browser.errors.unknown");
-}
 
 const resultsLabel = computed(() => {
 	if (total.value === 0) {
@@ -1049,12 +613,7 @@ function summaryFor(item: EmbyItem): EmbyMediaSummary | undefined {
 }
 
 function specsFor(item: EmbyItem): string {
-	const summary = summaryFor(item);
-	if (!summary) {
-		return "";
-	}
-	const estimated = summary.estimated ? ` · ${t("emby-browser.playability-estimated")}` : "";
-	return `${summary.label}${estimated}`;
+	return formatEmbySpecs(summaryFor(item), t);
 }
 
 /** Tile tint class for a grid item, so each playability state has its own background. */
@@ -1093,141 +652,27 @@ const specsForSelection = computed(() => {
 });
 
 function statusLabel(status: EmbyPlayabilityStatus): string {
-	switch (status) {
-		case "direct":
-			return t("emby-browser.playability-direct");
-		case "direct-limited":
-			return t("emby-browser.playability-direct-limited");
-		case "direct-unverified":
-			return t("emby-browser.playability-direct-unverified");
-		case "transcode":
-			return t("emby-browser.playability-transcode");
-		case "unknown":
-			return t("emby-browser.playability-unknown");
-		default:
-			return t("emby-browser.playability-unsupported");
-	}
+	return embyPlayabilityLabel(status, t);
 }
 
 function statusColor(status: EmbyPlayabilityStatus): string {
-	switch (status) {
-		case "direct":
-			return "success";
-		case "direct-limited":
-		case "transcode":
-			return "warning";
-		case "unknown":
-		case "direct-unverified":
-			return "secondary";
-		default:
-			return "error";
-	}
+	return embyPlayabilityColor(status);
 }
 
-/**
- * "Unverified" gets a neutral grey chip instead of a theme colour: in the teal palette
- * `secondary` is #ffd166, all but identical to the amber `warning` used for transcoding,
- * which made the two states indistinguishable. Neutral grey also reads as "unknown" in
- * every palette, unlike role colours that are swapped around between themes.
- * The grey itself lives in `.emby-badge-unknown` / `.emby-chip-unknown` below: scoped
- * classes outrank Vuetify's `bg-*` helpers, which an inline style would not survive.
- */
 function statusIcon(status: EmbyPlayabilityStatus): string {
-	switch (status) {
-		case "direct":
-			return mdiCheckCircleOutline;
-		case "direct-limited":
-			return mdiAlertOutline;
-		case "direct-unverified":
-			return mdiLinkVariant;
-		case "transcode":
-			return mdiSwapHorizontal;
-		case "unknown":
-			return mdiHelpCircleOutline;
-		default:
-			return mdiCloseCircleOutline;
-	}
+	return embyPlayabilityIcon(status);
 }
 
 function statusHint(summary: EmbyMediaSummary): string {
-	if (summary.status === "direct") {
-		return t("emby-browser.playability-direct-hint");
-	}
-	if (summary.status === "direct-limited") {
-		return t("emby-browser.playability-direct-limited-hint");
-	}
-	if (summary.status === "direct-unverified") {
-		return t("emby-browser.playability-direct-unverified-hint");
-	}
-	if (summary.status === "transcode") {
-		return t(
-			summary.estimated
-				? "emby-browser.playability-transcode-estimated"
-				: "emby-browser.playability-transcode-hint",
-		);
-	}
-	if (summary.status === "unknown") {
-		return t("emby-browser.playability-unknown-hint");
-	}
-	return "";
+	return embyPlayabilityHint(summary, t);
 }
 
-const compatibilityWarnings = computed(() => {
-	const compatibility = selectedSummary.value?.compatibility;
-	if (!compatibility) {
-		return [];
-	}
-	const warnings: { kind: "browser" | "audio" | "video"; text: string }[] = [];
-	if (compatibility.chromiumOnly && isCurrentBrowserLikelyNonChromium()) {
-		warnings.push({
-			kind: "browser",
-			text: t("emby-browser.compat-non-chromium"),
-		});
-	}
-	if (compatibility.audioStatus === "incompatible" && compatibility.audioCodec) {
-		warnings.push({
-			kind: "audio",
-			text: t("emby-browser.compat-audio-incompatible", {
-				codec: compatibility.audioCodec,
-			}),
-		});
-	} else if (
-		compatibility.audioStatus === "fallback-track" &&
-		compatibility.audioCodec &&
-		compatibility.compatibleAudioCodec
-	) {
-		warnings.push({
-			kind: "audio",
-			text: t("emby-browser.compat-audio-fallback-track", {
-				codec: compatibility.audioCodec,
-				fallback: compatibility.compatibleAudioCodec,
-			}),
-		});
-	}
-	if (compatibility.unsupportedVideoCodec) {
-		warnings.push({
-			kind: "video",
-			text: t("emby-browser.compat-video-unsupported", {
-				codec: compatibility.unsupportedVideoCodec,
-			}),
-		});
-	}
-	return warnings;
-});
-
-// Kept outside computed() to avoid Biome's noVueRefAsOperand false positive on map callbacks.
-function subtitleTracksToOptions(tracks: EmbySubtitleTrack[], noneLabel: string) {
-	return [
-		{ title: noneLabel, value: "" },
-		...tracks.map(track => ({
-			title: track.label,
-			value: track.url,
-		})),
-	];
-}
+const compatibilityWarnings = computed(() =>
+	buildEmbyCompatibilityWarnings(selectedSummary.value, isCurrentBrowserLikelyNonChromium(), t),
+);
 
 const subtitleSelectItems = computed(() =>
-	subtitleTracksToOptions(availableSubtitles.value, t("emby-browser.subtitle-none")),
+	embySubtitleSelectItems(availableSubtitles.value, t("emby-browser.subtitle-none")),
 );
 const audioTrackSelectItems = computed(() =>
 	availableAudioTracks.value.map(track => ({ title: track.label, value: track.index })),
@@ -1309,7 +754,7 @@ async function load(append: boolean): Promise<void> {
 	} catch (value) {
 		if (generation === listGeneration) {
 			console.error("Emby item request failed:", value);
-			error.value = describeError(value);
+			error.value = describeEmbyError(value, t);
 		}
 	} finally {
 		if (generation === listGeneration) {
@@ -1333,52 +778,18 @@ function clearSearch(): void {
 	reload();
 }
 
-async function connect(): Promise<void> {
-	if (connecting.value) {
-		return;
-	}
+async function onConnected(payload: EmbyConnectPayload): Promise<void> {
 	error.value = "";
-	connecting.value = true;
-	try {
-		const normalized = normalizeEmbyServer(serverUrl.value);
-		const parsed = new URL(normalized);
-		const loopback =
-			parsed.hostname === "localhost" ||
-			parsed.hostname === "127.0.0.1" ||
-			parsed.hostname === "[::1]";
-		if (window.location.protocol === "https:" && parsed.protocol === "http:" && !loopback) {
-			error.value = t("emby-browser.errors.mixed-content");
-			return;
-		}
-		const deviceId = embyDeviceId();
-		const auth = await authenticateEmby(
-			normalized,
-			usernameInput.value.trim(),
-			passwordInput.value,
-			deviceId,
-		);
-		const name = await getEmbyServerName(normalized);
-		server.value = normalized;
-		token.value = auth.token;
-		userId.value = auth.userId;
-		userName.value = auth.userName;
-		serverName.value = name;
-		rememberEmbyServer(normalized);
-		rememberEmbyUsername(usernameInput.value.trim());
-		// Credentials stay in this component; only the server and user name are remembered.
-		passwordInput.value = "";
-		connected.value = true;
-		views.value = await getEmbyViews(normalized, auth.token, auth.userId);
-		selectedView.value = views.value[0]?.Id ?? "";
-		resetLibrary();
-		await load(false);
-	} catch (value) {
-		console.error("Emby connection failed:", value);
-		error.value = describeError(value);
-		connected.value = false;
-	} finally {
-		connecting.value = false;
-	}
+	server.value = payload.server;
+	serverName.value = payload.serverName;
+	userName.value = payload.userName;
+	token.value = payload.token;
+	userId.value = payload.userId;
+	views.value = payload.views;
+	selectedView.value = payload.views[0]?.Id ?? "";
+	connected.value = true;
+	resetLibrary();
+	await load(false);
 }
 
 function disconnect(): void {
@@ -1491,7 +902,7 @@ async function select(item: EmbyItem): Promise<void> {
 	} catch (value) {
 		if (generation === prepareGeneration) {
 			console.error("Emby playback info failed:", value);
-			error.value = describeError(value);
+			error.value = describeEmbyError(value, t);
 		}
 	} finally {
 		if (generation === prepareGeneration) {
@@ -1528,15 +939,15 @@ async function add(playNow: boolean): Promise<void> {
 				audioTracks.find(track => track.isDefault) ??
 				audioTracks[0];
 			const session = await createTranscoderSession(
-				transcoderUrlInput.value,
-				transcoderTokenInput.value,
+				transcoderConfig.value.url,
+				transcoderConfig.value.token,
 				{
 					sourceUrl: rawDirectUrl,
 					durationSeconds,
 					videoCodec: videoStream?.Codec,
 					audioCodec: selectedAudio?.codec,
 					audioStreamIndex: selectedAudio?.index,
-					mode: transcoderModeInput.value,
+					mode: transcoderConfig.value.mode,
 					subtitleUrl: selectedSubtitleUrl.value || undefined,
 				},
 			);
@@ -1586,7 +997,7 @@ async function add(playNow: boolean): Promise<void> {
 		if (playNow) {
 			roomapi.playNow(video);
 		} else {
-			await API.post(`/room/${store.state.room.name}/queue`, video);
+			await API.post(`/room/${roomStore.name}/queue`, video);
 		}
 		toast.add({
 			style: ToastStyle.Success,
@@ -1608,7 +1019,9 @@ async function add(playNow: boolean): Promise<void> {
 			value as { response?: { data?: { error?: { name?: unknown; message?: unknown } } } }
 		).response?.data?.error;
 		error.value =
-			responseError !== undefined ? serverErrorMessage(responseError) : describeError(value);
+			responseError !== undefined
+				? serverErrorMessage(responseError)
+				: describeEmbyError(value, t);
 	} finally {
 		busy.value = false;
 		playNowRequested.value = false;
@@ -1661,85 +1074,6 @@ watch(
 
 .emby-body {
 	padding: 20px;
-}
-
-/* ---------- connect form ---------- */
-
-.emby-help,
-.emby-note,
-.emby-hint {
-	color: rgba(var(--v-theme-on-surface), 0.78);
-	font-size: 0.92rem;
-	line-height: 1.5;
-}
-
-.emby-help {
-	margin-bottom: 16px;
-}
-
-.emby-note {
-	margin-top: 14px;
-}
-
-.emby-hint {
-	margin-top: 8px;
-}
-
-.emby-section-label {
-	margin: 0 0 6px;
-	font-size: 0.8rem;
-	font-weight: 600;
-	letter-spacing: 0.05em;
-	text-transform: uppercase;
-	color: rgba(var(--v-theme-on-surface), 0.55);
-}
-
-.emby-section-gap {
-	margin-top: 20px;
-}
-
-.emby-server-row {
-	display: grid;
-	grid-template-columns: 120px minmax(0, 1fr) 120px;
-	gap: 12px;
-}
-
-.emby-credentials {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 12px;
-}
-
-.emby-path-toggle {
-	margin-top: 6px;
-	margin-left: -10px;
-}
-
-.emby-endpoint {
-	display: flex;
-	align-items: baseline;
-	gap: 10px;
-	margin: 12px 0 0;
-	font-size: 0.88rem;
-	color: rgba(var(--v-theme-on-surface), 0.75);
-	word-break: break-all;
-}
-
-.emby-endpoint code {
-	padding: 2px 8px;
-	border-radius: 6px;
-	background: rgba(var(--v-theme-on-surface), 0.08);
-	font-size: 0.86rem;
-}
-
-.emby-connect-actions {
-	display: flex;
-	justify-content: flex-end;
-	margin-top: 20px;
-}
-
-.emby-connect-button {
-	min-width: 168px;
 }
 
 /* ---------- toolbar ---------- */
@@ -2108,59 +1442,6 @@ watch(
 	background: rgb(var(--v-theme-success));
 }
 
-.emby-transcoder-box {
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-	margin-bottom: 14px;
-	padding: 14px;
-	border-radius: 10px;
-	border: 1px solid rgba(var(--v-border-color), 0.28);
-	background: rgba(var(--v-theme-on-surface), 0.03);
-}
-
-.emby-transcoder-head {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
-
-.emby-transcoder-help {
-	margin: 0;
-	font-size: 0.85rem;
-	line-height: 1.45;
-	color: rgba(var(--v-theme-on-surface), 0.72);
-}
-
-.emby-transcoder-fields {
-	display: grid;
-	grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
-	gap: 10px;
-}
-
-.emby-transcoder-actions {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	flex-wrap: wrap;
-}
-
-.emby-transcoder-status {
-	font-size: 0.85rem;
-}
-
-.emby-transcoder-status-ok {
-	color: rgb(var(--v-theme-success));
-}
-
-.emby-transcoder-status-warn {
-	color: rgb(var(--v-theme-warning));
-}
-
-.emby-transcoder-status-error {
-	color: rgb(var(--v-theme-error));
-}
-
 .emby-transcoder-switch {
 	flex: 0 0 auto;
 	margin-top: 2px;
@@ -2218,10 +1499,7 @@ watch(
 		padding: 14px;
 	}
 
-	.emby-server-row,
-	.emby-credentials,
-	.emby-toolbar,
-	.emby-transcoder-fields {
+	.emby-toolbar {
 		grid-template-columns: 1fr;
 	}
 

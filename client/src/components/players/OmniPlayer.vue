@@ -4,10 +4,10 @@
 			v-if="showLoadingNotice"
 			:key="`${sourceKey}:${loadingAttempt}`"
 			:state="loadingNoticeState"
-			:room-playing="store.state.room.isPlaying"
+			:room-playing="roomStore.isPlaying"
 			:can-retry="!!player?.retry"
 			:preparation-failed="preparationFailed"
-			:preparation="store.state.room.playbackPreparation"
+			:preparation="roomStore.playbackPreparation"
 			:resuming="preparingPlayback"
 			:waiting-for-viewer="waitingForPreparedPlayback"
 			:details-open="detailsOpen"
@@ -306,7 +306,7 @@ import {
 	watch,
 	watchEffect,
 } from "vue";
-import { useStore } from "@/store";
+import { useSettingsStore, useRoomStore, useUsersStore, useAppStore } from "@/store";
 import { isEdgePreview } from "@/edge-preview";
 import { mediaSourceKey } from "@/util/media-access";
 import { getSearchEnabled } from "@/util/backend-status";
@@ -369,10 +369,13 @@ const DashPlayer = defineAsyncComponent(() => import("./DashPlayer.vue"));
 const DirectPlayer = defineAsyncComponent(() => import("./DirectPlayer.vue"));
 const PeertubePlayer = defineAsyncComponent(() => import("./PeertubePlayer.vue"));
 
-const store = useStore();
+const settingsStore = useSettingsStore();
+const roomStore = useRoomStore();
+const usersStore = useUsersStore();
+const appStore = useAppStore();
 const granted = useGrants();
 const canAddVideo = computed(() => granted("manage-queue.add"));
-const viewerCount = computed(() => Math.max(1, store.state.users.users.size));
+const viewerCount = computed(() => Math.max(1, usersStore.users.size));
 const quickAddInput = ref("");
 const quickAddPlaceholder = ref(
 	isEdgePreview ? "edge-preview.add-placeholder" : "add-preview.placeholder-no-search",
@@ -505,9 +508,9 @@ function isQualitySupported() {
 const volume = useVolume();
 const captions = useCaptions();
 const qualities = useQualities();
-const playerState = createPlayerStateWriter(store);
+const playerState = createPlayerStateWriter();
 watch(
-	() => store.state.settings.audioBoost,
+	() => settingsStore.audioBoost,
 	v => {
 		if (player.value && implementsAudioBoost(player.value)) {
 			player.value.setAudioBoost(v);
@@ -515,7 +518,7 @@ watch(
 	},
 );
 watch(
-	() => store.state.settings.audioEqPreset,
+	() => settingsStore.audioEqPreset,
 	v => {
 		if (player.value && implementsAudioBoost(player.value)) {
 			player.value.setAudioEq(v);
@@ -597,7 +600,7 @@ watch(playbackRate.playbackRate, v => {
 	}
 });
 watchEffect(() => {
-	playbackRate.setRoomRate(store.state.room.playbackSpeed);
+	playbackRate.setRoomRate(roomStore.playbackSpeed);
 });
 // Clear error state when source changes
 watch(
@@ -628,8 +631,8 @@ async function onApiReady() {
 	if (player.value) {
 		player.value.setVolume(effectiveVolume.value);
 		if (implementsAudioBoost(player.value)) {
-			player.value.setAudioBoost(store.state.settings.audioBoost);
-			player.value.setAudioEq(store.state.settings.audioEqPreset);
+			player.value.setAudioBoost(settingsStore.audioBoost);
+			player.value.setAudioEq(settingsStore.audioEqPreset);
 		}
 	}
 	if (implementsQualities(player.value)) {
@@ -685,7 +688,7 @@ function onBuffering() {
 	// pause) is not a viewer waiting for playback. The one exception is a retry out of the
 	// error state: its first buffering event is what clears the error overlay.
 	const media = player.value?.getVideoElement?.();
-	if (!media?.paused || store.state.playerStatus === PlayerStatus.error) {
+	if (!media?.paused || appStore.playerStatus === PlayerStatus.error) {
 		playerState.setStatus(PlayerStatus.buffering);
 	}
 	emit("buffering");
@@ -693,7 +696,7 @@ function onBuffering() {
 
 const currentPlaybackError = ref<MediaPlayerError | null>(null);
 const showPlaybackError = computed(() => {
-	return store.state.playerStatus === PlayerStatus.error;
+	return appStore.playerStatus === PlayerStatus.error;
 });
 const playbackErrorMessageKey = computed(() => {
 	const error = currentPlaybackError.value;

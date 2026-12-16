@@ -31,11 +31,16 @@ describe("UX review regressions", () => {
 	});
 
 	it("disables playback controls in an empty room while keeping settings and fullscreen enabled", async () => {
-		const { wrapper, store } = mountComponent(VideoControls, {
-			props: { sliderPosition: 0, truePosition: 0, controlsVisible: true, mode: "in-video" },
+		const { wrapper, roomStore } = mountComponent(VideoControls, {
+			props: {
+				sliderPosition: 0,
+				truePosition: 0,
+				controlsVisible: true,
+				mode: "in-video",
+			},
 			global: { provide: { [PlayerFullscreenKey as symbol]: { toggle: vi.fn() } } },
 		});
-		store.state.room.grants.setRoleGrants(Role.UnregisteredUser, [
+		roomStore.grants.setRoleGrants(Role.UnregisteredUser, [
 			"playback.play-pause",
 			"playback.seek",
 			"playback.skip",
@@ -52,58 +57,58 @@ describe("UX review regressions", () => {
 	});
 
 	it("suppresses own non-undoable room events, ignores ApplySettingsRequest, and avoids double add toasts", async () => {
-		const { store } = mountComponent(UserList, { props: { users: [] } });
-		store.commit("users/SET_YOU", { info: { id: "me" } });
+		const { eventsStore, toastStore, usersStore } = mountComponent(UserList, {
+			props: { users: [] },
+		});
+		usersStore.setYou({ action: "you", info: { id: "me" } });
 
-		await store.dispatch("event", {
+		await eventsStore.event({
 			action: "event",
 			request: { type: RoomRequestType.ApplySettingsRequest, settings: { title: "New" } },
 			user: { id: "me", name: "访客", isLoggedIn: false },
 			additional: {},
 		});
-		expect(store.state.toast.notifications).toHaveLength(0);
+		expect(toastStore.notifications).toHaveLength(0);
 
-		await store.dispatch("event", {
+		await eventsStore.event({
 			action: "event",
 			request: { type: RoomRequestType.PlaybackRequest, state: true },
 			user: { id: "me", name: "访客", isLoggedIn: false },
 			additional: {},
 		});
-		expect(store.state.toast.notifications).toHaveLength(0);
+		expect(toastStore.notifications).toHaveLength(0);
 
 		// Main server: adding a video replaces the local success toast with one undoable event toast.
-		store.commit("toast/ADD_TOAST", {
+		toastStore.addToast({
 			style: ToastStyle.Success,
 			content: "视频已添加",
 			duration: 5000,
 		});
-		await store.dispatch("event", {
+		await eventsStore.event({
 			action: "event",
 			request: { type: RoomRequestType.AddRequest },
 			user: { id: "me", name: "访客", isLoggedIn: false },
 			additional: { video: { service: "direct", id: "a.mp4", title: "Clip A" } },
 		});
-		expect(store.state.toast.notifications).toHaveLength(1);
-		expect(store.state.toast.notifications[0].event?.request.type).toBe(
-			RoomRequestType.AddRequest,
-		);
+		expect(toastStore.notifications).toHaveLength(1);
+		expect(toastStore.notifications[0].event?.request.type).toBe(RoomRequestType.AddRequest);
 
 		// Edge preview: undo is unavailable, so own AddRequest is suppressed and only the local toast remains.
-		store.commit("toast/CLEAR_ALL_TOASTS");
+		toastStore.clearAllToasts();
 		preview.enabled = true;
-		store.commit("toast/ADD_TOAST", {
+		toastStore.addToast({
 			style: ToastStyle.Success,
 			content: "视频已添加",
 			duration: 5000,
 		});
-		await store.dispatch("event", {
+		await eventsStore.event({
 			action: "event",
 			request: { type: RoomRequestType.AddRequest },
 			user: { id: "me", name: "访客", isLoggedIn: false },
 			additional: { video: { service: "direct", id: "b.mp4", title: "Clip B" } },
 		});
-		expect(store.state.toast.notifications).toHaveLength(1);
-		expect(store.state.toast.notifications[0].content).toBe("视频已添加");
+		expect(toastStore.notifications).toHaveLength(1);
+		expect(toastStore.notifications[0].content).toBe("视频已添加");
 	});
 
 	it("gives LogInForm a visible close button, password visibility toggle and accessible Discord contrast", async () => {

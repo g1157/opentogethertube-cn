@@ -10,7 +10,7 @@
 <script lang="ts" setup>
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useResizeObserver } from "@vueuse/core";
-import { useStore } from "@/store";
+import { useSettingsStore, useRoomStore } from "@/store";
 import { DANMAKU_MAX_PER_SECOND } from "@/stores/settings";
 import { i18n } from "@/i18n";
 import { ToastStyle } from "@/models/toast";
@@ -44,7 +44,8 @@ const props = defineProps<{
 	videoUrl: string;
 }>();
 
-const store = useStore();
+const settingsStore = useSettingsStore();
+const roomStore = useRoomStore();
 const { available, loadedCount, currentVideoUrl, matching, matchQuery } = useDanmaku();
 const canvasElem = ref<HTMLCanvasElement | null>(null);
 
@@ -101,7 +102,7 @@ let paintedItems: DanmakuRenderItem[] = [];
 let measureContext: CanvasRenderingContext2D | null | undefined;
 
 function fontSizePx(): number {
-	const scale = FONT_SIZE_SCALES[store.state.settings.danmakuFontSize] ?? 1;
+	const scale = FONT_SIZE_SCALES[settingsStore.danmakuFontSize] ?? 1;
 	const base = frameHeight * FONT_RATIO * scale;
 	return Math.round(Math.min(MAX_FONT_PX, Math.max(MIN_FONT_PX, base)));
 }
@@ -135,7 +136,7 @@ function measureText(text: string, fontPx: number): number {
 }
 
 function engineConfig() {
-	const settings = store.state.settings;
+	const settings = settingsStore;
 	return {
 		width: frameWidth,
 		height: frameHeight,
@@ -181,11 +182,7 @@ function measureFrame(video: HTMLVideoElement) {
 	let height = box.height;
 	let left = 0;
 	let top = 0;
-	if (
-		store.state.settings.videoFillMode !== "cover" &&
-		video.videoWidth > 0 &&
-		video.videoHeight > 0
-	) {
+	if (settingsStore.videoFillMode !== "cover" && video.videoWidth > 0 && video.videoHeight > 0) {
 		const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight);
 		width = video.videoWidth * scale;
 		height = video.videoHeight * scale;
@@ -359,7 +356,7 @@ function draw(rendered: DanmakuRenderItem[]) {
 	context.clearRect(0, 0, canvas.width, canvas.height);
 	const scaleY = canvas.height / band.height;
 	context.setTransform(canvas.width / frameWidth, 0, 0, scaleY, 0, -band.top * scaleY);
-	context.globalAlpha = store.state.settings.danmakuOpacity;
+	context.globalAlpha = settingsStore.danmakuOpacity;
 	let fallbackPrepared = false;
 	for (const item of rendered) {
 		const sprite =
@@ -404,7 +401,7 @@ function redrawCurrent() {
 	if (!video || !engine || video.seeking) {
 		return;
 	}
-	if (!store.state.settings.danmakuEnabled) {
+	if (!settingsStore.danmakuEnabled) {
 		// Every repaint path (pause, paused seek, resize, opacity) comes through here; a
 		// disabled overlay must never put the comments it still holds back on the picture.
 		draw([]);
@@ -463,7 +460,7 @@ function cancelFrame() {
 }
 
 function updateRunning() {
-	const enabled = store.state.settings.danmakuEnabled && !!items?.length && frameWidth > 0;
+	const enabled = settingsStore.danmakuEnabled && !!items?.length && frameWidth > 0;
 	running = enabled && !!props.video && !document.hidden;
 	if (running) {
 		if (props.video?.paused) {
@@ -635,13 +632,13 @@ async function load() {
 	// follows the same track), then a track the visitor picked locally, then a
 	// matcher-written local entry, then the URL-derived track and the automatic matcher.
 	const effective =
-		roomSourceBinding(props.videoUrl, store.state.room.danmakuSource) ??
+		roomSourceBinding(props.videoUrl, roomStore.danmakuSource) ??
 		(local && !local.auto ? local : null) ??
 		(local && local.auto ? local : null);
 	const direct = findDanmakuProvider(props.videoUrl);
 	const aggregator = getDanmakuApiBase() !== "" && looksLikeRemoteCandidate(props.videoUrl);
 	available.value = effective !== null || direct !== null || aggregator;
-	if (!store.state.settings.danmakuEnabled) {
+	if (!settingsStore.danmakuEnabled) {
 		return;
 	}
 	const identity = trackIdentityFor(effective, direct);
@@ -727,7 +724,7 @@ async function load() {
 // The aggregator's base lives in this device's settings; the layer mirrors it into the
 // module before the first lookup and re-resolves whenever it changes.
 watch(
-	() => store.state.settings.danmakuApiBase,
+	() => settingsStore.danmakuApiBase,
 	base => {
 		setDanmakuApiBase(base);
 		void load();
@@ -745,7 +742,7 @@ watch(bindingsState, () => {
 // publishes on every drag, so an offset-only change stays silent: the track is the same
 // and the comments merely shifted.
 watch(
-	() => store.state.room.danmakuSource,
+	() => roomStore.danmakuSource,
 	(next, previous) => {
 		void load();
 		const nextApplies = next?.videoUrl === props.videoUrl;
@@ -793,13 +790,13 @@ watch(
 );
 
 watch(
-	() => store.state.settings.danmakuEnabled,
+	() => settingsStore.danmakuEnabled,
 	() => {
-		if (store.state.settings.danmakuEnabled && items === null) {
+		if (settingsStore.danmakuEnabled && items === null) {
 			void load();
 			return;
 		}
-		if (!store.state.settings.danmakuEnabled) {
+		if (!settingsStore.danmakuEnabled) {
 			// Purge, don't just stop drawing: any later repaint (a pause, a paused seek, a
 			// resize) would otherwise put the stale film back over the picture.
 			items = null;
@@ -814,15 +811,15 @@ watch(
 
 watch(
 	() => [
-		store.state.settings.danmakuFontSize,
-		store.state.settings.danmakuSpeed,
-		store.state.settings.danmakuAntiCollision,
-		store.state.settings.danmakuBlockScroll,
-		store.state.settings.danmakuBlockTop,
-		store.state.settings.danmakuBlockBottom,
-		store.state.settings.danmakuBlockColored,
-		store.state.settings.danmakuDisplayArea,
-		store.state.settings.danmakuDensity,
+		settingsStore.danmakuFontSize,
+		settingsStore.danmakuSpeed,
+		settingsStore.danmakuAntiCollision,
+		settingsStore.danmakuBlockScroll,
+		settingsStore.danmakuBlockTop,
+		settingsStore.danmakuBlockBottom,
+		settingsStore.danmakuBlockColored,
+		settingsStore.danmakuDisplayArea,
+		settingsStore.danmakuDensity,
 	],
 	() => {
 		applyConfig();
@@ -832,13 +829,13 @@ watch(
 
 // Opacity is applied while drawing, so a change only needs one more frame.
 watch(
-	() => store.state.settings.danmakuOpacity,
+	() => settingsStore.danmakuOpacity,
 	() => redrawCurrent(),
 );
 
 // A different fit moves and resizes the picture area the comments are laid out over.
 watch(
-	() => store.state.settings.videoFillMode,
+	() => settingsStore.videoFillMode,
 	() => onViewportChange(),
 );
 

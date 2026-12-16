@@ -2,7 +2,7 @@
 import { createApp } from "vue";
 import App from "./App.vue";
 import vuetify from "./plugins/vuetify";
-import { store, key } from "./store";
+import { pinia, useSettingsStore, useToastStore, useUsersStore } from "./store";
 import { router } from "./router";
 import { i18n, loadLanguageAsync } from "./i18n";
 import { OttRoomConnectionPlugin } from "./plugins/connection";
@@ -13,8 +13,12 @@ import { setSessionExpiredHandler } from "./common-http";
 import { ToastStyle } from "./models/toast";
 
 async function start() {
+	const settingsStore = useSettingsStore();
+	const toastStore = useToastStore();
+	const usersStore = useUsersStore();
+
 	setSessionExpiredHandler(() => {
-		store.commit("toast/ADD_TOAST", {
+		toastStore.addToast({
 			style: ToastStyle.Error,
 			content: i18n.global.t("errors.session-expired"),
 			duration: 6000,
@@ -24,7 +28,7 @@ async function start() {
 	// The saved preference has to be in place before the first paint, otherwise a returning
 	// visitor briefly sees the defaults (theme, volume, and which language to load).
 	try {
-		await store.dispatch("settings/load");
+		await settingsStore.load();
 	} catch (e) {
 		console.warn("Could not load the saved settings, using this release's defaults", e);
 	}
@@ -33,16 +37,16 @@ async function start() {
 	// direct room visits do not wait for app mount before requesting a token. `users/getNewToken`
 	// deduplicates concurrent calls via `pendingGrant`, so App.vue's `loadIdentity()` shares
 	// this in-flight request (and keeps its own retry/error banner if it fails).
-	void store.dispatch("users/getNewToken").catch(() => undefined);
+	void usersStore.getNewToken().catch(() => undefined);
 
 	// Only English is bundled with the entry chunk; the active language pack is fetched here,
 	// before mounting, so the first paint is already in the visitor's language (PF4) instead
 	// of English waiting for a switch. A failed download falls back to English inside
 	// `loadLanguageAsync`.
-	await loadLanguageAsync(store.state.settings.locale);
+	await loadLanguageAsync(settingsStore.locale);
 
 	createApp(App)
-		.use(store, key)
+		.use(pinia)
 		.use(router)
 		.use(i18n)
 		.use(vuetify)

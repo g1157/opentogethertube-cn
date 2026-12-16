@@ -40,8 +40,8 @@
 			v-if="captionText"
 			class="video-captions"
 			:class="{
-				'large-captions': store.state.settings.largeCaptions,
-				'boxed-captions': store.state.settings.boxedCaptions,
+				'large-captions': settingsStore.largeCaptions,
+				'boxed-captions': settingsStore.boxedCaptions,
 			}"
 			dir="auto"
 		>
@@ -53,7 +53,7 @@
 
 <script lang="ts" setup>
 import { computed, ref } from "vue";
-import { useStore } from "@/store";
+import { useSettingsStore } from "@/store";
 import { useVideoCaptions } from "../composables/video-captions";
 import { enhancementLayerMode } from "@/stores/settings";
 import UpscaleLayer from "./UpscaleLayer.vue";
@@ -90,17 +90,17 @@ const emit = defineEmits<{
 	error: [];
 }>();
 
-const store = useStore();
+const settingsStore = useSettingsStore();
 const videoElem = ref<HTMLVideoElement | undefined>();
 const subtitleCanvasHost = ref<HTMLDivElement | undefined>();
 
 // Sources without CORS headers cannot be read into a WebGL2/WebGPU texture without tainting it.
 const effectiveUpscaleMode = computed(() =>
-	props.crossorigin ? store.state.settings.upscaleMode : "off",
+	props.crossorigin ? settingsStore.upscaleMode : "off",
 );
 const captionText = useVideoCaptions(videoElem, () => effectiveUpscaleMode.value !== "off");
-const fillMode = computed(() => store.state.settings.videoFillMode);
-const mirror = computed(() => store.state.settings.videoMirror);
+const fillMode = computed(() => settingsStore.videoFillMode);
+const mirror = computed(() => settingsStore.videoMirror);
 
 defineExpose({
 	videoElem,

@@ -84,3 +84,60 @@ self.addEventListener("fetch", event => {
 		})(),
 	);
 });
+
+// Web Push: the payload is produced by server/push.ts. `data.url` is an absolute path
+// (already including any base URL), so clicking focuses an existing tab and navigates it.
+self.addEventListener("push", event => {
+	let payload = {};
+	try {
+		payload = event.data ? event.data.json() : {};
+	} catch {
+		payload = { body: event.data ? event.data.text() : "" };
+	}
+	const icon = new URL("pwa-192.png", self.location.origin).href;
+	const options = {
+		body: payload.body || "",
+		icon,
+		badge: icon,
+		tag: payload.tag,
+		data: { url: payload.url || "/", type: payload.type },
+	};
+	event.waitUntil(
+		self.registration.showNotification(payload.title || "OpenTogetherTube", options),
+	);
+});
+
+self.addEventListener("notificationclick", event => {
+	event.notification.close();
+	const data = event.notification.data || {};
+	let target;
+	try {
+		target = new URL(data.url || "/", self.location.origin).href;
+	} catch {
+		target = self.location.origin;
+	}
+	event.waitUntil(
+		(async () => {
+			const windows = await self.clients.matchAll({
+				type: "window",
+				includeUncontrolled: true,
+			});
+			const targetOrigin = new URL(target).origin;
+			for (const client of windows) {
+				if (new URL(client.url).origin !== targetOrigin) {
+					continue;
+				}
+				await client.focus();
+				if (client.url !== target && typeof client.navigate === "function") {
+					try {
+						await client.navigate(target);
+					} catch {
+						// Navigation can be refused; focusing the existing tab is still useful.
+					}
+				}
+				return;
+			}
+			await self.clients.openWindow(target);
+		})(),
+	);
+});

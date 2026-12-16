@@ -1,6 +1,6 @@
+import { defineStore } from "pinia";
 import { RoomRequestType } from "ott-common/models/messages";
 import findIndex from "lodash/findIndex";
-import type { Module } from "vuex/types";
 
 import { type Toast, ToastStyle } from "../models/toast";
 
@@ -15,18 +15,17 @@ export interface ToastState {
 	notifications: Toast[];
 }
 
-export const toastModule: Module<ToastState, unknown> = {
-	namespaced: true,
-	state: {
+export const useToastStore = defineStore("toast", {
+	state: (): ToastState => ({
 		notifications: [],
-	},
-	mutations: {
-		ADD_TOAST(state: ToastState, notification: Omit<Toast, "id">) {
+	}),
+	actions: {
+		addToast(notification: Omit<Toast, "id">) {
 			if (
 				!notification.event &&
 				notification.style === ToastStyle.Error &&
 				notification.content &&
-				state.notifications.some(
+				this.notifications.some(
 					existing =>
 						!existing.event &&
 						existing.style === ToastStyle.Error &&
@@ -36,43 +35,40 @@ export const toastModule: Module<ToastState, unknown> = {
 				// Avoid stacking identical active error toasts (e.g. repeated subtitle failures).
 				return;
 			}
-			if (state.notifications.length > 0) {
-				const last = state.notifications[state.notifications.length - 1];
+			if (this.notifications.length > 0) {
+				const last = this.notifications[this.notifications.length - 1];
 				if (notification.event?.request.type === last.event?.request.type) {
 					if (last.event?.request.type === RoomRequestType.PlaybackRequest) {
-						state.notifications.splice(state.notifications.length - 1, 1);
+						this.notifications.splice(this.notifications.length - 1, 1);
 					} else if (
 						last.event?.request.type === RoomRequestType.SeekRequest &&
 						last.event?.user.name === notification.event?.user.name
 					) {
-						const removed = state.notifications.splice(
-							state.notifications.length - 1,
-							1,
-						);
+						const removed = this.notifications.splice(this.notifications.length - 1, 1);
 						notification.event.additional.prevPosition =
 							removed[0].event?.additional.prevPosition;
 					}
 				}
 			}
-			state.notifications.push({
+			this.notifications.push({
 				...notification,
 				id: Symbol(),
 			});
-			if (state.notifications.length > MAX_QUEUED_TOASTS) {
-				state.notifications.splice(0, state.notifications.length - MAX_QUEUED_TOASTS);
+			if (this.notifications.length > MAX_QUEUED_TOASTS) {
+				this.notifications.splice(0, this.notifications.length - MAX_QUEUED_TOASTS);
 			}
 		},
-		REMOVE_TOAST(state: ToastState, id: symbol) {
-			const idx = findIndex(state.notifications, { id });
+		removeToast(id: symbol) {
+			const idx = findIndex(this.notifications, { id });
 			if (idx < 0) {
 				// A card closed twice, or after a clear, must not take the last toast with it:
 				// splice(-1, 1) deletes from the end of the array.
 				return;
 			}
-			state.notifications.splice(idx, 1);
+			this.notifications.splice(idx, 1);
 		},
-		CLEAR_ALL_TOASTS(state: ToastState) {
-			state.notifications = [];
+		clearAllToasts() {
+			this.notifications = [];
 		},
 	},
-};
+});

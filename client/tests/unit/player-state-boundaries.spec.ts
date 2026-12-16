@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { nextTick, watch } from "vue";
 import { PlayerStatus } from "ott-common/models/types";
 import { createPlayerStateWriter, useCaptions, usePlaybackRate } from "@/components/composables";
-import { buildNewStore } from "@/store";
+import { createTestPinia, useAppStore } from "@/store";
 
 describe("player state boundaries", () => {
 	const captions = useCaptions();
@@ -160,28 +160,29 @@ describe("player state boundaries", () => {
 		expect(playbackRate.isPlaybackRateSupported.value).toBe(false);
 	});
 
-	it("centralizes playback status, buffer, and duration Vuex writes", () => {
-		const store = buildNewStore();
-		const writer = createPlayerStateWriter(store);
+	it("centralizes playback status, buffer, and duration store writes", () => {
+		createTestPinia();
+		const appStore = useAppStore();
+		const writer = createPlayerStateWriter();
 
 		writer.setStatus(PlayerStatus.buffering);
-		expect(store.state.playerStatus).toBe(PlayerStatus.buffering);
+		expect(appStore.playerStatus).toBe(PlayerStatus.buffering);
 
 		writer.clearErrorStatus();
-		expect(store.state.playerStatus).toBe(PlayerStatus.buffering);
+		expect(appStore.playerStatus).toBe(PlayerStatus.buffering);
 
 		writer.setStatus(PlayerStatus.error);
 		writer.clearErrorStatus();
-		expect(store.state.playerStatus).toBe(PlayerStatus.none);
+		expect(appStore.playerStatus).toBe(PlayerStatus.none);
 
 		writer.setDuration(180);
 		writer.setBufferProgress(45);
-		expect(store.state.playerDuration).toBe(180);
-		expect(store.state.playerBufferPercent).toBe(45);
+		expect(appStore.playerDuration).toBe(180);
+		expect(appStore.playerBufferPercent).toBe(45);
 
 		writer.resetBuffer();
-		expect(store.state.playerBufferPercent).toBeNull();
-		expect(store.state.playerBufferSpans).toBeNull();
-		expect(store.state.playerDuration).toBeNull();
+		expect(appStore.playerBufferPercent).toBeNull();
+		expect(appStore.playerBufferSpans).toBeNull();
+		expect(appStore.playerDuration).toBeNull();
 	});
 });

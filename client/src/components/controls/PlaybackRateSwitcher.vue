@@ -47,7 +47,7 @@ import { useRoomApi } from "@/util/roomapi";
 import { usePlaybackRate } from "../composables";
 import { ref, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
-import { useStore } from "@/store";
+import { useSettingsStore, useAppStore } from "@/store";
 import { useGrants } from "../composables/grants";
 import { usePlayerMenuProps } from "../composables/room-fullscreen";
 import { usePlayerControlsActivity } from "@/util/player-controls";
@@ -68,10 +68,11 @@ const granted = useGrants();
 const menuOpen = ref(false);
 const menuProps = usePlayerMenuProps();
 const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
-const store = useStore();
+const settingsStore = useSettingsStore();
+const appStore = useAppStore();
 usePlayerControlsActivity(menuOpen);
 watch(
-	() => [store.state.fullscreen, store.state.settings.roomLayout],
+	() => [appStore.fullscreen, settingsStore.roomLayout],
 	() => {
 		menuOpen.value = false;
 	},

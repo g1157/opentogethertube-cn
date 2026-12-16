@@ -36,7 +36,7 @@
 						$t("nav.browse")
 					}}</v-btn>
 					<v-btn
-						v-if="store.state.user || isEdgePreview"
+						v-if="appStore.user || isEdgePreview"
 						variant="text"
 						size="small"
 						class="nav-link-btn"
@@ -77,6 +77,7 @@
 							/>
 						</v-list>
 					</v-menu>
+					<NotificationBell />
 					<ThemeSwitcher />
 					<NavUser @login="openLogin" @logout="logout" />
 					<LocaleSelector v-if="$vuetify.display.mdAndUp" />
@@ -147,7 +148,7 @@
 					$t("nav.browse")
 				}}</v-list-item>
 				<v-list-item
-					v-if="store.state.user || isEdgePreview"
+					v-if="appStore.user || isEdgePreview"
 					to="/my-rooms"
 					@click="drawer = false"
 					>{{ $t("nav.my-rooms") }}</v-list-item
@@ -169,7 +170,7 @@
 			</v-list>
 			<template #append>
 				<div v-if="drawer" class="drawer-account">
-					<ThemeSwitcher /><NavUser
+					<NotificationBell /><ThemeSwitcher /><NavUser
 						@login="openLogin"
 						@logout="logout"
 					/><LocaleSelector />
@@ -237,10 +238,7 @@
 				}}</v-btn>
 			</div>
 		</v-dialog>
-		<v-overlay
-			class="overlay-loading-create-room"
-			:model-value="store.state.misc.isLoadingCreateRoom"
-		>
+		<v-overlay class="overlay-loading-create-room" :model-value="miscStore.isLoadingCreateRoom">
 			<div class="room-creation-progress" role="status">
 				<v-progress-circular color="primary" indeterminate :size="48" />
 				<span>{{ $t("quick-room.text") }}</span>
@@ -275,10 +273,12 @@ import {
 	watchEffect,
 } from "vue";
 import { API } from "@/common-http";
+import { clearPushBindingOnLogout, syncPushSubscriptionOnLogin } from "@/util/push-notifications";
 import { sfxInjectKey } from "@/plugins/sfx";
 import ClientUpdateNotice from "@/components/ClientUpdateNotice.vue";
 import { ToastStyle } from "@/models/toast";
 import NavUser from "@/components/navbar/NavUser.vue";
+import NotificationBell from "@/components/NotificationBell.vue";
 import ThemeSwitcher from "@/components/navbar/ThemeSwitcher.vue";
 import NavCreateRoom from "@/components/navbar/NavCreateRoom.vue";
 import Notifier from "@/components/Notifier.vue";
@@ -286,7 +286,14 @@ import { createRoomHelper } from "@/util/roomcreator";
 import { useRouter } from "vue-router";
 import { useDisplay } from "vuetify";
 import logoUrl from "@/assets/logo.svg";
-import { useStore } from "@/store";
+import {
+	useSettingsStore,
+	useRoomStore,
+	useUsersStore,
+	useToastStore,
+	useMiscStore,
+	useAppStore,
+} from "@/store";
 import LocaleSelector from "@/components/navbar/LocaleSelector.vue";
 import { ALL_THEMES, Theme } from "@/stores/settings";
 import "@/styles/cinema-fonts.css";
@@ -313,12 +320,18 @@ const App = defineComponent({
 		ClientUpdateNotice,
 		NavUser,
 		ThemeSwitcher,
+		NotificationBell,
 		NavCreateRoom,
 		Notifier,
 		LocaleSelector,
 	},
 	setup() {
-		const store = useStore();
+		const settingsStore = useSettingsStore();
+		const roomStore = useRoomStore();
+		const usersStore = useUsersStore();
+		const toastStore = useToastStore();
+		const miscStore = useMiscStore();
+		const appStore = useAppStore();
 		const router = useRouter();
 		const { t } = useI18n({ useScope: "global" });
 		watchEffect(() => {
@@ -328,9 +341,9 @@ const App = defineComponent({
 				const id = typeof route.params.roomId === "string" ? route.params.roomId : "";
 				// Navigation can precede room sync: never reuse the previous room's title.
 				const roomTitle =
-					store.state.room.name.toLowerCase() === id.toLowerCase()
-						? store.state.room.title.trim() ||
-							(store.state.room.isTemporary ? t("room.title-temp") : "")
+					roomStore.name.toLowerCase() === id.toLowerCase()
+						? roomStore.title.trim() ||
+							(roomStore.isTemporary ? t("room.title-temp") : "")
 						: "";
 				document.title = `${roomTitle || id || t("page-title.room")} · ${site}`;
 				return;
@@ -344,7 +357,7 @@ const App = defineComponent({
 		const sfx = inject(sfxInjectKey, null);
 		if (sfx) {
 			watch(
-				() => [store.state.settings.sfxEnabled, store.state.settings.sfxVolume] as const,
+				() => [settingsStore.sfxEnabled, settingsStore.sfxVolume] as const,
 				([enabled, volume]) => {
 					sfx.enabled = enabled;
 					sfx.volume.value = volume;
@@ -353,7 +366,7 @@ const App = defineComponent({
 			);
 		}
 		watch(
-			() => store.state.settings.theme,
+			() => settingsStore.theme,
 			theme => {
 				document.documentElement.dataset.theme = ALL_THEMES.includes(theme)
 					? theme
@@ -363,8 +376,8 @@ const App = defineComponent({
 		);
 
 		const showCreateRoomForm = computed({
-			get: () => store.state.misc.showCreateRoomForm,
-			set: (value: boolean) => store.commit("misc/SET_CREATE_ROOM_FORM", value),
+			get: () => miscStore.showCreateRoomForm,
+			set: (value: boolean) => miscStore.setCreateRoomForm(value),
 		});
 		const showLogin = ref(false);
 		function dialogForm(open: Ref<boolean>, load: () => Promise<{ default: Component }>) {
@@ -384,7 +397,7 @@ const App = defineComponent({
 					} catch {
 						if (active) {
 							open.value = false;
-							store.commit("toast/ADD_TOAST", {
+							toastStore.addToast({
 								style: ToastStyle.Error,
 								content: t("errors.network"),
 								duration: 6000,
@@ -409,7 +422,7 @@ const App = defineComponent({
 		const loadIdentity = async (attempt = 0): Promise<void> => {
 			identityFailed.value = false;
 			try {
-				await store.dispatch("users/getNewToken");
+				await usersStore.getNewToken();
 				identityReady.value = true;
 			} catch {
 				// Tunnel blips and rate limits are transient; retry with backoff before
@@ -422,7 +435,7 @@ const App = defineComponent({
 				identityFailed.value = true;
 			}
 		};
-		watch([() => store.state.fullscreen, () => router.currentRoute.value.fullPath], () => {
+		watch([() => appStore.fullscreen, () => router.currentRoute.value.fullPath], () => {
 			drawer.value = false;
 			showCreateMenu.value = false;
 			showMoreMenu.value = false;
@@ -434,19 +447,20 @@ const App = defineComponent({
 		});
 
 		const logout = async () => {
+			await clearPushBindingOnLogout();
 			const res = await API.post("/user/logout");
 			if (res.data.success) {
-				store.commit("LOGOUT");
+				appStore.logout();
 			}
 		};
 
 		const cancelRoom = () => {
-			store.commit("misc/CANCELLED_ROOM_CREATION");
+			miscStore.cancelledRoomCreation();
 		};
 
 		const createTempRoom = async () => {
 			drawer.value = false;
-			await createRoomHelper(store).catch(() => undefined);
+			await createRoomHelper().catch(() => undefined);
 		};
 		const createPermanentRoom = () => {
 			drawer.value = false;
@@ -460,26 +474,29 @@ const App = defineComponent({
 		// The dialog lives in the shell, but the need for it is discovered inside a room (a
 		// guest who wants to keep it needs an account first).
 		watch(
-			() => store.state.misc.showLoginForm,
+			() => miscStore.showLoginForm,
 			requested => {
 				if (!requested) {
 					return;
 				}
-				store.commit("misc/SET_LOGIN_FORM", false);
+				miscStore.setLoginForm(false);
 				openLogin();
 			},
 		);
 
 		onMounted(async () => {
-			unsubscribe = store.subscribe(mutation => {
-				if (mutation.type === "misc/ROOM_CREATED") {
-					try {
-						router.push(`/room/${mutation.payload.name}`);
-					} catch (e) {
-						if (e.name !== "NavigationDuplicated") {
-							throw e;
+			unsubscribe = miscStore.$onAction(({ name, args, after }) => {
+				if (name === "roomCreated") {
+					const payload = args[0] as { name: string };
+					after(() => {
+						try {
+							router.push(`/room/${payload.name}`);
+						} catch (e) {
+							if (e.name !== "NavigationDuplicated") {
+								throw e;
+							}
 						}
-					}
+					});
 				}
 			});
 
@@ -494,10 +511,11 @@ const App = defineComponent({
 				if (resp.data.loggedIn) {
 					const user = { ...resp.data };
 					delete user.loggedIn;
-					store.commit("LOGIN", user);
+					appStore.login(user);
+					void syncPushSubscriptionOnLogin();
 				}
 			} catch {
-				store.commit("toast/ADD_TOAST", {
+				toastStore.addToast({
 					style: ToastStyle.Error,
 					content: t("errors.network"),
 					duration: 6000,
@@ -505,7 +523,7 @@ const App = defineComponent({
 			}
 		});
 
-		const fullscreen = computed(() => store.state.fullscreen);
+		const fullscreen = computed(() => appStore.fullscreen);
 
 		return {
 			isEdgePreview,
@@ -526,7 +544,12 @@ const App = defineComponent({
 			createPermanentRoom,
 			openLogin,
 			logoUrl,
-			store,
+			appStore,
+			miscStore,
+			roomStore,
+			settingsStore,
+			toastStore,
+			usersStore,
 			mdiBug,
 			mdiHeart,
 			mdiPlusBox,

@@ -121,7 +121,7 @@ import { Visibility } from "ott-common/models/types";
 import { API } from "@/common-http";
 import { useGrants } from "@/components/composables/grants";
 import { ToastStyle } from "@/models/toast";
-import { useStore } from "@/store";
+import { useRoomStore } from "@/store";
 import { serverErrorMessage } from "@/util/server-error";
 import toast from "@/util/toast";
 
@@ -129,7 +129,7 @@ const emit = defineEmits<{
 	(e: "open-settings"): void;
 }>();
 
-const store = useStore();
+const roomStore = useRoomStore();
 const route = useRoute();
 const { t } = useI18n();
 const granted = useGrants();
@@ -137,8 +137,8 @@ const granted = useGrants();
 const menuOpen = ref(false);
 const savingValue = ref<Visibility | null>(null);
 
-const currentVisibility = computed(() => store.state.room.visibility);
-const hasPassword = computed(() => store.state.room.hasPassword === true);
+const currentVisibility = computed(() => roomStore.visibility);
+const hasPassword = computed(() => roomStore.hasPassword === true);
 const canChangeVisibility = computed(() => granted("configure-room.set-visibility"));
 
 const currentIcon = computed(() => {
@@ -203,9 +203,9 @@ async function selectVisibility(nextVisibility: Visibility) {
 	}
 	savingValue.value = nextVisibility;
 	try {
-		const roomId = route.params.roomId ?? store.state.room.name;
+		const roomId = route.params.roomId ?? roomStore.name;
 		await API.patch(`/room/${roomId}`, { visibility: nextVisibility });
-		store.commit("room/SYNC", { visibility: nextVisibility });
+		roomStore.applySync({ visibility: nextVisibility });
 		const label =
 			nextVisibility === Visibility.Public
 				? t("room-settings.public")

@@ -142,7 +142,7 @@ describe("first viewer native MP4 event chain", () => {
 			await element.trigger("playing");
 			await flushPromises();
 			expect(paused).toBe(true);
-			expect(page.store.state.room.isPlaying).toBe(false);
+			expect(page.roomStore.isPlaying).toBe(false);
 			expect(preparationMessages()).toEqual([
 				{
 					action: "status",

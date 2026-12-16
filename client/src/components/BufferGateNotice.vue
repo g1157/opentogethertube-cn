@@ -10,9 +10,10 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { mdiProgressDownload } from "@mdi/js";
 import { BufferGateMode, PlayerStatus } from "ott-common/models/types";
-import { useStore } from "@/store";
+import { useRoomStore, useUsersStore } from "@/store";
 
-const store = useStore();
+const roomStore = useRoomStore();
+const usersStore = useUsersStore();
 const { locale } = useI18n();
 
 function formatNameList(names: string[], loc: string): string {
@@ -33,10 +34,10 @@ function formatNameList(names: string[], loc: string): string {
 }
 
 const waitingNames = computed(() => {
-	const room = store.state.room;
+	const room = roomStore;
 	// A solo room holds the clock regardless of the setting, so its notice must not require
 	// the opt-in value there; in a shared room only the setting can pause everyone.
-	const soloRoom = store.state.users.users.size <= 1;
+	const soloRoom = usersStore.users.size <= 1;
 	if (
 		(room.bufferGateMode !== BufferGateMode.Pause && !soloRoom) ||
 		room.isPlaying ||
@@ -49,7 +50,7 @@ const waitingNames = computed(() => {
 	// Existing room/user sync is sufficient. This describes buffering, not who paused the room.
 	// One viewer's stall holds the room too, so a solo room shows the notice as well.
 	const names: string[] = [];
-	for (const viewer of store.state.users.users.values()) {
+	for (const viewer of usersStore.users.values()) {
 		if (!room.grants.granted(viewer.role, "playback.play-pause")) {
 			continue;
 		}

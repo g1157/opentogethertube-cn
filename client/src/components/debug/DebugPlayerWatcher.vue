@@ -1,5 +1,5 @@
 <template>
-	<div class="debug-player" v-if="!$store.state.production">
+	<div class="debug-player" v-if="!appStore.production">
 		<span>Debug</span>
 		<span v-for="(value, key, index) in data" :key="JSON.stringify(value) + index">
 			{{ key }}={{ JSON.stringify(value) }}
@@ -7,20 +7,15 @@
 	</div>
 </template>
 
-<script lang="ts">
-import { defineComponent } from "vue";
+<script lang="ts" setup>
+import { useAppStore } from "@/store";
 
 /** A component to help watch values from video players. */
-// biome-ignore lint/style/noVueOptionsApi: TODO: convert to setup
-const DebugPlayerWatcher = defineComponent({
-	name: "DebugPlayerWatcher",
-	props: {
-		data: { type: Object },
-	},
-});
+defineProps<{
+	data?: Record<string, unknown>;
+}>();
 
-// biome-ignore lint/style/noVueOptionsApi: TODO: convert to setup
-export default DebugPlayerWatcher;
+const appStore = useAppStore();
 </script>
 
 <style lang="scss" scoped>

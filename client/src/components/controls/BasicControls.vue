@@ -27,9 +27,7 @@
 		>
 			<v-icon
 				:icon="
-					store.state.room.isPlaying &&
-					store.state.room.currentSource?.id &&
-					!needsLocalPlayback
+					roomStore.isPlaying && roomStore.currentSource?.id && !needsLocalPlayback
 						? mdiPause
 						: mdiPlay
 				"
@@ -62,14 +60,14 @@
 			:disabled="disabled || !granted('playback.skip')"
 			class="media-control"
 			:aria-label="
-				store.state.room.enableVoteSkip ? $t('room.next-video-vote') : $t('room.next-video')
+				roomStore.enableVoteSkip ? $t('room.next-video-vote') : $t('room.next-video')
 			"
 		>
 			<v-icon :icon="mdiSkipForward" />
 			<v-tooltip activator="parent" location="bottom">
 				<span>
 					{{
-						store.state.room.enableVoteSkip
+						roomStore.enableVoteSkip
 							? $t("room.next-video-vote")
 							: $t("room.next-video")
 					}}
@@ -83,7 +81,7 @@
 import { mdiReplay, mdiPlay, mdiPause, mdiSkipForward } from "@mdi/js";
 import clamp from "lodash/clamp";
 import { computed, inject } from "vue";
-import { useStore } from "@/store";
+import { useSettingsStore, useRoomStore, useAppStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 import { PlayerActionsKey } from "@/util/player-actions";
@@ -104,14 +102,16 @@ const props = withDefaults(
 
 const emit = defineEmits(["seek", "play", "pause", "skip"]);
 
-const store = useStore();
+const settingsStore = useSettingsStore();
+const roomStore = useRoomStore();
+const appStore = useAppStore();
 const roomapi = useRoomApi(useConnection());
 const granted = useGrants();
 const actions = inject(PlayerActionsKey, undefined);
 const needsLocalPlayback = computed(() => actions?.playbackBlocked.value ?? false);
 // The arrow keys, the swipe gesture and these buttons share one step, so the label and
 // the actual jump always agree.
-const seekStep = computed(() => store.state.settings.seekSeconds);
+const seekStep = computed(() => settingsStore.seekSeconds);
 
 /** Send a message to play or pause the video, depending on the current state. */
 function togglePlayback() {
@@ -119,11 +119,11 @@ function togglePlayback() {
 		actions.togglePlayback();
 		return;
 	}
-	if (!store.state.room.currentSource?.id) {
+	if (!roomStore.currentSource?.id) {
 		// Nothing to play; an idle room must not gain a phantom isPlaying.
 		return;
 	}
-	if (store.state.room.isPlaying) {
+	if (roomStore.isPlaying) {
 		roomapi.pause();
 		emit("pause");
 	} else {
@@ -134,7 +134,7 @@ function togglePlayback() {
 
 function seekDelta(delta: number) {
 	const length =
-		resolveVideoLength(store.state.room.currentSource?.length, store.state.playerDuration) ?? 0;
+		resolveVideoLength(roomStore.currentSource?.length, appStore.playerDuration) ?? 0;
 	const position = clamp(props.currentPosition + delta, 0, length);
 	if (actions) {
 		actions.seek(position);

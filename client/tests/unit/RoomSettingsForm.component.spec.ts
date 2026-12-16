@@ -43,9 +43,9 @@ const roomResponse = {
 function mountRoomSettings(canConfigure = true) {
 	API.get.mockResolvedValue({ data: roomResponse });
 	const result = mountComponent(RoomSettingsForm);
-	result.store.state.room.name = "foo";
-	result.store.state.user = { username: "bar", loggedIn: true, discordLinked: false };
-	result.store.state.users.users = new Map([
+	result.roomStore.name = "foo";
+	result.appStore.user = { username: "bar", loggedIn: true, discordLinked: false };
+	result.usersStore.users = new Map([
 		[
 			"1",
 			{
@@ -58,10 +58,10 @@ function mountRoomSettings(canConfigure = true) {
 			},
 		],
 	]);
-	result.store.state.users.you = { id: "1" };
+	result.usersStore.you = { id: "1" };
 	if (!canConfigure) {
-		result.store.state.room.grants = new Grants();
-		result.store.state.room.grants.setRoleGrants(
+		result.roomStore.grants = new Grants();
+		result.roomStore.grants.setRoleGrants(
 			Role.UnregisteredUser,
 			parseIntoGrantMask(["*"]) ^ parseIntoGrantMask(["configure-room"]),
 		);

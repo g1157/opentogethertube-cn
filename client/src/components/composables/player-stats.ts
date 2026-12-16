@@ -1,7 +1,7 @@
 import { inject, onBeforeUnmount, ref, watch, type Ref } from "vue";
 import { calculateCurrentPosition } from "ott-common/timestamp";
 import { mediaBufferWindow } from "@/util/media-buffer";
-import { useStore } from "@/store";
+import { useSettingsStore, useRoomStore } from "@/store";
 import type { UpscaleMode } from "@/stores/settings";
 /** The live sync engine's counters, mirrored into a module ref by the room. */
 import {
@@ -396,7 +396,8 @@ export function usePlayerStats(
 	getVideo: () => HTMLVideoElement | undefined,
 	isActive: () => boolean,
 ): { sections: Ref<PlayerStatsSection[]> } {
-	const store = useStore();
+	const settingsStore = useSettingsStore();
+	const roomStore = useRoomStore();
 	const sections = ref<PlayerStatsSection[]>([]);
 	const getWaits = inject(PlaybackWaitsKey, undefined);
 
@@ -428,7 +429,7 @@ export function usePlayerStats(
 	const adapterInfo = { class: probed.class, name: shortRendererName(probed.renderer) };
 
 	const input = (): PlayerStatsInput => {
-		const room = store.state.room;
+		const room = roomStore;
 		return {
 			video: getVideo(),
 			waits: getWaits?.(),
@@ -448,10 +449,10 @@ export function usePlayerStats(
 				sourceService: room.currentSource?.service,
 			},
 			settings: {
-				upscaleMode: store.state.settings.upscaleMode,
-				upscaleScale: store.state.settings.upscaleScale,
-				upscaleAutoDegrade: store.state.settings.upscaleAutoDegrade,
-				videoFillMode: store.state.settings.videoFillMode,
+				upscaleMode: settingsStore.upscaleMode,
+				upscaleScale: settingsStore.upscaleScale,
+				upscaleAutoDegrade: settingsStore.upscaleAutoDegrade,
+				videoFillMode: settingsStore.videoFillMode,
 			},
 			enhancement: {
 				pacing: enhancementPacing.value,
@@ -631,8 +632,8 @@ export function usePlayerStats(
 		[
 			isActive,
 			getVideo,
-			() => store.state.room.currentSource?.id,
-			() => store.state.room.currentSource?.service,
+			() => roomStore.currentSource?.id,
+			() => roomStore.currentSource?.service,
 		],
 		([active]) => (active ? start() : stop()),
 		{ immediate: true },

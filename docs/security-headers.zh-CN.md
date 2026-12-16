@@ -28,3 +28,7 @@ HTTPS 判定使用 Express 的 `req.secure`，遵循部署配置的可信代理�
 
 兼容性观察先在隔离预览实例进行。只有收集到足够的实际报告并逐项确认后，才另行考虑
 收紧策略；不要把本次报告模式直接改成强制模式。
+
+## 从观察模式切换为强制模式
+
+配置 `security.csp_enforce = true`（环境变量 `CSP_ENFORCE=true`）后，服务端会在保留 `Content-Security-Policy-Report-Only` 的同时发送同一条最小策略的强制头 `Content-Security-Policy`；默认仍为 `false`。策略本身只限制 `base-uri`、`object-src` 与 `frame-ancestors`，不包含 `script-src` 白名单，因此建议先收集并核对报告日志，再开启强制模式。见 `server/security-headers.ts` 与相关单元测试。
