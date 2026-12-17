@@ -29,7 +29,14 @@ describe("POST /room/:name/promote", () => {
 	let validateSpy: ReturnType<typeof vi.spyOn>;
 
 	beforeAll(async () => {
-		app = (await main()).app;
+		// Drive playback ticks explicitly so the one-second interval cannot dequeue
+		// the fixture mid-request on a slow runner.
+		const start = vi.spyOn(roommanager, "start").mockResolvedValue(undefined);
+		try {
+			app = (await main()).app;
+		} finally {
+			start.mockRestore();
+		}
 		const auth = await request(app).get("/api/auth/grant");
 		token = auth.body.token;
 		owner = await usermanager.registerUser({
@@ -124,9 +131,12 @@ describe("POST /room/:name/promote", () => {
 		expect(reloaded.queue.items[0]).toMatchObject({ service: "direct", id: "episode.mp4" });
 	});
 
-	it("survives a restart instead of only a clean unload", async () => {
+	async function promoteAndRestart(tick: boolean) {
 		const room = await createTemporaryRoom({ owner });
 		room.queue = new VideoQueue([{ service: "direct", id: "episode.mp4", length: 1400 }]);
+		if (tick) {
+			await room.update();
+		}
 		// A room that has been running for a while has already checkpointed itself to Redis.
 		room.title = "周五夜间影院";
 		await room.sync();
@@ -146,8 +156,19 @@ describe("POST /room/:name/promote", () => {
 		const reloaded = (await roommanager.getRoom(roomName)).unwrap();
 
 		expect(reloaded.isTemporary).toBe(false);
+		return reloaded;
+	}
+
+	it("survives a restart instead of only a clean unload", async () => {
+		const reloaded = await promoteAndRestart(false);
 		expect(reloaded.queue.items).toHaveLength(1);
 		expect(reloaded.queue.items[0]).toMatchObject({ service: "direct", id: "episode.mp4" });
+	});
+
+	it("restores the current source if the first playback tick already dequeued it", async () => {
+		const reloaded = await promoteAndRestart(true);
+		expect(reloaded.queue.items).toHaveLength(0);
+		expect(reloaded.currentSource).toMatchObject({ service: "direct", id: "episode.mp4" });
 	});
 
 	it("starts persisting room changes after the promote", async () => {

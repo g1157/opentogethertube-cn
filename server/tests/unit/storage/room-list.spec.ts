@@ -142,6 +142,10 @@ describe("permanent room list projection, pagination and cache", () => {
 			new Array<(typeof active.users)[number]>(1),
 		);
 		const idle = new Room({ name: "dingo", isTemporary: true, visibility: Visibility.Public });
+		// These live overlays are read-only fixtures. A delayed save would invalidate
+		// the directory cache while a subsequent test is counting page queries.
+		active.cancelPendingPersistence();
+		idle.cancelPendingPersistence();
 		roommanager.rooms = [active, idle];
 		const page = await request(app).get("/api/room/list?offset=4&limit=3").expect(200);
 		expect(page.body.map((row: { name: string }) => row.name)).toEqual([
@@ -213,7 +217,9 @@ describe("permanent room list projection, pagination and cache", () => {
 		await DbRoom.create(attributes("hidden", Visibility.Unlisted));
 		vi.spyOn(rateLimit, "consumeRateLimitPoints").mockResolvedValue(true);
 		const { Room } = await import("../../../room.js");
-		roommanager.rooms = [new Room({ name: "two", visibility: Visibility.Unlisted })];
+		const hidden = new Room({ name: "two", visibility: Visibility.Unlisted });
+		hidden.cancelPendingPersistence();
+		roommanager.rooms = [hidden];
 		const first = await request(app).get("/api/room/list?view=open-names&limit=2").expect(200);
 		expect(first.body).toEqual({ names: ["one"], nextOffset: 2 });
 		const last = await request(app)
