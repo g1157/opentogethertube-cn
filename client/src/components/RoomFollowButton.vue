@@ -1,6 +1,6 @@
 <template>
 	<v-btn
-		v-if="!room.isTemporary"
+		v-if="!isEdgePreview && !room.isTemporary"
 		icon
 		variant="text"
 		size="small"
@@ -25,6 +25,7 @@ import { mdiBell, mdiBellOutline } from "@mdi/js";
 import { API } from "@/common-http";
 import { useRoomStore, useToastStore, useMiscStore, useAppStore } from "@/store";
 import { ToastStyle } from "@/models/toast";
+import { isEdgePreview } from "@/edge-preview";
 
 const roomStore = useRoomStore();
 const toastStore = useToastStore();
@@ -60,7 +61,7 @@ function toastSuccess(content: string) {
 
 async function refresh() {
 	const id = ++requestId;
-	if (!loggedIn.value || room.value.isTemporary || !room.value.name) {
+	if (isEdgePreview || !loggedIn.value || room.value.isTemporary || !room.value.name) {
 		following.value = false;
 		return;
 	}
@@ -77,7 +78,7 @@ async function refresh() {
 }
 
 async function toggle() {
-	if (busy.value) {
+	if (isEdgePreview || busy.value) {
 		return;
 	}
 	if (!loggedIn.value) {

@@ -293,6 +293,7 @@ import {
 	useToastStore,
 	useMiscStore,
 	useAppStore,
+	useBlocksStore,
 } from "@/store";
 import LocaleSelector from "@/components/navbar/LocaleSelector.vue";
 import { waitWithin } from "@/util/wait-within";
@@ -334,6 +335,7 @@ const App = defineComponent({
 		const toastStore = useToastStore();
 		const miscStore = useMiscStore();
 		const appStore = useAppStore();
+		const blocksStore = useBlocksStore();
 		const router = useRouter();
 		const { t } = useI18n({ useScope: "global" });
 		watchEffect(() => {
@@ -367,6 +369,17 @@ const App = defineComponent({
 				{ immediate: true },
 			);
 		}
+		watch(
+			() => appStore.user?.username,
+			username => {
+				if (username) {
+					void blocksStore.loadBlocks();
+				} else {
+					blocksStore.reset();
+				}
+			},
+			{ immediate: true },
+		);
 		watch(
 			() => settingsStore.theme,
 			theme => {

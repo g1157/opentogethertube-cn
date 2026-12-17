@@ -16,7 +16,8 @@ export interface AppState {
 	// TODO: rename to "account" ??, make a proper type for this, and move it to it's own store
 	user: {
 		username: string;
-		loggedIn: boolean;
+		/** Optional legacy flag; a non-null user is the source of truth for being signed in. */
+		loggedIn?: boolean;
 		discordLinked: boolean;
 	} | null;
 	username: string | null;

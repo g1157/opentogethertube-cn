@@ -13,10 +13,13 @@ import {
 	resetLatencySamples,
 	subscribeServerClock,
 } from "@/util/connection-latency";
-import { getAuthToken } from "@/util/token";
+import { getAuthToken, setAuthToken } from "@/util/token";
+import { useUsersStore } from "@/stores/users";
 
 /** A generic close may be transient; retry a couple of times before giving up. */
 const MAX_UNKNOWN_RECONNECTS = 2;
+/** A stale token close is recoverable a couple of times; repeated rejection is terminal. */
+const MAX_TOKEN_RECOVERIES = 2;
 /** Latency probes are client-driven; this is long enough to be free and short enough to stay current. */
 const LATENCY_PROBE_INTERVAL_MS = 15_000;
 /**
@@ -123,6 +126,7 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 	private stopClockSubscription: (() => void) | null = null;
 	/** Probes sent since the last pong; see MAX_UNANSWERED_PROBES. */
 	private unansweredProbes = 0;
+	private tokenRecoveryAttempts = 0;
 	private readonly onOnline = () => {
 		if (this.active.value && !this.connected.value) {
 			this.reconnect();
@@ -198,6 +202,7 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 		this.kickReason.value = null;
 		this.issue.value = null;
 		this.reconnectAttempts.value = 0;
+		this.tokenRecoveryAttempts = 0;
 		window.addEventListener("online", this.onOnline);
 		window.addEventListener("offline", this.onOffline);
 		document.addEventListener("visibilitychange", this.onVisibilityChange);
@@ -311,11 +316,54 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 		}
 	}
 
+	private finishKicked(reason: number, dispatchDisconnected = true) {
+		this.clearTimers();
+		this.reconnecting.value = false;
+		this.issue.value = null;
+		this.kickReason.value = reason;
+		this.active.value = false;
+		this.removeWindowListeners();
+		if (dispatchDisconnected) {
+			this.dispatchEvent({ kind: "disconnected" });
+		}
+		this.dispatchEvent({ kind: "kicked", reason });
+	}
+
+	private async recoverMissingToken() {
+		try {
+			await useUsersStore().getNewToken();
+		} catch (error) {
+			console.warn("Could not refresh the auth token", error);
+		}
+		if (!this.active.value) {
+			return;
+		}
+		if (!getAuthToken()?.trim()) {
+			this.finishKicked(OttWebsocketError.MISSING_TOKEN, false);
+			return;
+		}
+		this.reconnect();
+	}
+
 	private onClose(e: { code: number }) {
 		this.recoveryStart ??= performance.now();
 		if (e.code >= 4000) {
 			this.closeSocket();
 			this.connected.value = false;
+			if (
+				e.code === OttWebsocketError.MISSING_TOKEN &&
+				this.tokenRecoveryAttempts < MAX_TOKEN_RECOVERIES
+			) {
+				this.tokenRecoveryAttempts += 1;
+				this.clearTimers();
+				this.issue.value = "network";
+				this.reconnecting.value = true;
+				// The server rejected the stored token; clear it before asking for a fresh guest token.
+				setAuthToken(null);
+				this.dispatchEvent({ kind: "disconnected" });
+				void this.recoverMissingToken();
+				return;
+			}
 			if (
 				e.code === OttWebsocketError.UNKNOWN &&
 				this.reconnectAttempts.value < MAX_UNKNOWN_RECONNECTS
@@ -332,14 +380,7 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 				);
 				return;
 			}
-			this.clearTimers();
-			this.reconnecting.value = false;
-			this.issue.value = null;
-			this.kickReason.value = e.code;
-			this.active.value = false;
-			this.removeWindowListeners();
-			this.dispatchEvent({ kind: "disconnected" });
-			this.dispatchEvent({ kind: "kicked", reason: e.code });
+			this.finishKicked(e.code);
 		} else if (this.active.value) {
 			this.failConnection("network");
 		}
@@ -421,6 +462,7 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 					this.connected.value = true;
 					this.reconnecting.value = false;
 					this.reconnectAttempts.value = 0;
+					this.tokenRecoveryAttempts = 0;
 					this.issue.value = null;
 					this.dispatchEvent({ kind: "connected" });
 					// Probes need a joined client; the server rejects any message sent earlier.

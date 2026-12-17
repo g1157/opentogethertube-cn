@@ -11,6 +11,8 @@ export default {
 		"add-placeholder": "Paste an MP4, M3U8, MPD or custom media JSON URL",
 		"invalid-url":
 			"That is not a valid video link. The preview only accepts full http:// or https:// MP4, M3U8, MPD, or custom media JSON URLs.",
+		"multi-line-unsupported":
+			"The preview does not support multi-line batch import yet. Paste one video link at a time.",
 		"intro-text3":
 			"Currently, you can watch together from direct MP4, HLS and DASH links or custom media manifests, and",
 		"media-help":
@@ -240,6 +242,7 @@ export default {
 		"not-found": "This user could not be found, or their profile is private.",
 		"load-failed": "Unable to load this profile.",
 		"hidden-badge": "Profile hidden — only visible to you",
+		blocked: "You have blocked this user. Unblock them to view their profile.",
 	},
 	moderation: {
 		block: "Block",
@@ -318,6 +321,12 @@ export default {
 		"public-profile": "Public profile page",
 		"public-profile-hint":
 			"When off, other people cannot open your profile page (you can still see your own card in rooms).",
+		"blocked-users": {
+			title: "Blocked users",
+			description:
+				"These users cannot join your rooms, and neither of you can see the other's profile, chat, notes or voice.",
+			empty: "You have not blocked anyone yet.",
+		},
 		"co-watchers": {
 			title: "People you watched with",
 			description:
@@ -1086,7 +1095,8 @@ export default {
 			"video-added": "Video added",
 			"video-removed": "Video removed",
 			"video-updated": "Video updated",
-			"subtitle-uploaded": "Subtitle uploaded",
+			"subtitle-uploaded": "Subtitle uploaded. Click Save to apply.",
+			"subtitle-uploaded-applied": "Subtitle uploaded and applied",
 			"subtitle-upload-failed": "Subtitle upload failed",
 			"subtitle-too-large": "Subtitle files must be 2 MB or smaller",
 		},
@@ -1101,7 +1111,10 @@ export default {
 			"subtitle-url": "Subtitle URL (.vtt, .ass, .ssa, .srt)",
 			"subtitle-url-supported-services": "Supported services: direct, hls, dash, googledrive",
 			"upload-subtitle": "Upload subtitle file",
-			"upload-subtitle-hint": ".vtt, .ass, .ssa, or .srt, up to 2 MB",
+			"upload-subtitle-hint":
+				".vtt, .ass, .ssa, or .srt, up to 2 MB; click Save to apply after uploading",
+			"upload-subtitle-hint-current":
+				".vtt, .ass, .ssa, or .srt, up to 2 MB; applied automatically after uploading",
 			tooltip: "Edit video settings",
 		},
 	},

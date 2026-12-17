@@ -1,5 +1,5 @@
 <template>
-	<div class="room-notes">
+	<div v-if="!isEdgePreview" class="room-notes">
 		<div v-if="canWrite" class="notes-compose" data-player-shortcuts="off">
 			<v-textarea
 				v-model="draft"
@@ -34,7 +34,7 @@
 			</p>
 		</div>
 
-		<p v-if="notes.length === 0" class="notes-empty" data-cy="notes-empty">
+		<p v-if="visibleNotes.length === 0" class="notes-empty" data-cy="notes-empty">
 			{{ $t("room-notes.empty") }}
 		</p>
 		<ul v-else class="notes-list">
@@ -102,7 +102,7 @@
 import { computed, inject } from "vue";
 import { useI18n } from "vue-i18n";
 import { mdiTrashCanOutline } from "@mdi/js";
-import { useRoomStore, useNotesStore } from "@/store";
+import { useBlocksStore, useRoomStore, useNotesStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 import type { RoomMoment, RoomNote } from "ott-common/models/messages";
@@ -113,9 +113,11 @@ import { canBookmark, nextScreening, screeningTime } from "@/util/room-moments";
 import { secondsToTimestamp } from "@/util/timestamp";
 import { useGrants } from "./composables/grants";
 import { NoteComposerKey, useNoteComposer } from "./composables/note-submission";
+import { isEdgePreview } from "@/edge-preview";
 
 const roomStore = useRoomStore();
 const notesStore = useNotesStore();
+const blocksStore = useBlocksStore();
 const { t, locale } = useI18n();
 const granted = useGrants();
 const canWrite = computed(() => granted("configure-room.set-notes"));
@@ -123,10 +125,11 @@ const roomapi = useRoomApi(useConnection());
 
 const { draft, send, pending, unconfirmed } = inject(NoteComposerKey, useNoteComposer, true);
 const notes = computed(() => notesStore.notes);
+const visibleNotes = computed(() => notes.value.filter(note => !blocksStore.isBlockedNote(note)));
 const now = useScreeningClock();
 const orderedNotes = computed(() => {
-	const next = nextScreening(notes.value, now.value);
-	return next ? [next, ...notes.value.filter(note => note !== next)] : notes.value;
+	const next = nextScreening(visibleNotes.value, now.value);
+	return next ? [next, ...visibleNotes.value.filter(note => note !== next)] : visibleNotes.value;
 });
 const maxNotes = computed(() => notesStore.maxNotes);
 const maxLength = computed(() => notesStore.maxLength);

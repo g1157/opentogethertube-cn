@@ -16,7 +16,11 @@ export function setAuthToken(token: string | null): void {
 	memoryToken = token;
 	try {
 		if (token === null) {
-			window.localStorage.removeItem("token");
+			if (typeof window.localStorage.removeItem === "function") {
+				window.localStorage.removeItem("token");
+			} else {
+				window.localStorage.setItem("token", "");
+			}
 		} else {
 			window.localStorage.setItem("token", token);
 		}

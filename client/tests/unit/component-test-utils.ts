@@ -9,6 +9,7 @@ import { i18n } from "@/i18n";
 import { routes } from "@/router";
 import {
 	useAppStore,
+	useBlocksStore,
 	useEventsStore,
 	useMiscStore,
 	useNotesStore,
@@ -60,6 +61,7 @@ export function mountComponent(component: Component, options: MountingOptions<an
 	const pinia = createPinia();
 	setActivePinia(pinia);
 	const appStore = useAppStore(pinia);
+	const blocksStore = useBlocksStore(pinia);
 	const eventsStore = useEventsStore(pinia);
 	const miscStore = useMiscStore(pinia);
 	const notesStore = useNotesStore(pinia);
@@ -97,6 +99,7 @@ export function mountComponent(component: Component, options: MountingOptions<an
 		connection,
 		router,
 		appStore,
+		blocksStore,
 		eventsStore,
 		miscStore,
 		notesStore,

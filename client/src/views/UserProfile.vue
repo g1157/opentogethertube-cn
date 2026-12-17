@@ -18,16 +18,25 @@
 			<v-btn variant="text" :prepend-icon="mdiArrowLeft" @click="goBack">
 				{{ $t("profile.back") }}
 			</v-btn>
-			<UserModerationActions v-if="profile && !isSelf" :username="profile.username" />
+			<UserModerationActions
+				v-if="profile && !isSelf"
+				:username="profile.username"
+				@report="reportOpen = true"
+			/>
 		</PageHeader>
 
 		<div v-if="loading" class="profile-state" role="status" data-cy="profile-loading">
 			<v-progress-circular indeterminate />
 			<span>{{ $t("common.loading") }}</span>
 		</div>
-		<div v-else-if="notFound" class="profile-state" role="alert" data-cy="profile-not-found">
+		<div
+			v-else-if="notFound"
+			class="profile-state"
+			role="alert"
+			:data-cy="isBlockedUser ? 'profile-blocked' : 'profile-not-found'"
+		>
 			<v-icon :icon="mdiAccountOutline" :size="36" aria-hidden="true" />
-			<p>{{ $t("profile.not-found") }}</p>
+			<p>{{ isBlockedUser ? $t("profile.blocked") : $t("profile.not-found") }}</p>
 		</div>
 		<div v-else-if="loadFailed" class="profile-state" role="alert" data-cy="profile-load-error">
 			<v-icon :icon="mdiAlertCircleOutline" :size="36" aria-hidden="true" />
@@ -88,6 +97,12 @@
 				</ul>
 			</section>
 		</template>
+		<ReportDialog
+			v-model="reportOpen"
+			target-type="user"
+			:target-id="profile?.username || username"
+			:target-label="profile?.username || username"
+		/>
 	</section>
 </template>
 
@@ -108,16 +123,19 @@ import PageHeader from "@/components/PageHeader.vue";
 import RoomCard from "@/components/RoomCard.vue";
 import UserAvatar from "@/components/UserAvatar.vue";
 import UserModerationActions from "@/components/UserModerationActions.vue";
-import { useAppStore } from "@/store";
+import ReportDialog from "@/components/ReportDialog.vue";
+import { useAppStore, useBlocksStore } from "@/store";
 import { avatarHue } from "@/util/avatar";
 
 const route = useRoute();
 const router = useRouter();
 const appStore = useAppStore();
+const blocksStore = useBlocksStore();
 const { locale } = useI18n();
 
 const loading = ref(false);
 const notFound = ref(false);
+const reportOpen = ref(false);
 const loadFailed = ref(false);
 const profile = ref<PublicUserProfile | null>(null);
 let requestId = 0;
@@ -128,6 +146,7 @@ onBeforeUnmount(() => {
 });
 
 const username = computed(() => String(route.params.username ?? ""));
+const isBlockedUser = computed(() => blocksStore.isBlocked(username.value.trim()));
 const isSelf = computed(
 	() =>
 		!!appStore.user &&

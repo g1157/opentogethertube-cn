@@ -75,7 +75,12 @@
 			>
 				{{ $t("room.users.view-profile") }}
 			</v-btn>
-			<UserModerationActions v-if="user.isLoggedIn" :username="user.name" compact />
+			<UserModerationActions
+				v-if="user.isLoggedIn"
+				:username="user.name"
+				compact
+				@report="emit('report')"
+			/>
 		</div>
 	</div>
 </template>
@@ -112,6 +117,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
 	"view-profile": [];
+	"report": [];
 }>();
 
 const { t, locale } = useI18n();

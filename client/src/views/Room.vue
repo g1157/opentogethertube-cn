@@ -209,6 +209,19 @@
 								<span>{{ $t("player.now-playing") }}</span>
 								<strong v-if="episodeLabel">{{ episodeLabel }}</strong>
 								<span class="now-playing-title">{{ nowPlaying.title }}</span>
+								<v-btn
+									v-if="canEditCurrentSource"
+									class="now-playing-edit"
+									icon
+									size="x-small"
+									variant="text"
+									:aria-label="$t('video-queue-item.edit.tooltip')"
+									:title="$t('video-queue-item.edit.tooltip')"
+									data-cy="edit-current-source"
+									@click.stop="showCurrentEditDialog = true"
+								>
+									<v-icon :icon="mdiPencil" size="18" />
+								</v-btn>
 							</div>
 						</Transition>
 						<div
@@ -256,6 +269,14 @@
 							</ShareInvite>
 						</v-dialog>
 						<PlayerShortcutsDialog v-model="shortcutHelp" />
+						<VideoQueueItemEditDialog
+							v-if="showCurrentEditDialog && currentSource?.id"
+							v-model="showCurrentEditDialog"
+							:item="currentSource"
+							:is-preview="false"
+							:can-edit-item="canEditCurrentSource"
+							:is-current="true"
+						/>
 					</v-defaults-provider>
 				</div>
 				<PlayerStatsPanel
@@ -575,6 +596,7 @@ import {
 	mdiMicrophone,
 	mdiMicrophoneOff,
 	mdiPhoneHangup,
+	mdiPencil,
 } from "@mdi/js";
 
 import {
@@ -619,8 +641,12 @@ const PlayerShortcutsDialog = defineAsyncComponent(
 	() => import("@/components/PlayerShortcutsDialog.vue"),
 );
 const PlayerStatsPanel = defineAsyncComponent(() => import("@/components/PlayerStatsPanel.vue"));
+const VideoQueueItemEditDialog = defineAsyncComponent(
+	() => import("@/components/VideoQueueItemEditDialog.vue"),
+);
 import RoomConnectionNotice from "@/components/RoomConnectionNotice.vue";
 import BufferGateNotice from "@/components/BufferGateNotice.vue";
+import { isEdgePreview } from "@/edge-preview";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 import {
@@ -706,6 +732,7 @@ export default defineComponent({
 		VoteSkip,
 		PlayerShortcutsDialog,
 		PlayerStatsPanel,
+		VideoQueueItemEditDialog,
 		AppFooter,
 	},
 	setup() {
@@ -818,6 +845,9 @@ export default defineComponent({
 			toggleVoiceBar,
 		} = useRoomVoiceDisplay(t);
 		const granted = useGrants();
+		const canEditCurrentSource = computed(
+			() => !isEdgePreview && !!roomStore.currentSource?.id && granted("manage-queue.edit"),
+		);
 		const { available: danmakuAvailable } = useDanmaku();
 		const chat = ref<InstanceType<typeof Chat> | null>(null);
 		const chatOpen = ref(false);
@@ -838,6 +868,7 @@ export default defineComponent({
 			inviteCard,
 		});
 		const commandPaletteOpenRef = ref(false);
+		const showCurrentEditDialog = ref(false);
 		const statsOpen = ref(false);
 		const narrowPortrait = useMediaQuery("(max-width: 519px) and (orientation: portrait)");
 		const statsBelow = computed(() => narrowPortrait.value && !appStore.fullscreen);
@@ -1364,27 +1395,6 @@ export default defineComponent({
 		const debugMode = ref(!unref(production));
 		provide("debugMode", debugMode);
 
-		useRoomShortcuts({
-			roomapi,
-			granted,
-			mediaPlaybackBlocked,
-			togglePlayback,
-			seekDelta,
-			requestRoomSeek,
-			cancelPreparation,
-			temporarySpeed,
-			volume,
-			danmakuAvailable,
-			activateVideoControls,
-			chatOpen: collapsibleChatOpen,
-			setChatActivated: active => chat.value?.setActivated(active),
-			activateAndFocusChat: () => chat.value?.activateAndFocus(),
-			toggleFullscreen: () => fullscreen.toggle(),
-			exitFullscreen: () => fullscreen.exit(),
-			shortcutHelp,
-			debugMode,
-		});
-
 		async function onVisibilityClick() {
 			settingsTabLoaded.value = true;
 			queueTab.value = 2;
@@ -1485,6 +1495,35 @@ export default defineComponent({
 			{ immediate: true, flush: "sync" },
 		);
 
+		useRoomShortcuts({
+			roomapi,
+			granted,
+			mediaPlaybackBlocked,
+			togglePlayback,
+			seekDelta,
+			requestRoomSeek,
+			cancelPreparation,
+			temporarySpeed,
+			volume,
+			danmakuAvailable,
+			activateVideoControls,
+			chatOpen: collapsibleChatOpen,
+			setChatActivated: active => chat.value?.setActivated(active),
+			activateAndFocusChat: () => chat.value?.activateAndFocus(),
+			toggleFullscreen: () => fullscreen.toggle(),
+			exitFullscreen: () => fullscreen.exit(),
+			shortcutHelp,
+			debugMode,
+			stepRate: direction => stepPlaybackRate(direction),
+			toggleCaptions: toggleCaptionsCommand,
+			togglePip: togglePipCommand,
+			toggleLayout: toggleLayoutCommand,
+			toggleStats,
+			toggleSidebar: toggleSidebarCommand,
+			toggleVoiceMute: toggleVoiceMuteCommand,
+			openRoomSettings: openRoomSettingsTab,
+		});
+
 		return {
 			appStore,
 			settingsStore,
@@ -1522,6 +1561,8 @@ export default defineComponent({
 			portraitKeyboardOpen,
 			shortcutHelp,
 			statsOpen,
+			showCurrentEditDialog,
+			canEditCurrentSource,
 			statsBelow,
 			statsVideoElement,
 			toggleStats,
@@ -1682,6 +1723,7 @@ export default defineComponent({
 			mdiMicrophone,
 			mdiMicrophoneOff,
 			mdiPhoneHangup,
+			mdiPencil,
 		};
 	},
 });
@@ -2010,6 +2052,11 @@ html.ott-portrait-chat-lock body {
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
+	}
+
+	.now-playing-edit {
+		pointer-events: auto;
+		flex-shrink: 0;
 	}
 }
 

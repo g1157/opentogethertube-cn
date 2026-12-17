@@ -47,8 +47,9 @@ import { mdiCheck, mdiTranslate } from "@mdi/js";
 import { useMediaQuery } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { loadLanguageAsync, selectedLanguage } from "@/i18n";
-import { useSettingsStore, useAppStore } from "@/store";
+import { selectedLanguage } from "@/i18n";
+import { useAppStore } from "@/store";
+import { changeLocale } from "@/util/change-locale";
 
 // English and Simplified Chinese are complete; the other translations only cover a part of
 // the interface, which the menu says out loud instead of pretending otherwise.
@@ -91,7 +92,6 @@ const locales = [
 	},
 ];
 
-const settingsStore = useSettingsStore();
 const appStore = useAppStore();
 const route = useRoute();
 const menuOpen = ref(false);
@@ -106,11 +106,7 @@ const currentLocaleLabel = computed(
 
 function selectLocale(language: string) {
 	menuOpen.value = false;
-	void loadLanguageAsync(language).then(active => {
-		if (selectedLanguage.value === active) {
-			settingsStore.update({ locale: active });
-		}
-	});
+	void changeLocale(language);
 }
 </script>
 

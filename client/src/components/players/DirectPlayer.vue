@@ -54,6 +54,7 @@ import {
 	useJassubSubtitles,
 	useNativeVideoPlayer,
 	useQualities,
+	useVolume,
 } from "../composables";
 import NativeVideoShell from "./NativeVideoShell.vue";
 import { useRoomStore } from "@/store";
@@ -98,7 +99,11 @@ const videoElem = computed(() => shell.value?.videoElem);
 const subtitleCanvasHost = computed(() => shell.value?.subtitleCanvasHost);
 const captions = useCaptions();
 const qualities = useQualities();
+const volume = useVolume();
 const roomStore = useRoomStore();
+const effectiveVolume = computed(
+	() => volume.volume.value * volume.duckFactor.value * volume.preparationFactor.value,
+);
 
 // Sources without CORS headers can only play without crossorigin, which also disables
 // canvas/WebGL enhancement because the texture would taint the canvas.
@@ -334,6 +339,21 @@ function getCurrentActiveQuality(): number | null {
 	return manifest.value.sources.findIndex(s => s.url === activeMediaUrl);
 }
 
+function applySurfaceVolume() {
+	const video = videoElem.value;
+	if (!video) {
+		return;
+	}
+	video.volume = volume.isMuted.value ? 0 : Math.min(1, Math.max(0, effectiveVolume.value / 100));
+	video.muted = volume.isMuted.value;
+}
+
+watch(volume.isMuted, muted => {
+	if (videoElem.value) {
+		videoElem.value.muted = muted;
+	}
+});
+
 /** Replaces the video element and waits for the new one to be bound before it is used. */
 async function remountSurface() {
 	subtitles.destroy();
@@ -342,6 +362,9 @@ async function remountSurface() {
 	await nextTick();
 	if (videoElem.value) {
 		videoElem.value.referrerPolicy = referrerPolicyValue(referrerPolicy.value) ?? "";
+		// A fresh element starts at 100% and unmuted; restore the room's effective volume so
+		// the CORS fallback never blasts audio.
+		applySurfaceVolume();
 	}
 	native.loadingState.reattach();
 }

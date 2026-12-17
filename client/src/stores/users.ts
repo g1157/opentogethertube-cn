@@ -165,7 +165,12 @@ export async function waitForToken(
 ): Promise<void> {
 	const usersStore = useUsersStore();
 	const deadline = Date.now() + timeoutMs;
-	while (!hasStoredToken()) {
+	let requireFresh = false;
+
+	// A page that is still validating/refreshing its stored token must not connect with the
+	// old localStorage value before that grant settles.
+	const pending = pendingGrant;
+	if (pending) {
 		const remaining = deadline - Date.now();
 		if (signal?.aborted) {
 			throw new Error("Room closed");
@@ -173,13 +178,60 @@ export async function waitForToken(
 		if (remaining <= 0) {
 			throw new Error("Timed out waiting for an auth token");
 		}
+		let outcome: boolean | undefined;
+		const tracked = pending.then(
+			() => {
+				outcome = true;
+			},
+			() => {
+				outcome = false;
+			},
+		);
+		await waitWithin(remaining, signal, tracked);
+		if (signal?.aborted) {
+			throw new Error("Room closed");
+		}
+		if (outcome === undefined) {
+			throw new Error("Timed out waiting for an auth token");
+		}
+		if (!outcome) {
+			// The in-flight grant failed; retry instead of trusting the stale stored token.
+			requireFresh = true;
+			if (Date.now() < deadline) {
+				await waitWithin(Math.min(RETRY_INTERVAL_MS, deadline - Date.now()), signal);
+			}
+		}
+	}
+
+	while (requireFresh || !hasStoredToken()) {
+		const remaining = deadline - Date.now();
+		if (signal?.aborted) {
+			throw new Error("Room closed");
+		}
+		if (remaining <= 0) {
+			throw new Error("Timed out waiting for an auth token");
+		}
+		let succeeded = false;
 		await waitWithin(
 			remaining,
 			signal,
-			usersStore.getNewToken().catch(() => undefined),
+			usersStore.getNewToken().then(
+				() => {
+					succeeded = true;
+				},
+				() => undefined,
+			),
 		);
-		if (!hasStoredToken() && !signal?.aborted && Date.now() < deadline) {
-			await waitWithin(Math.min(RETRY_INTERVAL_MS, deadline - Date.now()), signal);
+		if (signal?.aborted) {
+			throw new Error("Room closed");
 		}
+		if (succeeded && hasStoredToken()) {
+			requireFresh = false;
+			break;
+		}
+		if (Date.now() >= deadline) {
+			throw new Error("Timed out waiting for an auth token");
+		}
+		await waitWithin(Math.min(RETRY_INTERVAL_MS, deadline - Date.now()), signal);
 	}
 }

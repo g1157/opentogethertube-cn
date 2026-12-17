@@ -15,6 +15,7 @@ export function createTestPinia(): Pinia {
 }
 
 export { useAppStore } from "@/stores/app";
+export { useBlocksStore } from "@/stores/blocks";
 export { useEventsStore } from "@/stores/events";
 export { useMiscStore } from "@/stores/misc";
 export { useNotesStore } from "@/stores/notes";

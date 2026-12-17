@@ -15,6 +15,7 @@
 					variant="underlined"
 					:hint="$t('video-queue-item.edit.video-url-hint')"
 					:persistent-hint="true"
+					:readonly="isEdgePreview"
 					data-cy="edit-video-url"
 				/>
 				<v-text-field
@@ -54,7 +55,11 @@
 						{{ $t("video-queue-item.edit.upload-subtitle") }}
 					</v-btn>
 					<span class="text-caption">{{
-						$t("video-queue-item.edit.upload-subtitle-hint")
+						$t(
+							isCurrent
+								? "video-queue-item.edit.upload-subtitle-hint-current"
+								: "video-queue-item.edit.upload-subtitle-hint",
+						)
 					}}</span>
 				</div>
 			</v-card-text>
@@ -87,6 +92,8 @@ import { MAX_SUBTITLE_UPLOAD_BYTES } from "ott-common/constants";
 import { useRoomStore } from "@/store";
 import toast from "@/util/toast";
 import { serverErrorMessage } from "@/util/server-error";
+import { decodeSubtitleFile } from "@/util/subtitle-encoding";
+import { isEdgePreview } from "@/edge-preview";
 
 const HTTP_URL_PREFIX = /^https?:\/\//i;
 
@@ -95,6 +102,7 @@ const props = defineProps<{
 	item: QueueItem;
 	isPreview: boolean;
 	canEditItem: boolean;
+	isCurrent?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -117,7 +125,7 @@ const supportsSubtitleUrl = computed(() =>
 	["direct", "hls", "dash", "googledrive"].includes(props.item.service),
 );
 const canUploadSubtitle = computed(
-	() => !props.isPreview && supportsSubtitleUrl.value && props.canEditItem,
+	() => !isEdgePreview && !props.isPreview && supportsSubtitleUrl.value && props.canEditItem,
 );
 
 // Ensure that the edited fields reflect the current item after a failed update request.
@@ -196,7 +204,7 @@ async function onSubtitleFileSelected(event: Event) {
 	}
 	isUploadingSubtitle.value = true;
 	try {
-		const content = await file.text();
+		const content = await decodeSubtitleFile(file);
 		const resp = await API.post(`/room/${roomStore.name}/subtitle`, content, {
 			params: { filename: file.name },
 			headers: { "Content-Type": "text/plain" },
@@ -215,11 +223,15 @@ async function onSubtitleFileSelected(event: Event) {
 			throw new Error("Subtitle upload did not return a URL");
 		}
 		editedSubtitleUrl.value = url;
-		toast.add({
-			style: ToastStyle.Success,
-			content: t("video-queue-item.messages.subtitle-uploaded").toString(),
-			duration: 5000,
-		});
+		if (props.isCurrent) {
+			await applyCurrentSubtitle(url);
+		} else {
+			toast.add({
+				style: ToastStyle.Success,
+				content: t("video-queue-item.messages.subtitle-uploaded").toString(),
+				duration: 5000,
+			});
+		}
 	} catch (e) {
 		if (axios.isAxiosError(e)) {
 			toast.add({
@@ -240,18 +252,63 @@ async function onSubtitleFileSelected(event: Event) {
 	}
 }
 
+async function applyCurrentSubtitle(url: string) {
+	try {
+		const resp = await API.patch(`/room/${roomStore.name}/queue`, {
+			service: props.item.service,
+			id: props.item.id,
+			subtitleUrl: url,
+		});
+		const success = Boolean(resp.data?.success);
+		emit("result", success);
+		if (!success) {
+			throw new Error("Failed to update current subtitle");
+		}
+		if (
+			roomStore.currentSource?.service === props.item.service &&
+			roomStore.currentSource?.id === props.item.id
+		) {
+			roomStore.currentSource.subtitleUrl = url;
+		}
+		toast.add({
+			style: ToastStyle.Success,
+			content: t("video-queue-item.messages.subtitle-uploaded-applied").toString(),
+			duration: 5000,
+		});
+	} catch (e) {
+		emit("result", false);
+		if (axios.isAxiosError(e)) {
+			toast.add({
+				style: ToastStyle.Error,
+				content: serverErrorMessage(e.response?.data?.error),
+				duration: 6000,
+			});
+		} else {
+			console.error("Failed to apply uploaded subtitle", e);
+			toast.add({
+				style: ToastStyle.Error,
+				content: t("video-queue-item.messages.subtitle-upload-failed").toString(),
+				duration: 6000,
+			});
+		}
+	}
+}
+
 async function saveEdit() {
 	if (props.isPreview) {
 		// Update the subtitle URL for playNow(); an emptied field means "no subtitle".
 		emit("preview-update", {
 			subtitleUrl: editedSubtitleUrl.value.trim() || undefined,
-			id: isUrlEditable.value ? editedVideoUrl.value.trim() || undefined : undefined,
+			id:
+				isUrlEditable.value && !isEdgePreview
+					? editedVideoUrl.value.trim() || undefined
+					: undefined,
 		});
 		emit("update:modelValue", false);
 		return;
 	}
-	const nextUrl = editedVideoUrl.value.trim();
-	if (isUrlEditable.value && nextUrl.length === 0) {
+	const nextUrl = isEdgePreview ? props.item.id : editedVideoUrl.value.trim();
+	if (!isEdgePreview && isUrlEditable.value && nextUrl.length === 0) {
 		toast.add({
 			style: ToastStyle.Error,
 			content: t("video-queue-item.edit.video-url-required").toString(),
@@ -262,7 +319,7 @@ async function saveEdit() {
 	isLoadingEdit.value = true;
 	try {
 		const body: Record<string, unknown> = { ...getEditPostData() };
-		if (isUrlEditable.value && nextUrl !== props.item.id) {
+		if (!isEdgePreview && isUrlEditable.value && nextUrl !== props.item.id) {
 			const source: Record<string, unknown> = {
 				service: props.item.service,
 				id: nextUrl,

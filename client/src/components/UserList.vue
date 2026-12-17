@@ -64,6 +64,7 @@
 							:now="now"
 							:debug-mode="debugMode"
 							@view-profile="goToProfile(user)"
+							@report="openReport(user.name)"
 						/>
 					</v-menu>
 					<div class="user-main">
@@ -218,6 +219,12 @@
 				{{ $t("room.users.empty") }}
 			</div>
 		</div>
+		<ReportDialog
+			v-model="reportOpen"
+			target-type="user"
+			:target-id="reportTarget"
+			:target-label="reportTarget"
+		/>
 	</v-card>
 </template>
 
@@ -238,6 +245,7 @@ import { ref, inject, watch, onMounted, onUnmounted } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { API } from "@/common-http";
+import ReportDialog from "@/components/ReportDialog.vue";
 import UserAvatar from "@/components/UserAvatar.vue";
 import UserProfileCard from "@/components/UserProfileCard.vue";
 import { type ClientId, PlayerStatus, type RoomUserInfo } from "ott-common/models/types";
@@ -263,6 +271,14 @@ const roomapi = useRoomApi(useConnection());
 const granted = useGrants();
 const debugMode = inject("debugMode", false);
 const menuUserId = ref<ClientId | null>(null);
+const reportOpen = ref(false);
+const reportTarget = ref("");
+
+function openReport(username: string) {
+	menuUserId.value = null;
+	reportTarget.value = username;
+	reportOpen.value = true;
+}
 watch(
 	() => props.users.map(user => user.id),
 	ids => {

@@ -3,33 +3,26 @@
 		<v-btn
 			size="small"
 			variant="text"
-			color="error"
+			:color="blocked ? 'primary' : 'error'"
 			:loading="busy"
 			:disabled="busy"
-			data-cy="user-block"
+			data-cy="moderation-block"
 			@click="toggleBlock"
 		>
 			{{ blocked ? $t("moderation.unblock") : $t("moderation.block") }}
 		</v-btn>
-		<v-btn size="small" variant="text" data-cy="user-report" @click="reportOpen = true">
+		<v-btn size="small" variant="text" data-cy="moderation-report" @click="emit('report')">
 			{{ $t("moderation.report") }}
 		</v-btn>
-		<ReportDialog
-			v-model="reportOpen"
-			target-type="user"
-			:target-id="username"
-			:target-label="username"
-		/>
 	</div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { API } from "@/common-http";
-import ReportDialog from "@/components/ReportDialog.vue";
-import { useToastStore, useAppStore } from "@/store";
+import { useAppStore, useBlocksStore } from "@/store";
 import { ToastStyle } from "@/models/toast";
+import toast from "@/util/toast";
 
 const props = withDefaults(
 	defineProps<{
@@ -41,19 +34,22 @@ const props = withDefaults(
 	},
 );
 
-const toastStore = useToastStore();
-const appStore = useAppStore();
-const { t } = useI18n();
-const blocked = ref(false);
-const busy = ref(false);
-const reportOpen = ref(false);
+const emit = defineEmits<{
+	report: [];
+}>();
 
-const canModerate = computed(() => {
-	if (!appStore.user || !props.username) {
-		return false;
-	}
-	return appStore.user.username?.toLowerCase() !== props.username.toLowerCase();
-});
+const { t } = useI18n();
+const appStore = useAppStore();
+const blocksStore = useBlocksStore();
+const busy = ref(false);
+
+const canModerate = computed(
+	() =>
+		!!props.username &&
+		!!appStore.user &&
+		appStore.user.username.toLowerCase() !== props.username.toLowerCase(),
+);
+const blocked = computed(() => blocksStore.isBlocked(props.username));
 
 async function toggleBlock() {
 	if (busy.value || !canModerate.value) {
@@ -61,21 +57,23 @@ async function toggleBlock() {
 	}
 	busy.value = true;
 	try {
-		const name = encodeURIComponent(props.username);
-		const resp = blocked.value
-			? await API.delete(`/user/blocks/${name}`)
-			: await API.post(`/user/blocks/${name}`);
-		if (!resp.data.success) {
-			throw new Error("Block request failed");
+		if (blocked.value) {
+			await blocksStore.unblockUser(props.username);
+			toast.add({
+				style: ToastStyle.Success,
+				content: t("moderation.unblocked"),
+				duration: 3000,
+			});
+		} else {
+			await blocksStore.blockUser(props.username);
+			toast.add({
+				style: ToastStyle.Success,
+				content: t("moderation.blocked"),
+				duration: 4000,
+			});
 		}
-		blocked.value = !blocked.value;
-		toastStore.addToast({
-			style: ToastStyle.Success,
-			content: blocked.value ? t("moderation.blocked") : t("moderation.unblocked"),
-			duration: 3000,
-		});
 	} catch {
-		toastStore.addToast({
+		toast.add({
 			style: ToastStyle.Error,
 			content: t("moderation.failed"),
 			duration: 4000,
@@ -89,11 +87,13 @@ async function toggleBlock() {
 <style scoped>
 .user-moderation {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 0.25rem;
+	margin-top: 0.5rem;
 }
+
 .user-moderation.compact {
-	justify-content: flex-end;
-	margin-top: 0.35rem;
+	margin-top: 0.25rem;
 }
 </style>

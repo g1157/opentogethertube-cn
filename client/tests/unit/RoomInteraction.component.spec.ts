@@ -540,6 +540,46 @@ describe("room player interactions", () => {
 		};
 	}
 
+	it("offers an edit entry for the current source only when the viewer can edit", async () => {
+		expect(page.wrapper.find('[data-cy="edit-current-source"]').exists()).toBe(false);
+		page.roomStore.grants.setRoleGrants(Role.UnregisteredUser, [
+			"playback",
+			"manage-queue.edit",
+		]);
+		await nextTick();
+		const edit = page.wrapper.get('[data-cy="edit-current-source"]');
+		await edit.trigger("click");
+		await vi.dynamicImportSettled();
+		await flush();
+		await nextTick();
+		expect(document.querySelector('[data-cy="edit-preview-dialog"]')).not.toBeNull();
+	});
+
+	it("mounts the current source edit dialog inside the fullscreen player container", async () => {
+		page.roomStore.grants.setRoleGrants(Role.UnregisteredUser, [
+			"playback",
+			"manage-queue.edit",
+		]);
+		page.appStore.setFullscreen(true);
+		await nextTick();
+		const container = page.wrapper.get(".video-subcontainer").element as HTMLElement;
+		await page.wrapper.get('[data-cy="edit-current-source"]').trigger("click");
+		await vi.dynamicImportSettled();
+		await flush();
+		await nextTick();
+		expect(container.querySelector('[data-cy="edit-preview-dialog"]')).not.toBeNull();
+	});
+
+	it("toggles the stats overlay with the I shortcut", async () => {
+		const container = page.wrapper.get(".video-subcontainer");
+		key("KeyI");
+		await nextTick();
+		expect(container.classes()).toContain("with-details");
+		key("KeyI");
+		await nextTick();
+		expect(container.classes()).not.toContain("with-details");
+	});
+
 	it("shows the episode and toggles controls without pausing playback", async () => {
 		expect(page.wrapper.get('[data-cy="now-playing"]').text()).toContain("第 3 集");
 		await tap();

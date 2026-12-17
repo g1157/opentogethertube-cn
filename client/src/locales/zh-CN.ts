@@ -11,6 +11,7 @@ export default {
 		"add-placeholder": "粘贴 MP4、M3U8、MPD 或自定义媒体 JSON 链接",
 		"invalid-url":
 			"这不是有效的视频链接。预览版仅支持以 http:// 或 https:// 开头的 MP4、M3U8、MPD 或自定义媒体 JSON 直链。",
+		"multi-line-unsupported": "预览版暂不支持多行批量导入，请一次粘贴一个视频链接。",
 		"intro-text3": "目前，你可以和朋友一起观看 MP4、HLS、DASH 直链或自定义媒体清单的视频，",
 		"media-help":
 			"支持 MP4、HLS、DASH 和自定义媒体清单。请使用允许本站播放的 HTTPS 直链，视频由原片源直接加载。",
@@ -238,6 +239,7 @@ export default {
 		"not-found": "找不到这个用户，或对方未公开主页。",
 		"load-failed": "无法加载主页。",
 		"hidden-badge": "主页已隐藏，仅自己可见",
+		blocked: "你已屏蔽该用户。取消屏蔽后可查看对方主页。",
 	},
 	moderation: {
 		block: "屏蔽",
@@ -314,6 +316,12 @@ export default {
 		"load-failed": "无法加载账户。",
 		"public-profile": "公开个人主页",
 		"public-profile-hint": "关闭后，其他人无法打开你的主页（你仍可在房间内看到自己的名片）。",
+		"blocked-users": {
+			title: "已屏蔽用户",
+			description:
+				"这些用户无法进入你的房间，你们之间也无法看到对方的资料、聊天、便签与语音。",
+			empty: "还没有屏蔽任何用户。",
+		},
 		"co-watchers": {
 			title: "一起看过的人",
 			description: "你在永久房遇到过、也登录了账号的其他观众。仅你自己可见。",
@@ -1051,7 +1059,8 @@ export default {
 			"video-added": "视频已添加",
 			"video-removed": "视频已移除",
 			"video-updated": "视频已更新",
-			"subtitle-uploaded": "字幕已上传",
+			"subtitle-uploaded": "字幕已上传，点击「保存」应用",
+			"subtitle-uploaded-applied": "字幕已上传并应用",
 			"subtitle-upload-failed": "字幕上传失败",
 			"subtitle-too-large": "字幕文件不能超过 2 MB",
 		},
@@ -1065,7 +1074,10 @@ export default {
 			"subtitle-url": "字幕网址 (.vtt/.ass/.ssa)",
 			"subtitle-url-supported-services": "支持的服务：direct、hls、dash、googledrive",
 			"upload-subtitle": "上传字幕文件",
-			"upload-subtitle-hint": "支持 .vtt、.ass、.ssa、.srt，最大 2 MB",
+			"upload-subtitle-hint":
+				"支持 .vtt、.ass、.ssa、.srt，最大 2 MB；上传后需点击「保存」应用",
+			"upload-subtitle-hint-current":
+				"支持 .vtt、.ass、.ssa、.srt，最大 2 MB；上传后自动应用",
 			tooltip: "编辑视频设置",
 		},
 	},

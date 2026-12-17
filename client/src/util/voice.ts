@@ -11,7 +11,7 @@ import type {
 } from "ott-common/models/messages";
 import type { ClientId } from "ott-common/models/types";
 import { useConnection } from "@/plugins/connection";
-import { useUsersStore } from "@/store";
+import { useBlocksStore, useUsersStore } from "@/store";
 import { useVolume } from "@/components/composables";
 
 /**
@@ -110,6 +110,7 @@ const VOICE_ERROR_VISIBLE_MS = 6000;
 export function useVoice() {
 	const connection = useConnection();
 	const usersStore = useUsersStore();
+	const blocksStore = useBlocksStore();
 	const volume = useVolume();
 
 	const available = ref(false);
@@ -381,6 +382,24 @@ export function useVoice() {
 		clearPeerState(remoteId);
 	}
 
+	function applyBlockedAudioMute() {
+		for (const [remoteId, el] of audioElements) {
+			const user = usersStore.users.get(remoteId);
+			el.muted = !!user?.isLoggedIn && blocksStore.isBlocked(user.name);
+		}
+	}
+
+	watch(
+		() => [
+			blocksStore.usernames,
+			Array.from(usersStore.users.values()).map(
+				user => `${user.id}:${user.isLoggedIn ? 1 : 0}:${user.name}`,
+			),
+		],
+		applyBlockedAudioMute,
+		{ deep: true },
+	);
+
 	function attachRemoteAudio(remoteId: ClientId, stream: MediaStream) {
 		let el = audioElements.get(remoteId);
 		if (!el) {
@@ -391,6 +410,8 @@ export function useVoice() {
 			document.body.appendChild(el);
 			audioElements.set(remoteId, el);
 		}
+		const user = usersStore.users.get(remoteId);
+		el.muted = !!user?.isLoggedIn && blocksStore.isBlocked(user.name);
 		el.srcObject = stream;
 		void el.play().catch(() => {
 			// Autoplay can stay blocked until the page has been interacted with; the join click

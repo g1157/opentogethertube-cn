@@ -1,15 +1,24 @@
 import { flushPromises } from "@vue/test-utils";
+import { nextTick, ref } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlayerStatus, Role } from "ott-common/models/types";
 import { Grants, parseIntoGrantMask } from "ott-common/permissions";
 import App from "@/App.vue";
+import Room from "@/views/Room.vue";
+import AddPreview from "@/components/AddPreview.vue";
+import KeepRoomBanner from "@/components/KeepRoomBanner.vue";
+import RoomFollowButton from "@/components/RoomFollowButton.vue";
+import RoomNotes from "@/components/RoomNotes.vue";
 import RoomSettingsForm from "@/components/RoomSettingsForm.vue";
 import PermissionsEditor from "@/components/PermissionsEditor.vue";
+import VideoQueueItemEditDialog from "@/components/VideoQueueItemEditDialog.vue";
+import { useRoomSidebar } from "@/components/composables/room-sidebar";
 import vuetify from "@/plugins/vuetify";
-import { mountComponent } from "./component-test-utils";
+import { createTestPinia, useRoomStore } from "@/store";
+import { flush, mountComponent } from "./component-test-utils";
 
 const { API } = vi.hoisted(() => ({
-	API: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+	API: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() },
 }));
 vi.mock("@/common-http", () => ({ API }));
 vi.mock("@/edge-preview", () => ({ isEdgePreview: true }));
@@ -177,9 +186,183 @@ describe("Cloudflare guest identity and room ownership", () => {
 		).toBe(!before);
 		expect(wrapper.find('[data-cy="select-restore-queue"]').exists()).toBe(false);
 		expect(wrapper.find('[data-cy="input-auto-skip"]').exists()).toBe(false);
+		expect(wrapper.find(".room-password-settings").exists()).toBe(false);
+		expect(wrapper.find('[data-cy="btn-set-password"]').exists()).toBe(false);
 
 		usersStore.users.get("owner")!.role = Role.UnregisteredUser;
 		await flushPromises();
 		expect(wrapper.findComponent(PermissionsEditor).exists()).toBe(false);
 	}, 20_000);
+
+	it("hides the current-source editor entry in edge preview", async () => {
+		localStorage.setItem("token", "edge-test-token");
+		vi.stubGlobal("matchMedia", () => ({
+			matches: false,
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
+			addListener: vi.fn(),
+			removeListener: vi.fn(),
+		}));
+		vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+		const page = mountComponent(Room, {
+			global: {
+				stubs: {
+					OmniPlayer: true,
+					VideoQueue: true,
+					AddPreview: true,
+					UserList: true,
+					RoomSettingsForm: true,
+					ShareInvite: true,
+					ClientSettingsDialog: true,
+					RoomDisconnected: true,
+					RestoreQueue: true,
+					VoteSkip: true,
+				},
+			},
+		});
+		page.connection.connected.value = true;
+		page.connection.active.value = true;
+		page.roomStore.applySync({
+			currentSource: {
+				service: "direct",
+				id: "https://example.test/episode.mp4",
+				title: "Episode",
+				length: 60,
+			},
+			isPlaying: true,
+		});
+		page.roomStore.grants.setRoleGrants(Role.UnregisteredUser, [
+			"playback",
+			"manage-queue.edit",
+		]);
+		await flushPromises();
+		await nextTick();
+		expect(page.wrapper.find('[data-cy="edit-current-source"]').exists()).toBe(false);
+	});
+});
+
+describe("Cloudflare edge preview UI gates", () => {
+	beforeEach(() => {
+		vi.resetAllMocks();
+		const storage = new Map<string, string>();
+		vi.stubGlobal("localStorage", {
+			getItem: (key: string) => storage.get(key) ?? null,
+			setItem: (key: string, value: string) => storage.set(key, value),
+			removeItem: (key: string) => storage.delete(key),
+		});
+		vi.stubGlobal("innerWidth", 1280);
+		vuetify.display.update();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		vuetify.display.update();
+	});
+
+	it("hides the keep-room banner in edge preview", async () => {
+		const { wrapper, roomStore } = mountComponent(KeepRoomBanner);
+		roomStore.name = "edge-temp";
+		roomStore.isTemporary = true;
+		roomStore.hasOwner = false;
+		roomStore.queue = [
+			{ service: "direct", id: "https://example.test/a.mp4", title: "Episode" },
+		];
+		await nextTick();
+
+		expect(wrapper.find('[data-cy="keep-room-banner"]').exists()).toBe(false);
+	});
+
+	it("hides room follow controls and skips follow requests in edge preview", async () => {
+		const { wrapper, appStore, roomStore } = mountComponent(RoomFollowButton);
+		appStore.user = { username: "owner", discordLinked: false };
+		roomStore.name = "edge-room";
+		roomStore.isTemporary = false;
+		await flushPromises();
+		await nextTick();
+
+		expect(wrapper.find('[data-cy="room-follow"]').exists()).toBe(false);
+		expect(API.get).not.toHaveBeenCalled();
+	});
+
+	it("hides room notes and the notes tab in edge preview", async () => {
+		const { wrapper } = mountComponent(RoomNotes);
+		await nextTick();
+		expect(wrapper.find(".room-notes").exists()).toBe(false);
+		expect(wrapper.find('[data-cy="note-input"]').exists()).toBe(false);
+
+		createTestPinia();
+		const roomStore = useRoomStore();
+		roomStore.isTemporary = false;
+		const sidebar = useRoomSidebar({
+			hasRoomSync: ref(true),
+			mdAndUp: ref(false),
+			videoSideEl: ref<HTMLDivElement | null>(null),
+		});
+		expect(sidebar.showNotesTab.value).toBe(false);
+		expect(sidebar.showNotesTabButton.value).toBe(false);
+	});
+
+	it("hides subtitle uploads and keeps the video URL read-only in edge preview", async () => {
+		API.patch.mockResolvedValue({ data: { success: true } });
+		const item = {
+			service: "direct" as const,
+			id: "https://example.test/old.mp4",
+			title: "Old",
+			subtitleUrl: "https://example.test/subs.vtt",
+		};
+		const { roomStore } = mountComponent(VideoQueueItemEditDialog, {
+			props: { modelValue: true, item, isPreview: false, canEditItem: true },
+		});
+		roomStore.name = "edge-room";
+		await flushPromises();
+		await nextTick();
+
+		expect(document.querySelector('[data-cy="edit-subtitle-upload"]')).toBeNull();
+		const urlInput = document.querySelector(
+			'[data-cy="edit-video-url"] input',
+		) as HTMLInputElement;
+		expect(urlInput).not.toBeNull();
+		expect(urlInput.readOnly).toBe(true);
+
+		const subtitleInput = document.querySelector(
+			'[data-cy="edit-subtitle-url"] input',
+		) as HTMLInputElement;
+		subtitleInput.value = "https://example.test/new-subs.vtt";
+		subtitleInput.dispatchEvent(new Event("input", { bubbles: true }));
+		(document.querySelector('[data-cy="edit-save"]') as HTMLElement).click();
+		await flushPromises();
+
+		expect(API.patch).toHaveBeenCalledWith("/room/edge-room/queue", {
+			service: "direct",
+			id: "https://example.test/old.mp4",
+			subtitleUrl: "https://example.test/new-subs.vtt",
+		});
+	});
+
+	it("blocks multi-line batch import in edge preview without calling the preview API", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue({
+				ok: true,
+				json: async () => ({ searchEnabled: true }),
+			}),
+		);
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
+		await flushPromises();
+
+		await wrapper
+			.get('[data-cy="add-preview-input"] textarea')
+			.setValue("https://example.test/one.mp4\nhttps://example.test/two.mp4");
+		await vi.advanceTimersByTimeAsync(1100);
+		await flush();
+		await nextTick();
+
+		expect(API.get).not.toHaveBeenCalled();
+		expect(wrapper.get('[data-cy="add-preview-error"]').text()).toContain(
+			"预览版暂不支持多行批量导入",
+		);
+	});
 });

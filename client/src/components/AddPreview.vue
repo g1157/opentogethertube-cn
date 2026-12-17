@@ -602,6 +602,19 @@ async function requestAddPreview(resume = false) {
 	previousQuery = key;
 	hasAddPreviewFailed.value = false;
 	cancelAddPreview();
+	if (isEdgePreview) {
+		const parsedInput = parseQueueImportInput(inputAddPreview.value);
+		if (parsedInput.lines.length > 1) {
+			hasAddPreviewFailed.value = true;
+			videosLoadFailureText.value = t("edge-preview.multi-line-unsupported");
+			return;
+		}
+		if (parsedInput.urls.length !== 1) {
+			hasAddPreviewFailed.value = true;
+			videosLoadFailureText.value = t("edge-preview.invalid-url");
+			return;
+		}
+	}
 	const request = new AbortController();
 	previewRequest = request;
 	isLoadingAddPreview.value = true;

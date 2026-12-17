@@ -43,6 +43,7 @@ import type { PermissionName } from "ott-common/permissions";
 import type { ComposerTranslation } from "vue-i18n";
 import type { RoomStore, useSettingsStore } from "@/store";
 import { AUDIO_EQ_PRESETS, RoomLayoutMode, Theme, UPSCALE_MODES } from "@/stores/settings";
+import { changeLocale } from "@/util/change-locale";
 import { enumKeys } from "@/util/misc";
 import { secondsToTimestamp } from "@/util/timestamp";
 
@@ -680,7 +681,9 @@ export function buildRoomCommandItems(ctx: RoomCommandContext): PaletteItem[] {
 		subtitle: settingsStore.locale,
 		keywords: "language locale chinese english 语言 中文 英文",
 		icon: mdiTranslate,
-		run: () => settingsStore.update({ locale: nextLocale }),
+		run: () => {
+			void changeLocale(nextLocale);
+		},
 	});
 	for (const themeKey of enumKeys(Theme)) {
 		const themeLabel = t(`client-settings.themes.${themeKey}`);

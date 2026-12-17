@@ -1,6 +1,7 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
 import { useAppStore, useNotesStore, useRoomStore, useSettingsStore, useUsersStore } from "@/store";
 import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "@/stores/settings";
+import { isEdgePreview } from "@/edge-preview";
 
 export type RoomSidebarTab = "chat" | "members" | "notes";
 
@@ -22,8 +23,11 @@ export function useRoomSidebar(options: UseRoomSidebarOptions) {
 	const usersStore = useUsersStore();
 	const { hasRoomSync, mdAndUp, videoSideEl } = options;
 
-	// Notes are append-only and only permanent rooms have storage for them.
-	const showNotesTab = computed(() => hasRoomSync.value && !roomStore.isTemporary);
+	// Notes are append-only and only permanent rooms have storage for them. The edge
+	// preview does not implement the note requests yet, so hide the tab there.
+	const showNotesTab = computed(
+		() => !isEdgePreview && hasRoomSync.value && !roomStore.isTemporary,
+	);
 	// Desktop docks the companion sidebar (chat, members, and notes for permanent rooms)
 	// next to the video for EVERY room including temporary rooms.
 	const notesPanelOpen = computed(() => settingsStore.notesPanelOpen);

@@ -220,6 +220,7 @@
 			</div>
 
 			<AccountCoWatchersCard />
+			<AccountBlockedUsersCard />
 
 			<AccountNotificationsCard />
 
@@ -247,6 +248,7 @@ import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import { API } from "@/common-http";
 import AccountCoWatchersCard from "@/components/AccountCoWatchersCard.vue";
+import AccountBlockedUsersCard from "@/components/AccountBlockedUsersCard.vue";
 import AccountEmailDialog from "@/components/AccountEmailDialog.vue";
 import AccountNotificationsCard from "@/components/AccountNotificationsCard.vue";
 import AccountPasswordDialog from "@/components/AccountPasswordDialog.vue";
@@ -311,7 +313,6 @@ function applyAccount(data: OttApiResponseAccount) {
 		appStore.login({
 			...appStore.user,
 			username: data.username,
-			loggedIn: true,
 			discordLinked: data.discordLinked,
 		});
 	}

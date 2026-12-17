@@ -379,4 +379,23 @@ describe("player touch and mouse gestures", () => {
 		vi.advanceTimersByTime(300);
 		expect(options.onTap).toHaveBeenCalledTimes(3);
 	});
+
+	it("does not treat a mouse drag as a click or as a touch level gesture", () => {
+		options.canAdjustLevels = () => true;
+		const onLevelStart = vi.fn();
+		const onLevelMove = vi.fn();
+		const onLevelEnd = vi.fn();
+		options.onLevelStart = onLevelStart;
+		options.onLevelMove = onLevelMove;
+		options.onLevelEnd = onLevelEnd;
+		pointer("pointerdown", 100, 100, "mouse");
+		pointer("pointermove", 104, 150, "mouse");
+		pointer("pointerup", 104, 150, "mouse");
+		expect(options.onTap).not.toHaveBeenCalled();
+		expect(options.onDoubleTap).not.toHaveBeenCalled();
+		expect(onLevelStart).not.toHaveBeenCalled();
+		expect(onLevelMove).not.toHaveBeenCalled();
+		expect(onLevelEnd).not.toHaveBeenCalled();
+		expect(options.onSeek).not.toHaveBeenCalled();
+	});
 });

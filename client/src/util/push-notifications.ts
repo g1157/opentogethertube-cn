@@ -1,5 +1,6 @@
 import type { OttApiResponsePushConfig, OttResponseBody } from "ott-common/models/rest-api";
 import { API } from "@/common-http";
+import { installServiceWorker } from "@/util/service-worker";
 
 export interface PushConfig extends OttApiResponsePushConfig {}
 
@@ -46,15 +47,35 @@ export async function getPushConfig(): Promise<PushConfig> {
 	return { enabled: body.enabled, publicKey: body.publicKey, leadMinutes: body.leadMinutes };
 }
 
-async function getRegistration(): Promise<ServiceWorkerRegistration | null> {
+const REGISTRATION_TIMEOUT_MS = 5000;
+
+async function getRegistration(
+	registerIfMissing = false,
+): Promise<ServiceWorkerRegistration | null> {
 	if (getPushSupportState() === "unsupported") {
 		return null;
 	}
 	const existing = await navigator.serviceWorker.getRegistration();
-	if (!existing) {
+	if (existing) {
+		return navigator.serviceWorker.ready;
+	}
+	if (!registerIfMissing || !import.meta.env.PROD) {
 		return null;
 	}
-	return navigator.serviceWorker.ready;
+	installServiceWorker();
+	let timeout: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			navigator.serviceWorker.ready,
+			new Promise<null>(resolve => {
+				timeout = setTimeout(() => resolve(null), REGISTRATION_TIMEOUT_MS);
+			}),
+		]);
+	} finally {
+		if (timeout !== undefined) {
+			clearTimeout(timeout);
+		}
+	}
 }
 
 async function postSubscription(subscription: PushSubscription): Promise<void> {
@@ -95,13 +116,16 @@ export async function enablePushNotifications(): Promise<PushEnableResult> {
 		if (!config.enabled || !config.publicKey) {
 			return "unsupported";
 		}
+		// Check (or in production lazily register) the worker before prompting for permission:
+		// a missing service worker cannot be fixed by granting notification permission, and
+		// asking first only to report "unsupported" is confusing.
+		const registration = await getRegistration(true);
+		if (!registration) {
+			return "unsupported";
+		}
 		const permission = await Notification.requestPermission();
 		if (permission !== "granted") {
 			return "denied";
-		}
-		const registration = await getRegistration();
-		if (!registration) {
-			return "unsupported";
 		}
 		const subscription =
 			(await registration.pushManager.getSubscription()) ??

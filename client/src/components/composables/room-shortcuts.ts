@@ -24,6 +24,14 @@ export interface UseRoomShortcutsOptions {
 	exitFullscreen: () => void | Promise<unknown>;
 	shortcutHelp: Ref<boolean>;
 	debugMode: Ref<boolean>;
+	stepRate: (direction: -1 | 1) => void;
+	toggleCaptions: () => void;
+	togglePip: () => void;
+	toggleLayout: () => void;
+	toggleStats: () => void;
+	toggleSidebar: () => void;
+	toggleVoiceMute: () => void;
+	openRoomSettings: () => void;
 }
 
 // Holding the right arrow plays fast, the way the touch hold does: a tap still seeks one
@@ -60,6 +68,14 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 		exitFullscreen,
 		shortcutHelp,
 		debugMode,
+		stepRate,
+		toggleCaptions,
+		togglePip,
+		toggleLayout,
+		toggleStats,
+		toggleSidebar,
+		toggleVoiceMute,
+		openRoomSettings,
 	} = options;
 
 	const shortcuts = new KeyboardShortcuts();
@@ -146,6 +162,37 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 	shortcuts.bind({ code: "KeyM" }, () => {
 		volume.isMuted.value = !volume.isMuted.value;
 		activateVideoControls();
+	});
+	shortcuts.bind({ code: "BracketLeft" }, () => {
+		stepRate(-1);
+		activateVideoControls();
+	});
+	shortcuts.bind({ code: "BracketRight" }, () => {
+		stepRate(1);
+		activateVideoControls();
+	});
+	shortcuts.bind({ code: "KeyC" }, () => {
+		toggleCaptions();
+		activateVideoControls();
+	});
+	shortcuts.bind({ code: "KeyP" }, () => {
+		togglePip();
+	});
+	shortcuts.bind({ code: "KeyW" }, () => {
+		toggleLayout();
+		activateVideoControls();
+	});
+	shortcuts.bind({ code: "KeyI" }, () => {
+		toggleStats();
+	});
+	shortcuts.bind({ code: "KeyN" }, () => {
+		toggleSidebar();
+	});
+	shortcuts.bind({ code: "KeyV" }, () => {
+		toggleVoiceMute();
+	});
+	shortcuts.bind({ code: "KeyS" }, () => {
+		openRoomSettings();
 	});
 	shortcuts.bind({ code: "KeyD" }, () => {
 		if (!danmakuAvailable.value) {

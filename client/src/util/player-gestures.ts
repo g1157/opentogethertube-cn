@@ -194,6 +194,11 @@ export function createPlayerGestures(options: PlayerGestureOptions) {
 			clearHoldTimer();
 			clearClickTimer();
 		}
+		// Mouse drags are not touch swipes or level gestures; mark them moved above so a
+		// release is never mistaken for a click/double-click, then stop here.
+		if (current.pointerType === "mouse") {
+			return;
+		}
 		if (current.phase === "pending" && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
 			// Fullscreen has nothing to scroll, so a vertical drag there belongs to the
 			// levels; anywhere else it stands down and lets the page move instead.
@@ -210,10 +215,6 @@ export function createPlayerGestures(options: PlayerGestureOptions) {
 				return;
 			}
 			current.phase = "cancelled";
-			return;
-		}
-		// Mouse drags are not touch swipes; dragging sliders has its own event surface.
-		if (current.pointerType === "mouse") {
 			return;
 		}
 		if (Math.abs(dx) < 36 || Math.abs(dx) < Math.abs(dy) * 1.4) {

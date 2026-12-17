@@ -5,6 +5,38 @@ import { API } from "@/common-http";
 import { useAppStore } from "./app";
 
 const PAGE = 20;
+const REFRESH_MIN_INTERVAL_MS = 30_000;
+const RATE_LIMIT_BACKOFF_BASE_MS = 60_000;
+const RATE_LIMIT_BACKOFF_MAX_MS = 10 * 60_000;
+
+function rateLimitRetryDelay(error: unknown): number | null {
+	if (typeof error !== "object" || error === null) {
+		return null;
+	}
+	const response = (
+		error as {
+			response?: {
+				status?: unknown;
+				headers?: Record<string, unknown> | { get?: unknown };
+			};
+		}
+	).response;
+	if (!response || response.status !== 429) {
+		return null;
+	}
+	const headers = response.headers;
+	let raw: unknown;
+	if (headers && typeof headers === "object") {
+		const getter = (headers as { get?: unknown }).get;
+		raw =
+			typeof getter === "function"
+				? (getter as (name: string) => unknown).call(headers, "retry-after")
+				: (headers as Record<string, unknown>)["retry-after"];
+	}
+	const seconds = typeof raw === "string" ? Number(raw) : typeof raw === "number" ? raw : NaN;
+	return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
+}
+
 export const useInboxStore = defineStore("inbox", () => {
 	const app = useAppStore();
 	const notifications = ref<NotificationItem[]>([]);
@@ -18,6 +50,9 @@ export const useInboxStore = defineStore("inbox", () => {
 	let read: AbortController | undefined;
 	let writes = 0;
 	let reconcile = false;
+	let lastLoadedAt = 0;
+	let rateLimitFailures = 0;
+	let backoffUntil = 0;
 	function cancelRead() {
 		read?.abort();
 		read = undefined;
@@ -25,7 +60,7 @@ export const useInboxStore = defineStore("inbox", () => {
 		loadingMore.value = false;
 	}
 	async function load(more = false) {
-		if (!session || read || writes || (more && !hasMore.value)) {
+		if (!session || read || writes || (more && !hasMore.value) || Date.now() < backoffUntil) {
 			return;
 		}
 		const controller = new AbortController();
@@ -67,8 +102,22 @@ export const useInboxStore = defineStore("inbox", () => {
 				}
 			}
 			unreadCount.value = data.unreadCount;
-		} catch {
+			lastLoadedAt = Date.now();
+			rateLimitFailures = 0;
+			backoffUntil = 0;
+		} catch (error) {
 			if (!controller.signal.aborted) {
+				const retryDelay = rateLimitRetryDelay(error);
+				if (retryDelay !== null) {
+					rateLimitFailures++;
+					const fallback = Math.min(
+						RATE_LIMIT_BACKOFF_MAX_MS,
+						RATE_LIMIT_BACKOFF_BASE_MS * 2 ** (rateLimitFailures - 1),
+					);
+					const delay =
+						retryDelay > 0 ? Math.min(retryDelay, RATE_LIMIT_BACKOFF_MAX_MS) : fallback;
+					backoffUntil = Math.max(backoffUntil, Date.now() + delay);
+				}
 				failed.value = true;
 			}
 		} finally {
@@ -133,14 +182,25 @@ export const useInboxStore = defineStore("inbox", () => {
 			hasMore.value = false;
 			writes = 0;
 			reconcile = false;
+			lastLoadedAt = 0;
+			rateLimitFailures = 0;
+			backoffUntil = 0;
 			if (!name) {
 				return;
 			}
 			session = new AbortController();
 			const refresh = () => {
-				if (document.visibilityState === "visible") {
-					void load();
+				if (document.visibilityState !== "visible") {
+					return;
 				}
+				const now = Date.now();
+				if (now < backoffUntil) {
+					return;
+				}
+				if (lastLoadedAt > 0 && now - lastLoadedAt < REFRESH_MIN_INTERVAL_MS) {
+					return;
+				}
+				void load();
 			};
 			void load();
 			const timer = setInterval(refresh, 60000);

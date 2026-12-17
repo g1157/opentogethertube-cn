@@ -2,6 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OttRoomConnectionReal } from "@/plugins/connection";
 import { getServerClockOffsetMs, resetLatencySamples } from "@/util/connection-latency";
 
+const { getNewToken } = vi.hoisted(() => ({
+	getNewToken: vi.fn<() => Promise<void>>(),
+}));
+vi.mock("@/stores/users", () => ({
+	useUsersStore: () => ({ getNewToken }),
+}));
+
 class TestWebSocket extends EventTarget {
 	static CONNECTING = 0;
 	static OPEN = 1;
@@ -50,6 +57,7 @@ describe("room WebSocket recovery", () => {
 		vi.stubGlobal("localStorage", {
 			getItem: (key: string) => saved.get(key) ?? null,
 			setItem: (key: string, value: string) => saved.set(key, value),
+			removeItem: (key: string) => saved.delete(key),
 			clear: () => saved.clear(),
 		});
 		vi.spyOn(Math, "random").mockReturnValue(0.5);
@@ -58,6 +66,7 @@ describe("room WebSocket recovery", () => {
 		vi.spyOn(console, "error").mockImplementation(() => undefined);
 		vi.stubGlobal("WebSocket", TestWebSocket);
 		TestWebSocket.sockets = [];
+		getNewToken.mockReset();
 		localStorage.setItem("token", "test-session");
 		connection = new OttRoomConnectionReal();
 		connection.addMessageHandler("sync", () => undefined);
@@ -309,6 +318,52 @@ describe("room WebSocket recovery", () => {
 		expect(connection.kickReason.value).toBe(4000);
 		window.dispatchEvent(new Event("online"));
 		vi.advanceTimersByTime(60000);
+		expect(TestWebSocket.sockets).toHaveLength(3);
+	});
+
+	it("recovers from a 4004 stale token by clearing it, refreshing a guest token, and reconnecting", async () => {
+		const socket = join();
+		let finishRefresh!: () => void;
+		getNewToken.mockReturnValueOnce(
+			new Promise(resolve => {
+				finishRefresh = () => {
+					localStorage.setItem("token", "fresh-guest");
+					resolve();
+				};
+			}),
+		);
+		socket.finishClose(4004);
+		expect(localStorage.getItem("token")).toBeNull();
+		expect(connection.active.value).toBe(true);
+		expect(connection.kickReason.value).toBeNull();
+		expect(getNewToken).toHaveBeenCalledTimes(1);
+		finishRefresh();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(TestWebSocket.sockets).toHaveLength(2);
+		const second = TestWebSocket.sockets[1];
+		second.open();
+		expect(second.send).toHaveBeenCalledWith('{"action":"auth","token":"fresh-guest"}');
+		second.message({ action: "sync", name: "test-room" });
+		expect(connection.connected.value).toBe(true);
+		expect(connection.kickReason.value).toBeNull();
+	});
+
+	it("stops retrying after repeated 4004 stale token closes", async () => {
+		getNewToken.mockImplementation(async () => {
+			localStorage.setItem("token", "fresh-guest");
+		});
+		join().finishClose(4004);
+		await Promise.resolve();
+		await Promise.resolve();
+		TestWebSocket.sockets[1].open();
+		TestWebSocket.sockets[1].finishClose(4004);
+		await Promise.resolve();
+		await Promise.resolve();
+		TestWebSocket.sockets[2].open();
+		TestWebSocket.sockets[2].finishClose(4004);
+		expect(connection.active.value).toBe(false);
+		expect(connection.kickReason.value).toBe(4004);
 		expect(TestWebSocket.sockets).toHaveLength(3);
 	});
 

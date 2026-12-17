@@ -623,6 +623,23 @@ describe("player menu placement", () => {
 		expect(useCaptions().isCaptionsEnabled.value).toBe(true);
 	});
 
+	it("opens the quality menu safely when the active quality index is -1", async () => {
+		const qualities = useQualities();
+		qualities.isAutoQualitySupported.value = true;
+		qualities.currentVideoTrack.value = -1;
+		qualities.currentActiveQuality.value = -1;
+		viewport.width = 1280;
+		viewport.height = 720;
+		page = mountComponent(VideoControls, {
+			props: { sliderPosition: 100, truePosition: 100, controlsVisible: true },
+			global: { provide: { [PlayerFullscreenKey as symbol]: { toggle: vi.fn() } } },
+		});
+		await settle();
+		await page.wrapper.get('[data-cy="quality-toggle"]').trigger("click");
+		await settle();
+		expect(document.querySelector('[data-cy="quality-auto"]')).not.toBeNull();
+	});
+
 	it("offers styling for WebVTT and supported ASS tracks and labels unnamed tracks", async () => {
 		viewport.width = 1440;
 		viewport.height = 900;

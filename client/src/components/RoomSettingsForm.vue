@@ -199,8 +199,8 @@
 					<div v-else>
 						{{ $t("room-settings.arent-able-to-modify-permissions") }}
 					</div>
-					<v-divider v-if="isOwner" class="my-4" />
-					<div v-if="isOwner" class="room-password-settings">
+					<v-divider v-if="isOwner && !isEdgePreview" class="my-4" />
+					<div v-if="isOwner && !isEdgePreview" class="room-password-settings">
 						<div class="password-title-row">
 							<v-icon
 								:icon="hasPassword ? mdiLockOutline : mdiLockOpenOutline"

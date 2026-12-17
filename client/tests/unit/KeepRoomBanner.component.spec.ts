@@ -116,6 +116,32 @@ describe("keep room banner", () => {
 		expect(stored[0]).toMatchObject({ name: "keep-me", permanent: true });
 	});
 
+	it("keeps the room after login when the login payload omits loggedIn", async () => {
+		promoteRoomMock.mockResolvedValue(undefined);
+		const { wrapper, appStore, miscStore, roomStore, usersStore } =
+			mountComponent(KeepRoomBanner);
+		seedRoom(roomStore, { hasOwner: true });
+		appStore.login({ username: "owner", discordLinked: false });
+		expect(appStore.user?.loggedIn).toBeUndefined();
+		usersStore.you.id = "owner";
+		usersStore.initUsers([
+			{
+				id: "owner",
+				name: "Owner",
+				role: Role.Owner,
+				isLoggedIn: true,
+				status: PlayerStatus.ready,
+			},
+		]);
+		await nextTick();
+
+		await wrapper.find('[data-cy="keep-room-action"]').trigger("click");
+		await flushPromises();
+
+		expect(promoteRoomMock).toHaveBeenCalledWith("keep-me");
+		expect(miscStore.showLoginForm).toBe(false);
+	});
+
 	it("can be dismissed for this session", async () => {
 		const { wrapper, roomStore } = mountComponent(KeepRoomBanner);
 		seedRoom(roomStore);

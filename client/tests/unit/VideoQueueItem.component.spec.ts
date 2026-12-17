@@ -579,8 +579,9 @@ describe("VideoQueueItem component", () => {
 			'[data-cy="edit-subtitle-file"]',
 		) as HTMLInputElement;
 		const file = new File(["WEBVTT\n"], "subs.vtt", { type: "text/vtt" });
-		Object.defineProperty(file, "text", {
-			value: vi.fn().mockResolvedValue("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n"),
+		const encoded = new TextEncoder().encode("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n");
+		Object.defineProperty(file, "arrayBuffer", {
+			value: vi.fn().mockResolvedValue(encoded.buffer),
 		});
 		Object.defineProperty(fileInput, "files", { value: [file], configurable: true });
 		fileInput.dispatchEvent(new Event("change", { bubbles: true }));
@@ -599,5 +600,6 @@ describe("VideoQueueItem component", () => {
 			'[data-cy="edit-subtitle-url"] input',
 		) as HTMLInputElement;
 		expect(subtitleInput.value).toBe(uploadedUrl);
+		expect(document.body.textContent).toContain("点击「保存」应用");
 	});
 });

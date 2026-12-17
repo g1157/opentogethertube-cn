@@ -37,6 +37,7 @@ import { useRoomStore, useUsersStore, useToastStore, useMiscStore, useAppStore }
 import { i18n } from "@/i18n";
 import { ToastStyle } from "@/models/toast";
 import { promoteRoom } from "@/util/roomcreator";
+import { isEdgePreview } from "@/edge-preview";
 import { rememberRoom } from "@/util/recent-rooms";
 
 const roomStore = useRoomStore();
@@ -61,14 +62,19 @@ const canKeep = computed(() => {
 const hasSomethingToKeep = computed(() => roomStore.queue.length > 0);
 
 const visible = computed(
-	() => roomStore.isTemporary && canKeep.value && hasSomethingToKeep.value && !dismissed.value,
+	() =>
+		!isEdgePreview &&
+		roomStore.isTemporary &&
+		canKeep.value &&
+		hasSomethingToKeep.value &&
+		!dismissed.value,
 );
 
 async function keep(): Promise<void> {
 	if (busy.value) {
 		return;
 	}
-	if (!appStore.user?.loggedIn) {
+	if (!appStore.user) {
 		// Keeping a room writes a row that has to belong to somebody.
 		miscStore.setLoginForm(true);
 		return;

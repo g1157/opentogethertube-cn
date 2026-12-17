@@ -71,13 +71,13 @@
 			aria-relevant="additions"
 		>
 			<div class="grow"><!-- Spacer --></div>
-			<div v-if="activated && chatMessages.length === 0" class="chat-empty">
+			<div v-if="activated && visibleChatMessages.length === 0" class="chat-empty">
 				<p>{{ $t("chat.empty") }}</p>
 				<p class="hint">{{ $t("chat.empty-hint") }}</p>
 			</div>
 			<transition-group name="message">
 				<ChatMsg
-					v-for="entry in chatMessages"
+					v-for="entry in visibleChatMessages"
 					:key="entry.id"
 					:msg="entry.message"
 					:sent-at="entry.message.timestamp ?? entry.receivedAt"
@@ -191,7 +191,7 @@ import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 import type { ServerMessageChat } from "ott-common/models/messages";
 import { useSfx } from "@/plugins/sfx";
-import { useSettingsStore, useAppStore } from "@/store";
+import { useSettingsStore, useAppStore, useBlocksStore } from "@/store";
 import { insertEmoji } from "@/util/chat-emoji";
 import ChatEmojiPanel from "./ChatEmojiPanel.vue";
 import ChatPortraitBar from "./ChatPortraitBar.vue";
@@ -251,6 +251,7 @@ const connection = useConnection();
 const roomapi = useRoomApi(connection);
 const settingsStore = useSettingsStore();
 const appStore = useAppStore();
+const blocksStore = useBlocksStore();
 const overlayDurationMs = computed(() => settingsStore.chatOverlaySeconds * 1000);
 
 const localDraft = ref("");
@@ -279,6 +280,9 @@ interface ReceivedChatMessage {
 }
 // Expiring the overlay never removes messages from the expanded chat history.
 const chatMessages = ref<ReceivedChatMessage[]>([]);
+const visibleChatMessages = computed(() =>
+	chatMessages.value.filter(entry => !blocksStore.isBlockedChatMessage(entry.message)),
+);
 const unreadCount = ref(0);
 const visibilityTime = ref(Date.now());
 let nextMessageId = 0;
@@ -392,6 +396,9 @@ function onChatReceived(msg: ServerMessageChat): void {
 	if (chatMessages.value.length > MAX_CHAT_MESSAGES) {
 		chatMessages.value.splice(0, chatMessages.value.length - MAX_CHAT_MESSAGES);
 	}
+	if (blocksStore.isBlockedChatMessage(msg)) {
+		return;
+	}
 	if (!activated.value) {
 		unreadCount.value++;
 	}
@@ -410,8 +417,8 @@ function isRecent(entry: ReceivedChatMessage): boolean {
 }
 
 const latestRecentMessage = computed<ReceivedChatMessage | null>(() => {
-	for (let i = chatMessages.value.length - 1; i >= 0; i--) {
-		const entry = chatMessages.value[i];
+	for (let i = visibleChatMessages.value.length - 1; i >= 0; i--) {
+		const entry = visibleChatMessages.value[i];
 		if (isRecent(entry)) {
 			return entry;
 		}
@@ -423,7 +430,7 @@ function updateMessageVisibility() {
 	clearTimeout(expirationTimer);
 	expirationTimer = undefined;
 	visibilityTime.value = Date.now();
-	const next = chatMessages.value.find(isRecent);
+	const next = visibleChatMessages.value.find(isRecent);
 	if (next) {
 		expirationTimer = setTimeout(
 			updateMessageVisibility,

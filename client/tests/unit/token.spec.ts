@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createTestPinia, waitForToken } from "@/store";
+import { createTestPinia, useUsersStore, waitForToken } from "@/store";
 
 const { API } = vi.hoisted(() => ({
 	API: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
@@ -55,6 +55,29 @@ describe("waiting for the current stored auth token", () => {
 		localStorage.setItem("token", "stored-token");
 		await waitForToken();
 		expect(API.get).not.toHaveBeenCalled();
+	});
+
+	it("waits for an in-flight grant instead of connecting with a stale stored token", async () => {
+		localStorage.setItem("token", "stale-token");
+		let resolveGrant!: (value: { data: { token: string } }) => void;
+		API.get.mockReturnValueOnce(
+			new Promise(resolve => {
+				resolveGrant = resolve;
+			}),
+		);
+		const usersStore = useUsersStore();
+		const grant = usersStore.getNewToken();
+		let settled = false;
+		const waiting = waitForToken(5000).then(() => {
+			settled = true;
+		});
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(settled).toBe(false);
+		resolveGrant({ data: { token: "fresh-token" } });
+		await grant;
+		await waiting;
+		expect(localStorage.getItem("token")).toBe("fresh-token");
 	});
 
 	it("requests a token and resolves once the grant stores one", async () => {

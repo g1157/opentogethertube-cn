@@ -46,12 +46,13 @@ function formatQuality(videoTrack: VideoTrack): string {
 }
 
 const autoQualityDisplay = computed(() => {
+	const activeIndex = qualities.currentActiveQuality.value;
+	const currentQuality =
+		activeIndex !== null && activeIndex >= 0 && activeIndex < qualities.videoTracks.value.length
+			? qualities.videoTracks.value[activeIndex]
+			: undefined;
 	const hasActiveQuality =
-		qualities.currentVideoTrack.value === -1 &&
-		qualities.videoTracks.value.length > 0 &&
-		qualities.currentActiveQuality.value !== null;
-
-	const currentQuality = qualities.videoTracks.value[qualities.currentActiveQuality.value!];
+		qualities.currentVideoTrack.value === -1 && currentQuality !== undefined;
 	return hasActiveQuality
 		? t("player.settings.auto-with-value", { value: formatQuality(currentQuality) })
 		: t("player.settings.auto");

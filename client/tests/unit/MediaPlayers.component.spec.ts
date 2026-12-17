@@ -9,10 +9,12 @@ import HlsPlayer from "@/components/players/HlsPlayer.vue";
 import OmniPlayer from "@/components/players/OmniPlayer.vue";
 import {
 	useCaptions,
+	useVolume,
 	type MediaPlayer,
 	type MediaPlayerWithCaptions,
 } from "@/components/composables/media-player";
 import { DEFAULT_HLS_BUFFER_SECONDS, HLS_BUFFER_SECONDS_OPTIONS } from "@/stores/settings";
+import { forgetCorsVerdicts } from "@/util/cors-memory";
 import { hlsBufferBudget } from "@/util/hls-buffer";
 import { mountComponent } from "./component-test-utils";
 
@@ -32,6 +34,7 @@ interface HlsDouble {
 }
 
 const hlsMock = vi.hoisted(() => ({ supported: true, instances: [] as HlsDouble[] }));
+const audioBoostMock = vi.hoisted(() => ({ active: false }));
 
 vi.mock("hls.js", () => ({
 	default: class {
@@ -70,7 +73,7 @@ vi.mock("@/components/composables/media-audio-boost", () => ({
 		setBoost: vi.fn(),
 		setEq: vi.fn(),
 		resetFailedSetup: vi.fn(),
-		hasActiveGraph: () => false,
+		hasActiveGraph: () => audioBoostMock.active,
 	}),
 }));
 
@@ -150,6 +153,13 @@ describe("native and HLS player reliability", () => {
 		jassubMock.created.length = 0;
 		jassubMock.ready = () => Promise.resolve();
 		hlsMock.supported = true;
+		audioBoostMock.active = false;
+		forgetCorsVerdicts();
+		const volume = useVolume();
+		volume.volume.value = 100;
+		volume.isMuted.value = false;
+		volume.duckFactor.value = 1;
+		volume.preparationFactor.value = 1;
 		vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(function (
 			this: HTMLMediaElement,
@@ -1131,6 +1141,69 @@ describe("native and HLS player reliability", () => {
 		await wrapper.setProps({ source: { ...source, id: "https://media.example/next.mp4" } });
 		await flushPromises();
 		expect(wrapper.emitted("apiready")!.length).toBeGreaterThan(readyCount);
+	});
+
+	it("restores effective volume and mute state when the no-CORS fallback remounts the video", async () => {
+		vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 206 })));
+		const source: QueueItem = {
+			service: "direct",
+			id: directProps.videoUrl,
+			mime: "video/mp4",
+		};
+		const page = mountComponent(OmniPlayer, { props: { source } });
+		wrapper = page.wrapper;
+		await flushPromises();
+		await nextTick();
+		const direct = wrapper.getComponent(DirectPlayer);
+		const oldVideo = await playable(direct);
+		const volume = useVolume();
+		volume.volume.value = 30;
+		volume.duckFactor.value = 0.5;
+		await nextTick();
+		expect(oldVideo.volume).toBeCloseTo(0.15, 5);
+
+		audioBoostMock.active = true;
+		await nativeError(direct, 4);
+		await flushPromises();
+		await nextTick();
+
+		const newVideo = direct.get("video").element as HTMLVideoElement;
+		expect(newVideo).not.toBe(oldVideo);
+		expect(newVideo.volume).toBeCloseTo(0.15, 5);
+		expect(newVideo.muted).toBe(false);
+	});
+
+	it("remounts a muted no-CORS fallback video without unmuting or blasting audio", async () => {
+		vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 206 })));
+		const source: QueueItem = {
+			service: "direct",
+			id: directProps.videoUrl,
+			mime: "video/mp4",
+		};
+		const page = mountComponent(OmniPlayer, { props: { source } });
+		wrapper = page.wrapper;
+		await flushPromises();
+		await nextTick();
+		const direct = wrapper.getComponent(DirectPlayer);
+		const oldVideo = await playable(direct);
+		const volume = useVolume();
+		volume.volume.value = 45;
+		await nextTick();
+		volume.isMuted.value = true;
+		await flushPromises();
+		await nextTick();
+		expect(volume.volume.value).toBe(0);
+		expect(oldVideo.volume).toBe(0);
+
+		audioBoostMock.active = true;
+		await nativeError(direct, 4);
+		await flushPromises();
+		await nextTick();
+
+		const newVideo = direct.get("video").element as HTMLVideoElement;
+		expect(newVideo).not.toBe(oldVideo);
+		expect(newVideo.volume).toBe(0);
+		expect(newVideo.muted).toBe(true);
 	});
 
 	it("blames this device's network when the source host cannot be reached at all", async () => {
