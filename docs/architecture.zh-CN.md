@@ -55,7 +55,7 @@ flowchart LR
 
 | 组件               | 位置                 | 技术栈                                                                                   | 职责                                                    |
 | ------------------ | -------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| 客户端             | `client/`            | Vue 3.5 + **Vuex 4**（非 Pinia）+ Vuetify 3.13 + vue-i18n 11 + vue-query + Vite 8        | SPA、播放器、同步纠偏、画质增强、聊天/便签/语音 UI      |
+| 客户端             | `client/`            | Vue 3.5 + **Pinia** + Vuetify 3.13 + vue-i18n 11 + Vite 8                                | SPA、播放器、同步纠偏、画质增强、聊天/便签/语音 UI      |
 | 服务端（Monolith） | `server/`            | TypeScript 5.9 + Express 4 + Sequelize + `ws` 8 + `smol-toml` + winston + prom-client 15 | REST API、WebSocket 房间、权威时钟、信息提取、持久化    |
 | 共享层             | `common/`            | TypeScript                                                                               | 消息协议与 Zod 校验、权限、异常、时间计算、结果类型     |
 | Rust 层            | `crates/*`           | Rust（hyper/tungstenite/Rocket）                                                         | 负载均衡器、协议、collector、集成测试框架（生产未部署） |
@@ -128,7 +128,7 @@ docs/              中文专题文档（本文件所在处）
    广播 `ServerMessageSync`；脏集合在 I/O 前快照并清空，失败时回滚重试。
 5. 持久化侧：Redis 快照 **5s debounce**（`room:<name>`，TTL 7200s）；永久房间另同步写 Postgres。
 6. 各客户端由房间级 `useRoomServerBridge`（`client/src/components/composables/room-server-bridge.ts`）
-   在单一 `sync` 监听内先同步派发 Vuex `room/sync` 重算播放锚点（减去单程延迟），再确定性回调
+   在单一 `sync` 监听内先同步调用 Pinia `room` store 的 `sync` action 重算播放锚点（减去单程延迟），再确定性回调
    `useRoomPlaybackController`（`client/src/components/composables/room-playback-controller.ts`）。
 7. `useRoomPlaybackController` 调用 `applyIsPlaying()` 实际暂停播放器；每 250ms 的 `playbackSync.tick()`
    持续把本地播放器纠偏到房间时钟（§5.4）。
@@ -351,25 +351,29 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 
 ### 7.1 启动与路由
 
-`main.ts` 依次装载 Vuex、vue-router、vue-query、i18n、Vuetify、连接插件、音效插件；生产构建额外安装
+`main.ts` 通过 `store.ts` 导出并装载应用级 Pinia 实例，再装载 vue-router、i18n、Vuetify、连接插件、音效插件；生产构建额外安装
 版本更新检查（每 120s 轮询 `/api/status/version`，见 §7.8）。所有路由懒加载（`client/src/router.ts`）：
 首页、房间列表、我的房间、账号、`/room/:roomId`（核心）、帮助、归属页、密码重置、404；`/r/:id` 与
 `/rooms/:id` 重定向到房间。**没有鉴权路由守卫**。
 
-### 7.2 状态（Vuex 模块）
+### 7.2 状态（Pinia stores）
 
-| 模块       | 职责                                                                                                             |
-| ---------- | ---------------------------------------------------------------------------------------------------------------- |
-| 根状态     | `playerStatus`、缓冲、登录态、全屏、公告/错误 toast                                                              |
-| `room`     | 房间状态镜像；`SYNC` mutation 应用增量 sync，重算 `playbackStartTime`（减去单程延迟）                            |
-| `users`    | 房间成员 Map、`you.id`、token（localStorage）；`getNewToken` 单飞                                                |
-| `settings` | 客户端设置持久化到 `localStorage["settings"]`；`UPDATE` 持久 + 应用，`UPDATE_TRANSIENT` 仅本次会话（自动降档用） |
-| `events`   | 把房间事件映射为本地化 toast                                                                                     |
-| `notes`    | 房间便签数组与上限                                                                                               |
-| `toast`    | 通知队列（合并连续播放/seek 事件）                                                                               |
-| `misc`     | 建房 loading 等杂项                                                                                              |
+`client/src/store.ts` 创建并导出应用级 Pinia 实例（同时设为 active），并统一 re-export 各 `use*Store`；每个 store 用 `defineStore` 定义（`client/src/stores/*`）。
 
-设置读入时做版本迁移（如 locale 版本变化重置为 zh-CN）。vue-query 目前只用于账号页。
+| store      | 职责                                                                                                            |
+| ---------- | --------------------------------------------------------------------------------------------------------------- |
+| `app`      | `playerStatus`、缓冲、登录态、全屏、公告/错误 toast；`error`/`announcement` action 写入 toast                   |
+| `room`     | 房间状态镜像；`sync` action 应用增量 sync，重算 `playbackStartTime`（减去单程延迟）                             |
+| `users`    | 房间成员 Map、`you.id`、token（localStorage）；`getNewToken` 单飞                                               |
+| `settings` | 客户端设置持久化到 `localStorage["settings"]`；`update` 持久 + 应用，`updateTransient` 仅本次会话（自动降档用） |
+| `events`   | 把房间事件映射为本地化 toast                                                                                    |
+| `notes`    | 房间便签数组与上限；`setNotes` 接收服务端快照，`clear` 用于换房                                                 |
+| `toast`    | 通知队列（合并连续播放/seek 事件）                                                                              |
+| `misc`     | 建房 loading 与登录/建房弹窗显隐                                                                                |
+| `blocks`   | 账号屏蔽用户名列表（加载自账号，本地过滤聊天/便签）                                                             |
+| `inbox`    | 站内通知收件箱与未读状态                                                                                        |
+
+设置读入时做版本迁移（如 locale 版本变化重置为 zh-CN）。
 
 ### 7.3 连接服务（插件注入，不在 store 里）
 
@@ -387,9 +391,9 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 已移除早期的不可见幽灵组件（`ServerMessageHandler.vue`、`WorkaroundPlaybackStatusUpdater.vue`、
 `WorkaroundUserStateNotifier.vue`），统一为房间级可组合函数（`client/src/components/composables/room-server-bridge.ts`）：
 
-- `useRoomServerBridge`：将服务端消息路由到 Vuex（`sync→room/sync`、`user→users/user`、`you→users/you`、
-  `notes→notes/notes`、`event(custom)→events`、`error→根 error`、`announcement→根 announcement`），并在单一
-  `sync` 监听内确定性衔接房间同步回调，同时在 `LOGIN`/`LOGOUT` 时上报 `notify(usernameChanged)`。
+- `useRoomServerBridge`：将服务端消息路由到 Pinia stores（`sync→room.sync`、`user→users.user`、`you→users.setYou`、
+  `notes→notes.setNotes`、`event/eventcustom→events`、`error/announcement→app`），并在单一
+  `sync` 监听内确定性衔接房间同步回调，同时监听 `app` store 的 `login`/`logout` action 上报 `notify(usernameChanged)`。
 - `usePlaybackStatusReporter`：防抖 200ms 上报非空 `PLAYBACK_STATUS`（过滤初始 `null` 与未变更的重复状态），
   按前台/后台与自动播放受阻状态映射后发送，重连时自动重报。
 
@@ -400,7 +404,7 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 - 界面子组件：`RoomHeader.vue`（标题、连接状态、可见性菜单、命令面板/邀请/设置入口）、
   `RoomSidebar.vue`（桌面伴随侧栏、聊天/成员/便签标签与拖拽/键盘调宽，保持单 `<Chat>` 实例通过 `<Teleport>` 挂载）。
 - 领域组合式函数：`room-playback-controller.ts`（250ms 房间时钟循环、首帧准备、同步起播、漂移/速率微调、
-  MediaSession、质量诊断与预取）、`room-server-bridge.ts`（WS → Vuex 路由与播放状态回流）、
+  MediaSession、质量诊断与预取）、`room-server-bridge.ts`（WS → Pinia 路由与播放状态回流）、
   `room-voice-display.ts`（语音房间展示状态）、`room-shortcuts.ts`（播放器快捷键与聊天焦点）、
   `room-sidebar.ts`（侧栏显隐与调宽状态）、`room-invite.ts`（邀请链接、复制与系统分享）、
   `room-commands.ts`（`Ctrl/Cmd+K` 命令面板热键与指令分发）、
@@ -409,7 +413,7 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 ### 7.6 播放器抽象
 
 接口 `client/src/components/composables/media-player.ts`（能力用可选方法做运行时探测）与
-`player-state-writer.ts`（统一 `PLAYBACK_STATUS` / `PLAYBACK_BUFFER*` / `PLAYBACK_DURATION` Vuex 写入入口）。
+`player-state-writer.ts`（统一 `PLAYBACK_STATUS` / `PLAYBACK_BUFFER*` / `PLAYBACK_DURATION` 的 Pinia app store 写入入口）。
 字幕状态在 `useCaptions()` 中区分**播放器状态上报**（`reportState` / `resetForSource`）与**界面控制指令**
 （`requestEnabled` / `requestTrack` / `toggleEnabled` + `bindCommands`），避免播放器与 `OmniPlayer` 之间回环；
 倍速写入统一经 `usePlaybackRate()` 的 `setRoomRate` / `reportAvailableRates` / `resetRates`。
@@ -447,7 +451,7 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
   全链在 4K 上跑），自动像素预算为 4K、最大 3×，显式 0.25×–3× 不受自动预算约束。
 - WebGL2 上下文（`cas.ts` / `film.ts` / `anime4k-webgl.ts`）声明 `powerPreference: "high-performance"`，
   否则混合显卡笔记本会把整条 CNN 链放在核显上（WebGPU 档本就如此申请适配器）。
-- `UpscaleLayer.vue` 仅负责薄封装（模板、Vuex 偏好监听、i18n 提示与 PiP 桥接），GPU 画布复用、异步驱动加载与
+- `UpscaleLayer.vue` 仅负责薄封装（模板、Pinia 偏好监听、i18n 提示与 PiP 桥接），GPU 画布复用、异步驱动加载与
   WebGPU→WebGL2 回退、视口防抖、rVFC 帧节奏与自动降档、Save-Data 降级与上下文释放全部收敛在框架无关的
   `client/src/util/upscale/lifecycle.ts`（`createUpscaleLifecycle()`）。
 - 共用 `video-render-loop.ts`：rVFC 按 mediaTime 去重、后台跳过、暂停 / seek / resize 重绘、fatal 释放。
@@ -455,7 +459,7 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 - GL program 按 context 缓存，链接后释放 shader；WebGL CNN 闲置 15s 释放中间纹理 / framebuffer，重绘再创建。
 - 降档观察 video 呈现节奏 / <18fps / 管线丢帧；两个 6s 坏窗口才降级，重建首窗口不评分，
   暂停 / seek / 缓冲 / 后台重置；一帧超过 1s 且媒体时钟仍在前进算「慢」而不是停顿（否则 0.9 fps
-  的档位永不降级）；`UPDATE_TRANSIENT` 不覆写偏好。该判据不是 GPU 完成测量。
+  的档位永不降级）；`updateTransient` 不覆写偏好。该判据不是 GPU 完成测量。
 - 生成 GLSL 禁止手改。机制、实测与限制见 [video-enhancement](video-enhancement.zh-CN.md)。
 
 ### 7.8 i18n 与构建
@@ -590,7 +594,7 @@ TLS 可选 Cloudflare Tunnel（`TRUST_PROXY=1`）或裸 IP 的 Caddy + ACME shor
 | 想做什么         | 改动位置                                                                                                                                                                                                                                                                                            |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 新增媒体源适配器 | `server/services/<name>.ts` 继承 `ServiceAdapter`；`server/infoextractor.ts` 注册；`common/constants.ts` 的 `ALL_VIDEO_SERVICES`；`info_extractor.services` 允许列表；播放器侧如需嵌入则加 `client/src/components/players/*` 并在 `OmniPlayer.vue` 分发；服务端测试放 `server/tests/unit/services/` |
-| 新增 WS 消息     | `common/models/messages.ts` 联合类型 → 客户端消息加 `server/ws-schemas.ts` 与 `clientmanager` 路由；服务端消息加 `client/src/components/composables/room-server-bridge.ts`（`useRoomServerBridge`）映射与 store mutation                                                                            |
+| 新增 WS 消息     | `common/models/messages.ts` 联合类型 → 客户端消息加 `server/ws-schemas.ts` 与 `clientmanager` 路由；服务端消息加 `client/src/components/composables/room-server-bridge.ts`（`useRoomServerBridge`）映射与对应 store action                                                                          |
 | 新增房间设置     | `common/models/types.ts` + `zod-schemas.ts` → `server/room.ts`（字段、setter、投影列表、`applySettings`）→ `RoomSettingsForm.vue` → 双语文案                                                                                                                                                        |
 | 新增权限         | `common/permissions.ts`（`PERMISSIONS` 位 + 默认授予）；如需回填历史房间，加迁移                                                                                                                                                                                                                    |
 | 调整同步算法     | `client/src/util/playback-sync.ts` + 单测；同步更新 [playback-sync.zh-CN.md](./playback-sync.zh-CN.md)                                                                                                                                                                                              |

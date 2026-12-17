@@ -10,6 +10,10 @@ import { resolveImageRelease } from "../image-release-policy.mjs";
 const INVALID_IMAGE_TAG = /Docker image tag/;
 const INVALID_COMMIT = /full Git commit/;
 const LATEST_NOT_PROMOTED = /promote_latest=false/;
+const ENTRYPOINT_VALIDATE = /--conditions=lean ts-out\/server\/app\.js --validate/;
+const SESSION_SECRET_REF = /SESSION_SECRET/;
+const API_KEY_REF = /OPENTOGETHERTUBE_API_KEY/;
+const PRODUCTION_ENV = /NODE_ENV=production/;
 
 const commit = "a".repeat(40);
 const release = overrides =>
@@ -119,4 +123,32 @@ it("CLI checks real Git ancestry, peeled tags and the output consumed by Actions
 		assert.ok(path.resolve(directory).startsWith(path.resolve(prefix)));
 		fs.rmSync(directory, { recursive: true, force: true });
 	}
+});
+
+it("the publish workflow smoke-tests the production ESM entrypoint before pushing and promoting latest", () => {
+	const workflow = fs.readFileSync(
+		new URL("../../.github/workflows/publish-image.yml", import.meta.url),
+		"utf8",
+	);
+	const prePushIndex = workflow.indexOf("Smoke test production ESM entrypoint");
+	const buildIndex = workflow.indexOf("name: Build and push");
+	const verifyIndex = workflow.indexOf(
+		"Verify runtime dependencies and startup in the published image",
+	);
+	const promoteIndex = workflow.indexOf("Promote eligible stable release");
+	assert.ok(
+		prePushIndex > 0 && prePushIndex < buildIndex,
+		"host smoke check must run before push",
+	);
+	assert.ok(
+		verifyIndex > buildIndex && verifyIndex < promoteIndex,
+		"image smoke check must run before latest promotion",
+	);
+	const prePush = workflow.slice(prePushIndex, buildIndex);
+	assert.match(prePush, ENTRYPOINT_VALIDATE);
+	const verify = workflow.slice(verifyIndex, promoteIndex);
+	assert.match(verify, ENTRYPOINT_VALIDATE);
+	assert.match(verify, SESSION_SECRET_REF);
+	assert.match(verify, API_KEY_REF);
+	assert.match(verify, PRODUCTION_ENV);
 });

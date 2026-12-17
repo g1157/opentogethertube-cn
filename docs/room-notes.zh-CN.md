@@ -85,15 +85,15 @@
 
 ## 客户端
 
-| 文件                                                      | 改动                                                            |
-| --------------------------------------------------------- | --------------------------------------------------------------- |
-| `client/src/stores/notes.ts`                              | Vuex 模块：`notes` / `maxNotes` / `maxLength`，`CLEAR` 用于换房 |
-| `client/src/components/RoomNotes.vue`                     | 输入框 + 追加按钮、列表（作者、时间、删除）、空状态、上限提示   |
-| `client/src/views/Room.vue`                               | 桌面侧栏和窄屏标签共用当前房间的文字草稿；换房清空              |
-| `client/src/components/SharedPlayback.vue`                | 记下这里、回到共同进度、约下次                                  |
-| `client/src/components/composables/note-submission.ts`    | 发送中订阅 Vuex，匹配确认、超时和卸载清理                       |
-| `client/src/util/roomapi.ts`                              | `addNote` / `deleteNote` 走既有 `{action:"req"}` 通道           |
-| `client/src/components/composables/room-server-bridge.ts` | 注册 `notes` → `notes/notes`                                    |
+| 文件                                                      | 改动                                                                                   |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `client/src/stores/notes.ts`                              | Pinia store：`notes` / `maxNotes` / `maxLength`，`setNotes` 接收快照、`clear` 用于换房 |
+| `client/src/components/RoomNotes.vue`                     | 输入框 + 追加按钮、列表（作者、时间、删除）、空状态、上限提示                          |
+| `client/src/views/Room.vue`                               | 桌面侧栏和窄屏标签共用当前房间的文字草稿；换房清空                                     |
+| `client/src/components/SharedPlayback.vue`                | 记下这里、回到共同进度、约下次                                                         |
+| `client/src/components/composables/note-submission.ts`    | 发送中订阅 Pinia notes store，匹配确认、超时和卸载清理                                 |
+| `client/src/util/roomapi.ts`                              | `addNote` / `deleteNote` 走既有 `{action:"req"}` 通道                                  |
+| `client/src/components/composables/room-server-bridge.ts` | 注册 `notes` → `notes.setNotes`                                                        |
 
 正文用 `{{ }}` 插值渲染，不使用 `v-html`。便签放在 store，面板未打开时仍可更新条数。文字草稿只存在本页内存；等待确认时改过的文字不会被旧提交清空。套接字发送失败或 8 秒未收到确认，保留内容并提示先核对列表，不自动重发。刷新页面不保存草稿。
 

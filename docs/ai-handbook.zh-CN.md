@@ -38,7 +38,7 @@
   [OpenTogetherTube](https://github.com/dyc3/opentogethertube) `v0.15.0`（见 `docs/upstream.md`）。
   免注册开房；当前工作重心是**同步边界情况**与**浏览器内画质增强（Anime4K/FSR）**。
 - **形态**：Yarn 4 monorepo（`client`/`server`/`common`/`packages/*`）+ Cargo workspace（`crates/*`）。
-- **技术栈**：Vue 3 + **Vuex 4（不是 Pinia）** + Vuetify；Express + **原生 `ws`（不是 socket.io）** +
+- **技术栈**：Vue 3 + **Pinia** + Vuetify；Express + **原生 `ws`（不是 socket.io）** +
   Sequelize（PG/SQLite）+ Redis；Rust balancer/collector（**生产未启用**）；Cloudflare Worker 预览版（能力子集）。
 - **Git 事实**：`origin` = `https://github.com/g1157/opentogethertube-cn.git`；`origin/main` 是主干和发布线。
   `feat/upscale-quality` 已合并进 main，旧实验提交保存在
@@ -83,9 +83,9 @@
 
 ```text
 client/src/
-  main.ts App.vue store.ts router.ts i18n.ts common-http.ts
+  main.ts App.vue store.ts（Pinia 实例与 store 导出） router.ts i18n.ts common-http.ts
   plugins/        connection（WS 连接服务）、vuetify、sfx
-  stores/         room users settings events notes toast misc（Vuex 模块）
+  stores/         app blocks events inbox misc notes room settings toast users（Pinia defineStore）
   views/          Room.vue（房间布局与舞台装配壳）、Home/RoomList/Account/…
   util/           playback-sync / playback-preparation / media-recovery / media-seek /
                   connection-latency / roomapi / player-* / client-update / voice / upscale/{lifecycle,...}
@@ -158,10 +158,10 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 
 ### 4.2 客户端（`client/`）
 
-- **入口**：`main.ts` 装 Vuex/router/vue-query/i18n/Vuetify/connection/sfx；生产另装版本更新检查
+- **入口**：`main.ts` 装 Pinia/router/i18n/Vuetify/connection/sfx；生产另装版本更新检查
   （`util/client-update.ts`，120s 轮询 `/api/status/version`）。
-- **状态**：全部 Vuex（模块见 §3）；设置持久化 `localStorage["settings"]`，`UPDATE` 持久、
-  `UPDATE_TRANSIENT` 仅本次会话（自动降档在用）。
+- **状态**：全部 Pinia（stores 见 §3）；设置持久化 `localStorage["settings"]`，`update` 持久、
+  `updateTransient` 仅本次会话（自动降档在用）。
 - **连接**（`plugins/connection.ts`）：重连是**线性退避** `min(30s, (1s+2s×次数))×(0.5–1.5)`，不是指数；
   `connected` 在**收到第一条 `sync`** 后才为 true；`send()` 在未 connected 时抛错；服务端关闭码 ≥4000
   为踢出。`visibilitychange`（回到前台）与 `online` 时，若已知断线（`issue` 非空）且未连接则立即重连，
@@ -244,7 +244,7 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 | 任务                        | 步骤                                                                                                                                                                                                                                                                                                                 |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 新增媒体源适配器            | `server/services/<x>.ts` 继承 `ServiceAdapter` → `server/infoextractor.ts` 注册 → `common/constants.ts` `ALL_VIDEO_SERVICES` → 配置允许列表 `info_extractor.services` → 如需嵌入播放器加 `client/src/components/players/*` 并在 `OmniPlayer.vue` 分发 → 测试 `server/tests/unit/services/`                           |
-| 新增 WS 消息                | `common/models/messages.ts` → 客户端消息：`server/ws-schemas.ts` + `clientmanager` 路由；服务端消息：`client/src/components/composables/room-server-bridge.ts`（`useRoomServerBridge`）映射 + 对应 store mutation                                                                                                    |
+| 新增 WS 消息                | `common/models/messages.ts` → 客户端消息：`server/ws-schemas.ts` + `clientmanager` 路由；服务端消息：`client/src/components/composables/room-server-bridge.ts`（`useRoomServerBridge`）映射 + 对应 store action                                                                                                      |
 | 改命令面板/房间快捷键       | `RoomCommandPalette.vue`（条目定义 + `onKeyDown`）→ `composables/room-commands.ts`（指令与 `Ctrl/Cmd+K` 热键）→ `Room.vue` 的 `setup()` **返回对象**（模板用到的 ref/回调都得列出来）→ `composables/room-shortcuts.ts`（全局键位）→ en + zh-CN 文案                                                                  |
 | 新增房间设置                | `common/models/types.ts` + `zod-schemas.ts` → `server/room-projection.ts`（投影列表）+ `server/room-permissions.ts`（设置写权限）+ `server/room.ts`（字段/setter/`applySettings`）→ `RoomSettingsForm.vue` → en+zh-CN 文案                                                                                           |
 | 新增权限                    | `common/permissions.ts`（位 + 默认授予）；新增位要历史房间生效则加回填迁移（`ROOM_PERMISSIONS_REVISION`）；收紧既有位改 `minRole` 即可追溯生效                                                                                                                                                                       |
@@ -281,7 +281,7 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 
 ## 7. 陷阱清单
 
-1. **Vuex 不是 Pinia**。别引入 Pinia；新状态加到 `client/src/stores/*`。
+1. **状态用 Pinia**（`defineStore`）。`client/src/store.ts` 导出应用级 Pinia 实例与 `use*Store`；新状态加到 `client/src/stores/*`。
 2. **`connected` = 收到第一条 `sync`**，不是 WS 打开；`send()` 在未 connected 时会抛。
 3. **重连是线性退避**（最多 30s + 抖动），文档/注释都按此描述，别"顺手改成指数"。
 4. **投影清单**：新字段不加进 `RoomStateSyncable`/`Storable`/`Persistable` 的 props 列表就静默不同步/不保存。

@@ -14,7 +14,7 @@ alerting:
 endpoints:
     - name: oracle-ssh
       group: oracle
-      url: "tcp://168.107.91.218:22"
+      url: "tcp://203.0.113.10:22"
       interval: 60s
       conditions:
           - "[CONNECTED] == true"

@@ -1,5 +1,14 @@
 # 版本记录（简体中文分支）
 
+-   **v1.5.17（2026-12-17）**
+    -   **核心热修（限流、保留房间与推送）** 下调通知收件箱、推送配置、关注状态、公开主页与共看接口的高频只读限流扣点（`GET /api/notifications` 由 60 点降至 1 点，其余只读降至 2–5 点），客户端收件箱新增 30 秒前台切回刷新节流与 `Retry-After` 429 退避，避免登录后持续观看触发全 IP 限流；修正 `KeepRoomBanner` 对已登录用户的判断，恢复「保留房间」入口；修复 `installServiceWorker()` 错失 `window.load` 导致首次访问无法注册 Service Worker 的问题，并在开启浏览器推送前先确认或按需注册 SW。
+    -   **屏蔽、举报与社区闭环** 客户端新增 `blocks` store，登录后同步 `GET /api/user/blocks`，在账户页提供「已屏蔽用户」管理与解除入口，并在同房聊天、房间便签（按已登录作者精准区分，不误伤同名游客）与 WebRTC 语音中即时屏蔽；将 `<ReportDialog>` 移出悬浮 `v-menu` 防止桌面端悬停失焦闪退；服务端在 WebSocket `reauthenticate`、REST `getRoomChecked` 与关注房间接口补齐屏蔽校验，并在拉黑时实时移出房主在线房间内的被屏蔽者。
+    -   **片源编辑、字幕与播放交互** 为正在播放的视频补齐编辑与上传外挂字幕入口（上传即应用、支持全屏弹窗），本地字幕读取自动识别 UTF-8/UTF-16 BOM 并在 UTF-8 失败时回退 GB18030，规范化 `srtToVtt()` 时间轴（1 位小时/无小时位补零、仅处理时间轴行、清理 `{\...}` 标签）；修复命令面板切换语言不即时生效的问题并补齐 `[` `]` `C` `P` `W` `I` `N` `V` `S` 全部 9 个快捷键绑定；修复清晰度面板越界崩溃、桌面全屏鼠标误触亮度/音量手势、`DirectPlayer` CORS 回退音量飙升 100% 以及过期本地 token 触发 WS `4004` 后不自愈的问题。
+    -   **数据生命周期与安全收敛** 公开主页与离线关注列表统一遮蔽密码房片源并经 `sanitizePublicVideoSource()` 脱敏；Web Push `endpoint` 强制 HTTPS 与主流浏览器推送服务商白名单（拒绝私网/IP/非标端口）、限制单用户最多 10 个订阅、连续失败 5 次或历史非法 endpoint 自动清理；Discord OAuth 启用 `state: true` 防 Login CSRF；`SubtitleUploads` 增加临时房卸载与每小时孤儿清理及永久房 50 条配额自动淘汰最旧未引用字幕；`deleteRoom()` 级联清理 `RoomSubscriptions` 与 `RoomVisits`；`roomToDb()` 保留 `passwordHash`；放映预约提醒过滤被房主屏蔽的用户及私密/密码房外部订阅者；修复 `GET /api/user` 异常态挂起；移除 `deploy/gatus/config.example.yaml` 中的真实公网 IP；在 `publish-image.yml` 补齐推送前与容器内只读生产 ESM `app.js --validate` 冒烟门禁。
+    -   **Cloudflare 预览版与文档卫生** `packages/ott-edge` 支持中文/Unicode 房名解码与校验、兼容 `subtitleUrl: null` 清空字幕，客户端为保留房间、关注、密码、上传字幕、便签与多行导入补齐 `isEdgePreview` 门控；同步更新架构与工作手册至 Pinia 架构并清理无引用死文件 `client/src/models/vuex.ts`。
+    -   **验证** 累计新增 114 项单元测试与组件测试；本地全量检查（3,512 项测试、lint-ci、build、生产 ESM `--validate`）全部通过。
+    -   **升级** 相对 v1.5.16 新增 1 个数据库迁移：`20261220100000-add-room-notes-author-logged-in.js` 为 `RoomNotes` 增加 `authorIsLoggedIn` 布尔列（默认 `false`）。按部署指南备份数据库与 `.env` 后拉取镜像并执行 `docker compose up -d --no-build`（自动执行 `migrate` 服务）；回退应用可保留该新增列。
+
 -   **v1.5.16（2026-12-17）**
     -   v1.5.15 因测试代码中冗余的类型断言未通过生成文件一致性检查，未发布镜像。v1.5.16 移除该断言。
     -   **静态资源** 构建时为带哈希的 JS 和 CSS 生成 Brotli、gzip 副本，Node 服务按请求协商编码，保留原文和范围请求。视频码率、分辨率、播放器选档和缓冲策略保持不变。

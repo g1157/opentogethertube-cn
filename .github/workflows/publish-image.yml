@@ -47,6 +47,14 @@ jobs:
               run: |
                   find server common client/dist deploy/import-room-state.mjs \
                     -path '*/node_modules' -prune -o -exec touch -h -d '2026-01-01T00:00:00Z' {} +
+            # Catch production ESM import errors before any tag is pushed to the registry.
+            - name: Smoke test production ESM entrypoint
+              working-directory: server
+              env:
+                  NODE_ENV: production
+                  SESSION_SECRET: smoke-test-session-secret-0123456789abcdef0123456789abcdef0123456789abcdef0123456789
+                  OPENTOGETHERTUBE_API_KEY: smoke-test-api-key-0123456789abcdef0123456789
+              run: node --conditions=lean ts-out/server/app.js --validate
             - name: Resolve release policy
               id: meta
               env:
@@ -77,11 +85,13 @@ jobs:
                     .
                   docker buildx imagetools inspect "$IMAGE:$VERSION" | grep -q 'linux/arm64' \
                     || { echo "published image is missing linux/arm64"; exit 1; }
-            # 上面的镜像直接在 registry 里，逐个平台拉回本地再跑依赖校验。
-            - name: Verify runtime dependencies in the published image
+            # 上面的镜像直接在 registry 里，逐个平台拉回本地再跑依赖校验与生产 ESM 启动冒烟。
+            - name: Verify runtime dependencies and startup in the published image
               env:
                   IMAGE: ghcr.io/g1157/opentogethertube-cn
                   VERSION: ${{ steps.meta.outputs.version }}
+                  SESSION_SECRET: smoke-test-session-secret-0123456789abcdef0123456789abcdef0123456789abcdef0123456789
+                  OPENTOGETHERTUBE_API_KEY: smoke-test-api-key-0123456789abcdef0123456789
               run: |
                   for platform in linux/amd64 linux/arm64; do
                     echo "::group::check-runtime-dependencies $platform"
@@ -89,6 +99,14 @@ jobs:
                     docker run --rm --platform "$platform" \
                       --network none --read-only --entrypoint node \
                       "$IMAGE:$VERSION" /app/scripts/check-runtime-dependencies.mjs --image
+                    echo "::endgroup::"
+                    echo "::group::validate-production-entrypoint $platform"
+                    docker run --rm --platform "$platform" \
+                      --network none --read-only --entrypoint node \
+                      -e NODE_ENV=production \
+                      -e SESSION_SECRET="$SESSION_SECRET" \
+                      -e OPENTOGETHERTUBE_API_KEY="$OPENTOGETHERTUBE_API_KEY" \
+                      "$IMAGE:$VERSION" --conditions=lean ts-out/server/app.js --validate
                     echo "::endgroup::"
                   done
             - name: Promote eligible stable release
