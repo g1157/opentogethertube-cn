@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { Sequelize } from "sequelize";
-import { SubtitleUpload as DbSubtitleUploadModel } from "../models/index.js";
+import { Op, Sequelize } from "sequelize";
+import { Room as DbRoomModel, SubtitleUpload as DbSubtitleUploadModel } from "../models/index.js";
 import type { SubtitleFormat } from "ott-common/subtitles.js";
 
 export const MAX_SUBTITLE_UPLOADS_PER_ROOM = 50;
@@ -53,4 +53,64 @@ export async function getSubtitleUpload(id: string): Promise<StoredSubtitleUploa
 
 export async function deleteSubtitleUploadsForRoom(roomName: string): Promise<void> {
 	await DbSubtitleUploadModel.destroy({ where: roomNameCaseInsensitiveWhere(roomName) });
+}
+
+/** Delete uploads whose temporary room is gone and which are older than the grace period. */
+export async function cleanupOrphanSubtitleUploads(
+	onlineRoomNames: readonly string[],
+	graceMs = 60 * 60 * 1000,
+): Promise<number> {
+	const protectedNames = new Set<string>();
+	const permanentRooms = await DbRoomModel.findAll({ attributes: ["name"] });
+	for (const room of permanentRooms) {
+		protectedNames.add(room.name.toLowerCase());
+	}
+	for (const name of onlineRoomNames) {
+		protectedNames.add(name.toLowerCase());
+	}
+	const cutoff = new Date(Date.now() - graceMs);
+	const candidates = await DbSubtitleUploadModel.findAll({
+		where: { createdAt: { [Op.lt]: cutoff } },
+		attributes: ["id", "roomName"],
+	});
+	const orphanIds = candidates
+		.filter(row => !protectedNames.has(row.roomName.toLowerCase()))
+		.map(row => row.id);
+	if (orphanIds.length === 0) {
+		return 0;
+	}
+	await DbSubtitleUploadModel.destroy({ where: { id: { [Op.in]: orphanIds } } });
+	return orphanIds.length;
+}
+
+/**
+ * Evict the oldest uploads that are no longer referenced by the room, making room for a new
+ * upload while keeping the room under the quota. Returns 0 when nothing could be safely freed.
+ */
+export async function evictOldestUnreferencedSubtitleUploads(
+	roomName: string,
+	referencedIds: ReadonlySet<string>,
+	keepBelow = MAX_SUBTITLE_UPLOADS_PER_ROOM - 1,
+): Promise<number> {
+	const rows = await DbSubtitleUploadModel.findAll({
+		where: roomNameCaseInsensitiveWhere(roomName),
+		attributes: ["id"],
+		order: [
+			["createdAt", "ASC"],
+			["id", "ASC"],
+		],
+	});
+	const required = rows.length - Math.max(0, keepBelow);
+	if (required <= 0) {
+		return 0;
+	}
+	const candidates = rows
+		.filter(row => !referencedIds.has(row.id))
+		.slice(0, required)
+		.map(row => row.id);
+	if (candidates.length < required) {
+		return 0;
+	}
+	await DbSubtitleUploadModel.destroy({ where: { id: { [Op.in]: candidates } } });
+	return candidates.length;
 }

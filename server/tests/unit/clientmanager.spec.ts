@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import clientmanager, {
 	addClient,
+	disconnectBlockedUser,
 	parseWebsocketConnectionUrl,
 	setupBalancerManager,
 	sweepDeadClients,
@@ -14,7 +15,7 @@ import {
 } from "../../balancer.js";
 import { BalancerClient, Client, DirectClient } from "../../client.js";
 import WebSocket from "ws";
-import type { AuthToken, OttWebsocketError } from "ott-common/models/types.js";
+import { OttWebsocketError, type AuthToken } from "ott-common/models/types.js";
 import { buildClients } from "../../redisclient.js";
 import { type Result, ok } from "ott-common/result.js";
 import roommanager from "../../roommanager.js";
@@ -24,6 +25,8 @@ import { loadConfigFile, conf } from "../../ott-config.js";
 import { type M2BInit, UnloadReason, type MsgB2M } from "../../generated.js";
 import { RoomRequestType } from "ott-common/models/messages.js";
 import tokens, { type SessionInfo } from "../../auth/tokens.js";
+import usermanager from "../../usermanager.js";
+import type { User } from "../../models/user.js";
 
 class TestClient extends Client {
 	sendRawMock = vi.fn();
@@ -190,6 +193,56 @@ describe("ClientManager", () => {
 		const error = sent.find(msg => msg.action === "error");
 		// A bare Error would give the client only its generic fallback message.
 		expect(error?.name).toBe("LengthOutOfRangeException");
+	});
+
+	it("kicks a blocked user only from rooms owned by the blocker", async () => {
+		const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+		const owner = await usermanager.registerUser({
+			email: null,
+			username: `block-owner-${suffix}`,
+			password: "test1234",
+		});
+		const blockedUser = await usermanager.registerUser({
+			email: null,
+			username: `blocked-user-${suffix}`,
+			password: "test1234",
+		});
+		const bystanderUser = await usermanager.registerUser({
+			email: null,
+			username: `bystander-user-${suffix}`,
+			password: "test1234",
+		});
+		const room = (await roommanager.getRoom("foo")).unwrap();
+		room.owner = owner;
+		const blocked = new TestClient("foo");
+		const bystander = new TestClient("foo");
+		clientmanager.addClient(blocked);
+		clientmanager.addClient(bystander);
+		try {
+			await authenticate(blocked, "blocked-token", {
+				isLoggedIn: true,
+				user_id: blockedUser.id,
+			});
+			await authenticate(bystander, "bystander-token", {
+				isLoggedIn: true,
+				user_id: bystanderUser.id,
+			});
+			await vi.waitFor(() => expect(clientmanager.getClientsInRoom("foo")).toHaveLength(2));
+
+			disconnectBlockedUser(owner.id, blockedUser.id);
+
+			expect(blocked.kickMock).toHaveBeenCalledWith(OttWebsocketError.ROOM_NOT_FOUND);
+			expect(bystander.kickMock).not.toHaveBeenCalled();
+			expect(clientmanager.getClientsInRoom("foo").map(client => client.id)).toEqual([
+				bystander.id,
+			]);
+		} finally {
+			blocked.kick(OttWebsocketError.AWAY);
+			bystander.kick(OttWebsocketError.AWAY);
+			await owner.destroy();
+			await blockedUser.destroy();
+			await bystanderUser.destroy();
+		}
 	});
 
 	it("should disconnect all clients when a balancer disconnects", async () => {

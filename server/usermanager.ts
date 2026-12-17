@@ -121,7 +121,9 @@ router.get("/", nocache(), (req, res) => {
 			discordLinked: !!req.user.discordId,
 		};
 		res.json(user);
-	} else if (!req.ottsession?.isLoggedIn) {
+	} else {
+		// Always answer, even if the session claims logged-in while the user lookup is
+		// missing; otherwise the request hangs forever.
 		const user = {
 			loggedIn: false,
 			username: req.ottsession?.username,

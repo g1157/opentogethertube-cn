@@ -24,12 +24,15 @@ import { consumeRateLimitPoints } from "../rate-limit.js";
 import storage from "../storage.js";
 import usermanager from "../usermanager.js";
 import roommanager from "../roommanager.js";
+import { disconnectBlockedUser } from "../clientmanager.js";
 import { sanitizePublicVideoSource } from "../public-video-source.js";
 import { asyncHandler } from "../util/async-handler.js";
 
 const router = express.Router();
 const ACCOUNT_READ_RATE_LIMIT_POINTS = 1;
 const ACCOUNT_WRITE_RATE_LIMIT_POINTS = 10;
+const PROFILE_READ_RATE_LIMIT_POINTS = 5;
+const CO_WATCHERS_READ_RATE_LIMIT_POINTS = 5;
 
 type AccountUpdateError = OttApiError & {
 	fields?: string[];
@@ -436,7 +439,7 @@ const getProfile: RequestHandler<{ username: string }, OttResponseBody<PublicUse
 	req,
 	res,
 ) => {
-	if (!(await consumeRateLimitPoints(res, req.ip, 30))) {
+	if (!(await consumeRateLimitPoints(res, req.ip, PROFILE_READ_RATE_LIMIT_POINTS))) {
 		return;
 	}
 	res.set("Cache-Control", "no-store");
@@ -465,7 +468,7 @@ const getProfile: RequestHandler<{ username: string }, OttResponseBody<PublicUse
 		notFound();
 		return;
 	}
-	if (req.user && (await storage.isBlockedBetween(req.user.id, user.id))) {
+	if (!isSelf && req.user && (await storage.isBlockedBetween(req.user.id, user.id))) {
 		notFound();
 		return;
 	}
@@ -526,6 +529,7 @@ const blockByUsername: RequestHandler<{ username: string }, OttResponseBody<unkn
 		return;
 	}
 	await storage.blockUser(req.user.id, target.id);
+	disconnectBlockedUser(req.user.id, target.id);
 	res.json({ success: true });
 };
 
@@ -552,7 +556,7 @@ const getCoWatchers: RequestHandler<
 		unauthorized(res);
 		return;
 	}
-	if (!(await consumeRateLimitPoints(res, req.ip, 30))) {
+	if (!(await consumeRateLimitPoints(res, req.ip, CO_WATCHERS_READ_RATE_LIMIT_POINTS))) {
 		return;
 	}
 	const data = await storage.listCoWatchers(req.user.id);

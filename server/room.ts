@@ -1858,24 +1858,23 @@ export class Room implements RoomState {
 			if (wasPlaying) {
 				this.pausePlaybackClock();
 			}
+			// Finish the whole state replacement (including dirty markers and the
+			// playback state) before awaiting storage work, so throttledSync can never
+			// broadcast a half-replaced room.
 			this.currentSource = nextItem;
 			this.playbackPosition = this.clampReplacementPosition(previousPosition, nextItem);
 			this._playbackStart = null;
 			this.videoSegments = [];
-			this.wantSponsorBlock = false;
-			await this.migrateReplacedBookmarks(oldItem, nextItem);
+			this.wantSponsorBlock =
+				conf.get("video.sponsorblock.enabled") && this.autoSkipSegmentCategories.length > 0;
 			if (wasPlaying) {
 				if (this.canHoldPlaybackForPreparation()) {
 					this.holdPlaybackForPreparation();
 				} else {
 					await this.play();
 				}
-			} else if (
-				conf.get("video.sponsorblock.enabled") &&
-				this.autoSkipSegmentCategories.length > 0
-			) {
-				this.wantSponsorBlock = true;
 			}
+			await this.migrateReplacedBookmarks(oldItem, nextItem);
 		} else {
 			throw new VideoNotFoundException();
 		}
@@ -2254,7 +2253,7 @@ export class Room implements RoomState {
 			if ((await storage.countNotes(this.name)) >= MAX_NOTES_PER_ROOM) {
 				throw new TooManyNotesException(MAX_NOTES_PER_ROOM);
 			}
-			await storage.addNote(this.name, user.name, clientId, text, moment);
+			await storage.addNote(this.name, user.name, clientId, text, moment, user.isLoggedIn);
 			if (moment?.startsAt !== undefined) {
 				counterScreeningCreated.inc();
 			}

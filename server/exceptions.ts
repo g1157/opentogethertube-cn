@@ -397,6 +397,14 @@ export class LengthOutOfRangeException extends OttException {
 	}
 }
 
+export class RoomAccessDeniedException extends OttException {
+	name = "RoomAccessDeniedException";
+
+	constructor() {
+		super("You do not have access to this room.");
+	}
+}
+
 export class MissingToken extends OttException {
 	constructor() {
 		super("Missing token");

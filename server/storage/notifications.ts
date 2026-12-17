@@ -96,8 +96,23 @@ export async function deletePushSubscriptionById(id: number): Promise<void> {
 	await DbPushSubscriptionModel.destroy({ where: { id } });
 }
 
-export async function incrementPushSubscriptionFailure(id: number): Promise<void> {
-	await DbPushSubscriptionModel.increment("failureCount", { where: { id } });
+export async function incrementPushSubscriptionFailure(id: number): Promise<number> {
+	return await DbPushSubscriptionModel.sequelize!.transaction(async transaction => {
+		const row = await DbPushSubscriptionModel.findByPk(id, {
+			transaction,
+			lock: transaction.LOCK.UPDATE,
+		});
+		if (!row) {
+			return 0;
+		}
+		row.failureCount = (row.failureCount ?? 0) + 1;
+		await row.save({ transaction });
+		return row.failureCount;
+	});
+}
+
+export async function resetPushSubscriptionFailure(id: number): Promise<void> {
+	await DbPushSubscriptionModel.update({ failureCount: 0 }, { where: { id } });
 }
 
 export async function listPushSubscriptionsForUsers(
@@ -114,6 +129,14 @@ export async function listPushSubscriptionsForUsers(
 
 export async function countPushSubscriptionsForUser(userId: number): Promise<number> {
 	return DbPushSubscriptionModel.count({ where: { userId } });
+}
+
+export async function getPushSubscriptionOwner(endpoint: string): Promise<number | null> {
+	const row = await DbPushSubscriptionModel.findOne({
+		where: { endpoint },
+		attributes: ["userId"],
+	});
+	return row?.userId ?? null;
 }
 
 export function normalizeNotificationPreferences(raw: unknown): NotificationPreferences {
@@ -182,6 +205,12 @@ function roomSubscriptionNameWhere(roomName: string) {
 		Sequelize.fn("lower", Sequelize.col("roomName")),
 		roomName.toLowerCase(),
 	);
+}
+
+export async function deleteRoomSubscriptionsForRoom(roomName: string): Promise<void> {
+	await DbRoomSubscriptionModel.destroy({
+		where: roomSubscriptionNameWhere(roomName),
+	});
 }
 
 export async function unfollowRoom(userId: number, roomName: string): Promise<boolean> {

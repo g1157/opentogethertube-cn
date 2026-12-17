@@ -441,6 +441,16 @@ async function onClientReauth(client: Client, token: AuthToken, session: Session
 		client.kick(OttWebsocketError.ROOM_PASSWORD_REQUIRED);
 		throw new InvalidTokenException();
 	}
+	if (
+		room.owner &&
+		session.isLoggedIn &&
+		session.user_id &&
+		(await storage.hasBlocked(room.owner.id, session.user_id))
+	) {
+		// Re-authenticating into a blocked identity must not keep the seat in the room.
+		client.kick(OttWebsocketError.ROOM_NOT_FOUND);
+		throw new InvalidTokenException();
+	}
 	const user = room.getUser(client.id);
 	if (!user) {
 		throw new InvalidTokenException();
@@ -1242,6 +1252,21 @@ async function refreshVoiceRoom(
 	}
 }
 
+/** Disconnect a blocked user from any loaded room owned by the blocker. */
+export function disconnectBlockedUser(blockerId: number, blockedUserId: number): void {
+	for (const room of roommanager.rooms) {
+		if (room.owner?.id !== blockerId) {
+			continue;
+		}
+		for (const client of [...getClientsInRoom(room.name)]) {
+			if (client.session?.isLoggedIn && client.session.user_id === blockedUserId) {
+				// Do not reveal that the room exists but is blocked.
+				client.kick(OttWebsocketError.ROOM_NOT_FOUND);
+			}
+		}
+	}
+}
+
 export function refreshDueVoiceRooms() {
 	if (!isVoiceEnabled()) {
 		return;
@@ -1299,6 +1324,7 @@ const gaugeClients = new Gauge({
 export default {
 	setup,
 	shutdown,
+	disconnectBlockedUser,
 	onUserModified,
 	getClientByToken,
 	makeRoomRequest,

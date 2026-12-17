@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest";
 const VTT_PREFIX = /^WEBVTT\n\n/;
 import {
 	getSubtitleFormatFromUrl,
+	getUploadedSubtitleId,
 	isPublicSubtitleUrl,
 	isUploadedSubtitleUrl,
 	MAX_SUBTITLE_URL_LENGTH,
@@ -68,6 +69,14 @@ describe("isUploadedSubtitleUrl", () => {
 });
 
 describe("subtitle normalization", () => {
+	it("extracts uploaded subtitle ids from valid upload paths", () => {
+		const id = "0123456789abcdef0123456789abcdef";
+		expect(getUploadedSubtitleId(`/api/subtitle/${id}.vtt`)).toBe(id);
+		expect(getUploadedSubtitleId(`/ott/api/subtitle/${id}.ass`)).toBe(id);
+		expect(getUploadedSubtitleId("https://example.com/subs.vtt")).toBeNull();
+		expect(getUploadedSubtitleId(`/api/subtitle/${id}.vtt?x=1`)).toBeNull();
+	});
+
 	it("converts SubRip timestamps and adds a WebVTT header", () => {
 		const srt = "1\r\n00:00:01,500 --> 00:00:03,000\r\nHello\r\n";
 		const vtt = srtToVtt(srt);
@@ -118,5 +127,35 @@ describe("SUBTITLE_CONTENT_TYPES", () => {
 
 	it("maps text/x-ssa to ass", () => {
 		expect(SUBTITLE_CONTENT_TYPES["text/x-ssa"]).toEqual("ass");
+	});
+
+	it("pads single-digit hours on timeline lines only", () => {
+		const srt = "1:02:03,004 --> 1:02:04,005\nAt 1:02:03,004 we start\n";
+		const vtt = srtToVtt(srt);
+		expect(vtt).toContain("01:02:03.004 --> 01:02:04.005");
+		expect(vtt).toContain("At 1:02:03,004 we start");
+	});
+
+	it("keeps timestamps in cue text untouched", () => {
+		const srt = "00:00:01,500 --> 00:00:02,000\n00:00:01,500 appears in the subtitle text\n";
+		const vtt = srtToVtt(srt);
+		expect(vtt).toContain("00:00:01.500 --> 00:00:02.000");
+		expect(vtt).toContain("00:00:01,500 appears in the subtitle text");
+	});
+
+	it("converts minute-only SRT timestamps without dropping fields", () => {
+		const srt = "1\n01:23,456 --> 02:34,567\nfirst\n\n2\n1:02,003 --> 1:03,004\nsecond\n";
+		const vtt = srtToVtt(srt);
+		expect(vtt).toContain("00:01:23.456 --> 00:02:34.567");
+		expect(vtt).toContain("00:01:02.003 --> 00:01:03.004");
+		expect(vtt).not.toContain("01.23");
+	});
+
+	it("strips SRT/SSA inline style tags from cue text", () => {
+		const srt = "1\n00:00:01,500 --> 00:00:02,000\n{\\an8}Top line{\\r} with style\n";
+		const vtt = srtToVtt(srt);
+		expect(vtt).toContain("Top line with style");
+		expect(vtt).not.toContain("{\\an8}");
+		expect(vtt).not.toContain("{\\r}");
 	});
 });

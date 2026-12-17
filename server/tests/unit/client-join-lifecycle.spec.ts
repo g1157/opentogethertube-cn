@@ -13,6 +13,7 @@ import usermanager from "../../usermanager.js";
 import type { User } from "../../models/user.js";
 import { RoomRequestType } from "ott-common/models/messages.js";
 import { buildClients } from "../../redisclient.js";
+import storage from "../../storage.js";
 
 class JoiningGuest extends Client {
 	sendRaw = vi.fn();
@@ -256,6 +257,24 @@ describe("disconnects while joining a room", () => {
 		// The refreshed state carries a position, so it carries the instant it was sampled.
 		expect(sync.serverTime).toBeGreaterThanOrEqual(reauthenticatedAt);
 		expect(sync.playbackPosition).toBeCloseTo(room.realPlaybackPosition, 0);
+	});
+
+	it("kicks a reauthenticated viewer whose new account is blocked by the room owner", async () => {
+		room.owner = { id: 1, username: "owner" } as User;
+		const client = authenticate("first");
+		await vi.waitFor(() => expect(room.getUser(client.id)).toBeDefined());
+		vi.spyOn(sessionTokens, "getSessionInfo").mockResolvedValue({
+			isLoggedIn: true,
+			user_id: 4242,
+		});
+		const blocked = vi.spyOn(storage, "hasBlocked").mockResolvedValue(true);
+		const kick = vi.spyOn(client, "kick");
+
+		expect(await client.reauthenticate("blocked-token")).toBe(false);
+		expect(blocked).toHaveBeenCalledWith(1, 4242);
+		expect(kick).toHaveBeenCalledWith(expect.any(Number));
+		await settle();
+		expect(room.realusers).toEqual([]);
 	});
 
 	it("preserves the member and connection identity when the new account lookup fails", async () => {

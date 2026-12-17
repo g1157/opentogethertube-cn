@@ -2,7 +2,9 @@ import { Room as DbRoomModel, User as UserModel } from "../models/index.js";
 import type { Room as DbRoom, RoomAttributes } from "../models/room.js";
 import { Role, Visibility, type RoomOptions } from "ott-common/models/types.js";
 import type { RoomListItem } from "ott-common/models/rest-api.js";
+import type { Video } from "ott-common/models/video.js";
 import { getLogger } from "../logger.js";
+import { sanitizePublicVideoSource } from "../public-video-source.js";
 import { avatarUrlForUser } from "../avatar.js";
 import type { User as UserRow } from "../models/user.js";
 import Sequelize from "sequelize";
@@ -11,6 +13,8 @@ import type { RoomStatePersistable } from "../room.js";
 import _ from "lodash";
 import { deleteAllNotes } from "./roomnote.js";
 import { deleteSubtitleUploadsForRoom } from "./subtitle.js";
+import { deleteRoomSubscriptionsForRoom } from "./notifications.js";
+import { deleteRoomVisitsForRoom } from "./community.js";
 
 const log = getLogger("storage/room");
 
@@ -233,8 +237,7 @@ async function readRoomPage(
 			visibility: room.visibility,
 			queueMode: room.queueMode,
 			isTemporary: false,
-			// SQLite returns JSON text for an extracted object; PostgreSQL returns an object.
-			currentSource: (typeof source === "string" ? JSON.parse(source) : source) ?? null,
+			currentSource: parseListCurrentSource(source),
 			users: 0,
 			// Only the boolean leaves storage; the hash itself stays in the row.
 			hasPassword: !!room.passwordHash,
@@ -242,6 +245,15 @@ async function readRoomPage(
 		} satisfies RoomListItem;
 	});
 	return result;
+}
+
+function parseListCurrentSource(source: unknown): Video | null {
+	// SQLite returns JSON text for an extracted object; PostgreSQL returns an object.
+	return (typeof source === "string" ? JSON.parse(source) : source) ?? null;
+}
+
+function publicListCurrentSource(source: unknown, hasPassword: boolean): Video | null {
+	return hasPassword ? null : sanitizePublicVideoSource(parseListCurrentSource(source));
 }
 
 /** Saved room summaries for a fixed set of room names (used by the followed-room list). */
@@ -286,6 +298,7 @@ export async function getRoomListByNames(
 	});
 	return rooms.map(room => {
 		const source = firstSource ? room.get("listCurrentSource") : room.prevQueue?.[0];
+		const hasPassword = !!room.passwordHash;
 		return {
 			name: room.name,
 			title: room.title,
@@ -293,10 +306,10 @@ export async function getRoomListByNames(
 			visibility: room.visibility,
 			queueMode: room.queueMode,
 			isTemporary: false,
-			// SQLite returns JSON text for an extracted object; PostgreSQL returns an object.
-			currentSource: (typeof source === "string" ? JSON.parse(source) : source) ?? null,
+			// Followed rooms are user-visible lists: never expose credentials or locked sources.
+			currentSource: publicListCurrentSource(source, hasPassword),
 			users: 0,
-			hasPassword: !!room.passwordHash,
+			hasPassword,
 			owner: ownerSummary(room.owner),
 		} satisfies RoomListItem;
 	});
@@ -332,6 +345,7 @@ export async function getPublicRoomsByOwner(ownerId: number): Promise<RoomListIt
 	});
 	return rooms.map(room => {
 		const source = firstSource ? room.get("listCurrentSource") : room.prevQueue?.[0];
+		const hasPassword = !!room.passwordHash;
 		return {
 			name: room.name,
 			title: room.title,
@@ -339,9 +353,10 @@ export async function getPublicRoomsByOwner(ownerId: number): Promise<RoomListIt
 			visibility: room.visibility,
 			queueMode: room.queueMode,
 			isTemporary: false,
-			currentSource: (typeof source === "string" ? JSON.parse(source) : source) ?? null,
+			// Public profiles must never expose credentials or locked room sources.
+			currentSource: publicListCurrentSource(source, hasPassword),
 			users: 0,
-			hasPassword: !!room.passwordHash,
+			hasPassword,
 			owner: ownerSummary(room.owner),
 		} satisfies RoomListItem;
 	});
@@ -446,10 +461,12 @@ export async function deleteRoom(roomName: string): Promise<boolean> {
 		} else {
 			log.info(`Deleted room ${roomName} from db: ${deleted} row(s)`);
 		}
-		// Notes and uploaded subtitles are keyed by room name without a foreign key, so
-		// clean them up explicitly.
+		// Notes, uploaded subtitles, room subscriptions, and room visits are keyed by room
+		// name without a foreign key, so clean them up explicitly.
 		await deleteAllNotes(roomName);
 		await deleteSubtitleUploadsForRoom(roomName);
+		await deleteRoomSubscriptionsForRoom(roomName);
+		await deleteRoomVisitsForRoom(roomName);
 		return deleted > 0;
 	} catch (err) {
 		log.error(`Failed to delete room ${roomName} from storage: ${err}`);
@@ -542,6 +559,7 @@ export function roomToDb(room: RoomStatePersistable): Omit<RoomAttributes, "id">
 		enableVoteSkip: room.enableVoteSkip,
 		bufferGateMode: room.bufferGateMode,
 		danmakuSource: room.danmakuSource ?? null,
+		passwordHash: room.passwordHash ?? null,
 		permissionsRevision: room.permissionsRevision ?? null,
 	};
 	if (room.owner) {
@@ -574,6 +592,7 @@ export function roomToDbPartial(
 			enableVoteSkip: room.enableVoteSkip,
 			bufferGateMode: room.bufferGateMode,
 			danmakuSource: room.danmakuSource,
+			passwordHash: room.passwordHash,
 			permissionsRevision: room.permissionsRevision,
 		},
 		v => v !== undefined,

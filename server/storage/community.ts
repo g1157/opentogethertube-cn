@@ -1,4 +1,4 @@
-import { Op } from "sequelize";
+import { Op, Sequelize } from "sequelize";
 import {
 	Report as DbReportModel,
 	RoomVisit as DbRoomVisitModel,
@@ -148,6 +148,15 @@ export async function recordRoomVisit(userId: number, roomName: string): Promise
 
 export async function clearRoomVisits(userId: number): Promise<number> {
 	return DbRoomVisitModel.destroy({ where: { userId } });
+}
+
+export async function deleteRoomVisitsForRoom(roomName: string): Promise<void> {
+	await DbRoomVisitModel.destroy({
+		where: Sequelize.where(
+			Sequelize.fn("lower", Sequelize.col("roomName")),
+			roomName.toLowerCase(),
+		),
+	});
 }
 
 /**

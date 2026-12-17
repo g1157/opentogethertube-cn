@@ -4,6 +4,7 @@ import { RoomRequestType } from "ott-common/models/messages.js";
 import { Role } from "ott-common/models/types.js";
 import permissions from "ott-common/permissions.js";
 import storage from "../../storage.js";
+import { conf } from "../../ott-config.js";
 import { VideoAlreadyQueuedException } from "../../exceptions.js";
 
 const CTX = { username: "tester", role: Role.UnregisteredUser, clientId: "user" };
@@ -122,6 +123,92 @@ describe("queue source replacement", () => {
 		expect(replaced.startAt).toBe(5);
 		expect(replaced.subtitleUrl).toBe("https://example.com/subs.vtt");
 		room.cancelPendingPersistence();
+	});
+
+	it("requests SponsorBlock segments after replacing a playing source", async () => {
+		const enabled = conf.get("video.sponsorblock.enabled");
+		conf.set("video.sponsorblock.enabled", true);
+		const room = makeRoom();
+		room.currentSource = { ...OLD_SOURCE };
+		room.isPlaying = true;
+		room.autoSkipSegmentCategories = ["sponsor"];
+		vi.spyOn(room, "play").mockResolvedValue(undefined);
+		try {
+			await room.processRequest(
+				{
+					type: RoomRequestType.UpdateQueueItemRequest,
+					video: { service: OLD_SOURCE.service, id: OLD_SOURCE.id },
+					update: {
+						source: {
+							service: NEW_SOURCE.service,
+							id: NEW_SOURCE.id,
+							metadata: {
+								title: NEW_SOURCE.title,
+								mime: NEW_SOURCE.mime,
+								length: NEW_SOURCE.length,
+							},
+						},
+					},
+				},
+				CTX,
+			);
+			expect(room.currentSource?.id).toBe(NEW_SOURCE.id);
+			expect(room.wantSponsorBlock).toBe(true);
+		} finally {
+			conf.set("video.sponsorblock.enabled", enabled);
+			room.cancelPendingPersistence();
+		}
+	});
+
+	it("finishes playback and SponsorBlock state before awaiting bookmark migration", async () => {
+		const enabled = conf.get("video.sponsorblock.enabled");
+		conf.set("video.sponsorblock.enabled", true);
+		const room = makeRoom();
+		room.realusers = [];
+		room.currentSource = { ...OLD_SOURCE };
+		room.isPlaying = true;
+		room.autoSkipSegmentCategories = ["sponsor"];
+		const play = vi.spyOn(room, "play").mockImplementation(async () => {
+			room.isPlaying = true;
+		});
+		let resolveMigration!: (count: number) => void;
+		vi.mocked(storage.migrateBookmarkSource).mockReturnValueOnce(
+			new Promise(resolve => {
+				resolveMigration = resolve;
+			}),
+		);
+		try {
+			const pending = room.processRequest(
+				{
+					type: RoomRequestType.UpdateQueueItemRequest,
+					video: { service: OLD_SOURCE.service, id: OLD_SOURCE.id },
+					update: {
+						source: {
+							service: NEW_SOURCE.service,
+							id: NEW_SOURCE.id,
+							metadata: {
+								title: NEW_SOURCE.title,
+								mime: NEW_SOURCE.mime,
+								length: NEW_SOURCE.length,
+							},
+						},
+					},
+				},
+				CTX,
+			);
+			await vi.waitFor(() => {
+				expect(storage.migrateBookmarkSource).toHaveBeenCalledTimes(1);
+			});
+			expect(room.currentSource?.id).toBe(NEW_SOURCE.id);
+			expect(play).toHaveBeenCalledTimes(1);
+			expect(room.isPlaying).toBe(true);
+			expect(room.wantSponsorBlock).toBe(true);
+			resolveMigration(0);
+			await pending;
+		} finally {
+			conf.set("video.sponsorblock.enabled", enabled);
+			room.cancelPendingPersistence();
+		}
 	});
 
 	it("rejects replacing an item with a source that is already queued", async () => {

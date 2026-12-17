@@ -22,8 +22,10 @@ const UPLOADED_SUBTITLE_PATH =
 const BOM_PREFIX = /^\uFEFF/;
 const NEWLINE_SEQUENCE = /\r\n?/g;
 const VTT_HEADER = /^WEBVTT(?:[ \t\n]|$)/;
-const SRT_HOUR_TIMESTAMP = /(\d{1,2}:\d{2}:\d{2}),(\d{3})/g;
-const SRT_MINUTE_TIMESTAMP = /(\d{1,2}:\d{2}),(\d{3})/g;
+const SRT_HOUR_TIMESTAMP = /\b(\d{1,2}):(\d{2}):(\d{2}),(\d{3})\b/g;
+const SRT_MINUTE_TIMESTAMP = /\b(\d{1,2}):(\d{2}),(\d{3})\b/g;
+const SRT_STYLE_TAG = /\{\\[^}]*\}/g;
+const UPLOADED_SUBTITLE_ID = /\/api\/subtitle\/([a-f0-9]{32})\.(?:vtt|ass)$/;
 
 /**
  * Uploaded subtitles are served by this server under a random, unguessable id. They are
@@ -38,6 +40,14 @@ export function isUploadedSubtitleUrl(value: string): boolean {
 		return false;
 	}
 	return UPLOADED_SUBTITLE_PATH.test(value);
+}
+
+/** Extract the storage id from a validated uploaded subtitle URL. */
+export function getUploadedSubtitleId(value: string): string | null {
+	if (!isUploadedSubtitleUrl(value)) {
+		return null;
+	}
+	return UPLOADED_SUBTITLE_ID.exec(value)?.[1] ?? null;
 }
 
 /**
@@ -87,11 +97,27 @@ export function getSubtitleFormatFromUrl(url: string): SubtitleFormat | null {
  * Convert a SubRip file into a WebVTT document that the browser's native track renderer
  * accepts. Cue identifiers are kept; only the header and millisecond separator change.
  */
+function convertSrtLine(line: string): string {
+	if (line.includes("-->")) {
+		return line
+			.replace(
+				SRT_HOUR_TIMESTAMP,
+				(_match, hours: string, minutes: string, seconds: string, ms: string) => {
+					return `${hours.padStart(2, "0")}:${minutes}:${seconds}.${ms}`;
+				},
+			)
+			.replace(
+				SRT_MINUTE_TIMESTAMP,
+				(_match, minutes: string, seconds: string, ms: string) =>
+					`00:${minutes.padStart(2, "0")}:${seconds}.${ms}`,
+			);
+	}
+	return line.replace(SRT_STYLE_TAG, "");
+}
+
 export function srtToVtt(content: string): string {
 	const normalized = content.replace(BOM_PREFIX, "").replace(NEWLINE_SEQUENCE, "\n").trim();
-	const body = normalized
-		.replace(SRT_HOUR_TIMESTAMP, "$1.$2")
-		.replace(SRT_MINUTE_TIMESTAMP, "$1.$2");
+	const body = normalized.split("\n").map(convertSrtLine).join("\n");
 	return `WEBVTT\n\n${body}\n`;
 }
 

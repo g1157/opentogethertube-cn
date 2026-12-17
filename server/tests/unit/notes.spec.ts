@@ -72,7 +72,14 @@ describe("room notes", () => {
 			{ username: "tester", role: Role.UnregisteredUser, clientId: "user" },
 		);
 
-		expect(storage.addNote).toHaveBeenCalledWith("test", "tester", "user", "hello", undefined);
+		expect(storage.addNote).toHaveBeenCalledWith(
+			"test",
+			"tester",
+			"user",
+			"hello",
+			undefined,
+			false,
+		);
 		expect(publish).toHaveBeenCalledWith({
 			action: "notes",
 			submissionId,
@@ -129,10 +136,17 @@ describe("room notes", () => {
 			{ type: RoomRequestType.AddNoteRequest, text: "", moment: { source, startsAt } },
 			context,
 		);
-		expect(storage.addNote).toHaveBeenCalledExactlyOnceWith("test", "tester", "user", "", {
-			bookmark: { source, position: 1458 },
-			startsAt,
-		});
+		expect(storage.addNote).toHaveBeenCalledExactlyOnceWith(
+			"test",
+			"tester",
+			"user",
+			"",
+			{
+				bookmark: { source, position: 1458 },
+				startsAt,
+			},
+			false,
+		);
 		const saved = vi.mocked(storage.addNote).mock.calls[0][4]!;
 		expect(JSON.stringify(saved)).not.toContain("signature");
 		room.playbackPosition = 1758;
@@ -259,6 +273,7 @@ describe("room notes", () => {
 			"user",
 			"next week",
 			{ startsAt },
+			false,
 		);
 	});
 

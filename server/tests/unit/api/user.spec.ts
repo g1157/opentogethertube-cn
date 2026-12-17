@@ -68,6 +68,30 @@ describe("User API", () => {
 			expect(resp.body.loggedIn).toBe(false);
 		});
 
+		it("answers logged out when the session claims login but the user lookup is missing", async () => {
+			const login = await request(app)
+				.get("/api/user/test/forceLogin")
+				.set("Authorization", `Bearer ${token}`)
+				.expect(200);
+			const cookies = login.header["set-cookie"];
+			const lookup = vi
+				.spyOn(usermanager, "getUser")
+				.mockResolvedValueOnce(undefined as never);
+			try {
+				const resp = await request(app)
+					.get("/api/user")
+					.set("Authorization", `Bearer ${token}`)
+					.set("Cookie", cookies)
+					.timeout(2000)
+					.expect("Content-Type", JSON_CONTENT_TYPE_REGEX)
+					.expect(200);
+				expect(resp.body.loggedIn).toBe(false);
+				expect(resp.body.username).toBeUndefined();
+			} finally {
+				lookup.mockRestore();
+			}
+		});
+
 		it("should have the forced test user logged in", async () => {
 			const resp = await request(app)
 				.get("/api/user/test/forceLogin")

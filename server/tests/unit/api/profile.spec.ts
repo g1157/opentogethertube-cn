@@ -5,7 +5,10 @@ import { main } from "../../../app.js";
 import usermanager from "../../../usermanager.js";
 import tokens from "../../../auth/tokens.js";
 import storage from "../../../storage.js";
+import * as rateLimit from "../../../rate-limit.js";
 import { Room } from "../../../room.js";
+import roommanager from "../../../roommanager.js";
+import { UnloadReason } from "../../../generated.js";
 import { Room as DbRoom } from "../../../models/index.js";
 import type { User } from "../../../models/user.js";
 
@@ -122,6 +125,85 @@ describe("Public user profile API", () => {
 			.expect(200);
 		sessionSpy.mockResolvedValue({ isLoggedIn: false, username: "guest" });
 		await auth(request(app).get("/api/user/profile/profile%20owner")).expect(200);
+	});
+
+	it("charges low rate-limit points for public profile reads", async () => {
+		const consume = vi.spyOn(rateLimit, "consumeRateLimitPoints").mockResolvedValue(true);
+		try {
+			await auth(request(app).get("/api/user/profile/profile%20owner")).expect(200);
+			expect(consume.mock.calls.at(-1)?.[2]).toBe(5);
+		} finally {
+			consume.mockRestore();
+		}
+	});
+
+	it("redacts public owned room sources and hides locked room sources", async () => {
+		const openName = await addRoom(Visibility.Public);
+		const lockedName = await addRoom(Visibility.Public);
+		const sensitiveSource = {
+			service: "direct" as const,
+			id: "https://emby.example.test/Videos/42/stream.mp4?Static=true&api_key=super-secret",
+			title: "Episode 1",
+			thumbnail: "https://emby.example.test/Items/42/Images/Primary?api_key=super-secret",
+			subtitleUrl:
+				"https://emby.example.test/Videos/42/Subtitles/1/Stream.ass?api_key=super-secret",
+		};
+		await DbRoom.update({ prevQueue: [sensitiveSource] }, { where: { name: openName } });
+		await DbRoom.update(
+			{ prevQueue: [sensitiveSource], passwordHash: "locked-hash" },
+			{ where: { name: lockedName } },
+		);
+
+		const resp = await auth(request(app).get("/api/user/profile/profile%20owner")).expect(200);
+		const open = resp.body.ownedRooms.find((room: { name: string }) => room.name === openName);
+		const locked = resp.body.ownedRooms.find(
+			(room: { name: string }) => room.name === lockedName,
+		);
+		expect(open.currentSource).toMatchObject({ service: "direct", title: "Episode 1" });
+		expect(open.currentSource.id).not.toContain("api_key");
+		expect(open.currentSource.id).toContain("Static=true");
+		expect(open.currentSource.thumbnail).not.toContain("api_key");
+		expect(open.currentSource.subtitleUrl).not.toContain("api_key");
+		expect(locked.hasPassword).toBe(true);
+		expect(locked.currentSource).toBeNull();
+		expect(JSON.stringify(resp.body)).not.toContain("super-secret");
+	});
+
+	it("does not hide a profile from the account viewing itself", async () => {
+		const { UserBlock } = await import("../../../models/index.js");
+		sessionSpy.mockResolvedValue({
+			isLoggedIn: true,
+			user_id: user.id,
+			username: user.username,
+		});
+		await UserBlock.create({ blockerId: user.id, blockedId: user.id }).catch(() => undefined);
+		const resp = await auth(request(app).get("/api/user/profile/profile%20owner")).expect(200);
+		expect(resp.body.username).toBe(user.username);
+		await UserBlock.destroy({ where: { blockerId: user.id, blockedId: user.id } });
+	});
+
+	it("rejects blocked viewers on room REST reads and follows", async () => {
+		const name = await addRoom(Visibility.Public);
+		try {
+			sessionSpy.mockResolvedValue({
+				isLoggedIn: true,
+				user_id: viewer.id,
+				username: viewer.username,
+			});
+			await storage.blockUser(user.id, viewer.id);
+			const roomResp = await auth(request(app).get(`/api/room/${name}`));
+			expect(roomResp.status).toBe(403);
+			expect(roomResp.body.error.name).toBe("RoomAccessDeniedException");
+			const followResp = await auth(request(app).put(`/api/room/${name}/follow`));
+			expect(followResp.status).toBe(403);
+			expect(followResp.body.error.name).toBe("RoomAccessDeniedException");
+		} finally {
+			await storage.unblockUser(user.id, viewer.id);
+			const loaded = await roommanager.getRoom(name, { mustAlreadyBeLoaded: true });
+			if (loaded.ok) {
+				await roommanager.unloadRoom(name, UnloadReason.Admin);
+			}
+		}
 	});
 
 	it("returns 404 for unknown users", async () => {

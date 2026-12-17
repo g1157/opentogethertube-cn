@@ -14,16 +14,19 @@ import {
 	PushSubscriptionDeleteSchema,
 	PushSubscriptionSchema,
 } from "ott-common/models/zod-schemas.js";
-import { getPushConfig } from "../push.js";
+import { assertSafePushEndpoint, getPushConfig } from "../push.js";
 import { consumeRateLimitPoints } from "../rate-limit.js";
 import storage from "../storage.js";
 import { asyncHandler } from "../util/async-handler.js";
 
 const router = express.Router();
-const CONFIG_RATE_LIMIT_POINTS = 30;
-const SUBSCRIPTION_RATE_LIMIT_POINTS = 20;
-const INBOX_RATE_LIMIT_POINTS = 60;
-const PREFERENCE_RATE_LIMIT_POINTS = 20;
+export const MAX_PUSH_SUBSCRIPTIONS_PER_USER = 10;
+const CONFIG_RATE_LIMIT_POINTS = 2;
+const SUBSCRIPTION_RATE_LIMIT_POINTS = 10;
+const INBOX_RATE_LIMIT_POINTS = 1;
+const MARK_READ_RATE_LIMIT_POINTS = 5;
+const PREFERENCE_READ_RATE_LIMIT_POINTS = 2;
+const PREFERENCE_WRITE_RATE_LIMIT_POINTS = 10;
 
 function unauthorized(res: Response) {
 	res.status(401).json({
@@ -75,6 +78,20 @@ const subscribe: RequestHandler<never, OttResponseBody<unknown>, unknown> = asyn
 		return;
 	}
 	const { endpoint, keys } = parsed.data;
+	try {
+		assertSafePushEndpoint(endpoint);
+	} catch {
+		validationError(res, "endpoint must be an allowed Web Push URL");
+		return;
+	}
+	const existingOwner = await storage.getPushSubscriptionOwner(endpoint);
+	if (existingOwner !== req.user.id) {
+		const count = await storage.countPushSubscriptionsForUser(req.user.id);
+		if (count >= MAX_PUSH_SUBSCRIPTIONS_PER_USER) {
+			validationError(res, "Too many push subscriptions for this account");
+			return;
+		}
+	}
 	await storage.savePushSubscription(req.user.id, endpoint, keys.p256dh, keys.auth);
 	res.json({ success: true });
 };
@@ -104,7 +121,7 @@ const getPreferences: RequestHandler<
 		unauthorized(res);
 		return;
 	}
-	if (!(await consumeRateLimitPoints(res, req.ip, INBOX_RATE_LIMIT_POINTS))) {
+	if (!(await consumeRateLimitPoints(res, req.ip, PREFERENCE_READ_RATE_LIMIT_POINTS))) {
 		return;
 	}
 	const preferences = await storage.getNotificationPreferences(req.user.id);
@@ -120,7 +137,7 @@ const updatePreferences: RequestHandler<
 		unauthorized(res);
 		return;
 	}
-	if (!(await consumeRateLimitPoints(res, req.ip, PREFERENCE_RATE_LIMIT_POINTS))) {
+	if (!(await consumeRateLimitPoints(res, req.ip, PREFERENCE_WRITE_RATE_LIMIT_POINTS))) {
 		return;
 	}
 	const parsed = NotificationPreferencesSchema.safeParse(req.body);
@@ -191,7 +208,7 @@ const markRead: RequestHandler<
 		unauthorized(res);
 		return;
 	}
-	if (!(await consumeRateLimitPoints(res, req.ip, INBOX_RATE_LIMIT_POINTS))) {
+	if (!(await consumeRateLimitPoints(res, req.ip, MARK_READ_RATE_LIMIT_POINTS))) {
 		return;
 	}
 	const parsed = MarkNotificationsReadSchema.safeParse(req.body);

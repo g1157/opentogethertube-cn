@@ -6,6 +6,7 @@ export interface RoomNoteAttributes {
 	roomName: string;
 	authorName: string;
 	authorId: string;
+	authorIsLoggedIn: boolean;
 	text: string;
 	moment?: RoomMoment | null;
 	reminderSentAt?: Date | null;
@@ -23,6 +24,7 @@ export class RoomNote
 	declare roomName: string;
 	declare authorName: string;
 	declare authorId: string;
+	declare authorIsLoggedIn: boolean;
 	declare text: string;
 	declare moment: RoomMoment | null;
 	declare reminderSentAt: Date | null;
@@ -31,6 +33,7 @@ export class RoomNote
 		return {
 			id: this.id,
 			authorName: this.authorName,
+			authorIsLoggedIn: this.authorIsLoggedIn,
 			text: this.text,
 			...(this.moment && { moment: this.moment }),
 			createdAt: this.createdAt.toISOString(),
@@ -58,6 +61,11 @@ export const createModel = (sequelize: Sequelize) => {
 			authorId: {
 				type: DataTypes.STRING,
 				allowNull: false,
+			},
+			authorIsLoggedIn: {
+				type: DataTypes.BOOLEAN,
+				allowNull: false,
+				defaultValue: false,
 			},
 			moment: { type: DataTypes.JSON, allowNull: true },
 			reminderSentAt: { type: DataTypes.DATE, allowNull: true, defaultValue: null },

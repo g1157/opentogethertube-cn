@@ -28,7 +28,12 @@ import { main } from "../../../app.js";
 import { wss } from "../../../websockets.js";
 import { Room as RoomModel } from "../../../models/index.js";
 import usermanager from "../../../usermanager.js";
-import { deleteSubtitleUploadsForRoom } from "../../../storage/subtitle.js";
+import storage from "../../../storage.js";
+import {
+	countSubtitleUploads,
+	deleteSubtitleUploadsForRoom,
+	type StoredSubtitleUpload,
+} from "../../../storage/subtitle.js";
 import type { OttApiRequestRoomCreate } from "ott-common/models/rest-api.js";
 import { conf } from "../../../../server/ott-config.js";
 import type { User } from "../../../models/user.js";
@@ -918,6 +923,57 @@ describe("Room API", () => {
 				.send("[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hello\n")
 				.expect(200);
 			expect(ass.body.url).toMatch(ASS_EXTENSION);
+		});
+
+		it("evicts the oldest unreferenced upload when the room reaches its quota", async () => {
+			await roommanager.createRoom({ name: "testsubtitle", isTemporary: true });
+			const room = (await roommanager.getRoom("testsubtitle")).unwrap();
+			const uploads: StoredSubtitleUpload[] = [];
+			for (let i = 0; i < 50; i++) {
+				uploads.push(
+					await storage.addSubtitleUpload("testsubtitle", "vtt", `WEBVTT\n${i}\n`),
+				);
+			}
+			const referencedUrl = `/api/subtitle/${uploads[0].id}.vtt`;
+			room.currentSource = {
+				service: "youtube",
+				id: "current",
+				length: 600,
+				subtitleUrl: referencedUrl,
+			};
+
+			const upload = await request(app)
+				.post("/api/room/testsubtitle/subtitle")
+				.auth(token, { type: "bearer" })
+				.query({ filename: "subs.vtt" })
+				.set("Content-Type", "text/plain")
+				.send("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n")
+				.expect(200);
+
+			expect(upload.body.success).toBe(true);
+			expect(await countSubtitleUploads("testsubtitle")).toBe(50);
+			expect(await storage.getSubtitleUpload(uploads[0].id)).not.toBeNull();
+		});
+
+		it("rejects a new upload when every quota upload is still referenced", async () => {
+			await roommanager.createRoom({ name: "testsubtitle", isTemporary: true });
+			const countSpy = vi.spyOn(storage, "countSubtitleUploads").mockResolvedValue(50);
+			const evictSpy = vi
+				.spyOn(storage, "evictOldestUnreferencedSubtitleUploads")
+				.mockResolvedValue(0);
+			try {
+				const resp = await request(app)
+					.post("/api/room/testsubtitle/subtitle")
+					.auth(token, { type: "bearer" })
+					.query({ filename: "subs.vtt" })
+					.set("Content-Type", "text/plain")
+					.send("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n")
+					.expect(400);
+				expect(resp.body.error.name).toBe("BadApiArgumentException");
+			} finally {
+				countSpy.mockRestore();
+				evictSpy.mockRestore();
+			}
 		});
 
 		it("rejects unsupported extensions and invalid subtitle content", async () => {

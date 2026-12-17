@@ -177,6 +177,7 @@ export async function main() {
 						: "https") +
 					`://${conf.get("hostname")}${conf.get("base_url")}/api/auth/discord/callback`,
 				scope: ["identify"],
+				state: true,
 				passReqToCallback: true,
 			},
 			usermanager.authCallbackDiscord,

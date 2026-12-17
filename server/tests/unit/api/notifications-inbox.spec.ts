@@ -4,6 +4,7 @@ import { main } from "../../../app.js";
 import usermanager from "../../../usermanager.js";
 import tokens from "../../../auth/tokens.js";
 import storage from "../../../storage.js";
+import * as rateLimit from "../../../rate-limit.js";
 import { Notification as DbNotification } from "../../../models/index.js";
 import type { User } from "../../../models/user.js";
 
@@ -160,5 +161,31 @@ describe("Notification preferences and inbox API", () => {
 			.send({ ids: [] })
 			.expect(400);
 		expect(bad.body.success).toBe(false);
+	});
+
+	it("charges low rate-limit points for inbox reads and writes", async () => {
+		const consume = vi.spyOn(rateLimit, "consumeRateLimitPoints").mockResolvedValue(true);
+		try {
+			await auth(request(app).get("/api/notifications")).expect(200);
+			expect(consume.mock.calls.at(-1)?.[2]).toBe(1);
+
+			consume.mockClear();
+			await auth(request(app).get("/api/notifications/preferences")).expect(200);
+			expect(consume.mock.calls.at(-1)?.[2]).toBe(2);
+
+			consume.mockClear();
+			await auth(request(app).put("/api/notifications/preferences"))
+				.send({ screeningReminders: true })
+				.expect(200);
+			expect(consume.mock.calls.at(-1)?.[2]).toBe(10);
+
+			consume.mockClear();
+			await auth(request(app).post("/api/notifications/read"))
+				.send({ all: true })
+				.expect(200);
+			expect(consume.mock.calls.at(-1)?.[2]).toBe(5);
+		} finally {
+			consume.mockRestore();
+		}
 	});
 });

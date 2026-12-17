@@ -5,6 +5,7 @@ import { main } from "../../../app.js";
 import usermanager from "../../../usermanager.js";
 import tokens from "../../../auth/tokens.js";
 import storage from "../../../storage.js";
+import * as rateLimit from "../../../rate-limit.js";
 import { Room } from "../../../room.js";
 import roommanager from "../../../roommanager.js";
 import { UnloadReason } from "../../../generated.js";
@@ -135,6 +136,64 @@ describe("Room follow API", () => {
 		} finally {
 			await roommanager.unloadRoom(tempName, UnloadReason.Admin);
 		}
+	});
+
+	it("charges low rate-limit points for follow status reads and writes", async () => {
+		const name = await createSavedRoom();
+		const consume = vi.spyOn(rateLimit, "consumeRateLimitPoints").mockResolvedValue(true);
+		try {
+			await auth(request(app).get(`/api/room/${name}/follow`)).expect(200);
+			expect(consume.mock.calls.at(-1)?.[2]).toBe(2);
+
+			consume.mockClear();
+			await auth(request(app).put(`/api/room/${name}/follow`)).expect(200);
+			expect(consume.mock.calls.at(-1)?.[2]).toBe(10);
+
+			consume.mockClear();
+			await auth(request(app).delete(`/api/room/${name}/follow`)).expect(200);
+			expect(consume.mock.calls.at(-1)?.[2]).toBe(10);
+		} finally {
+			consume.mockRestore();
+		}
+	});
+
+	it("redacts saved followed room sources and hides locked room sources", async () => {
+		const openName = await createSavedRoom();
+		const lockedName = await createSavedRoom();
+		await auth(request(app).put(`/api/room/${openName}/follow`)).expect(200);
+		await auth(request(app).put(`/api/room/${lockedName}/follow`)).expect(200);
+		const sensitiveSource = {
+			service: "direct" as const,
+			id: "https://emby.example.test/Videos/42/stream.mp4?Static=true&api_key=super-secret",
+			title: "Episode 1",
+			thumbnail: "https://emby.example.test/Items/42/Images/Primary?api_key=super-secret",
+			subtitleUrl:
+				"https://emby.example.test/Videos/42/Subtitles/1/Stream.ass?api_key=super-secret",
+		};
+		await DbRoom.update({ prevQueue: [sensitiveSource] }, { where: { name: openName } });
+		await DbRoom.update(
+			{ prevQueue: [sensitiveSource], passwordHash: "locked-hash" },
+			{ where: { name: lockedName } },
+		);
+
+		const followed = await auth(request(app).get("/api/user/followed-rooms")).expect(200);
+		const open = followed.body.data.find((room: { name: string }) => room.name === openName);
+		const locked = followed.body.data.find(
+			(room: { name: string }) => room.name === lockedName,
+		);
+		expect(open.currentSource).toMatchObject({ service: "direct", title: "Episode 1" });
+		expect(open.currentSource.id).toBe(
+			"https://emby.example.test/Videos/42/stream.mp4?Static=true",
+		);
+		expect(open.currentSource.thumbnail).toBe(
+			"https://emby.example.test/Items/42/Images/Primary",
+		);
+		expect(open.currentSource.subtitleUrl).toBe(
+			"https://emby.example.test/Videos/42/Subtitles/1/Stream.ass",
+		);
+		expect(locked.hasPassword).toBe(true);
+		expect(locked.currentSource).toBeNull();
+		expect(JSON.stringify(followed.body)).not.toContain("super-secret");
 	});
 
 	it("returns 404 when following a room that does not exist", async () => {

@@ -259,6 +259,31 @@ describe("Room manager", () => {
 		getRoomByNameSpy.mockRestore();
 	});
 
+	it("deletes subtitle uploads when a temporary room unloads", async () => {
+		const roomName = "test-temp-subtitle-unload";
+		await roommanager.createRoom({ name: roomName, isTemporary: true });
+		await storage.addSubtitleUpload(roomName, "vtt", "WEBVTT\n");
+
+		await roommanager.unloadRoom(roomName, UnloadReason.Admin);
+
+		expect(await storage.countSubtitleUploads(roomName)).toBe(0);
+	});
+
+	it("keeps subtitle uploads when a permanent room unloads", async () => {
+		const roomName = "test-permanent-subtitle-unload";
+		try {
+			await roommanager.createRoom({ name: roomName, isTemporary: false });
+			await storage.addSubtitleUpload(roomName, "vtt", "WEBVTT\n");
+
+			await roommanager.unloadRoom(roomName, UnloadReason.Admin);
+
+			expect(await storage.countSubtitleUploads(roomName)).toBe(1);
+		} finally {
+			await storage.deleteSubtitleUploadsForRoom(roomName);
+			await DbRoom.destroy({ where: { name: roomName } });
+		}
+	});
+
 	it("refuses keepalive unload when viewers are still present in the room", async () => {
 		const roomName = "test-active-keepalive-guard";
 		await roommanager.createRoom({ name: roomName, isTemporary: true });

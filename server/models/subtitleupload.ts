@@ -5,6 +5,7 @@ export interface SubtitleUploadAttributes {
 	roomName: string;
 	format: string;
 	content: string;
+	createdAt?: Date;
 }
 
 type SubtitleUploadCreationAttributes = Optional<SubtitleUploadAttributes, "id">;

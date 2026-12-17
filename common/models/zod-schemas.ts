@@ -10,6 +10,7 @@ import {
 } from "ott-common/constants.js";
 import { BehaviorOption, BufferGateMode, Role } from "ott-common/models/types.js";
 import { Visibility, QueueMode } from "ott-common/models/types.js";
+import { isAllowedPushEndpoint } from "ott-common/push-endpoint.js";
 import {
 	MAX_SUBTITLE_URL_LENGTH,
 	isPublicSubtitleUrl,
@@ -39,6 +40,15 @@ const CategorySchema = z.enum([
 	"preview",
 ]);
 
+export const RoomNameSchema = z
+	.string()
+	.min(3, "too short, must be atleast 3 characters")
+	.max(32, "too long, must be at most 32 characters")
+	.regex(ROOM_NAME_REGEX)
+	.refine(name => !RESERVED_ROOM_NAMES.includes(name.toLowerCase()), {
+		message: "not allowed (reserved)",
+	});
+
 export const OttApiRequestRoomGenerateSchema = z.object({
 	autoSkipSegmentCategories: z.array(CategorySchema).optional(),
 	password: z.string().min(4).max(64).optional(),
@@ -46,14 +56,7 @@ export const OttApiRequestRoomGenerateSchema = z.object({
 
 export const OttApiRequestRoomCreateSchema = z
 	.object({
-		name: z
-			.string()
-			.min(3, "too short, must be atleast 3 characters")
-			.max(32, "too long, must be at most 32 characters")
-			.regex(ROOM_NAME_REGEX)
-			.refine(name => !RESERVED_ROOM_NAMES.includes(name.toLowerCase()), {
-				message: "not allowed (reserved)",
-			}),
+		name: RoomNameSchema,
 		title: z
 			.string()
 			.max(255, "too long, must be at most 255 characters")
@@ -184,13 +187,7 @@ export const PushSubscriptionSchema = z.object({
 		.string()
 		.min(1)
 		.max(2048)
-		.refine(value => {
-			try {
-				return new URL(value).protocol === "https:";
-			} catch {
-				return false;
-			}
-		}, "endpoint must be an https URL"),
+		.refine(isAllowedPushEndpoint, "endpoint must be an allowed Web Push URL"),
 	keys: z.object({
 		p256dh: z.string().min(1).max(255),
 		auth: z.string().min(1).max(255),

@@ -156,6 +156,8 @@ export interface RoomNote {
 	moment?: RoomMoment;
 	id: number;
 	authorName: string;
+	/** Whether the author was signed in; lets clients filter blocked accounts without matching guests. */
+	authorIsLoggedIn?: boolean;
 	text: string;
 	/** ISO string; the shared layer avoids Date serialization differences. */
 	createdAt: string;

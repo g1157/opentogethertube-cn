@@ -1,9 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { Op } from "sequelize";
 import request from "supertest";
 import { main } from "../../../app.js";
 import usermanager from "../../../usermanager.js";
 import tokens from "../../../auth/tokens.js";
 import storage from "../../../storage.js";
+import * as rateLimit from "../../../rate-limit.js";
 import { conf } from "../../../ott-config.js";
 import {
 	Report as DbReport,
@@ -41,19 +43,26 @@ describe("Community API: blocks, reports, co-watchers", () => {
 			.mockResolvedValue({ isLoggedIn: true, user_id: alice.id });
 	});
 
+	const cleanupCommunityRows = async () => {
+		const userIds = [alice.id, bob.id, carol.id];
+		await DbUserBlock.destroy({
+			where: {
+				[Op.or]: [{ blockerId: userIds }, { blockedId: userIds }],
+			},
+		});
+		await DbReport.destroy({ where: { reporterId: userIds } });
+		await DbRoomVisit.destroy({ where: { userId: userIds } });
+	};
+
 	afterEach(async () => {
 		conf.set("api_key", "");
 		sessionSpy.mockResolvedValue({ isLoggedIn: true, user_id: alice.id });
-		await DbUserBlock.destroy({ where: {} });
-		await DbReport.destroy({ where: {} });
-		await DbRoomVisit.destroy({ where: {} });
+		await cleanupCommunityRows();
 	});
 
 	afterAll(async () => {
 		sessionSpy.mockRestore();
-		await DbUserBlock.destroy({ where: {} });
-		await DbReport.destroy({ where: {} });
-		await DbRoomVisit.destroy({ where: {} });
+		await cleanupCommunityRows();
 		await alice.destroy();
 		await bob.destroy();
 		await carol.destroy();
@@ -161,5 +170,15 @@ describe("Community API: blocks, reports, co-watchers", () => {
 		await auth(request(app).delete("/api/user/co-watchers")).expect(200);
 		resp = await auth(request(app).get("/api/user/co-watchers")).expect(200);
 		expect(resp.body.data).toEqual([]);
+	});
+
+	it("charges low rate-limit points for co-watcher reads", async () => {
+		const consume = vi.spyOn(rateLimit, "consumeRateLimitPoints").mockResolvedValue(true);
+		try {
+			await auth(request(app).get("/api/user/co-watchers")).expect(200);
+			expect(consume.mock.calls.at(-1)?.[2]).toBe(5);
+		} finally {
+			consume.mockRestore();
+		}
 	});
 });

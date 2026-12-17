@@ -4,7 +4,12 @@ import roommanager from "../roommanager.js";
 import { Visibility, type RoomSettings } from "ott-common/models/types.js";
 import type { VideoAdd } from "ott-common/models/video.js";
 import { MAX_SUBTITLE_UPLOAD_BYTES } from "ott-common/constants.js";
-import { normalizeVtt, srtToVtt, type SubtitleFormat } from "ott-common/subtitles.js";
+import {
+	getUploadedSubtitleId,
+	normalizeVtt,
+	srtToVtt,
+	type SubtitleFormat,
+} from "ott-common/subtitles.js";
 import { MAX_SUBTITLE_UPLOADS_PER_ROOM } from "../storage/subtitle.js";
 import { sanitizePublicVideoSource } from "../public-video-source.js";
 import { consumeRateLimitPoints } from "../rate-limit.js";
@@ -12,6 +17,7 @@ import {
 	BadApiArgumentException,
 	FeatureDisabledException,
 	InvalidRoomPassword,
+	RoomAccessDeniedException,
 	RoomNotFoundException,
 	RoomPasswordRequired,
 } from "../exceptions.js";
@@ -772,10 +778,32 @@ const uploadSubtitle: RequestHandler<{ name: string }, OttResponseBody<{ url: st
 		throw new BadApiArgumentException("content", "Expected a plain-text subtitle body");
 	}
 	if ((await storage.countSubtitleUploads(room.name)) >= MAX_SUBTITLE_UPLOADS_PER_ROOM) {
-		throw new BadApiArgumentException(
-			"subtitle",
-			`This room already has ${MAX_SUBTITLE_UPLOADS_PER_ROOM} uploaded subtitles`,
+		const referencedIds = new Set<string>();
+		const collectFromItems = (
+			items: Iterable<{ subtitleUrl?: string | null } | null | undefined>,
+		) => {
+			for (const item of items) {
+				const id = item?.subtitleUrl ? getUploadedSubtitleId(item.subtitleUrl) : null;
+				if (id) {
+					referencedIds.add(id);
+				}
+			}
+		};
+		collectFromItems([room.currentSource]);
+		collectFromItems(room.queue.items);
+		collectFromItems(room.prevQueue ?? []);
+		const storedRoom = await storage.getRoomByName(room.name);
+		collectFromItems(storedRoom?.prevQueue ?? []);
+		const evicted = await storage.evictOldestUnreferencedSubtitleUploads(
+			room.name,
+			referencedIds,
 		);
+		if (evicted === 0) {
+			throw new BadApiArgumentException(
+				"subtitle",
+				`This room already has ${MAX_SUBTITLE_UPLOADS_PER_ROOM} uploaded subtitles`,
+			);
+		}
 	}
 	const prepared = prepareUploadedSubtitle(req.body, filename);
 	const upload = await storage.addSubtitleUpload(room.name, prepared.format, prepared.content);
@@ -830,6 +858,14 @@ const errorHandler: ErrorRequestHandler = (err: Error, req, res) => {
 					message: err.message,
 					arg: e.arg,
 					reason: e.reason,
+				},
+			});
+		} else if (err.name === "RoomAccessDeniedException") {
+			res.status(403).json({
+				success: false,
+				error: {
+					name: err.name,
+					message: err.message,
 				},
 			});
 		} else if (err.name === "FeatureDisabledException") {
@@ -979,6 +1015,10 @@ router.delete("/:name/queue", async (req, res, next) => {
 
 async function getRoomChecked(req: express.Request<{ name: string }>): Promise<Room> {
 	const room = (await roommanager.getRoom(req.params.name)).unwrap();
+	if (room.owner && req.user && (await storage.hasBlocked(room.owner.id, req.user.id))) {
+		// A blocked viewer must not bypass the websocket join check over REST.
+		throw new RoomAccessDeniedException();
+	}
 	if (
 		!safeCompareApiKey(req.get("apikey")) &&
 		!(await hasRoomAccess(room, req.token, req.ottsession))
@@ -1098,7 +1138,8 @@ router.post("/:name/password", async (req, res, next) => {
 	}
 });
 
-const FOLLOW_RATE_LIMIT_POINTS = 20;
+const FOLLOW_READ_RATE_LIMIT_POINTS = 2;
+const FOLLOW_WRITE_RATE_LIMIT_POINTS = 10;
 const FOLLOWED_ROOMS_MAX = 100;
 
 interface RoomFollowTarget {
@@ -1148,7 +1189,7 @@ function unauthorizedFollow(res: express.Response) {
 
 router.get("/:name/follow", async (req, res, next) => {
 	try {
-		if (!(await consumeRateLimitPoints(res, req.ip, FOLLOW_RATE_LIMIT_POINTS))) {
+		if (!(await consumeRateLimitPoints(res, req.ip, FOLLOW_READ_RATE_LIMIT_POINTS))) {
 			return;
 		}
 		if (!req.user) {
@@ -1168,7 +1209,7 @@ router.get("/:name/follow", async (req, res, next) => {
 
 router.put("/:name/follow", async (req, res, next) => {
 	try {
-		if (!(await consumeRateLimitPoints(res, req.ip, FOLLOW_RATE_LIMIT_POINTS))) {
+		if (!(await consumeRateLimitPoints(res, req.ip, FOLLOW_WRITE_RATE_LIMIT_POINTS))) {
 			return;
 		}
 		if (!req.user) {
@@ -1181,6 +1222,9 @@ router.put("/:name/follow", async (req, res, next) => {
 		}
 		if (target.isTemporary) {
 			throw new FeatureDisabledException("Only permanent rooms can be followed.");
+		}
+		if (target.ownerId && (await storage.hasBlocked(target.ownerId, req.user.id))) {
+			throw new RoomAccessDeniedException();
 		}
 		const isOwner = target.ownerId === req.user.id;
 		let hasAccess = target.visibility === Visibility.Public || isOwner;
@@ -1212,7 +1256,7 @@ router.put("/:name/follow", async (req, res, next) => {
 
 router.delete("/:name/follow", async (req, res, next) => {
 	try {
-		if (!(await consumeRateLimitPoints(res, req.ip, FOLLOW_RATE_LIMIT_POINTS))) {
+		if (!(await consumeRateLimitPoints(res, req.ip, FOLLOW_WRITE_RATE_LIMIT_POINTS))) {
 			return;
 		}
 		if (!req.user) {

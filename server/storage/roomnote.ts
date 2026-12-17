@@ -32,11 +32,13 @@ export async function addNote(
 	authorId: string,
 	text: string,
 	moment?: RoomMoment,
+	authorIsLoggedIn = false,
 ): Promise<RoomNote> {
 	const note = await DbRoomNoteModel.create({
 		roomName,
 		authorName,
 		authorId,
+		authorIsLoggedIn,
 		text,
 		moment,
 	});

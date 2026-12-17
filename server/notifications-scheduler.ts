@@ -7,7 +7,7 @@ import { getPushConfig, sendPushNotification } from "./push.js";
 import { counterNotificationFailed, counterNotificationSent } from "./metrics.js";
 import { cleanupOldCoWatchMetrics } from "./co-watch-metrics.js";
 import roommanager from "./roommanager.js";
-import type { RoomOptions } from "ott-common/models/types.js";
+import { Visibility, type RoomOptions } from "ott-common/models/types.js";
 
 const log = getLogger("notifications-scheduler");
 
@@ -119,9 +119,26 @@ export async function sweepScreeningReminders(now = Date.now()): Promise<Screeni
 				const path = roomPath(room.name);
 				const subscriberIds = await storage.listRoomSubscriberIds(room.name);
 				const preferences = await storage.getNotificationPreferencesForUsers(subscriberIds);
-				const recipients = subscriberIds.filter(
+				let recipients = subscriberIds.filter(
 					userId => preferences.get(userId)?.screeningReminders !== false,
 				);
+				const ownerId = room.owner?.id ?? null;
+				if (ownerId !== null) {
+					// Re-check blocks and access at delivery time: a follower may have been
+					// blocked or the room may have become private/password-protected since
+					// they subscribed.
+					const allowed = await mapConcurrent(recipients, 4, async userId => {
+						if (await storage.hasBlocked(ownerId, userId)) {
+							return false;
+						}
+						return true;
+					});
+					recipients = recipients.filter((_, index) => allowed[index]);
+				}
+				if (room.visibility === Visibility.Private || room.passwordHash) {
+					recipients =
+						ownerId === null ? [] : recipients.filter(userId => userId === ownerId);
+				}
 
 				await mapConcurrent(recipients, 4, async userId => {
 					const locale = preferences.get(userId)?.locale;
@@ -217,6 +234,16 @@ async function maybeCleanup(now: number): Promise<void> {
 		log.error(`Failed to clean up old notifications: ${error}`);
 	}
 	await cleanupOldCoWatchMetrics(now);
+	try {
+		const cleaned = await storage.cleanupOrphanSubtitleUploads(
+			roommanager.rooms.map(room => room.name),
+		);
+		if (cleaned > 0) {
+			log.info(`Cleaned up ${cleaned} orphaned subtitle uploads`);
+		}
+	} catch (error) {
+		log.error(`Failed to clean up orphaned subtitle uploads: ${error}`);
+	}
 }
 
 export function startNotificationScheduler(): void {

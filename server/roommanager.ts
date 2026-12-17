@@ -319,6 +319,11 @@ async function rollbackRoomCreation(room: Room): Promise<void> {
 		await deleteRoomRedisKeys(room.name);
 		if (room.isTemporary) {
 			await redisClient.del(temporaryPasswordKey(room.name));
+			try {
+				await storage.deleteSubtitleUploadsForRoom(room.name);
+			} catch (error) {
+				log.warn(`Failed to delete subtitle uploads for ${room.name}: ${String(error)}`);
+			}
 		}
 	} catch (error) {
 		log.warn(`Failed to clear Redis state for a rejected room ${room.name}: ${String(error)}`);
@@ -489,6 +494,11 @@ async function unloadRoomUnlocked(
 		await deleteRoomRedisKeys(room.name);
 		if (room.isTemporary) {
 			await redisClient.del(temporaryPasswordKey(room.name));
+			try {
+				await storage.deleteSubtitleUploadsForRoom(room.name);
+			} catch (error) {
+				log.warn(`Failed to delete subtitle uploads for ${room.name}: ${String(error)}`);
+			}
 		}
 	}
 	bus.emit("unload", room.name, reason);

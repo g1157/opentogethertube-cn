@@ -9,6 +9,7 @@ import {
 	Room as DbRoom,
 	RoomNote as DbRoomNote,
 	RoomSubscription as DbRoomSubscription,
+	UserBlock as DbUserBlock,
 } from "../../models/index.js";
 import storage from "../../storage.js";
 import usermanager from "../../usermanager.js";
@@ -39,6 +40,8 @@ describe("screening reminder scheduler", () => {
 		for (const user of users.splice(0)) {
 			await DbNotification.destroy({ where: { userId: user.id } });
 			await DbRoomSubscription.destroy({ where: { userId: user.id } });
+			await DbUserBlock.destroy({ where: { blockerId: user.id } });
+			await DbUserBlock.destroy({ where: { blockedId: user.id } });
 			await user.destroy();
 		}
 	});
@@ -48,11 +51,33 @@ describe("screening reminder scheduler", () => {
 	});
 
 	let counter = 0;
-	async function setup(options: { follow?: boolean; screeningReminders?: boolean } = {}) {
+	async function setup(
+		options: {
+			follow?: boolean;
+			screeningReminders?: boolean;
+			owned?: boolean;
+			ownerFollow?: boolean;
+		} = {},
+	) {
 		counter++;
 		const name = `${ROOM_PREFIX}${counter}`;
 		roomNames.push(name);
-		const room = new Room({ name, title: "Movie Night", visibility: Visibility.Public });
+		const owner = options.owned
+			? await usermanager.registerUser({
+					email: null,
+					username: `screening owner ${counter}`,
+					password: "test1234",
+				})
+			: null;
+		if (owner) {
+			users.push(owner);
+		}
+		const room = new Room({
+			name,
+			title: "Movie Night",
+			visibility: Visibility.Public,
+			owner,
+		});
 		expect(await storage.saveRoom(room)).toBe(true);
 
 		const user = await usermanager.registerUser({
@@ -77,7 +102,15 @@ describe("screening reminder scheduler", () => {
 				locale: "en",
 			});
 		}
-		return { name, room, user };
+		if (owner && options.ownerFollow !== false) {
+			await storage.followRoom(owner.id, name);
+			await storage.setNotificationPreferences(owner.id, {
+				screeningReminders: true,
+				roomActivity: true,
+				locale: "en",
+			});
+		}
+		return { name, room, user, owner };
 	}
 
 	it("creates an in-app reminder once and marks the note as handled", async () => {
@@ -213,6 +246,60 @@ describe("screening reminder scheduler", () => {
 		expect(await storage.findPendingScreenings()).not.toContainEqual(
 			expect.objectContaining({ roomName: name }),
 		);
+	});
+
+	it("does not notify subscribers blocked by the room owner", async () => {
+		const { name, user, owner } = await setup({ owned: true });
+		expect(owner).not.toBeNull();
+		await storage.blockUser(owner!.id, user.id);
+		const now = Date.now();
+		await storage.addNote(name, "alice", "client", "Blocked", {
+			startsAt: now + 5 * 60_000,
+		});
+
+		const result = await sweepScreeningReminders(now);
+		expect(result.notified).toBe(1);
+		expect(await storage.listNotifications(user.id)).toHaveLength(0);
+		expect(await storage.listNotifications(owner!.id)).toHaveLength(1);
+	});
+
+	it("does not notify external subscribers after the room becomes private", async () => {
+		const { name, user, owner } = await setup({ owned: true });
+		await storage.updateRoom({ name, visibility: Visibility.Private });
+		const now = Date.now();
+		await storage.addNote(name, "alice", "client", "Private", {
+			startsAt: now + 5 * 60_000,
+		});
+
+		const result = await sweepScreeningReminders(now);
+		expect(result.notified).toBe(1);
+		expect(await storage.listNotifications(user.id)).toHaveLength(0);
+		expect(await storage.listNotifications(owner!.id)).toHaveLength(1);
+	});
+
+	it("does not notify external subscribers after the room gets a password", async () => {
+		const { name, user, owner } = await setup({ owned: true });
+		expect(await storage.updateRoomPassword(name, "$argon2id$test-hash")).toBe(true);
+		const now = Date.now();
+		await storage.addNote(name, "alice", "client", "Locked", {
+			startsAt: now + 5 * 60_000,
+		});
+
+		const result = await sweepScreeningReminders(now);
+		expect(result.notified).toBe(1);
+		expect(await storage.listNotifications(user.id)).toHaveLength(0);
+		expect(await storage.listNotifications(owner!.id)).toHaveLength(1);
+	});
+
+	it("runs orphaned subtitle cleanup during the hourly sweep", async () => {
+		const cleanup = vi.spyOn(storage, "cleanupOrphanSubtitleUploads").mockResolvedValue(0);
+		try {
+			await sweepScreeningReminders(Date.now() + 2 * 60 * 60 * 1000);
+			expect(cleanup).toHaveBeenCalled();
+			expect(Array.isArray(cleanup.mock.calls.at(-1)?.[0])).toBe(true);
+		} finally {
+			cleanup.mockRestore();
+		}
 	});
 
 	it("does not notify users who did not follow the room", async () => {

@@ -1,6 +1,13 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import _ from "lodash";
-import { CachedVideo, Room as DbRoom, User, loadModels } from "../../models/index.js";
+import {
+	CachedVideo,
+	Room as DbRoom,
+	RoomSubscription as DbRoomSubscription,
+	RoomVisit as DbRoomVisit,
+	User,
+	loadModels,
+} from "../../models/index.js";
 import storage from "../../storage.js";
 import permissions from "ott-common/permissions.js";
 import { Visibility, QueueMode, BufferGateMode, Role } from "ott-common/models/types.js";
@@ -34,6 +41,21 @@ describe("Storage: Room Spec", { retry: 3 }, () => {
 		const dbroom = roomToDb(room);
 		const dbroomPartial = roomToDbPartial(room);
 		expect(dbroom).toMatchObject(dbroomPartial);
+	});
+
+	it("persists passwordHash when saving a room and reloading it", async () => {
+		const room = new Room({
+			name: "example",
+			title: "Locked room",
+			visibility: Visibility.Public,
+			isTemporary: false,
+			passwordHash: "$argon2id$test-hash",
+		});
+		expect(roomToDb(room).passwordHash).toBe("$argon2id$test-hash");
+		expect(await storage.saveRoom(room)).toBe(true);
+		expect(await storage.getRoomPasswordHash("example")).toBe("$argon2id$test-hash");
+		const loaded = await storage.getRoomByName("example");
+		expect(loaded?.passwordHash).toBe("$argon2id$test-hash");
 	});
 
 	it("persists the permissions revision so a role removal survives a reload", async () => {
@@ -217,6 +239,34 @@ describe("Storage: Room Spec", { retry: 3 }, () => {
 		await storage.saveRoom(new Room({ name: "Example" }));
 		expect(await storage.isRoomNameTaken("example")).toBe(true);
 		expect(await storage.isRoomNameTaken("exAMple")).toBe(true);
+	});
+
+	it("deletes room subscriptions and visits with the room, case insensitively", async () => {
+		const roomName = "CascadeExampleRoom";
+		const user = await User.create({
+			username: "cascade-delete-user",
+			salt: Buffer.from("salt"),
+			hash: Buffer.from("hash"),
+		});
+		try {
+			await storage.saveRoom(new Room({ name: roomName, isTemporary: false }));
+			await storage.followRoom(user.id, roomName.toUpperCase());
+			await storage.recordRoomVisit(user.id, roomName.toLowerCase());
+			expect(await storage.isFollowingRoom(user.id, roomName)).toBe(true);
+			expect(await DbRoomSubscription.count({ where: { userId: user.id } })).toBe(1);
+			expect(await DbRoomVisit.count({ where: { userId: user.id } })).toBe(1);
+
+			expect(await storage.deleteRoom(roomName.toLowerCase())).toBe(true);
+
+			expect(await storage.isFollowingRoom(user.id, roomName)).toBe(false);
+			expect(await DbRoomSubscription.count({ where: { userId: user.id } })).toBe(0);
+			expect(await DbRoomVisit.count({ where: { userId: user.id } })).toBe(0);
+		} finally {
+			await DbRoomSubscription.destroy({ where: { userId: user.id } });
+			await DbRoomVisit.destroy({ where: { userId: user.id } });
+			await storage.deleteRoom(roomName);
+			await user.destroy();
+		}
 	});
 
 	it("should save and load permissions correctly", async () => {
