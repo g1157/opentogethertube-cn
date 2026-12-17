@@ -74,7 +74,7 @@ describe("client asset cache policy", () => {
 	])("negotiates %s without changing script bytes", async (accepted, encoding) => {
 		const response = await request(app)
 			.get("/watch/assets/player-Ab12_cD3.js?v=1")
-			.set("Accept-Encoding", accepted as string)
+			.set("Accept-Encoding", accepted)
 			.expect(200);
 		expect(response.headers["content-encoding"]).toBe(encoding);
 		expect(response.headers.vary).toContain("Accept-Encoding");
