@@ -41,6 +41,11 @@ describe("parseDanmakuXml", () => {
 		expect(items[3].mode).toBe("scroll");
 	});
 
+	it("preserves entity decoding, XML line endings and mixed CDATA", () => {
+		const sample = (text: string) => '<i><d p="0,1,25,0">' + text + "</d></i>";
+		expect(parseDanmakuXml(sample("a&amp;b\r\nc&#33;"))[0].text).toBe("a&b\nc!");
+		expect(parseDanmakuXml(sample("a<![CDATA[<b>]]><!--skip-->c"))[0].text).toBe("a<b>c");
+	});
 	it("returns nothing for a malformed or empty document", () => {
 		expect(parseDanmakuXml("<html><body>404</body></html>")).toEqual([]);
 		expect(parseDanmakuXml("")).toEqual([]);

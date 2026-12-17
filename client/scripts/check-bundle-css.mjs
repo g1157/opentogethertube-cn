@@ -52,6 +52,23 @@ checkBudget("zh-CN home + room", ".js", 1_250_000, 420_000);
 // 47 KB gzip leaves room for the member profile cards and queue/subtitle controls added in v1.5.12.
 checkBudget("zh-CN home + room", ".css", 260_000, 47_000);
 
+for (const [player, maxScript] of Object.entries({
+	Room: 410000,
+	Direct: 435000,
+	Hls: 620000,
+	Dash: 680000,
+})) {
+	files.clear();
+	includeChunk("index.html");
+	includeChunk("src/locales/zh-CN.ts");
+	includeChunk("src/views/Room.vue");
+	if (player !== "Room") {
+		includeChunk("src/components/players/" + player + "Player.vue");
+	}
+	checkBudget("cold zh-CN " + player, ".js", maxScript * 4, maxScript);
+	checkBudget("cold zh-CN " + player, ".css", 260000, 47000);
+}
+
 const assets = new URL("assets/", dist);
 const css = readdirSync(assets)
 	.filter(file => file.endsWith(".css"))

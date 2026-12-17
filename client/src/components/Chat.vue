@@ -287,6 +287,20 @@ const messages = ref<HTMLDivElement | null>(null);
 const chatInput: Ref<HTMLInputElement | undefined> = ref();
 let focusRequest = 0;
 let disposed = false;
+let scrollFrame: number | null = null;
+function scheduleChatScroll() {
+	if (!stickToBottom.value || scrollFrame !== null || disposed) {
+		return;
+	}
+	if (typeof requestAnimationFrame !== "function") {
+		void nextTick(enforceStickToBottom);
+		return;
+	}
+	scrollFrame = requestAnimationFrame(() => {
+		scrollFrame = null;
+		enforceStickToBottom();
+	});
+}
 
 useResizeObserver(messages, () => {
 	if (activated.value && stickToBottom.value) {
@@ -303,6 +317,9 @@ onMounted(() => {
 
 onUnmounted(() => {
 	disposed = true;
+	if (scrollFrame !== null) {
+		cancelAnimationFrame(scrollFrame);
+	}
 	focusRequest++;
 	connection.removeMessageHandler("chat", onChatReceived);
 	clearTimeout(expirationTimer);
@@ -379,7 +396,7 @@ function onChatReceived(msg: ServerMessageChat): void {
 		unreadCount.value++;
 	}
 	updateMessageVisibility();
-	nextTick(enforceStickToBottom);
+	scheduleChatScroll();
 	if (settingsStore.sfxEnabled) {
 		void sfx.play("pop");
 	}
@@ -555,16 +572,6 @@ function forceToBottom() {
 	stickToBottom.value = true;
 	enforceStickToBottom();
 }
-
-watch(
-	[() => chatMessages.value.length, activated],
-	() => {
-		if (stickToBottom.value) {
-			void nextTick(enforceStickToBottom);
-		}
-	},
-	{ flush: "post" },
-);
 </script>
 
 <style lang="scss" scoped>

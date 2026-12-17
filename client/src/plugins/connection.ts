@@ -1,3 +1,4 @@
+import { measureLatest } from "../util/performance";
 import { inject, type InjectionKey, type App, type Plugin, ref, type Ref } from "vue";
 import type {
 	ClientMessage,
@@ -110,6 +111,9 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 	private socket: WebSocket | null = null;
 	private reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
 	private connectTimeout: ReturnType<typeof setTimeout> | null = null;
+	private recoveryStart: number | null = null;
+	private resumeTimer: ReturnType<typeof setTimeout> | null = null;
+	private hiddenSince: number | null = null;
 	private latencyTimer: ReturnType<typeof setInterval> | null = null;
 	private burstTimers: ReturnType<typeof setTimeout>[] = [];
 	/** Probe send times on the monotonic clock; the epoch `t0` stays on the wire. */
@@ -129,15 +133,26 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 			this.failConnection("network");
 		}
 	};
+	private cancelResumeCheck() {
+		if (this.resumeTimer !== null) {
+			clearTimeout(this.resumeTimer);
+		}
+		this.resumeTimer = null;
+	}
 	private readonly onVisibilityChange = () => {
+		this.cancelResumeCheck();
 		// Browsers throttle timers in background tabs, so a retry scheduled before the tab was
 		// hidden can still be waiting when the viewer comes back. Retry right away instead of
 		// making them watch the remaining backoff. Only for a drop we already know about: a
 		// first connect that is still in flight must not be restarted (it would also be
 		// relabelled as a session resume).
 		if (document.hidden) {
+			this.hiddenSince = Date.now();
 			return;
 		}
+		const check =
+			this.hiddenSince !== null && Date.now() - this.hiddenSince >= LATENCY_PROBE_INTERVAL_MS;
+		this.hiddenSince = null;
 		if (this.active.value && !this.connected.value && this.issue.value) {
 			this.reconnect();
 			return;
@@ -145,6 +160,17 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 		// A hidden tab was throttled, so its probes may be minutes old and its estimate stale.
 		if (this.active.value && this.connected.value) {
 			this.sendLatencyProbe("extra");
+			// Any inbound data cancels both deadlines, including a delayed periodic reply.
+			if (check) {
+				this.resumeTimer = setTimeout(() => {
+					this.sendLatencyProbe("extra");
+					this.resumeTimer = setTimeout(() => {
+						if (!document.hidden && this.connected.value) {
+							this.failConnection("network");
+						}
+					}, 5000);
+				}, 5000);
+			}
 		}
 	};
 	private messageHandlers = new Map<ServerMessageActionType, ((msg: ServerMessage) => void)[]>();
@@ -165,6 +191,8 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 		}
 		// A new room means a new path to the server; old round trips describe the old one.
 		resetLatencySamples();
+		this.hiddenSince = null;
+		this.recoveryStart = performance.now();
 		this.roomName.value = roomName;
 		this.active.value = true;
 		this.kickReason.value = null;
@@ -182,6 +210,7 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 			return;
 		}
 		console.log("reconnecting...");
+		this.recoveryStart ??= performance.now();
 		this.reconnectAttempts.value += 1;
 		this.doConnect(`${this.connectionUrl}?reconnect=true`);
 	}
@@ -283,6 +312,7 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 	}
 
 	private onClose(e: { code: number }) {
+		this.recoveryStart ??= performance.now();
 		if (e.code >= 4000) {
 			this.closeSocket();
 			this.connected.value = false;
@@ -344,6 +374,7 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 	}
 
 	private failConnection(issue: "timeout" | "network") {
+		this.recoveryStart ??= performance.now();
 		this.clearTimers();
 		this.closeSocket();
 		this.connected.value = false;
@@ -365,6 +396,7 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 	}
 
 	private onMessage(e: { data: string | unknown }) {
+		this.cancelResumeCheck();
 		if (typeof e.data === "string") {
 			try {
 				const msg = JSON.parse(e.data) as ServerMessage;
@@ -379,6 +411,13 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 					!this.connected.value
 				) {
 					this.clearTimers();
+					if (this.recoveryStart !== null) {
+						const label = this.reconnectAttempts.value
+							? "ott:room-recovery"
+							: "ott:room-first-sync";
+						measureLatest(label, this.recoveryStart);
+						this.recoveryStart = null;
+					}
 					this.connected.value = true;
 					this.reconnecting.value = false;
 					this.reconnectAttempts.value = 0;
@@ -416,6 +455,7 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 	}
 
 	private stopLatencyProbes() {
+		this.cancelResumeCheck();
 		if (this.latencyTimer !== null) {
 			clearInterval(this.latencyTimer);
 			this.latencyTimer = null;

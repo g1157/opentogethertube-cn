@@ -127,7 +127,7 @@ export const createModel = (sequelize: Sequelize) => {
 				allowNull: true,
 			},
 			restoreQueueBehavior: {
-				type: DataTypes.NUMBER,
+				type: DataTypes.INTEGER,
 				allowNull: false,
 				defaultValue: BehaviorOption.Always,
 				validate: {

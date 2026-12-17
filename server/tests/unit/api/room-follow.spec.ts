@@ -72,6 +72,20 @@ describe("Room follow API", () => {
 		return name;
 	}
 
+	it("paginates owned rooms without loading their queues", async () => {
+		const name = await createSavedRoom(Visibility.Public, follower);
+		const find = vi.spyOn(DbRoom, "findAll");
+		try {
+			const page = await auth(request(app).get("/api/user/owned-rooms?after=0")).expect(200);
+			expect(page.body.data.map(r => r.name)).toEqual([name]);
+			expect(page.body.nextCursor).toBeNull();
+			expect(find.mock.calls[0][0]?.attributes).not.toContain("prevQueue");
+			expect(find.mock.calls[0][0]?.limit).toBe(25);
+			await auth(request(app).get("/api/user/owned-rooms?after=bad")).expect(400);
+		} finally {
+			find.mockRestore();
+		}
+	});
 	it("follows and unfollows a public permanent room", async () => {
 		const name = await createSavedRoom();
 		const before = await auth(request(app).get(`/api/room/${name}/follow`)).expect(200);

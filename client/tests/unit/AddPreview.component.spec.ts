@@ -27,6 +27,36 @@ describe("AddPreview component", () => {
 		vi.useRealTimers();
 	});
 
+	it("retains the first chunk on failure and retries only the remaining links", async () => {
+		vi.useFakeTimers();
+		const page = (id: string) => ({
+			data: {
+				success: true,
+				result: [{ service: "youtube", id, title: id, length: 100, description: "" }],
+			},
+		});
+		API.get
+			.mockResolvedValueOnce(page("one"))
+			.mockRejectedValueOnce(new Error("offline"))
+			.mockResolvedValueOnce(page("two"));
+		const { wrapper } = mountComponent(AddPreview);
+		await wrapper
+			.get('[data-cy="add-preview-input"] textarea')
+			.setValue(
+				Array.from(
+					{ length: MAX_PREVIEW_LINES + 1 },
+					(_, i) => "https://example.com/" + i + ".mp4",
+				).join("\n"),
+			);
+		await vi.advanceTimersByTimeAsync(1100);
+		await flush();
+		expect(wrapper.findAll(".video")).toHaveLength(1);
+		await wrapper.get('[data-cy="add-preview-retry"]').trigger("click");
+		await flush();
+		expect(API.get).toHaveBeenCalledTimes(3);
+		expect(API.get.mock.calls[2][0]).toBe(API.get.mock.calls[1][0]);
+		expect(wrapper.findAll(".video")).toHaveLength(2);
+	});
 	it("immediately makes a single query if given a URL", async () => {
 		API.get.mockResolvedValueOnce({
 			data: {

@@ -65,7 +65,9 @@ async function refresh() {
 		return;
 	}
 	try {
-		const resp = await API.get(`/room/${encodeURIComponent(room.value.name)}/follow`);
+		const resp = await API.get(`/room/${encodeURIComponent(room.value.name)}/follow`, {
+			timeout: 10000,
+		});
 		if (id === requestId && resp.data.success) {
 			following.value = !!resp.data.following;
 		}
@@ -85,27 +87,39 @@ async function toggle() {
 	if (room.value.isTemporary || !room.value.name) {
 		return;
 	}
+	const id = ++requestId;
 	busy.value = true;
 	try {
 		const name = encodeURIComponent(room.value.name);
 		const resp = following.value
-			? await API.delete(`/room/${name}/follow`)
-			: await API.put(`/room/${name}/follow`);
+			? await API.delete(`/room/${name}/follow`, { timeout: 10000 })
+			: await API.put(`/room/${name}/follow`, undefined, { timeout: 10000 });
+		if (id !== requestId) {
+			return;
+		}
 		if (!resp.data.success) {
 			throw new Error("Follow request failed");
 		}
 		following.value = !!resp.data.following;
 		toastSuccess(following.value ? t("room-follow.followed") : t("room-follow.unfollowed"));
 	} catch {
-		toastError(t("room-follow.failed"));
+		if (id === requestId) {
+			busy.value = false;
+			toastError(t("room-follow.failed"));
+			void refresh();
+		}
 	} finally {
-		busy.value = false;
+		if (id === requestId) {
+			busy.value = false;
+		}
 	}
 }
 
 watch(
-	() => [roomStore.name, appStore.user],
+	() => [roomStore.name, roomStore.isTemporary, appStore.user?.username],
 	() => {
+		following.value = false;
+		busy.value = false;
 		void refresh();
 	},
 	{ immediate: true },

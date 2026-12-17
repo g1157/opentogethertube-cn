@@ -455,6 +455,7 @@ describe("InfoExtractor", () => {
 					{ service: "direct", id: "https://example.com/missing.mp4" },
 				],
 				expect.any(Function),
+				undefined,
 			);
 			expect(result.videos).toEqual([video]);
 			expect(result.failures).toEqual([

@@ -13,15 +13,32 @@ const MAX_CACHE_ENTRIES = 128;
 const ASSET_CONTENT_TYPE =
 	/^(?:text\/(?:css|javascript)|application\/(?:javascript|x-javascript|json|wasm|octet-stream|font-woff)|image\/[a-z0-9.+-]+|font\/[a-z0-9.+-]+)$/i;
 
+// All Cache handles here point to the same versioned asset cache.
+let trimming;
+let dirty = false;
+async function trimAssets(cache) {
+	try {
+		while (dirty) {
+			dirty = false;
+			const keys = await cache.keys();
+			await Promise.all(
+				keys
+					.slice(0, Math.max(0, keys.length - MAX_CACHE_ENTRIES))
+					.map(key => cache.delete(key)),
+			);
+		}
+	} finally {
+		trimming = undefined;
+	}
+}
 async function storeAsset(cache, request, response) {
 	try {
 		await cache.put(request, response);
-		const keys = await cache.keys();
-		await Promise.all(
-			keys
-				.slice(0, Math.max(0, keys.length - MAX_CACHE_ENTRIES))
-				.map(key => cache.delete(key)),
-		);
+		dirty = true;
+		if (!trimming) {
+			trimming = trimAssets(cache);
+		}
+		await trimming;
 	} catch {
 		// A quota or storage failure must not turn a successful network load into a failure.
 	}

@@ -27,6 +27,7 @@ import {
 } from "ott-common/models/messages.js";
 import storage from "../storage.js";
 import {
+	getOpenRoomNames,
 	normalizeRoomListPagination,
 	ROOM_LIST_DEFAULT_LIMIT,
 	ROOM_LIST_MAX_LIMIT,
@@ -115,6 +116,25 @@ router.get("/list", async (req, res, next) => {
 		return;
 	}
 	const { limit, offset } = normalizeRoomListPagination(requestedLimit, requestedOffset);
+	if (req.query.view === "open-names") {
+		try {
+			const page = await getOpenRoomNames(limit, offset);
+			const live = new Map(roommanager.rooms.map(room => [room.name.toLowerCase(), room]));
+			page.names = page.names.filter(name => {
+				const room = live.get(name.toLowerCase());
+				return (
+					!room ||
+					(room.visibility === Visibility.Public &&
+						!room.hasPassword &&
+						!room.isTemporary)
+				);
+			});
+			res.set("Cache-Control", "no-store").json(page);
+		} catch (error) {
+			next(error);
+		}
+		return;
+	}
 	let rooms: RoomListItem[] = [];
 	const loadedNames = new Set(roommanager.rooms.map(room => room.name.toLowerCase()));
 	for (const room of roommanager.rooms) {

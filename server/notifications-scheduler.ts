@@ -1,3 +1,5 @@
+import { mapConcurrent } from "./map-concurrent.js";
+import { redisClient } from "./redisclient.js";
 import { conf } from "./ott-config.js";
 import { getLogger } from "./logger.js";
 import storage from "./storage.js";
@@ -62,94 +64,144 @@ async function resolveRoom(roomName: string): Promise<RoomOptions | null> {
 	return storage.getRoomByName(roomName);
 }
 
-/**
- * One pass over notes with an unhandled screening time. Idempotent: the note is marked
- * after fan-out so a crash may re-notify once, but a normal sweep never sends twice.
- */
+// Success receipts survive a partial retry. A crash between external delivery and
+// writing the receipt can still duplicate a push, so keep the browser tag stable.
+const PAGE_SIZE = 64;
 export async function sweepScreeningReminders(now = Date.now()): Promise<ScreeningSweepResult> {
 	const result: ScreeningSweepResult = { processed: 0, notified: 0, pushSent: 0 };
 	const leadMs = conf.get("push.lead_minutes") * 60_000;
-	const pending = await storage.findPendingScreenings();
+	let afterId = 0;
 	const pushEnabled = getPushConfig().enabled;
 
-	for (const note of pending) {
-		const startsAt = note.moment?.startsAt;
-		if (typeof startsAt !== "number" || !Number.isFinite(startsAt)) {
-			await storage.markNoteReminderSent(note.id);
-			continue;
-		}
-		if (startsAt - leadMs > now) {
-			continue;
-		}
-		if (startsAt + GRACE_MS < now) {
-			// Too late to be useful; stop looking at this note.
-			await storage.markNoteReminderSent(note.id);
-			continue;
-		}
-		result.processed++;
-
-		let room: RoomOptions | null = null;
-		try {
-			room = await resolveRoom(note.roomName);
-		} catch (error) {
-			log.error(`Failed to resolve room ${note.roomName} for screening reminder: ${error}`);
-			continue;
-		}
-		if (!room) {
-			await storage.markNoteReminderSent(note.id);
-			continue;
-		}
-		const roomTitle = room.title || room.name;
-		const path = roomPath(room.name);
-		const subscriberIds = await storage.listRoomSubscriberIds(room.name);
-		const preferences = await storage.getNotificationPreferencesForUsers(subscriberIds);
-		const recipients = subscriberIds.filter(
-			userId => preferences.get(userId)?.screeningReminders !== false,
-		);
-
-		for (const userId of recipients) {
-			const locale = preferences.get(userId)?.locale;
-			const message = buildScreeningMessage(locale, roomTitle, note.text);
+	let more = true;
+	while (more) {
+		const pending = await storage.findPendingScreenings(afterId, PAGE_SIZE, now + leadMs);
+		for (const note of pending) {
+			afterId = note.id;
 			try {
-				await storage.createNotification(userId, {
-					type: "screening",
-					title: message.title,
-					body: message.body,
-					url: path,
-				});
-				counterNotificationSent.inc({ type: "screening", channel: "inapp" });
-				result.notified++;
-			} catch (error) {
-				log.error(`Failed to store notification for user ${userId}: ${error}`);
-				counterNotificationFailed.inc({ type: "screening", reason: "inapp-error" });
-			}
-		}
+				const startsAt = note.moment?.startsAt;
+				if (typeof startsAt !== "number" || !Number.isFinite(startsAt)) {
+					await storage.markNoteReminderSent(note.id);
+					continue;
+				}
+				if (startsAt - leadMs > now) {
+					continue;
+				}
+				if (startsAt + GRACE_MS < now) {
+					// Too late to be useful; stop looking at this note.
+					await storage.markNoteReminderSent(note.id);
+					continue;
+				}
+				const key = "screening:" + note.id + ":" + startsAt + ":";
+				const retryKey = key + "retry";
+				const retry = Number(await redisClient.get(retryKey));
+				if (retry > now) {
+					continue;
+				}
+				const ttl = Math.max(60, Math.ceil((startsAt + GRACE_MS - now) / 1000) + 60);
+				let failed = false;
+				result.processed++;
 
-		if (pushEnabled && recipients.length > 0) {
-			try {
-				const subscriptions = await storage.listPushSubscriptionsForUsers(recipients);
-				for (const subscription of subscriptions) {
-					const locale = preferences.get(subscription.userId)?.locale;
+				let room: RoomOptions | null = null;
+				try {
+					room = await resolveRoom(note.roomName);
+				} catch (error) {
+					log.error(
+						`Failed to resolve room ${note.roomName} for screening reminder: ${error}`,
+					);
+					continue;
+				}
+				if (!room) {
+					await storage.markNoteReminderSent(note.id);
+					continue;
+				}
+				const roomTitle = room.title || room.name;
+				const path = roomPath(room.name);
+				const subscriberIds = await storage.listRoomSubscriberIds(room.name);
+				const preferences = await storage.getNotificationPreferencesForUsers(subscriberIds);
+				const recipients = subscriberIds.filter(
+					userId => preferences.get(userId)?.screeningReminders !== false,
+				);
+
+				await mapConcurrent(recipients, 4, async userId => {
+					const locale = preferences.get(userId)?.locale;
 					const message = buildScreeningMessage(locale, roomTitle, note.text);
-					const delivery = await sendPushNotification(subscription, {
-						...message,
-						url: roomUrl(room.name),
-						tag: `screening-${note.id}`,
-						type: "screening",
-					});
-					if (delivery === "sent") {
-						result.pushSent++;
+					try {
+						const receipt = key + "inapp:" + userId;
+						if (await redisClient.get(receipt)) {
+							return;
+						}
+						await storage.createNotification(userId, {
+							type: "screening",
+							title: message.title,
+							body: message.body,
+							url: path,
+						});
+						counterNotificationSent.inc({ type: "screening", channel: "inapp" });
+						result.notified++;
+						await redisClient.setEx(receipt, ttl, "1");
+					} catch (error) {
+						failed = true;
+						log.error(`Failed to store notification for user ${userId}: ${error}`);
+						counterNotificationFailed.inc({ type: "screening", reason: "inapp-error" });
+					}
+				});
+				if (pushEnabled && recipients.length > 0) {
+					try {
+						const subscriptions =
+							await storage.listPushSubscriptionsForUsers(recipients);
+						await mapConcurrent(subscriptions, 4, async subscription => {
+							try {
+								const receipt =
+									key + "push:" + subscription.userId + ":" + subscription.id;
+								if (await redisClient.get(receipt)) {
+									return;
+								}
+								const locale = preferences.get(subscription.userId)?.locale;
+								const message = buildScreeningMessage(locale, roomTitle, note.text);
+								const delivery = await sendPushNotification(subscription, {
+									...message,
+									url: roomUrl(room.name),
+									tag: `screening-${note.id}`,
+									type: "screening",
+								});
+								if (delivery === "sent") {
+									result.pushSent++;
+								}
+								if (delivery === "failed") {
+									failed = true;
+								} else {
+									await redisClient.setEx(receipt, ttl, "1");
+								}
+							} catch (error) {
+								failed = true;
+								log.error(`Push delivery failed: ${error}`);
+							}
+						});
+					} catch (error) {
+						failed = true;
+						log.error(`Failed to send screening push notifications: ${error}`);
+						counterNotificationFailed.inc({ type: "screening", reason: "push-error" });
 					}
 				}
+
+				if (failed) {
+					const attempts = await redisClient.incr(key + "attempts");
+					await redisClient.expire(key + "attempts", ttl);
+					await redisClient.setEx(
+						retryKey,
+						ttl,
+						String(now + TICK_MS * 2 ** Math.min(3, attempts - 1)),
+					);
+				} else {
+					await storage.markNoteReminderSent(note.id);
+				}
 			} catch (error) {
-				log.error(`Failed to send screening push notifications: ${error}`);
-				counterNotificationFailed.inc({ type: "screening", reason: "push-error" });
+				log.error(`Screening reminder ${note.id} failed: ${error}`);
 			}
 		}
-
-		await storage.markNoteReminderSent(note.id);
+		more = pending.length === PAGE_SIZE;
 	}
-
 	await maybeCleanup(now);
 	return result;
 }

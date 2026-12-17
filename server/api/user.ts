@@ -17,7 +17,7 @@ import {
 	detectAvatarContentType,
 	isAvatarContentType,
 } from "../avatar.js";
-import { Sequelize } from "sequelize";
+import { Op, Sequelize } from "sequelize";
 import { Room as DbRoomModel, User as DbUserModel } from "../models/index.js";
 import { USERNAME_LENGTH_MAX } from "ott-common/constants.js";
 import { consumeRateLimitPoints } from "../rate-limit.js";
@@ -305,13 +305,14 @@ const deleteDiscordLink: RequestHandler<never, OttResponseBody> = async (req, re
 	});
 };
 
+const CURSOR_RE = /^\d+$/;
 // GET /api/user/owned-rooms
-// Returns all permanent rooms owned by the currently logged-in user.
+// Older clients omit the cursor and still receive the complete list.
 // Only rooms from the database are returned. Temporary rooms and live fields are omitted.
-const getOwnedRooms: RequestHandler<never, OttResponseBody<{ data: RoomListItem[] }>> = async (
-	req,
-	res,
-) => {
+const getOwnedRooms: RequestHandler<
+	never,
+	OttResponseBody<{ data: RoomListItem[]; nextCursor?: number | null }>
+> = async (req, res) => {
 	if (!req.user) {
 		unauthorized(res);
 		return;
@@ -320,9 +321,39 @@ const getOwnedRooms: RequestHandler<never, OttResponseBody<{ data: RoomListItem[
 		return;
 	}
 
+	const paged = req.query.after !== undefined;
+	const after = Number(req.query.after ?? 0);
+	if (
+		paged &&
+		(typeof req.query.after !== "string" ||
+			!CURSOR_RE.test(req.query.after) ||
+			!Number.isSafeInteger(after))
+	) {
+		res.status(400).json({
+			success: false,
+			error: { name: "BadApiArgumentException", message: "Invalid cursor" },
+		});
+		return;
+	}
+	const pageSize = 24;
 	const dbRooms = await DbRoomModel.findAll({
-		where: { ownerId: req.user.id },
+		where: { ownerId: req.user.id, ...(paged ? { id: { [Op.gt]: after } } : {}) },
+		attributes: [
+			"id",
+			"name",
+			"title",
+			"description",
+			"visibility",
+			"queueMode",
+			"passwordHash",
+		],
+		order: [["id", "ASC"]],
+		...(paged ? { limit: pageSize + 1 } : {}),
 	});
+	const more = paged && dbRooms.length > pageSize;
+	if (more) {
+		dbRooms.pop();
+	}
 
 	const ownedRooms: RoomListItem[] = dbRooms.map(dbRoom => ({
 		name: dbRoom.name,
@@ -343,6 +374,7 @@ const getOwnedRooms: RequestHandler<never, OttResponseBody<{ data: RoomListItem[
 	res.json({
 		success: true,
 		data: ownedRooms,
+		...(paged ? { nextCursor: more ? dbRooms[dbRooms.length - 1].id : null } : {}),
 	});
 };
 
@@ -362,11 +394,13 @@ const getFollowedRooms: RequestHandler<never, OttResponseBody<{ data: RoomListIt
 		res.json({ success: true, data: [] });
 		return;
 	}
-	const saved = await storage.getRoomListByNames(names, true);
+	const liveByName = new Map(roommanager.rooms.map(room => [room.name.toLowerCase(), room]));
+	const offline = names.filter(name => !liveByName.has(name.toLowerCase()));
+	const saved = offline.length ? await storage.getRoomListByNames(offline, true) : [];
 	const savedByName = new Map(saved.map(room => [room.name.toLowerCase(), room]));
 	const data: RoomListItem[] = [];
 	for (const name of names) {
-		const live = roommanager.rooms.find(room => room.name.toLowerCase() === name.toLowerCase());
+		const live = liveByName.get(name.toLowerCase());
 		if (live) {
 			data.push({
 				name: live.name,

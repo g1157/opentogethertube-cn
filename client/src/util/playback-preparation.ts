@@ -1,3 +1,4 @@
+import { measureLatest } from "./performance";
 import { playbackReadyBufferSeconds } from "ott-common/constants";
 import type { PlaybackPreparation, PlaybackPrepared } from "ott-common/models/messages";
 import type { QueueItem } from "ott-common/models/video";
@@ -79,6 +80,7 @@ export function createPlaybackPreparation(options: PreparationOptions) {
 		  })
 		| null = null;
 	let phase: PlaybackPreparationState["phase"] = "idle";
+	let preparationStart = 0;
 	let generation = 0;
 	let inFlight: symbol | null = null;
 	let positioned = false;
@@ -207,6 +209,9 @@ export function createPlaybackPreparation(options: PreparationOptions) {
 						player: state.player,
 					}
 				: null;
+		if (context) {
+			preparationStart = performance.now();
+		}
 		publish(context ? "aligning" : "idle");
 	}
 
@@ -350,6 +355,7 @@ export function createPlaybackPreparation(options: PreparationOptions) {
 				}
 				// The frame at the target is confirmed. Everything below may deliberately move
 				// the element away from it, so only the stage above may count a miss.
+				measureLatest("ott:prepared-frame", preparationStart);
 				stage = "runway";
 			}
 			if (stage === "runway") {

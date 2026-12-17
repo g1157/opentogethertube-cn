@@ -92,7 +92,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import {
@@ -121,6 +121,11 @@ const notFound = ref(false);
 const loadFailed = ref(false);
 const profile = ref<PublicUserProfile | null>(null);
 let requestId = 0;
+let controller: AbortController | undefined;
+onBeforeUnmount(() => {
+	requestId++;
+	controller?.abort();
+});
 
 const username = computed(() => String(route.params.username ?? ""));
 const isSelf = computed(
@@ -142,17 +147,25 @@ const memberSince = computed(() => {
 });
 
 async function loadProfile() {
+	const id = ++requestId;
+	controller?.abort();
+	profile.value = null;
+	loading.value = false;
 	const name = username.value.trim();
 	if (!name) {
 		notFound.value = true;
 		return;
 	}
-	const id = ++requestId;
+
+	controller = new AbortController();
 	loading.value = true;
 	notFound.value = false;
 	loadFailed.value = false;
 	try {
-		const resp = await API.get(`/user/profile/${encodeURIComponent(name)}`);
+		const resp = await API.get(`/user/profile/${encodeURIComponent(name)}`, {
+			signal: controller.signal,
+			timeout: 10000,
+		});
 		if (id !== requestId) {
 			return;
 		}

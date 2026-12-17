@@ -248,11 +248,51 @@ async function api(request: Request, env: Env): Promise<Response> {
 		request.method === "GET"
 	) {
 		const owned = path === "/api/user/owned-rooms";
+		const params = url.searchParams;
+		const limit = z.coerce
+			.number()
+			.int()
+			.min(1)
+			.max(200)
+			.parse(params.get("limit") ?? 200);
+		const offset = z.coerce
+			.number()
+			.int()
+			.nonnegative()
+			.parse(params.get("offset") ?? 0);
+		if (!owned && params.get("view") === "open-names") {
+			const page = await env.DB.prepare(
+				"SELECT name FROM rooms WHERE visibility = ? AND is_temporary = 0 AND (expires_at IS NULL OR expires_at > ?) ORDER BY name ASC LIMIT ? OFFSET ?",
+			)
+				.bind(Visibility.Public, Date.now(), limit + 1, offset)
+				.all<{ name: string }>();
+			return json({
+				names: page.results.slice(0, limit).map(r => r.name),
+				nextOffset: page.results.length > limit ? offset + limit : null,
+			});
+		}
+		const paged = owned && params.has("after");
+		const start = paged
+			? z.coerce.number().int().nonnegative().parse(params.get("after"))
+			: offset;
+		const count = paged ? 24 : limit;
 		const rows =
 			await env.DB.prepare(`SELECT * FROM rooms WHERE ${owned ? "owner_id = ?" : "visibility = ?"}
-			AND (expires_at IS NULL OR expires_at > ?) ORDER BY user_count DESC, name ASC LIMIT 200`)
-				.bind(owned ? session.identity_id : Visibility.Public, Date.now())
+			AND (expires_at IS NULL OR expires_at > ?) ORDER BY ${paged ? "name ASC" : "user_count DESC, name ASC"} LIMIT ? OFFSET ?`)
+				.bind(
+					owned ? session.identity_id : Visibility.Public,
+					Date.now(),
+					paged ? count + 1 : count,
+					start,
+				)
 				.all<RoomRecord>();
+		if (paged) {
+			return json({
+				success: true,
+				data: rows.results.slice(0, count).map(listItem),
+				nextCursor: rows.results.length > count ? start + count : null,
+			});
+		}
 		const list = rows.results.map(listItem);
 		return json(owned ? { success: true, data: list } : list);
 	}

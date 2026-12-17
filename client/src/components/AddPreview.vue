@@ -31,6 +31,7 @@
 				<v-select
 					v-if="showAdapterSelector"
 					v-model="selectedAdapter"
+					:disabled="isLoadingAddPreview"
 					:items="adapterOptions"
 					item-title="text"
 					item-value="value"
@@ -87,7 +88,7 @@
 			color="primary"
 			@click="addAllToQueue()"
 			:loading="isLoadingAddAll"
-			:disabled="isLoadingAddAll"
+			:disabled="isLoadingAddAll || isLoadingAddPreview"
 			:prepend-icon="mdiPlus"
 		>
 			{{ $t("add-preview.add-all") }}
@@ -99,6 +100,9 @@
 			data-cy="add-preview-loading"
 		>
 			<v-progress-circular indeterminate />
+			<span v-if="chunkCount > 1" data-cy="preview-progress"
+				>{{ completedChunks }} / {{ chunkCount }}</span
+			>
 			<span class="ml-3">{{
 				$t(isAddPreviewSlow ? "add-preview.loading-slow" : "add-preview.loading")
 			}}</span>
@@ -120,7 +124,11 @@
 			>
 				<p>{{ videosLoadFailureText }}</p>
 				<v-btn
-					@click="requestAddPreviewExplicit"
+					@click="
+						completedChunks && chunkCount > completedChunks
+							? requestAddPreview(true)
+							: requestAddPreviewExplicit()
+					"
 					data-cy="add-preview-retry"
 					variant="text"
 					density="comfortable"
@@ -580,7 +588,19 @@ const adapterOptions = computed(() => {
 	];
 });
 
-async function requestAddPreview() {
+const completedChunks = ref(0);
+const chunkCount = ref(0);
+let previousQuery = "";
+async function requestAddPreview(resume = false) {
+	const key = JSON.stringify([inputAddPreview.value, selectedAdapter.value]);
+	if (!resume || key !== previousQuery) {
+		completedChunks.value = 0;
+		videos.value = [];
+		highlightedAddPreviewItem.value = undefined;
+		addPreviewFailures.value = [];
+	}
+	previousQuery = key;
+	hasAddPreviewFailed.value = false;
 	cancelAddPreview();
 	const request = new AbortController();
 	previewRequest = request;
@@ -595,7 +615,6 @@ async function requestAddPreview() {
 		}
 		cancelAddPreview();
 		hasAddPreviewFailed.value = true;
-		addPreviewFailures.value = [];
 		videosLoadFailureText.value = t("add-preview.messages.timeout");
 	}, PREVIEW_TIMEOUT_MS);
 	try {
@@ -608,11 +627,12 @@ async function requestAddPreview() {
 			parsed.urls.length > 0
 				? buildPreviewChunks(parsed.urls)
 				: [{ input: inputAddPreview.value }];
-		const nextVideos: Video[] = [];
-		let nextHighlighted: Video | undefined;
-		const nextFailures: AddPreviewFailure[] = [...localFailures];
+		chunkCount.value = chunks.length;
+		if (!completedChunks.value) {
+			addPreviewFailures.value = localFailures;
+		}
 
-		for (const chunk of chunks) {
+		for (const chunk of chunks.slice(completedChunks.value)) {
 			let url = `/data/previewAdd?input=${encodeURIComponent(chunk.input)}`;
 			if (selectedAdapter.value) {
 				url += `&adapter=${encodeURIComponent(selectedAdapter.value)}`;
@@ -627,27 +647,25 @@ async function requestAddPreview() {
 			if (!res.data.success) {
 				throw new Error(res.data.error.message);
 			}
-			nextVideos.push(...res.data.result);
-			if (!nextHighlighted && res.data.highlighted) {
-				nextHighlighted = res.data.highlighted;
+			videos.value.push(...res.data.result);
+			completedChunks.value++;
+			if (!highlightedAddPreviewItem.value && res.data.highlighted) {
+				highlightedAddPreviewItem.value = res.data.highlighted;
 			}
 			for (const failure of res.data.failures ?? []) {
 				const originalLine = chunk.lines?.[failure.line - 1]?.line ?? failure.line;
-				nextFailures.push({ ...failure, line: originalLine });
+				addPreviewFailures.value.push({ ...failure, line: originalLine });
 			}
 		}
 
 		hasAddPreviewFailed.value = false;
-		videos.value = nextVideos;
-		highlightedAddPreviewItem.value = nextHighlighted;
-		addPreviewFailures.value = nextFailures.sort((a, b) => a.line - b.line);
+		addPreviewFailures.value.sort((a, b) => a.line - b.line);
 		console.log(`Got add preview with ${videos.value.length}`);
 	} catch (err) {
 		if (previewRequest !== request) {
 			return;
 		}
 		hasAddPreviewFailed.value = true;
-		addPreviewFailures.value = [];
 		videosLoadFailureText.value = t("add-preview.messages.unknown-error");
 		console.error("Failed to get add preview", err);
 		let unknownFail = true;
@@ -817,6 +835,7 @@ async function addAllToQueue(list: Video[] = videos.value) {
 	isLoadingAddAll.value = false;
 }
 function onInputAddPreviewChange() {
+	chunkCount.value = 0;
 	cancelAddPreview();
 	hasAddPreviewFailed.value = false;
 	addPreviewFailures.value = [];

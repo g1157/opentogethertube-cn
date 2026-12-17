@@ -243,6 +243,24 @@ describe("room WebSocket recovery", () => {
 		expect(TestWebSocket.sockets).toHaveLength(2);
 	});
 
+	it.each([
+		[true, (socket: TestWebSocket) => socket.message({ action: "pong", t0: Date.now() - 100 })],
+		[false, () => undefined],
+	] as const)(
+		"checks a stale foreground socket twice unless it responds (%s)",
+		(alive, respond) => {
+			const socket = join();
+			const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+			document.dispatchEvent(new Event("visibilitychange"));
+			vi.advanceTimersByTime(16000);
+			hidden.mockReturnValue(false);
+			document.dispatchEvent(new Event("visibilitychange"));
+			vi.advanceTimersByTime(5100);
+			respond(socket);
+			vi.advanceTimersByTime(4900);
+			expect(connection.connected.value).toBe(alive);
+		},
+	);
 	it("leaves a healthy connection alone when the tab becomes visible", () => {
 		join();
 		document.dispatchEvent(new Event("visibilitychange"));

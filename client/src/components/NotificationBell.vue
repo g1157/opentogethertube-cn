@@ -35,12 +35,16 @@
 					variant="text"
 					size="small"
 					data-cy="notification-mark-all"
-					@click="markAllRead"
+					@click="inbox.markRead()"
 				>
 					{{ $t("notifications.mark-all-read") }}
 				</v-btn>
 			</div>
 			<v-divider />
+			<div v-if="failed" class="notification-state" role="alert">
+				{{ $t("errors.network") }}
+				<v-btn variant="text" @click="inbox.load()">{{ $t("common.retry") }}</v-btn>
+			</div>
 			<div
 				v-if="loading && notifications.length === 0"
 				class="notification-state"
@@ -48,10 +52,16 @@
 			>
 				{{ $t("common.loading") }}
 			</div>
-			<div v-else-if="notifications.length === 0" class="notification-state">
+			<div v-else-if="notifications.length === 0 && !failed" class="notification-state">
 				{{ $t("notifications.empty") }}
 			</div>
-			<v-list v-else density="compact" class="notification-list" data-cy="notification-list">
+			<v-list
+				v-else-if="notifications.length"
+				ref="list"
+				density="compact"
+				class="notification-list"
+				data-cy="notification-list"
+			>
 				<v-list-item
 					v-for="item in notifications"
 					:key="item.id"
@@ -74,7 +84,7 @@
 					size="small"
 					:loading="loadingMore"
 					data-cy="notification-load-more"
-					@click="loadMore"
+					@click="inbox.load(true)"
 				>
 					{{ $t("notifications.load-more") }}
 				</v-btn>
@@ -84,30 +94,50 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { storeToRefs } from "pinia";
+import { useInboxStore } from "@/stores/inbox";
+import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { mdiBellOutline } from "@mdi/js";
 import type { NotificationItem } from "ott-common/models/rest-api";
-import { API } from "@/common-http";
 import { useAppStore } from "@/store";
-
-const PAGE_SIZE = 20;
-const POLL_MS = 60_000;
-
 const appStore = useAppStore();
 const router = useRouter();
 const { t, locale } = useI18n();
 
 const loggedIn = computed(() => !!appStore.user);
 const menuOpen = ref(false);
-const notifications = ref<NotificationItem[]>([]);
-const unreadCount = ref(0);
-const loading = ref(false);
-const loadingMore = ref(false);
-const hasMore = ref(false);
-let pollTimer: ReturnType<typeof setInterval> | null = null;
-let requestId = 0;
+const inbox = useInboxStore();
+const { notifications, unreadCount, loading, loadingMore, hasMore, failed } = storeToRefs(inbox);
+const list = ref<{ $el: HTMLElement } | null>(null);
+// Keep the first visible row fixed when a foreground refresh prepends new messages.
+watch(notifications, async () => {
+	const panel = list.value?.$el;
+	if (!menuOpen.value || !panel || !panel.scrollTop) {
+		return;
+	}
+	const top = panel.getBoundingClientRect().top;
+	const anchor = Array.from(panel.querySelectorAll<HTMLElement>("[data-cy]")).find(
+		el => el.getBoundingClientRect().bottom > top,
+	);
+	if (!anchor) {
+		return;
+	}
+	const before = anchor.getBoundingClientRect().top;
+	await nextTick();
+	if (panel.contains(anchor)) {
+		panel.scrollTop += anchor.getBoundingClientRect().top - before;
+	}
+});
+const unsubscribe = inbox.subscribe();
+onUnmounted(unsubscribe);
+watch(
+	() => appStore.user?.username,
+	() => {
+		menuOpen.value = false;
+	},
+);
 
 const label = computed(() =>
 	unreadCount.value > 0
@@ -128,155 +158,15 @@ function formatTime(iso: string): string {
 	});
 }
 
-async function loadNotifications(options: { silent?: boolean } = {}) {
-	if (!loggedIn.value) {
-		return;
-	}
-	const id = ++requestId;
-	if (!options.silent) {
-		loading.value = true;
-	}
-	try {
-		const resp = await API.get("/notifications", { params: { limit: PAGE_SIZE } });
-		if (id !== requestId) {
-			return;
-		}
-		if (resp.data.success) {
-			notifications.value = resp.data.notifications;
-			unreadCount.value = resp.data.unreadCount;
-			hasMore.value = resp.data.notifications.length === PAGE_SIZE;
-		}
-	} catch {
-		// Keep the last known list on transient failures.
-	} finally {
-		if (id === requestId) {
-			loading.value = false;
-		}
-	}
-}
-
-async function loadMore() {
-	if (loadingMore.value || notifications.value.length === 0) {
-		return;
-	}
-	loadingMore.value = true;
-	try {
-		const before = notifications.value[notifications.value.length - 1].id;
-		const resp = await API.get("/notifications", {
-			params: { limit: PAGE_SIZE, before },
-		});
-		if (resp.data.success) {
-			const known = new Set(notifications.value.map(item => item.id));
-			notifications.value = [
-				...notifications.value,
-				...resp.data.notifications.filter((item: NotificationItem) => !known.has(item.id)),
-			];
-			unreadCount.value = resp.data.unreadCount;
-			hasMore.value = resp.data.notifications.length === PAGE_SIZE;
-		}
-	} catch {
-		// Leave the list unchanged.
-	} finally {
-		loadingMore.value = false;
-	}
-}
-
-async function markRead(ids: number[]) {
-	try {
-		await API.post("/notifications/read", { ids });
-	} catch {
-		// The next poll reconciles local state with the server.
-	}
-}
-
-async function openNotification(item: NotificationItem) {
+function openNotification(item: NotificationItem) {
 	menuOpen.value = false;
 	if (!item.readAt) {
-		const now = new Date().toISOString();
-		const target = notifications.value.find(n => n.id === item.id);
-		if (target) {
-			target.readAt = now;
-		}
-		unreadCount.value = Math.max(0, unreadCount.value - 1);
-		await markRead([item.id]);
+		void inbox.markRead(item.id);
 	}
-	if (item.url && item.url.startsWith("/")) {
-		await router.push(item.url).catch(() => undefined);
+	if (item.url?.startsWith("/")) {
+		void router.push(item.url).catch(() => undefined);
 	}
 }
-
-async function markAllRead() {
-	if (unreadCount.value === 0) {
-		return;
-	}
-	const now = new Date().toISOString();
-	for (const item of notifications.value) {
-		if (!item.readAt) {
-			item.readAt = now;
-		}
-	}
-	unreadCount.value = 0;
-	try {
-		await API.post("/notifications/read", { all: true });
-	} catch {
-		await loadNotifications({ silent: true });
-	}
-}
-
-function stopPolling() {
-	if (pollTimer !== null) {
-		clearInterval(pollTimer);
-		pollTimer = null;
-	}
-}
-
-function startPolling() {
-	stopPolling();
-	pollTimer = setInterval(() => {
-		if (document.visibilityState === "visible") {
-			void loadNotifications({ silent: true });
-		}
-	}, POLL_MS);
-}
-
-function onVisibilityChange() {
-	if (document.visibilityState === "visible" && loggedIn.value) {
-		void loadNotifications({ silent: true });
-	}
-}
-
-function resetState() {
-	requestId++;
-	notifications.value = [];
-	unreadCount.value = 0;
-	hasMore.value = false;
-	menuOpen.value = false;
-	loading.value = false;
-	loadingMore.value = false;
-}
-
-watch(
-	loggedIn,
-	isLoggedIn => {
-		if (isLoggedIn) {
-			void loadNotifications();
-			startPolling();
-		} else {
-			stopPolling();
-			resetState();
-		}
-	},
-	{ immediate: true },
-);
-
-onMounted(() => {
-	document.addEventListener("visibilitychange", onVisibilityChange);
-});
-
-onUnmounted(() => {
-	document.removeEventListener("visibilitychange", onVisibilityChange);
-	stopPolling();
-});
 </script>
 
 <style scoped lang="scss">

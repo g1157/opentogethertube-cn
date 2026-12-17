@@ -6,6 +6,7 @@ import type {
 } from "ott-common/models/messages";
 import { type ClientId, Role, type RoomUserInfo } from "ott-common/models/types";
 import { API } from "@/common-http";
+import { waitWithin } from "@/util/wait-within";
 import { getAuthToken, setAuthToken } from "@/util/token";
 import type { GrantMask } from "ott-common/permissions";
 import { useRoomStore } from "./room";
@@ -102,13 +103,36 @@ export const useUsersStore = defineStore("users", {
 				const existing = readToken()?.trim();
 				// The generated guest nickname follows this header, so send the chosen UI language
 				// instead of relying on the browser's own Accept-Language.
-				const resp = await API.get("/auth/grant", {
-					headers: {
-						"Accept-Language": settings.locale,
-						...(existing ? { Authorization: `Bearer ${existing}` } : {}),
-					},
-				});
-				this.setAuthToken(resp.data.token);
+				const controller = new AbortController();
+				const timeout = setTimeout(() => controller.abort(), 8000);
+				try {
+					const resp = await Promise.race([
+						API.get<{ token: string }>("/auth/grant", {
+							signal: controller.signal,
+							timeout: 8000,
+							headers: {
+								"Accept-Language": settings.locale,
+								...(existing ? { Authorization: `Bearer ${existing}` } : {}),
+							},
+						}),
+						new Promise<never>((_, reject) =>
+							controller.signal.addEventListener(
+								"abort",
+								() => reject(new Error("Grant timed out")),
+								{ once: true },
+							),
+						),
+					]);
+					if (readToken()?.trim() !== existing) {
+						return;
+					}
+					if (!resp.data.token?.trim()) {
+						throw new Error("Empty grant");
+					}
+					this.setAuthToken(resp.data.token);
+				} finally {
+					clearTimeout(timeout);
+				}
 			})();
 			try {
 				await pendingGrant;
@@ -135,28 +159,27 @@ const DEFAULT_TIMEOUT_MS = 15000;
  * wait is bounded, grants are retried while we wait, and the timeout rejects so the
  * caller can show an error and try again.
  */
-export async function waitForToken(timeoutMs = DEFAULT_TIMEOUT_MS): Promise<void> {
+export async function waitForToken(
+	timeoutMs = DEFAULT_TIMEOUT_MS,
+	signal?: AbortSignal,
+): Promise<void> {
 	const usersStore = useUsersStore();
-	if (hasStoredToken()) {
-		return;
-	}
 	const deadline = Date.now() + timeoutMs;
-	let lastError: unknown;
 	while (!hasStoredToken()) {
-		if (Date.now() >= deadline) {
-			throw new Error(
-				`Timed out waiting for an auth token${lastError ? `: ${String(lastError)}` : ""}`,
-			);
+		const remaining = deadline - Date.now();
+		if (signal?.aborted) {
+			throw new Error("Room closed");
 		}
-		try {
-			await usersStore.getNewToken();
-		} catch (e) {
-			// Rate limits, tunnel blips, cold servers: keep trying until the deadline.
-			lastError = e;
+		if (remaining <= 0) {
+			throw new Error("Timed out waiting for an auth token");
 		}
-		if (hasStoredToken()) {
-			return;
+		await waitWithin(
+			remaining,
+			signal,
+			usersStore.getNewToken().catch(() => undefined),
+		);
+		if (!hasStoredToken() && !signal?.aborted && Date.now() < deadline) {
+			await waitWithin(Math.min(RETRY_INTERVAL_MS, deadline - Date.now()), signal);
 		}
-		await new Promise(resolve => setTimeout(resolve, RETRY_INTERVAL_MS));
 	}
 }

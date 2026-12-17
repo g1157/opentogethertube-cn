@@ -1,3 +1,4 @@
+import { register } from "prom-client";
 import EventEmitter from "node:events";
 import WebSocket from "ws";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -89,6 +90,15 @@ describe("client iteration during synchronous transport teardown", () => {
 		}
 	});
 
+	it("counts logical queue fanout once per recipient", async () => {
+		await joinFour();
+		const read = async () =>
+			(await register.getSingleMetric("ott_queue_fanout_bytes_total")!.get()).values[0].value;
+		const before = await read();
+		const msg = { action: "sync" as const, queue: [] };
+		roommanager.publish(room.name, msg);
+		expect((await read()) - before).toBe(4 * Buffer.byteLength(JSON.stringify(msg)));
+	});
 	it("delivers the same sync to all healthy peers after dropping the first slow peer", async () => {
 		await joinFour();
 		clients[0].socket.bufferedAmount = 8 * 1024 * 1024 + 1;

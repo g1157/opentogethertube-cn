@@ -121,6 +121,25 @@ describe("service worker cache isolation", () => {
 		expect(respondWith).not.toHaveBeenCalled();
 	});
 
+	it("coalesces overlapping writes and rescans after the last one", async () => {
+		const { handlers, cache } = worker();
+		const results: Promise<unknown>[] = [];
+		const tasks: Promise<unknown>[] = [];
+		for (let i = 0; i < 12; i++) {
+			handlers.get("fetch")?.({
+				request: {
+					method: "GET",
+					url: "https://example.test/watch/assets/video-AbC" + i + ".js",
+				},
+				respondWith: (task: Promise<unknown>) => results.push(task),
+				waitUntil: (task: Promise<unknown>) => tasks.push(task),
+			});
+		}
+		await Promise.all(results);
+		await Promise.all(tasks);
+		expect(cache.put).toHaveBeenCalledTimes(12);
+		expect(cache.keys).toHaveBeenCalledTimes(2);
+	});
 	it("evicts the oldest assets when the entry limit is reached", async () => {
 		const { handlers, cache } = worker();
 		const keys = Array.from({ length: 130 }, (_, index) => ({ url: `asset-${index}` }));

@@ -1,5 +1,10 @@
 # 版本记录（简体中文分支）
 
+-   **v1.5.15（2026-12-17）**
+    -   **静态资源** 构建时为带哈希的 JS 和 CSS 生成 Brotli、gzip 副本，Node 服务按请求协商编码，保留原文和范围请求。视频码率、分辨率、播放器选档和缓冲策略保持不变。
+    -   **性能与交互** 优化房间加载、队列渐进渲染、授权与重连、通知轮询、弹幕解析和服务端并发。详见[性能修复](performance-fixes.zh-CN.md)与[弱网实验](weak-network-experiments.zh-CN.md)。
+    -   **升级** 从 v1.5.14 升级无需新增迁移或配置。需要回退时恢复原镜像并重建应用容器。
+
 -   **v1.5.14（2026-12-16）**
     -   **构建修复** 修正服务端 `server/push.ts` 对 `web-push` 的导入方式：`web-push` 4.x 是纯 ESM 且没有 default export，改用命名导出 `sendNotification` / `setVapidDetails`。此前 `v1.5.13` 镜像启动时报 `The requested module 'web-push' does not provide an export named 'default'`，部署健康检查失败并已回滚到 v1.5.12，未影响线上。请使用 v1.5.14，不要使用 v1.5.13。
     -   **验证** 本地全量测试、lint、构建通过；发布镜像后在生产容器验证启动、健康检查、版本修订号与 `/api/notifications/config` 推送配置。

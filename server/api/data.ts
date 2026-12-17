@@ -97,13 +97,23 @@ const addPreview: RequestHandler<
 	if (!(await consumeRateLimitPoints(res, req.ip, points))) {
 		return;
 	}
+	const controller = new AbortController();
+	res.once("close", () => {
+		if (!res.writableEnded) {
+			controller.abort();
+		}
+	});
 	try {
 		log.info(`Getting queue add preview for ${redactPreviewInputForLog(input)}`);
 		const result = await InfoExtract.resolveVideoQuery(
 			input,
 			conf.get("add_preview.search.provider"),
 			adapter,
+			controller.signal,
 		);
+		if (controller.signal.aborted) {
+			return;
+		}
 
 		// A direct link whose file is gone must not come back as a video just because
 		// ffprobe failed on it. The same-series probe is strict (only 2xx/3xx counts); a
@@ -146,6 +156,9 @@ const addPreview: RequestHandler<
 		});
 		log.info(`Sent add preview response with ${result.videos.length} items`);
 	} catch (err) {
+		if (controller.signal.aborted) {
+			return;
+		}
 		// Anything attributable to the submitted link or to the upstream is a 4xx: the request
 		// was well formed and this server did its job. The old name whitelist missed every
 		// non-OttException failure — a refused manifest redirect (ERR_FR_TOO_MANY_REDIRECTS),

@@ -1,3 +1,4 @@
+import { mapConcurrent } from "./map-concurrent.js";
 /* eslint-disable @typescript-eslint/no-unused-vars */
 /* eslint-disable no-unused-vars */
 import type { Video, VideoMetadata, VideoService } from "ott-common/models/video.js";
@@ -85,21 +86,27 @@ export class ServiceAdapter {
 	async fetchManyVideoInfo(
 		requests: VideoRequest[],
 		onResult?: (requestedId: string, video: Video) => void,
+		signal?: AbortSignal,
 	): Promise<Video[]> {
-		const videos: Video[] = [];
-		for (const req of requests) {
-			try {
-				const video = await this.fetchVideoInfo(req.id, req.missingInfo);
-				// Aliases may rewrite both service and id; keep the original request identity.
-				onResult?.(req.id, video);
-				videos.push(video);
-			} catch (error) {
-				log.warn(
-					`fetchManyVideoInfo: failed to fetch ${this.serviceId}:${req.id}: ${error}, skipping`,
-				);
-			}
-		}
-		return videos;
+		const videos = await mapConcurrent(
+			requests,
+			2,
+			async req => {
+				try {
+					const video = await this.fetchVideoInfo(req.id, req.missingInfo);
+					// Aliases may rewrite both service and id; keep the original request identity.
+					onResult?.(req.id, video);
+					return video;
+				} catch (error) {
+					log.warn(
+						`fetchManyVideoInfo: failed to fetch ${this.serviceId}:${req.id}: ${error}, skipping`,
+					);
+					return undefined;
+				}
+			},
+			signal,
+		);
+		return videos.filter((item): item is Video => item !== undefined);
 	}
 
 	/**

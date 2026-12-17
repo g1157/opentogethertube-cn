@@ -1,4 +1,5 @@
 /* global __COMMIT_HASH__:readonly */
+import { measureLatest } from "./util/performance";
 import { createApp } from "vue";
 import App from "./App.vue";
 import vuetify from "./plugins/vuetify";
@@ -33,26 +34,28 @@ async function start() {
 		console.warn("Could not load the saved settings, using this release's defaults", e);
 	}
 
-	// Start guest/session token acquisition in parallel with the active language pack so
-	// direct room visits do not wait for app mount before requesting a token. `users/getNewToken`
-	// deduplicates concurrent calls via `pendingGrant`, so App.vue's `loadIdentity()` shares
-	// this in-flight request (and keeps its own retry/error banner if it fails).
-	void usersStore.getNewToken().catch(() => undefined);
+	// Keep the completed bootstrap available even if the locale chunk loads more slowly.
+	const startTime = performance.now();
+	const grant = usersStore.getNewToken();
+	void grant.then(
+		() => measureLatest("ott:initial-grant", startTime),
+		() => undefined,
+	);
+	// Installing the router starts only the current route's imports, in parallel with i18n.
+	const app = createApp(App).provide("initialGrant", grant).use(pinia).use(router);
 
 	// Only English is bundled with the entry chunk; the active language pack is fetched here,
 	// before mounting, so the first paint is already in the visitor's language (PF4) instead
 	// of English waiting for a switch. A failed download falls back to English inside
 	// `loadLanguageAsync`.
+	void router.isReady().then(
+		() => measureLatest("ott:initial-route", startTime),
+		() => undefined,
+	);
 	await loadLanguageAsync(settingsStore.locale);
+	measureLatest("ott:initial-locale", startTime);
 
-	createApp(App)
-		.use(pinia)
-		.use(router)
-		.use(i18n)
-		.use(vuetify)
-		.use(OttRoomConnectionPlugin)
-		.use(OttSfxPlugin)
-		.mount("#app");
+	app.use(i18n).use(vuetify).use(OttRoomConnectionPlugin).use(OttSfxPlugin).mount("#app");
 
 	if (import.meta.env.PROD) {
 		installServiceWorker();

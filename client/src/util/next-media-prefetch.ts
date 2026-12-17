@@ -1,3 +1,4 @@
+import { measureLatest } from "./performance";
 import type { QueueItem } from "ott-common/models/video";
 import { referrerPolicyValue } from "./media-access";
 
@@ -72,6 +73,9 @@ export function createNextMediaPrefetch(options: NextMediaPrefetchOptions) {
 		if (!candidate.url) {
 			return;
 		}
+		const started = performance.now();
+		let read = 0;
+		let ok = false;
 		const controller = new AbortController();
 		inFlight = controller;
 		const signal = controller.signal;
@@ -102,13 +106,14 @@ export function createNextMediaPrefetch(options: NextMediaPrefetchOptions) {
 				await response.body?.cancel().catch(() => undefined);
 				return;
 			}
+			ok = true;
 			if (candidate.service !== "direct" && candidate.service !== "googledrive") {
 				// A manifest is fetched again by the real player; headers already warmed DNS/TLS.
 				await response.body.cancel().catch(() => undefined);
 				return;
 			}
 			reader = response.body.getReader();
-			let read = 0;
+
 			while (read < PREFETCH_BYTES && !signal.aborted) {
 				const chunk = await reader.read();
 				if (chunk.done) {
@@ -121,6 +126,11 @@ export function createNextMediaPrefetch(options: NextMediaPrefetchOptions) {
 		} catch {
 			// A prefetch that fails is simply a prefetch that did not help.
 		} finally {
+			measureLatest("ott:next-media-prefetch", started, {
+				bytesRead: read,
+				headersOk: ok,
+				aborted: signal.aborted,
+			});
 			signal.removeEventListener("abort", cancelOnAbort);
 			clearTimeout(timer);
 			if (inFlight === controller) {

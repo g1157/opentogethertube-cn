@@ -28,7 +28,12 @@
 		<div v-else-if="loadFailed" class="list-state" role="alert" data-cy="rooms-load-error">
 			<v-icon :icon="mdiAlertCircleOutline" :size="36" aria-hidden="true" />
 			<p>{{ $t("room-list.load-failed") }}</p>
-			<v-btn color="primary" variant="outlined" :prepend-icon="mdiRefresh" @click="loadRooms">
+			<v-btn
+				color="primary"
+				variant="outlined"
+				:prepend-icon="mdiRefresh"
+				@click="loadRooms()"
+			>
 				{{ $t("common.retry") }}
 			</v-btn>
 		</div>
@@ -103,9 +108,26 @@
 			</li>
 		</ul>
 
-		<section v-if="followedRooms.length > 0" class="followed-rooms" data-cy="followed-rooms">
+		<div v-if="nextCursor !== null" class="room-actions">
+			<span v-if="moreFailed" role="alert">{{ $t("room-list.load-failed") }}</span>
+			<v-btn :loading="loadingMore" data-cy="owned-more" @click="loadRooms(true)">{{
+				$t(moreFailed ? "common.retry" : "room-list.load-more")
+			}}</v-btn>
+		</div>
+		<section
+			v-if="followedRooms.length || loadingFollowed || followFailed"
+			class="followed-rooms"
+			data-cy="followed-rooms"
+		>
 			<h2 class="followed-title">{{ $t("my-rooms.followed-title") }}</h2>
-			<ul class="followed-room-grid">
+			<p v-if="loadingFollowed" role="status">{{ $t("common.loading") }}</p>
+			<div v-else-if="followFailed" role="alert">
+				{{ $t("room-list.load-failed") }}
+				<v-btn data-cy="followed-retry" @click="loadFollowedRooms()">{{
+					$t("common.retry")
+				}}</v-btn>
+			</div>
+			<ul v-else class="followed-room-grid">
 				<li v-for="room in followedRooms" :key="room.name">
 					<RoomCard :room="room" />
 				</li>
@@ -167,7 +189,7 @@ import {
 	mdiRefresh,
 } from "@mdi/js";
 import type { OttResponseBody, RoomListItem } from "ott-common/models/rest-api";
-import { computed, onMounted, ref } from "vue";
+import { computed, watch, ref } from "vue";
 import { useRecentRooms } from "@/components/composables/recent-rooms";
 import { canRememberMoments, forgetRoom } from "@/util/recent-rooms";
 import { API } from "@/common-http";
@@ -196,43 +218,96 @@ const roomPendingDelete = ref<RoomListItem | null>(null);
 const isDeleting = ref(false);
 const deleteFailed = ref(false);
 
-onMounted(() => {
-	void loadRooms();
-	void loadFollowedRooms();
-});
+const nextCursor = ref<number | null>(null);
+const loadingMore = ref(false);
+const moreFailed = ref(false);
+const loadingFollowed = ref(false);
+const followFailed = ref(false);
+let session: AbortController;
+watch(
+	() => appStore.user?.username,
+	(username, previous, cleanup) => {
+		session = new AbortController();
+		const current = session;
+		cleanup(() => current.abort());
+		rooms.value = [];
+		followedRooms.value = [];
+		nextCursor.value = null;
+		loadFailed.value = moreFailed.value = followFailed.value = false;
+		isLoading.value = loadingMore.value = loadingFollowed.value = false;
+		showDeleteDialog.value = false;
+		roomPendingDelete.value = null;
+		isDeleting.value = false;
+		if (!username && previous) {
+			return;
+		}
+		void loadRooms();
+		if (username) {
+			void loadFollowedRooms();
+		}
+	},
+	{ immediate: true, flush: "sync" },
+);
 
 async function loadFollowedRooms() {
-	if (!appStore.user) {
+	if (!appStore.user || loadingFollowed.value) {
 		return;
 	}
+	const { signal } = session;
+	loadingFollowed.value = true;
+	followFailed.value = false;
 	try {
-		const result =
-			await API.get<OttResponseBody<{ data: RoomListItem[] }>>("/user/followed-rooms");
-		if (result.data.success === true && Array.isArray(result.data.data)) {
-			followedRooms.value = result.data.data;
+		const result = await API.get<OttResponseBody<{ data: RoomListItem[] }>>(
+			"/user/followed-rooms",
+			{ signal, timeout: 10000 },
+		);
+		if (signal.aborted) {
+			return;
 		}
+		if (!result.data.success || !Array.isArray(result.data.data)) {
+			throw new Error("Invalid followed rooms");
+		}
+		followedRooms.value = result.data.data;
 	} catch {
-		// The followed section is supplementary; keep the owned-room list usable.
+		if (!signal.aborted) {
+			followFailed.value = true;
+		}
+	} finally {
+		if (!signal.aborted) {
+			loadingFollowed.value = false;
+		}
 	}
 }
-
-async function loadRooms() {
-	if (isLoading.value) {
+async function loadRooms(more = false) {
+	if (isLoading.value || loadingMore.value || (more && nextCursor.value === null)) {
 		return;
 	}
-	isLoading.value = true;
-	loadFailed.value = false;
+	const loading = more ? loadingMore : isLoading;
+	const failed = more ? moreFailed : loadFailed;
+	const { signal } = session;
+	const after = more ? nextCursor.value : 0;
+	loading.value = true;
+	failed.value = false;
 	try {
-		const result =
-			await API.get<OttResponseBody<{ data: RoomListItem[] }>>("/user/owned-rooms");
-		if (result.data.success !== true || !Array.isArray(result.data.data)) {
-			throw new Error("Unable to load owned rooms");
+		const result = await API.get<
+			OttResponseBody<{ data: RoomListItem[]; nextCursor?: number | null }>
+		>("/user/owned-rooms", { params: { after }, signal, timeout: 10000 });
+		if (signal.aborted) {
+			return;
 		}
-		rooms.value = result.data.data;
+		if (!result.data.success || !Array.isArray(result.data.data)) {
+			throw new Error("Invalid owned rooms");
+		}
+		rooms.value = more ? [...rooms.value, ...result.data.data] : result.data.data;
+		nextCursor.value = result.data.nextCursor ?? null;
 	} catch {
-		loadFailed.value = true;
+		if (!signal.aborted) {
+			failed.value = true;
+		}
 	} finally {
-		isLoading.value = false;
+		if (!signal.aborted) {
+			loading.value = false;
+		}
 	}
 }
 
@@ -264,26 +339,35 @@ async function confirmDelete() {
 	if (!room || isDeleting.value) {
 		return;
 	}
+	const { signal } = session;
 	isDeleting.value = true;
 	deleteFailed.value = false;
 	try {
 		const response = await API.delete<OttResponseBody>(
 			"/room/" + encodeURIComponent(room.name),
-			{ params: { permanent: true } },
+			{ signal, timeout: 15000, params: { permanent: true } },
 		);
+		if (signal.aborted) {
+			return;
+		}
 		if (response.data.success !== true) {
 			deleteFailed.value = true;
 			return;
 		}
 		rooms.value = rooms.value.filter(item => item.name !== room.name);
+		followedRooms.value = followedRooms.value.filter(item => item.name !== room.name);
 		forgetRoom(room.name);
 		refresh();
 		showDeleteDialog.value = false;
 		roomPendingDelete.value = null;
 	} catch {
-		deleteFailed.value = true;
+		if (!signal.aborted) {
+			deleteFailed.value = true;
+		}
 	} finally {
-		isDeleting.value = false;
+		if (!signal.aborted) {
+			isDeleting.value = false;
+		}
 	}
 }
 </script>

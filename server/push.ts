@@ -59,7 +59,7 @@ export async function sendPushNotification(
 				keys: { p256dh: subscription.p256dh, auth: subscription.auth },
 			},
 			JSON.stringify(payload),
-			{ TTL: 3600, urgency: "normal" },
+			{ TTL: 3600, urgency: "normal", timeout: 8000 },
 		);
 		counterNotificationSent.inc({ type: payload.type, channel: "push" });
 		return "sent";

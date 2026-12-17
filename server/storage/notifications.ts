@@ -220,9 +220,24 @@ export async function listRoomSubscriberIds(roomName: string): Promise<number[]>
 }
 
 /** Notes with a future moment that have not had their reminder sweep yet. */
-export async function findPendingScreenings(): Promise<PendingScreeningNote[]> {
+export async function findPendingScreenings(
+	afterId = 0,
+	limit?: number,
+	until?: number,
+): Promise<PendingScreeningNote[]> {
+	// Missing/invalid timestamps must still reach the cleanup path.
+	const startsAt =
+		DbRoomNoteModel.sequelize?.getDialect() === "postgres"
+			? `CASE WHEN json_typeof("moment"->'startsAt')='number' THEN ("moment"->>'startsAt')::numeric ELSE 0 END`
+			: `CASE WHEN json_type("moment",'$.startsAt') IN ('integer','real') THEN json_extract("moment",'$.startsAt') ELSE 0 END`;
 	const rows = await DbRoomNoteModel.findAll({
+		attributes: ["id", "roomName", "text", "moment"],
+		limit,
 		where: {
+			id: { [Op.gt]: afterId },
+			...(until === undefined
+				? {}
+				: { [Op.and]: Sequelize.where(Sequelize.literal(startsAt), Op.lte, until) }),
 			reminderSentAt: null,
 			moment: { [Op.ne]: null },
 		},

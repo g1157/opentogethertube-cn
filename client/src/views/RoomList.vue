@@ -143,7 +143,7 @@ import {
 	mdiRefresh,
 } from "@mdi/js";
 import type { RoomListItem } from "ott-common/models/rest-api";
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { API } from "@/common-http";
 import PageHeader from "@/components/PageHeader.vue";
 import RoomCardSkeleton from "@/components/RoomCardSkeleton.vue";
@@ -197,6 +197,8 @@ function toRoomCard(room: RoomListItem) {
 	return { ...room, videoTitle: nowPlayingDetails(room.currentSource).title };
 }
 
+const requests = new AbortController();
+onBeforeUnmount(() => requests.abort());
 onMounted(loadRooms);
 
 async function loadRooms() {
@@ -207,6 +209,8 @@ async function loadRooms() {
 	loadFailed.value = false;
 	try {
 		const result = await API.get<RoomListItem[]>("/room/list", {
+			signal: requests.signal,
+			timeout: 10000,
 			params: { limit: PAGE_SIZE, offset: 0 },
 		});
 		if (!Array.isArray(result.data)) {
@@ -231,6 +235,8 @@ async function loadMoreRooms() {
 	loadMoreFailed.value = false;
 	try {
 		const result = await API.get<RoomListItem[]>("/room/list", {
+			signal: requests.signal,
+			timeout: 10000,
 			params: { limit: PAGE_SIZE, offset: nextOffset.value },
 		});
 		if (!Array.isArray(result.data)) {

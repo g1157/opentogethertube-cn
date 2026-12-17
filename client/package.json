@@ -5,7 +5,7 @@
 	"type": "module",
 	"scripts": {
 		"serve": "vite serve",
-		"build": "vite build && node scripts/check-bundle-css.mjs",
+		"build": "vite build && node scripts/check-bundle-css.mjs && node scripts/precompress.mjs",
 		"lint": "tsc --noEmit && eslint --cache --ext .js,.ts,.vue --fix .",
 		"i18n:report": "vue-cli-service i18n:report --src \"./src/**/*.?(js|vue)\" --locales \"./src/locales/**/*.json\"",
 		"lint-ci": "tsc --noEmit && eslint --cache . && node scripts/generate-theme-css.mjs --check && node scripts/check-contrast.mjs",

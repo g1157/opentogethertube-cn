@@ -681,6 +681,12 @@ it("public discovery, guest ownership and deletion respect room boundaries", asy
 	const list = await (await request("/room/list", stranger)).json();
 	assert.ok(list.some(room => room.name === publicRoom));
 	assert.ok(!list.some(room => room.name === unlisted));
+	const page = await (await request("/room/list?view=open-names", stranger)).json();
+	assert.ok(page.names.includes(publicRoom));
+	assert.ok(!page.names.includes(unlisted));
+	const paged = await (await request("/user/owned-rooms?after=0", owner)).json();
+	assert.equal(paged.nextCursor, null);
+	assert.equal(paged.data.length, 2);
 	const owned = await (await request("/user/owned-rooms", owner)).json();
 	assert.deepEqual(owned.data.map(room => room.name).sort(), [publicRoom, unlisted].sort());
 	assert.equal((await request(`/room/${unlisted}`, stranger, "DELETE")).status, 403);

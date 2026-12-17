@@ -676,6 +676,7 @@ import { usePlayerBrightness } from "@/util/player-brightness";
 import AppFooter from "@/components/AppFooter.vue";
 import { mediaLabel, nowPlayingDetails } from "ott-common/media-label";
 import { subscribeServerClock } from "@/util/connection-latency";
+import { waitWithin } from "@/util/wait-within";
 import { attachServerClock } from "@/stores/room";
 
 // biome-ignore lint/style/noVueOptionsApi: TODO: convert to setup
@@ -1035,6 +1036,7 @@ export default defineComponent({
 			{ immediate: true },
 		);
 
+		const joinController = new AbortController();
 		let disposed = false;
 		let syncActive = false;
 		useRoomServerBridge({
@@ -1124,7 +1126,7 @@ export default defineComponent({
 			syncFullscreenNoticeHost();
 			while (!disposed) {
 				try {
-					await waitForToken();
+					await waitForToken(15000, joinController.signal);
 					break;
 				} catch {
 					if (disposed) {
@@ -1135,7 +1137,7 @@ export default defineComponent({
 						content: t("room.con-status.token-retry"),
 						duration: 6000,
 					});
-					await new Promise(resolve => setTimeout(resolve, 5000));
+					await waitWithin(5000, joinController.signal);
 				}
 			}
 			if (disposed) {
@@ -1158,6 +1160,7 @@ export default defineComponent({
 
 		onUnmounted(() => {
 			disposed = true;
+			joinController.abort();
 			syncActive = false;
 			if (roomCreatedTimer !== null) {
 				clearTimeout(roomCreatedTimer);

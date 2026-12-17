@@ -88,11 +88,9 @@
 					:disabled="!granted('manage-queue.play-now')"
 					:aria-label="$t('video.playnow')"
 					data-cy="btn-play-now"
+					:title="$t('video.playnow-explanation')"
 				>
 					<v-icon :icon="mdiPlay" />
-					<v-tooltip activator="parent" location="top">
-						<span>{{ $t("video.playnow-explanation") }}</span>
-					</v-tooltip>
 				</v-btn>
 				<v-btn
 					icon
@@ -102,36 +100,34 @@
 					v-if="isPreview && roomStore.queueMode !== QueueMode.Dj"
 					:aria-label="$t('common.add')"
 					data-cy="btn-add-to-queue"
+					:title="$t('video.add-explanation')"
 				>
 					<v-icon v-if="hasError" :icon="mdiExclamation" />
 					<v-icon v-else-if="hasBeenAdded" :icon="mdiCheckBold" />
 					<v-icon v-else :icon="mdiPlus" />
-					<v-tooltip activator="parent" location="top">
-						<span>{{ $t("video.add-explanation") }}</span>
-					</v-tooltip>
 				</v-btn>
-				<v-tooltip location="top" :disabled="granted('manage-queue.remove')">
-					<template #activator="{ props: tipProps }">
-						<span v-bind="tipProps" class="queue-action-hint">
-							<v-btn
-								icon
-								variant="text"
-								:loading="isLoadingAdd"
-								v-if="
-									!isPreview && !compact && roomStore.queueMode !== QueueMode.Dj
-								"
-								:disabled="!granted('manage-queue.remove')"
-								@click="removeFromQueue"
-								:aria-label="$t('common.remove')"
-								data-cy="btn-remove-from-queue"
-							>
-								<v-icon v-if="hasError" :icon="mdiExclamation" />
-								<v-icon v-else :icon="mdiTrashCan" />
-							</v-btn>
-						</span>
-					</template>
-					{{ $t("video-queue-item.remove-needs-account") }}
-				</v-tooltip>
+				<span
+					class="queue-action-hint"
+					v-if="!isPreview && !compact && roomStore.queueMode !== QueueMode.Dj"
+					:title="
+						!granted('manage-queue.remove')
+							? $t('video-queue-item.remove-needs-account')
+							: undefined
+					"
+				>
+					<v-btn
+						icon
+						variant="text"
+						:loading="isLoadingAdd"
+						:disabled="!granted('manage-queue.remove')"
+						@click="removeFromQueue"
+						:aria-label="$t('common.remove')"
+						data-cy="btn-remove-from-queue"
+					>
+						<v-icon v-if="hasError" :icon="mdiExclamation" />
+						<v-icon v-else :icon="mdiTrashCan" />
+					</v-btn>
+				</span>
 				<v-menu
 					v-model="menuOpen"
 					location="bottom end"
@@ -253,6 +249,7 @@
 			</div>
 		</div>
 		<VideoQueueItemEditDialog
+			v-if="isPreview || showEditDialog"
 			v-model="showEditDialog"
 			:item="item"
 			:is-preview="isPreview"
@@ -320,6 +317,7 @@ const props = withDefaults(defineProps<VideoQueueItemProps>(), {
 const emit = defineEmits<{
 	(e: "probe-series", url: string): void;
 	(e: "added"): void;
+	(e: "moving-down", index: number): void;
 }>();
 
 const { item, index } = toRefs(props);
@@ -563,6 +561,7 @@ function moveUp() {
 function moveDown() {
 	const from = index.value ?? 0;
 	if (from < roomStore.queue.length - 1) {
+		emit("moving-down", from + 1);
 		roomapi.queueMove(from, from + 1);
 	}
 }

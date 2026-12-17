@@ -10,7 +10,7 @@ import { BehaviorOption, BufferGateMode, QueueMode, Visibility } from "ott-commo
 import { MAX_QUEUE_ITEMS } from "ott-common/constants.js";
 import type { RoomAttributes } from "../../../models/room.js";
 import { Room as DbRoom, sequelize } from "../../../models/index.js";
-import { getPermanentRoomList } from "../../../storage/room.js";
+import { getOpenRoomNames, getPermanentRoomList } from "../../../storage/room.js";
 
 vi.mock("../../../models/index.js", async () => {
 	const actual = await vi.importActual<typeof import("../../../models/index.js")>(
@@ -205,6 +205,71 @@ describe("permanent room list projection, pagination and cache", () => {
 		expect(find).toHaveBeenCalledTimes(5);
 	});
 
+	it("pages only open permanent names and respects stricter live settings", async () => {
+		for (const name of ["one", "two", "three"]) {
+			await DbRoom.create(attributes(name));
+		}
+		await DbRoom.create({ ...attributes("locked"), passwordHash: "hash" });
+		await DbRoom.create(attributes("hidden", Visibility.Unlisted));
+		vi.spyOn(rateLimit, "consumeRateLimitPoints").mockResolvedValue(true);
+		const { Room } = await import("../../../room.js");
+		roommanager.rooms = [new Room({ name: "two", visibility: Visibility.Unlisted })];
+		const first = await request(app).get("/api/room/list?view=open-names&limit=2").expect(200);
+		expect(first.body).toEqual({ names: ["one"], nextOffset: 2 });
+		const last = await request(app)
+			.get("/api/room/list?view=open-names&limit=2&offset=2")
+			.expect(200);
+		expect(last.body).toEqual({ names: ["three"], nextOffset: null });
+	});
+	it("coalesces overlapping public names but rechecks visibility on the next read", async () => {
+		await DbRoom.create(attributes("listed"));
+		const find = vi.spyOn(DbRoom, "findAll");
+		const pages = await Promise.all(Array.from({ length: 24 }, () => getOpenRoomNames(200, 0)));
+		expect(find).toHaveBeenCalledTimes(1);
+		pages[0].names.length = 0;
+		expect(pages[1].names).toEqual(["listed"]);
+		await getOpenRoomNames(200, 0);
+		expect(find).toHaveBeenCalledTimes(2);
+		await DbRoom.update({ passwordHash: "hash" }, { where: { name: "listed" } });
+		expect((await getOpenRoomNames(200, 0)).names).toEqual([]);
+		find.mockRejectedValueOnce(new Error("busy"));
+		await expect(getOpenRoomNames(200, 0)).rejects.toThrow("busy");
+		expect((await getOpenRoomNames(200, 0)).names).toEqual([]);
+	});
+	it("shares simultaneous cold reads while isolating callers and retrying errors", async () => {
+		await DbRoom.create(attributes("public"));
+		await DbRoom.create(attributes("hidden", Visibility.Unlisted));
+		const find = vi.spyOn(DbRoom, "findAll");
+		const pages = await Promise.all(
+			Array.from({ length: 24 }, () => getPermanentRoomList(false, 24)),
+		);
+		expect(find).toHaveBeenCalledTimes(1);
+		pages[0][0].name = "changed";
+		expect(pages[1][0].name).toBe("public");
+		expect(await getPermanentRoomList(true, 24)).toHaveLength(2);
+		find.mockRejectedValueOnce(new Error("transient"));
+		const failed = await Promise.allSettled([getPermanentRoomList(), getPermanentRoomList()]);
+		expect(failed.map(r => r.status)).toEqual(["rejected", "rejected"]);
+		expect(await getPermanentRoomList()).toHaveLength(1);
+		expect(find).toHaveBeenCalledTimes(4);
+	});
+	it("prevents an older read from repopulating an invalidated page", async () => {
+		const stale = await DbRoom.create(attributes("old-room"));
+		let finish!: (rows: (typeof stale)[]) => void;
+		const find = vi.spyOn(DbRoom, "findAll").mockImplementationOnce(
+			() =>
+				new Promise(resolve => {
+					finish = resolve;
+				}),
+		);
+		const old = getPermanentRoomList();
+		await DbRoom.update({ visibility: Visibility.Unlisted }, { where: { name: stale.name } });
+		expect(await getPermanentRoomList()).toEqual([]);
+		finish([stale]);
+		await old;
+		expect(await getPermanentRoomList()).toEqual([]);
+		expect(find).toHaveBeenCalledTimes(2);
+	});
 	it("invalidates cached public rows immediately when visibility or password changes", async () => {
 		await DbRoom.create(attributes("changed-room"));
 		expect(await getPermanentRoomList()).toHaveLength(1);

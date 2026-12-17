@@ -1,4 +1,5 @@
 import {
+	parseDanmakuXmlText,
 	assertDanmakuTrack,
 	DANMAKU_MAX_COMMENTS,
 	DANMAKU_MAX_TEXT_LENGTH,
@@ -49,6 +50,10 @@ function parseMode(value: number): DanmakuMode | null {
 }
 
 export function parseDanmakuXml(xml: string): DanmakuItem[] {
+	// Mixed CDATA and inline XML comments require DOM textContent semantics.
+	if (!xml.includes("<!")) {
+		return parseDanmakuXmlText(xml.replaceAll("\r\n", "\n").replaceAll("\r", "\n"));
+	}
 	assertDanmakuTrack(xml);
 	const sanitizedXml = xml.replace(INVALID_XML_CHARS, "");
 	if (sanitizedXml.length !== xml.length) {

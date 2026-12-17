@@ -51,7 +51,7 @@ import { RoomSettingsSchema } from "ott-common/models/zod-schemas.js";
 import { Grants } from "ott-common/permissions.js";
 import { fromZodError } from "zod-validation-error";
 import tokens, { type SessionInfo } from "./auth/tokens.js";
-import { Gauge } from "prom-client";
+import { Counter, Gauge, Histogram } from "prom-client";
 import { replacer } from "ott-common/serialize.js";
 import { type Client, ClientJoinStatus, DirectClient, BalancerClient } from "./client.js";
 import {
@@ -1003,12 +1003,26 @@ async function makeRoomRequest(client: Client, request: RoomRequest): Promise<vo
 	});
 }
 
+const queueSyncSize = new Histogram({
+	name: "ott_queue_sync_bytes",
+	help: "Serialized queue sync payload size before transport framing",
+	buckets: [512, 2048, 8192, 16384, 32768, 65536, 131072, 524288, 1048576],
+});
+const queueFanoutBytes = new Counter({
+	name: "ott_queue_fanout_bytes_total",
+	help: "Logical queue sync bytes times intended room recipients before transport framing",
+});
 async function broadcast(roomName: string, msg: ServerMessage) {
 	const clients = roomJoins.get(roomName);
 	if (!clients) {
 		return;
 	}
 	const text = JSON.stringify(msg, replacer);
+	if (msg.action === "sync" && msg.queue) {
+		const size = Buffer.byteLength(text);
+		queueSyncSize.observe(size);
+		queueFanoutBytes.inc(size * clients.length);
+	}
 	const balancers = new Set<string>();
 	for (const client of [...clients]) {
 		if (client instanceof BalancerClient) {

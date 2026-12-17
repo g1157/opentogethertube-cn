@@ -1,4 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import * as push from "../../push.js";
+import { buildClients, redisClient } from "../../redisclient.js";
+import { vi, afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Visibility } from "ott-common/models/types.js";
 import { Room } from "../../room.js";
 import {
@@ -21,7 +23,8 @@ describe("screening reminder scheduler", () => {
 	const roomNames: string[] = [];
 	const originalLead = conf.get("push.lead_minutes");
 
-	beforeAll(() => {
+	beforeAll(async () => {
+		await buildClients();
 		loadModels();
 		conf.set("push.lead_minutes", 10);
 	});
@@ -103,6 +106,83 @@ describe("screening reminder scheduler", () => {
 		expect(await storage.listNotifications(user.id)).toHaveLength(1);
 	});
 
+	it("retries only failed recipients after backoff", async () => {
+		const { name, user } = await setup();
+		const other = await setup();
+		await storage.followRoom(other.user.id, name);
+		const now = Date.now();
+		await storage.addNote(name, "alice", "client", "Again", { startsAt: now + 60000 });
+		const create = vi
+			.spyOn(storage, "createNotification")
+			.mockRejectedValueOnce(new Error("busy"));
+		try {
+			expect((await sweepScreeningReminders(now)).notified).toBe(1);
+			expect((await sweepScreeningReminders(now + 5000)).processed).toBe(0);
+			expect((await sweepScreeningReminders(now + 30000)).notified).toBe(1);
+			expect(create).toHaveBeenCalledTimes(3);
+			for (const id of [user.id, other.user.id]) {
+				expect(await storage.listNotifications(id)).toHaveLength(1);
+			}
+		} finally {
+			create.mockRestore();
+		}
+	});
+	it("delivers 40 slow pushes within a tick with at most four active operations", async () => {
+		const now = 1000000;
+		const users = Array.from({ length: 40 }, (_, i) => i + 1);
+		vi.spyOn(redisClient, "get").mockResolvedValue(null);
+		vi.spyOn(redisClient, "setEx").mockResolvedValue("OK");
+		vi.spyOn(storage, "findPendingScreenings").mockResolvedValue([
+			{ roomName: "sample", id: 1, text: "movie", moment: { startsAt: now } },
+		]);
+		vi.spyOn(storage, "getRoomByName").mockResolvedValue({ name: "sample" } as Room);
+		vi.spyOn(storage, "listRoomSubscriberIds").mockResolvedValue(users);
+		vi.spyOn(storage, "getNotificationPreferencesForUsers").mockResolvedValue(new Map());
+		vi.spyOn(storage, "listPushSubscriptionsForUsers").mockResolvedValue(
+			users.map(userId => ({ userId, id: userId, endpoint: "", auth: "", p256dh: "" })),
+		);
+		vi.spyOn(storage, "markNoteReminderSent").mockResolvedValue(undefined);
+		vi.spyOn(push, "getPushConfig").mockReturnValue({ ...push.getPushConfig(), enabled: true });
+		let active = 0,
+			peak = 0,
+			end = 0;
+		async function wait(ms: number) {
+			active++;
+			peak = Math.max(active, peak);
+			await new Promise(resolve => setTimeout(resolve, ms));
+			active--;
+			end = Date.now() - now;
+		}
+		vi.spyOn(storage, "createNotification").mockImplementation(async () => {
+			await wait(5);
+			return {
+				id: 1,
+				userId: 1,
+				type: "screening",
+				title: "",
+				body: "",
+				url: "",
+				readAt: null,
+				createdAt: new Date(),
+			};
+		});
+		vi.spyOn(push, "sendPushNotification").mockImplementation(async () => {
+			await wait(800);
+			return "sent";
+		});
+		vi.useFakeTimers();
+		vi.setSystemTime(now);
+		try {
+			const result = sweepScreeningReminders(now);
+			await vi.advanceTimersByTimeAsync(15000);
+			expect(await result).toEqual({ notified: 40, pushSent: 40, processed: 1 });
+			expect(peak).toBe(4);
+			expect(end).toBe(8050);
+		} finally {
+			vi.useRealTimers();
+			vi.restoreAllMocks();
+		}
+	});
 	it("waits until the lead window opens", async () => {
 		const { name, user } = await setup();
 		const now = Date.now();

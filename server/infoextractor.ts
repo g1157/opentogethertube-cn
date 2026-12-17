@@ -1,3 +1,4 @@
+import { mapConcurrent } from "./map-concurrent.js";
 import { URL } from "node:url";
 import _ from "lodash";
 import GoogleDriveAdapter from "./services/googledrive.js";
@@ -316,6 +317,7 @@ export default {
 	async getManyVideoInfo(
 		videoIds: VideoId[],
 		onMissing?: (videoId: VideoId) => void,
+		signal?: AbortSignal,
 	): Promise<Video[]> {
 		counterMethodsInvoked.labels({ method: "getManyVideoInfo" }).inc();
 
@@ -358,9 +360,13 @@ export default {
 
 				const requestedIds = new Set(requests.map(request => request.id));
 				const fetchedByRequest = new Map<string, Video>();
-				const fetchedVideos = await adapter.fetchManyVideoInfo(requests, (id, video) => {
-					fetchedByRequest.set(id, video);
-				});
+				const fetchedVideos = await adapter.fetchManyVideoInfo(
+					requests,
+					(id, video) => {
+						fetchedByRequest.set(id, video);
+					},
+					signal,
+				);
 				const finalResults = new Map<string, Video>();
 				const fetchedIds = new Set<string>();
 				for (const video of cachedVideos) {
@@ -431,11 +437,17 @@ export default {
 		query: string,
 		searchService: string,
 		forceAdapter?: string,
+		signal?: AbortSignal,
 	): Promise<AddPreview> {
 		counterAddPreviewsRequested.inc();
 		counterMethodsInvoked.labels({ method: "resolveVideoQuery" }).inc();
 		try {
-			const result = await this.resolveVideoQueryImpl(query, searchService, forceAdapter);
+			const result = await this.resolveVideoQueryImpl(
+				query,
+				searchService,
+				forceAdapter,
+				signal,
+			);
 			counterAddPreviewsCompleted.labels({ result: "success" }).inc();
 			return result;
 		} catch (e: unknown) {
@@ -450,6 +462,7 @@ export default {
 		query: string,
 		searchService: string,
 		forceAdapter?: string,
+		signal?: AbortSignal,
 	): Promise<AddPreview> {
 		let results: Video[] = [];
 		let cacheDuration = 60 * 60;
@@ -472,49 +485,62 @@ export default {
 			}));
 			const lineByKey = new Map<string, number>();
 			const videoIds: VideoId[] = [];
-			for (const entry of parsedImport.urls) {
-				try {
-					const adapter = forceAdapter
-						? this.getServiceAdapter(forceAdapter)
-						: this.getServiceAdapterForURL(entry.value);
-					if (!adapter) {
-						throw new UnsupportedServiceException(entry.value);
+			const entries = await mapConcurrent(
+				parsedImport.urls,
+				2,
+				async entry => {
+					try {
+						const adapter = forceAdapter
+							? this.getServiceAdapter(forceAdapter)
+							: this.getServiceAdapterForURL(entry.value);
+						if (!adapter) {
+							throw new UnsupportedServiceException(entry.value);
+						}
+						// Short links (b23.tv) carry no id; the adapter has to follow them first.
+						const canonical = await adapter.resolveShortLink(entry.value);
+						const videoId: VideoId = {
+							service: adapter.serviceId,
+							id: adapter.getVideoId(canonical),
+						};
+						return { line: entry.line, videoId };
+					} catch (error) {
+						return { line: entry.line, error: addPreviewFailureFromError(error) };
 					}
-					// Short links (b23.tv) carry no id; the adapter has to follow them first.
-					const canonical = await adapter.resolveShortLink(entry.value);
-					const videoId: VideoId = {
-						service: adapter.serviceId,
-						id: adapter.getVideoId(canonical),
-					};
-					const key = `${videoId.service}:${videoId.id}`;
-					if (lineByKey.has(key)) {
-						continue;
-					}
+				},
+				signal,
+			);
+			for (const entry of entries) {
+				if (!entry.videoId) {
+					failures.push({ line: entry.line, error: entry.error });
+					continue;
+				}
+				const key = entry.videoId.service + ":" + entry.videoId.id;
+				if (!lineByKey.has(key)) {
 					lineByKey.set(key, entry.line);
-					videoIds.push(videoId);
-				} catch (error) {
-					failures.push({
-						line: entry.line,
-						error: addPreviewFailureFromError(error),
-					});
+					videoIds.push(entry.videoId);
 				}
 			}
 
 			if (videoIds.length > 0) {
 				try {
-					results = await this.getManyVideoInfo(videoIds, missing => {
-						const line = lineByKey.get(`${missing.service}:${missing.id}`);
-						if (line !== undefined) {
-							failures.push({
-								line,
-								error: {
-									name: "VideoNotFoundException",
-									message: "Video metadata could not be loaded",
-								},
-							});
-						}
-					});
+					results = await this.getManyVideoInfo(
+						videoIds,
+						missing => {
+							const line = lineByKey.get(`${missing.service}:${missing.id}`);
+							if (line !== undefined) {
+								failures.push({
+									line,
+									error: {
+										name: "VideoNotFoundException",
+										message: "Video metadata could not be loaded",
+									},
+								});
+							}
+						},
+						signal,
+					);
 				} catch (error) {
+					signal?.throwIfAborted();
 					log.error(
 						`Failed to get video info for add preview batch: ${
 							error instanceof Error ? error.message : error

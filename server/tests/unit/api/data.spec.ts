@@ -223,6 +223,7 @@ describe("Data API", () => {
 					"https://example.com/video",
 					expect.any(String),
 					"direct",
+					expect.any(AbortSignal),
 				);
 			});
 

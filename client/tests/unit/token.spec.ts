@@ -26,6 +26,31 @@ describe("waiting for the current stored auth token", () => {
 		vi.unstubAllGlobals();
 	});
 
+	it("bounds a hung grant and lets one waiter leave without cancelling the other", async () => {
+		vi.useFakeTimers();
+		API.get.mockImplementation(() => new Promise(() => undefined));
+		const first = expect(waitForToken(250)).rejects.toThrow(TOKEN_TIMEOUT_MESSAGE);
+		const second = expect(waitForToken()).rejects.toThrow(TOKEN_TIMEOUT_MESSAGE);
+		await vi.advanceTimersByTimeAsync(250);
+		await first;
+		expect(API.get.mock.calls[0][1].signal.aborted).toBe(false);
+		await vi.advanceTimersByTimeAsync(14750);
+		await second;
+		expect(API.get.mock.calls[0][1].signal.aborted).toBe(true);
+		await vi.advanceTimersByTimeAsync(10000);
+		expect(API.get).toHaveBeenCalledTimes(2);
+	});
+	it("cancels a room waiter without starting further grants", async () => {
+		vi.useFakeTimers();
+		API.get.mockRejectedValue(new Error("offline"));
+		const c = new AbortController();
+		const result = expect(waitForToken(15000, c.signal)).rejects.toThrow("Room closed");
+		await vi.advanceTimersByTimeAsync(10);
+		c.abort();
+		await result;
+		await vi.advanceTimersByTimeAsync(16000);
+		expect(API.get).toHaveBeenCalledOnce();
+	});
 	it("returns immediately when a token is already stored", async () => {
 		localStorage.setItem("token", "stored-token");
 		await waitForToken();

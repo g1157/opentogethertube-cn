@@ -72,6 +72,8 @@ describe("Room browsing", () => {
 		await flushPromises();
 
 		expect(API.get).toHaveBeenNthCalledWith(2, "/room/list", {
+			signal: expect.any(AbortSignal),
+			timeout: 10000,
 			params: { limit: 24, offset: 0 },
 		});
 		expect(wrapper.find('[data-cy="rooms-load-error"]').exists()).toBe(false);
@@ -236,6 +238,8 @@ describe("Room browsing", () => {
 		const { wrapper } = mountComponent(RoomList);
 		await flushPromises();
 		expect(API.get).toHaveBeenNthCalledWith(1, "/room/list", {
+			signal: expect.any(AbortSignal),
+			timeout: 10000,
 			params: { limit: 24, offset: 0 },
 		});
 		await wrapper.get('[data-cy="rooms-search"]').setValue(" ROOM-03 ");
@@ -250,6 +254,8 @@ describe("Room browsing", () => {
 		await wrapper.get('[data-cy="rooms-load-more"]').trigger("click");
 		await flushPromises();
 		expect(API.get).toHaveBeenNthCalledWith(2, "/room/list", {
+			signal: expect.any(AbortSignal),
+			timeout: 10000,
 			params: { limit: 24, offset: 24 },
 		});
 		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(2);
@@ -282,6 +288,8 @@ describe("Room browsing", () => {
 		await wrapper.get('[data-cy="rooms-load-more"]').trigger("click");
 		await flushPromises();
 		expect(API.get).toHaveBeenNthCalledWith(3, "/room/list", {
+			signal: expect.any(AbortSignal),
+			timeout: 10000,
 			params: { limit: 24, offset: 24 },
 		});
 		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(25);
@@ -301,12 +309,49 @@ describe("Room browsing", () => {
 			await wrapper.get('[data-cy="rooms-load-error"] button').trigger("click");
 			await flushPromises();
 
-			expect(API.get).toHaveBeenNthCalledWith(2, "/user/owned-rooms");
+			expect(API.get).toHaveBeenNthCalledWith(
+				2,
+				"/user/owned-rooms",
+				expect.objectContaining({ params: { after: 0 } }),
+			);
 			expect(wrapper.findAll('[data-cy="owned-room-entry"]')).toHaveLength(1);
 			expect(wrapper.find('[data-cy="rooms-load-error"]').exists()).toBe(false);
 		},
 	);
 
+	it("loads follows when identity arrives late and drops stale account responses", async () => {
+		let finish!: (v: unknown) => void;
+		API.get.mockImplementation(url =>
+			url === "/user/followed-rooms"
+				? new Promise(r => {
+						finish = r;
+					})
+				: Promise.resolve({ data: { success: true, data: [] } }),
+		);
+		const { wrapper, appStore } = mountOwnedRooms();
+		await flushPromises();
+		appStore.user = { username: "a" } as never;
+		await flushPromises();
+		expect(API.get).toHaveBeenCalledWith("/user/followed-rooms", expect.anything());
+		appStore.user = null;
+		finish({ data: { success: true, data: [room()] } });
+		await flushPromises();
+		expect(wrapper.find('[data-cy="followed-rooms"]').exists()).toBe(false);
+	});
+	it("appends another page using the last owned id", async () => {
+		API.get
+			.mockResolvedValueOnce({ data: { success: true, data: [room()], nextCursor: 25 } })
+			.mockResolvedValueOnce({
+				data: { success: true, data: [room({ name: "second" })], nextCursor: null },
+			});
+		const { wrapper } = mountOwnedRooms();
+		await flushPromises();
+		await wrapper.get('[data-cy="owned-more"]').trigger("click");
+		await flushPromises();
+		expect(API.get.mock.calls[1][1].params).toEqual({ after: 25 });
+		expect(wrapper.findAll('[data-cy="owned-room-entry"]')).toHaveLength(2);
+		expect(wrapper.find('[data-cy="owned-more"]').exists()).toBe(false);
+	});
 	it("keeps owned rooms enterable without presenting database placeholders as live status", async () => {
 		API.get.mockResolvedValueOnce({ data: { success: true, data: [room()] } });
 		const { wrapper } = mountOwnedRooms();
@@ -399,6 +444,8 @@ describe("Room browsing", () => {
 
 			expect(API.delete).toHaveBeenCalledTimes(2);
 			expect(API.delete).toHaveBeenLastCalledWith("/room/movie-night", {
+				signal: expect.any(AbortSignal),
+				timeout: 15000,
 				params: { permanent: true },
 			});
 			expect(wrapper.find('[data-cy="rooms-empty"]').exists()).toBe(true);

@@ -61,14 +61,21 @@
 		     The wrapper above also holds the empty state and the queue controls. -->
 		<div ref="queueList" role="list" :aria-label="$t('video-queue.label')">
 			<VideoQueueItem
-				v-for="(element, index) in roomStore.queue"
-				:key="element.id"
+				v-for="(element, index) in visibleQueue"
+				:key="element.service + ':' + element.id"
 				:item="element"
 				:index="index"
 				:compact="compact"
 				:shared-host="sharedHost"
+				@moving-down="revealDestination"
 				role="listitem"
 			/>
+		</div>
+		<div v-if="visibleQueue.length < roomStore.queue.length" ref="more">
+			<v-btn variant="text" data-cy="queue-more" @click="showMore"
+				>{{ $t("room-list.load-more") }} ({{ visibleQueue.length }} /
+				{{ roomStore.queue.length }})</v-btn
+			>
 		</div>
 	</div>
 </template>
@@ -76,7 +83,7 @@
 <script lang="ts" setup>
 import { mdiPlus, mdiShuffleVariant, mdiExportVariant } from "@mdi/js";
 import { ref, computed, onBeforeUnmount, onMounted, watch } from "vue";
-import { useMediaQuery } from "@vueuse/core";
+import { useMediaQuery, useIntersectionObserver } from "@vueuse/core";
 import Sortable, { type SortableEvent } from "sortablejs";
 import { videoHost } from "@/util/now-playing";
 import { PHONE_MAX_QUERY } from "@/util/breakpoints";
@@ -91,6 +98,42 @@ import { useGrants } from "./composables/grants";
 defineEmits(["switchtab"]);
 
 const roomStore = useRoomStore();
+// A continuous prefix keeps Sortable indices identical to server queue indices.
+const PAGE_SIZE = 16;
+function revealDestination(index: number) {
+	if (index >= limit.value) {
+		showMore();
+	}
+}
+const limit = ref(PAGE_SIZE);
+const more = ref<HTMLElement | null>(null);
+const visibleQueue = computed(() => roomStore.queue.slice(0, limit.value));
+function showMore() {
+	limit.value += PAGE_SIZE;
+}
+watch(
+	() => roomStore.name,
+	() => {
+		limit.value = PAGE_SIZE;
+	},
+);
+watch(
+	() => roomStore.queue.length,
+	length => {
+		if (length === 0) {
+			limit.value = PAGE_SIZE;
+		}
+	},
+);
+useIntersectionObserver(
+	more,
+	([entry]) => {
+		if (entry?.isIntersecting) {
+			showMore();
+		}
+	},
+	{ rootMargin: "200px" },
+);
 const compact = useMediaQuery(PHONE_MAX_QUERY);
 const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 const roomapi = useRoomApi(useConnection());

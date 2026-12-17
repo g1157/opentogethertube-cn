@@ -295,6 +295,8 @@ import {
 	useAppStore,
 } from "@/store";
 import LocaleSelector from "@/components/navbar/LocaleSelector.vue";
+import { waitWithin } from "@/util/wait-within";
+import { getAuthToken } from "@/util/token";
 import { ALL_THEMES, Theme } from "@/stores/settings";
 import "@/styles/cinema-fonts.css";
 import { isEdgePreview } from "@/edge-preview";
@@ -417,18 +419,32 @@ const App = defineComponent({
 		const drawer = ref(false);
 		const showCreateMenu = ref(false);
 		const showMoreMenu = ref(false);
+		const lifetime = new AbortController();
+		onUnmounted(() => lifetime.abort());
+		let initialGrant = inject<Promise<void> | null>("initialGrant", null);
 		const identityReady = ref(false);
 		const identityFailed = ref(false);
 		const loadIdentity = async (attempt = 0): Promise<void> => {
 			identityFailed.value = false;
 			try {
-				await usersStore.getNewToken();
+				const grant = initialGrant ?? usersStore.getNewToken();
+				initialGrant = null;
+				await grant;
+				if (lifetime.signal.aborted) {
+					return;
+				}
 				identityReady.value = true;
 			} catch {
 				// Tunnel blips and rate limits are transient; retry with backoff before
 				// surfacing the failure. Room pages retry on their own afterwards.
+				if (lifetime.signal.aborted) {
+					return;
+				}
 				if (attempt < 2) {
-					await new Promise(resolve => setTimeout(resolve, 2000 * 2 ** attempt));
+					await waitWithin(2000 * 2 ** attempt, lifetime.signal);
+					if (lifetime.signal.aborted) {
+						return;
+					}
 					await loadIdentity(attempt + 1);
 					return;
 				}
@@ -507,7 +523,16 @@ const App = defineComponent({
 
 			// ask the server if we are logged in or not, and update the client to reflect that status.
 			try {
-				const resp = await API.get("/user");
+				const token = getAuthToken();
+				const current = appStore.user;
+				const resp = await API.get("/user", { timeout: 10000, signal: lifetime.signal });
+				if (
+					lifetime.signal.aborted ||
+					token !== getAuthToken() ||
+					current !== appStore.user
+				) {
+					return;
+				}
 				if (resp.data.loggedIn) {
 					const user = { ...resp.data };
 					delete user.loggedIn;

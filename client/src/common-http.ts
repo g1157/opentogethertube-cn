@@ -1,4 +1,5 @@
 import axios, { type AxiosError, type AxiosRequestConfig } from "axios";
+import { timeoutSignal } from "@/util/timeout-signal";
 import { getAuthToken, setAuthToken } from "@/util/token";
 
 const baseURL = `${(import.meta.env.OTT_BASE_URL as string | undefined) ?? ""}/api`;
@@ -56,8 +57,13 @@ async function refreshAuthToken(): Promise<string | null> {
 			// instead of always minting a new guest token.
 			const current = getAuthToken();
 			const response = await axios.get<{ token?: unknown }>(`${baseURL}/auth/grant`, {
+				signal: timeoutSignal(8000),
+				timeout: 8000,
 				headers: current ? { Authorization: `Bearer ${current}` } : undefined,
 			});
+			if (current !== getAuthToken()) {
+				return null;
+			}
 			const token = response.data?.token;
 			if (typeof token === "string" && token.length > 0) {
 				setAuthToken(token);

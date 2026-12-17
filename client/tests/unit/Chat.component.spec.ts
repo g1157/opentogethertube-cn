@@ -410,24 +410,34 @@ describe("Chat component", () => {
 	it("keeps the message list scrolled to the bottom when receiving messages", async () => {
 		const { wrapper, connection } = mountComponent(Chat);
 		await wrapper.get('[data-cy="chat-activate"]').trigger("click");
+		let frame!: FrameRequestCallback;
+		const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(fn => {
+			frame = fn;
+			return 1;
+		});
 		const messages = wrapper.get(".messages").element as HTMLDivElement;
 		Object.defineProperty(messages, "clientHeight", { configurable: true, value: 100 });
 		Object.defineProperty(messages, "scrollHeight", { configurable: true, value: 300 });
 
-		connection.mockReceive({
-			action: "chat",
-			from: {
-				id: "1",
-				name: "goober",
-				isLoggedIn: false,
-				status: PlayerStatus.ready,
-				role: Role.UnregisteredUser,
-			},
-			text: "foo",
-		});
+		for (let i = 0; i < 8; i++) {
+			connection.mockReceive({
+				action: "chat",
+				from: {
+					id: "1",
+					name: "goober",
+					isLoggedIn: false,
+					status: PlayerStatus.ready,
+					role: Role.UnregisteredUser,
+				},
+				text: "foo",
+			});
+		}
 		await wrapper.vm.$nextTick();
 		await wrapper.vm.$nextTick();
 
+		expect(requestFrame).toHaveBeenCalledTimes(1);
+		frame(1);
+		requestFrame.mockRestore();
 		expect(messages.scrollTop).toBe(300);
 	});
 
@@ -573,6 +583,7 @@ describe("chat overlay duration", () => {
 		const baselineTimerCount = vi.getTimerCount();
 		connection.mockReceive(message("pending"));
 		await nextTick();
+		await vi.advanceTimersByTimeAsync(20);
 		expect(vi.getTimerCount()).toBe(baselineTimerCount + 1);
 		wrapper.unmount();
 		expect(vi.getTimerCount()).toBeLessThanOrEqual(baselineTimerCount);

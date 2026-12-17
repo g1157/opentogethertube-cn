@@ -325,20 +325,53 @@ watch(
 		const controller = new AbortController();
 		onCleanup(() => controller.abort());
 		try {
-			const { data } = await API.get<RoomListItem[]>("/room/list", {
-				signal: controller.signal,
-			});
-			if (!controller.signal.aborted && Array.isArray(data)) {
-				confirmed.value = new Set(
-					data
-						.filter(
-							room =>
-								room.visibility === Visibility.Public &&
-								room.hasPassword === false &&
-								room.isTemporary === false,
-						)
-						.map(room => room.name),
-				);
+			const remaining = new Set(
+				visits.value.filter(v => v.points.length).map(v => v.room.name),
+			);
+			const open = new Set<string>();
+			let offset = 0;
+			const deadline = Date.now() + 8000;
+			while (
+				remaining.size &&
+				offset < 2000 &&
+				Date.now() < deadline &&
+				!controller.signal.aborted
+			) {
+				const response = await API.get<
+					{ names: string[]; nextOffset: number | null } | RoomListItem[]
+				>("/room/list", {
+					params: { view: "open-names", limit: 200, offset },
+					signal: controller.signal,
+					timeout: Math.max(1, deadline - Date.now()),
+				});
+				if (controller.signal.aborted) {
+					return;
+				}
+				const page = response.data;
+				// Older servers return a regular first page. Never infer visibility from missing fields.
+				const names = Array.isArray(page)
+					? page
+							.filter(
+								room =>
+									room.visibility === Visibility.Public &&
+									room.hasPassword === false &&
+									room.isTemporary === false,
+							)
+							.map(room => room.name)
+					: page.names;
+				for (const name of names) {
+					if (remaining.delete(name)) {
+						open.add(name);
+					}
+				}
+				if (Array.isArray(page) || page.nextOffset !== offset + 200) {
+					break;
+				}
+				confirmed.value = new Set(open);
+				offset = page.nextOffset;
+			}
+			if (!controller.signal.aborted) {
+				confirmed.value = open;
 			}
 		} catch {
 			// The room link and local visit date remain usable without the directory.

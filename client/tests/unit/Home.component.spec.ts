@@ -87,6 +87,23 @@ describe("home", () => {
 		expect(document.activeElement).toBe(input.element);
 	});
 
+	it("checks later directory pages without transmitting visited names", async () => {
+		localStorage.setItem(
+			"ott:recent-rooms",
+			JSON.stringify([
+				{ name: "visited", permanent: true, position: 100, lastSeen: Date.now() },
+			]),
+		);
+		get.mockResolvedValueOnce({
+			data: { names: ["other"], nextOffset: 200 },
+		}).mockResolvedValueOnce({ data: { names: ["visited"], nextOffset: null } });
+		const { wrapper } = mountComponent(Home);
+		await flushPromises();
+		expect(wrapper.find(".recent-point").exists()).toBe(true);
+		expect(get.mock.calls.map(c => c[1].params)).toEqual(
+			[0, 200].map(offset => ({ view: "open-names", limit: 200, offset })),
+		);
+	});
 	it("restores removed visits with their original times and reacts to changes from other tabs", async () => {
 		const item = {
 			name: "room",

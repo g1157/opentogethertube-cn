@@ -21,6 +21,8 @@ const ROOM_LIST_CACHE_MAX_ENTRIES = 128;
 
 type RoomListCache = {
 	generation: number;
+	pendingNames: Map<string, Promise<DbRoom[]>>;
+	pending: Map<string, Promise<RoomListItem[]>>;
 	entries: Map<string, { expiresAt: number; rooms: RoomListItem[] }>;
 };
 const roomListCaches = new WeakMap<Sequelize.Sequelize, RoomListCache>();
@@ -43,10 +45,12 @@ function getRoomListCache(): RoomListCache {
 	const connection = DbRoomModel.sequelize!;
 	let cache = roomListCaches.get(connection);
 	if (!cache) {
-		cache = { generation: 0, entries: new Map() };
+		cache = { generation: 0, pendingNames: new Map(), pending: new Map(), entries: new Map() };
 		roomListCaches.set(connection, cache);
 		const invalidate = () => {
 			cache!.generation++;
+			cache!.pending.clear();
+			cache!.pendingNames.clear();
 			cache!.entries.clear();
 		};
 		// Invalidate even for writes made outside this storage module (password/visibility changes).
@@ -88,6 +92,35 @@ function ownerSummary(owner: UserRow | null | undefined): RoomListItem["owner"] 
 	};
 }
 
+/** Only public permanent names, never the caller's local visit history. */
+export async function getOpenRoomNames(limit: number, offset: number) {
+	// Only coalesce overlapping queries. Do not retain a visibility decision after the read.
+	const pending = getRoomListCache().pendingNames;
+	const key = limit + ":" + offset;
+	let read = pending.get(key);
+	if (!read) {
+		read = DbRoomModel.findAll({
+			where: { visibility: Visibility.Public, passwordHash: null },
+			attributes: ["name"],
+			order: [["id", "ASC"]],
+			limit: limit + 1,
+			offset,
+		});
+		pending.set(key, read);
+	}
+	try {
+		const rows = await read;
+		return {
+			names: rows.slice(0, limit).map(row => row.name),
+			nextOffset: rows.length > limit ? offset + limit : null,
+		};
+	} finally {
+		if (pending.get(key) === read) {
+			pending.delete(key);
+		}
+	}
+}
+
 export async function getPermanentRoomList(
 	includeUnlisted = false,
 	limit = ROOM_LIST_DEFAULT_LIMIT,
@@ -110,7 +143,38 @@ export async function getPermanentRoomList(
 			cache.entries.delete(key);
 		}
 	}
+	if (!cacheable) {
+		return readRoomPage(includeUnlisted, limit, offset, excludedNames);
+	}
+	const pending = cache.pending.get(key);
+	if (pending) {
+		return structuredClone(await pending);
+	}
 	const generation = cache.generation;
+	const read = readRoomPage(includeUnlisted, limit, offset, excludedNames);
+	cache.pending.set(key, read);
+	try {
+		const result = await read;
+		if (cache.generation === generation) {
+			if (cache.entries.size >= ROOM_LIST_CACHE_MAX_ENTRIES) {
+				cache.entries.delete(cache.entries.keys().next().value);
+			}
+			cache.entries.set(key, { expiresAt: Date.now() + ROOM_LIST_CACHE_TTL, rooms: result });
+		}
+		return structuredClone(result);
+	} finally {
+		if (cache.pending.get(key) === read) {
+			cache.pending.delete(key);
+		}
+	}
+}
+
+async function readRoomPage(
+	includeUnlisted: boolean,
+	limit: number,
+	offset: number,
+	excludedNames: readonly string[],
+): Promise<RoomListItem[]> {
 	const dialect = DbRoomModel.sequelize!.getDialect();
 	const firstSource =
 		dialect === "postgres"
@@ -177,14 +241,7 @@ export async function getPermanentRoomList(
 			owner: ownerSummary(room.owner),
 		} satisfies RoomListItem;
 	});
-	// A write racing this read must not resurrect a stale public/privileged entry.
-	if (cacheable && cache.generation === generation) {
-		if (cache.entries.size >= ROOM_LIST_CACHE_MAX_ENTRIES) {
-			cache.entries.delete(cache.entries.keys().next().value);
-		}
-		cache.entries.set(key, { expiresAt: Date.now() + ROOM_LIST_CACHE_TTL, rooms: result });
-	}
-	return structuredClone(result);
+	return result;
 }
 
 /** Saved room summaries for a fixed set of room names (used by the followed-room list). */

@@ -17,6 +17,19 @@ function mountQueue(queue: QueueItem[] = [], queueMode: QueueMode = QueueMode.Ma
 }
 
 describe("VideoQueue component", () => {
+	it("keeps a continuous prefix across expansion and resets on room change", async () => {
+		const { wrapper, roomStore } = mountQueue(
+			Array.from({ length: 200 }, (_, i) => queued(String(i), "row " + i)),
+		);
+		await flush();
+		expect(wrapper.findAll('[role="listitem"]')).toHaveLength(16);
+		expect(wrapper.findAll("*").length).toBeLessThan(2100);
+		await wrapper.get('[data-cy="queue-more"]').trigger("click");
+		expect(wrapper.findAll('[role="listitem"]')[31].text()).toContain("row 31");
+		roomStore.name = "different";
+		await flush();
+		expect(wrapper.findAll('[role="listitem"]')).toHaveLength(16);
+	});
 	it("exposes the queue as a labelled list with one list item per video", async () => {
 		const { wrapper } = mountQueue([queued("1", "First"), queued("2", "Second")]);
 		await flush();
