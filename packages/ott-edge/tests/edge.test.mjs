@@ -1071,6 +1071,49 @@ it("queue edits accept the existing frontend shape, including clearing subtitles
 	);
 	state = await (await request(`/room/${name}`, owner)).json();
 	assert.equal(state.queue[0].subtitleUrl, undefined);
+
+	// A null subtitleUrl (the client's "clear subtitle" payload) must clear instead of
+	// failing schema validation on both REST and WebSocket updates.
+	assert.equal(
+		(
+			await request(`/room/${name}/queue`, owner, "PATCH", {
+				...video,
+				subtitleUrl: `${mediaOrigin}/captions.vtt`,
+			})
+		).status,
+		200,
+	);
+	assert.equal(
+		(
+			await request(`/room/${name}/queue`, owner, "PATCH", {
+				...video,
+				subtitleUrl: null,
+			})
+		).status,
+		200,
+	);
+	state = await (await request(`/room/${name}`, owner)).json();
+	assert.equal(state.queue[0].subtitleUrl, undefined);
+	assert.equal(
+		(
+			await request(`/room/${name}/queue`, owner, "PATCH", {
+				video,
+				update: { subtitleUrl: `${mediaOrigin}/captions.vtt` },
+			})
+		).status,
+		200,
+	);
+	const wsClearStart = peer.messages.length;
+	peer.req(R.update, { video, update: { subtitleUrl: null } });
+	const wsCleared = await peer.wait(
+		message =>
+			message.action === "sync" &&
+			message.queue?.[0]?.id === video.id &&
+			message.queue?.[0]?.subtitleUrl === undefined,
+		wsClearStart,
+	);
+	assert.equal(wsCleared.queue[0].subtitleUrl, undefined);
+
 	const start = peer.messages.length;
 	peer.req(R.playNow, { video });
 	await peer.wait(
@@ -1078,6 +1121,53 @@ it("queue edits accept the existing frontend shape, including clearing subtitles
 		start,
 	);
 	assert.equal(peer.state.queue[0].id, `${mediaOrigin}/one.mp4`);
+});
+
+it("supports unicode room names across REST, WebSocket and deletion", async t => {
+	const owner = await identity();
+	const name = "测试房间";
+	const encoded = encodeURIComponent(name);
+	const created = await request("/room/create", owner, "POST", {
+		name,
+		isTemporary: false,
+		visibility: "public",
+	});
+	assert.equal(created.status, 201, JSON.stringify(await created.json()));
+	t.after(() => request(`/room/${encoded}`, owner, "DELETE"));
+
+	const list = await (await request("/room/list", owner)).json();
+	assert.ok(list.some(room => room.name === name));
+	const info = await request(`/room/${encoded}`, owner);
+	assert.equal(info.status, 200);
+	assert.equal((await info.json()).name, name);
+
+	const queued = await request(`/room/${encoded}/queue`, owner, "POST", {
+		service: "direct",
+		id: `${mediaOrigin}/one.mp4`,
+		metadata: { title: "中文房间视频", mime: "video/mp4", length: 60 },
+	});
+	assert.equal(queued.status, 200, JSON.stringify(await queued.json()));
+
+	const wsResponse = await request(`/room/${encoded}`, null, "GET", undefined, {
+		Upgrade: "websocket",
+		Origin: origin,
+	});
+	assert.equal(wsResponse.status, 101);
+	const peer = new Peer(wsResponse.webSocket);
+	t.after(() => peer.close());
+	peer.send({ action: "auth", token: owner });
+	const sync = await peer.wait(message => message.action === "sync");
+	assert.equal(sync.name, name);
+	assert.equal(sync.currentSource?.title, "中文房间视频");
+	const chatStart = peer.messages.length;
+	peer.req(R.chat, { text: "中文房间正常" });
+	const chat = await peer.wait(message => message.action === "chat", chatStart);
+	assert.equal(chat.text, "中文房间正常");
+
+	const deleted = await request(`/room/${encoded}`, owner, "DELETE");
+	assert.equal(deleted.status, 200);
+	assert.equal((await request(`/room/${encoded}`, owner)).status, 404);
+	assert.equal((await request("/room/%E0%A4%A", owner)).status, 400);
 });
 
 it("owner permissions apply to HTTP and WebSocket controls without blocking unchanged grants", async t => {

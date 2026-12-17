@@ -216,7 +216,13 @@ async function api(request: Request, env: Env): Promise<Response> {
 	}
 	const match = ROOM_ROUTE.exec(path);
 	if (match && !["generate", "create", "list"].includes(match[1])) {
-		return roomRequest(request, env, match[1], match[2]);
+		let name: string;
+		try {
+			name = decodeURIComponent(match[1]);
+		} catch {
+			throw new ApiError(400, "无效的房间名称。", "RoomNotFoundException");
+		}
+		return roomRequest(request, env, name, match[2]);
 	}
 	const session = await requireSession(request, env);
 	if (path === "/api/user" && request.method === "GET") {

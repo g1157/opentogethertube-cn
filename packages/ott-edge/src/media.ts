@@ -1,5 +1,6 @@
-import type { QueueItem, Video, VideoAdd } from "ott-common/models/video.js";
+import type { QueueItem, Video } from "ott-common/models/video.js";
 import { CustomMediaManifestSchema } from "ott-common/models/zod-schemas.js";
+import type { VideoAddInput } from "./commands";
 import { ApiError, type Env } from "./types";
 import { digest } from "./session";
 
@@ -573,7 +574,7 @@ function clientUrl(value: string, field: string): URL {
 	return url;
 }
 
-export function clientMetadataVideo(value: VideoAdd): Video | undefined {
+export function clientMetadataVideo(value: VideoAddInput): Video | undefined {
 	const metadata = value.metadata;
 	if (!metadata) {
 		return undefined;
@@ -655,7 +656,11 @@ export function clientMetadataVideo(value: VideoAdd): Video | undefined {
 	return video;
 }
 
-export async function resolveAdd(env: Env, value: VideoAdd, probe?: Probe): Promise<QueueItem> {
+export async function resolveAdd(
+	env: Env,
+	value: VideoAddInput,
+	probe?: Probe,
+): Promise<QueueItem> {
 	if (!SUPPORTED.has(value.service)) {
 		throw new ApiError(400, "此测试版只支持直链视频。", "UnsupportedServiceException");
 	}
@@ -670,7 +675,10 @@ export async function resolveAdd(env: Env, value: VideoAdd, probe?: Probe): Prom
 	return applyExtras(video, value);
 }
 
-export function applyExtras(video: QueueItem, value: VideoAdd): QueueItem {
+export function applyExtras(
+	video: QueueItem,
+	value: { startAt?: number; endAt?: number; subtitleUrl?: string | null },
+): QueueItem {
 	const extras: Partial<QueueItem> = {};
 	for (const key of ["startAt", "endAt"] as const) {
 		const number = value[key];

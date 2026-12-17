@@ -1,8 +1,7 @@
 import type { RoomListItem } from "ott-common/models/rest-api.js";
+import { RoomNameSchema } from "ott-common/models/zod-schemas.js";
 import type { Snapshot } from "./room-state";
 import { ApiError, type Env } from "./types";
-
-const ROOM_NAME = /^[a-z0-9_-]{3,64}$/i;
 
 export interface RoomRecord {
 	name: string;
@@ -30,10 +29,11 @@ export function checkpointMilliseconds(env: Env): number {
 }
 
 export function roomName(value: string): string {
-	if (!ROOM_NAME.test(value)) {
+	const normalized = value.toLowerCase();
+	if (!RoomNameSchema.safeParse(normalized).success) {
 		throw new ApiError(404, "房间不存在。", "RoomNotFoundException");
 	}
-	return value.toLowerCase();
+	return normalized;
 }
 
 export async function findRoom(env: Env, name: string): Promise<RoomRecord> {

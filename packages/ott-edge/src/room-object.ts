@@ -2,8 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import { RoomRequestType as R, type ServerMessage } from "ott-common/models/messages.js";
 import { PlayerStatus } from "ott-common/models/types.js";
-import type { QueueItem, VideoAdd } from "ott-common/models/video.js";
-import { commandSchema, type Command } from "./commands";
+import type { QueueItem } from "ott-common/models/video.js";
+import { commandSchema, type Command, type VideoAddInput } from "./commands";
 import { applyExtras, Probe, resolveAdd, resolveMedia } from "./media";
 import { checkpointMilliseconds, idleMilliseconds, indexValues } from "./room-index";
 import { createSnapshot, RoomState, sameVideo, type Member, type Snapshot } from "./room-state";
@@ -270,7 +270,7 @@ export class RoomObject extends DurableObject<Env> {
 				await limit(this.env.DB, `media:${identityId}`, 30);
 			}
 		};
-		const resolve = async (video: VideoAdd) => {
+		const resolve = async (video: VideoAddInput) => {
 			const existing = known.find(candidate => sameVideo(candidate, video));
 			if (existing) {
 				return applyExtras(existing, video);

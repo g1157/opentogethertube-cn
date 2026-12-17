@@ -33,9 +33,10 @@ const clientMetadata = z.object({
 export const videoAdd = videoId.extend({
 	startAt: finitePosition.optional(),
 	endAt: finitePosition.optional(),
-	subtitleUrl: z.union([z.string().url().max(4096), z.literal("")]).optional(),
+	subtitleUrl: z.union([z.string().url().max(4096), z.literal(""), z.null()]).optional(),
 	metadata: clientMetadata.optional(),
 });
+export type VideoAddInput = z.infer<typeof videoAdd>;
 const settings = RoomSettingsSchema.extend({
 	description: z.string().max(2000).optional(),
 	grants: z
