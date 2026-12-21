@@ -595,6 +595,11 @@ mod test {
     static IN_FLIGHT_METRIC_TEST_LOCK: Lazy<tokio::sync::Mutex<()>> =
         Lazy::new(|| tokio::sync::Mutex::new(()));
 
+    /// The readiness gauges are process-wide as well, so tests that reset and assert on
+    /// them must be serialized to avoid cross-test interference.
+    static READINESS_METRIC_TEST_LOCK: Lazy<std::sync::Mutex<()>> =
+        Lazy::new(|| std::sync::Mutex::new(()));
+
     fn reset_readiness_metrics() {
         GAUGE_DISCOVERY_COMPLETED.set(0);
         GAUGE_DISCOVERED_MONOLITHS.set(0);
@@ -705,6 +710,9 @@ mod test {
 
     #[test]
     fn readiness_metrics_unhealthy_before_discovery() {
+        let _lock = READINESS_METRIC_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         reset_readiness_metrics();
 
         assert_eq!(GAUGE_HEALTHY.get(), 0);
@@ -712,6 +720,9 @@ mod test {
 
     #[test]
     fn readiness_metrics_healthy_when_counts_match() {
+        let _lock = READINESS_METRIC_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         reset_readiness_metrics();
         set_connected_monolith_metrics(0);
         set_discovery_metrics(0);
@@ -724,6 +735,9 @@ mod test {
 
     #[test]
     fn readiness_metrics_unhealthy_when_counts_do_not_match() {
+        let _lock = READINESS_METRIC_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         reset_readiness_metrics();
         set_discovery_metrics(2);
         set_connected_monolith_metrics(1);
