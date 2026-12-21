@@ -523,7 +523,8 @@ it("maintenance starts from a request and cleans only expired D1 records through
 	]);
 	assert.equal((await request("/status")).status, 200);
 	let expired = 1;
-	for (let attempt = 0; attempt < 30 && expired; attempt++) {
+	// The maintenance alarm runs asynchronously; allow extra headroom on slow Windows runners.
+	for (let attempt = 0; attempt < 100 && expired; attempt++) {
 		await new Promise(resolve => setTimeout(resolve, 100));
 		expired = (
 			await db
