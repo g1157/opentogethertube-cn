@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from "vue";
+import { onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
 import type { AudioEqPreset } from "@/stores/settings";
 import {
 	AUDIO_EQ_BANDS_HZ,
@@ -106,8 +106,7 @@ export function useMediaAudioBoost(
 			return false;
 		}
 		const element = mediaElement.value;
-		const audioContext = context.value;
-		if (!element || !audioContext) {
+		if (!element) {
 			return false;
 		}
 		if (!elementAudioRoutingSupported()) {
@@ -122,7 +121,8 @@ export function useMediaAudioBoost(
 			audioEqSourceBlocked.value = true;
 			return false;
 		}
-		return buildGraph(element, audioContext);
+		context.value ??= createContext();
+		return buildGraph(element, context.value);
 	}
 
 	function applyBoost() {
@@ -198,10 +198,6 @@ export function useMediaAudioBoost(
 	function hasActiveGraph(): boolean {
 		return isConnected.value;
 	}
-
-	onMounted(() => {
-		context.value = createContext();
-	});
 
 	// A replaced element needs its own graph: the nodes stay bound to the element they
 	// were created from, and the old element is on its way out anyway.

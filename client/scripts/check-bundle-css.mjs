@@ -49,8 +49,8 @@ checkBudget("zh-CN home", ".js", 810_000, 285_000);
 checkBudget("zh-CN home", ".css", 160_000, 25_000);
 includeChunk("src/views/Room.vue");
 checkBudget("zh-CN home + room", ".js", 1_250_000, 420_000);
-// 47 KB gzip leaves room for the member profile cards and queue/subtitle controls added in v1.5.12.
-checkBudget("zh-CN home + room", ".css", 260_000, 47_000);
+// 265 KB raw / 48 KB gzip leaves room for the member profile cards, queue/subtitle controls, Cinema Glass presence/dimmer UI, and shared dialog header polish.
+checkBudget("zh-CN home + room", ".css", 265_000, 48_000);
 
 for (const [player, maxScript] of Object.entries({
 	Room: 410000,

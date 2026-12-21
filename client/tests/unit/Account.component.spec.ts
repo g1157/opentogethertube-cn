@@ -70,11 +70,37 @@ describe("Account page", () => {
 		expect(API.get).not.toHaveBeenCalledWith("/user/playlists");
 	});
 
-	it("edits email inside a dialog and closes it after saving", async () => {
+	it("edits email with current password when the account has a password", async () => {
 		const { wrapper } = await mountAccount();
 
 		await wrapper.get('[data-cy="account-edit-email"]').trigger("click");
 		await flushPromises();
+		const input = wrapper.get('[data-cy="account-email"] input');
+		await input.setValue("viewer@example.com");
+		const pwInput = wrapper.get('[data-cy="account-email-current-password"] input');
+		await pwInput.setValue("old-secret-123");
+		await flushPromises();
+
+		currentAccount.email = "viewer@example.com";
+		await wrapper.get('[data-cy="account-save-email"]').trigger("submit");
+		await flushPromises();
+		await flushPromises();
+
+		expect(API.patch).toHaveBeenCalledWith("/user/account", {
+			email: "viewer@example.com",
+			currentPassword: "old-secret-123",
+		});
+		expect(wrapper.find('[data-cy="account-email-dialog"]').exists()).toBe(false);
+		expect(wrapper.get('[data-cy="account-email-value"]').text()).toBe("viewer@example.com");
+	});
+
+	it("edits email without current password when the account has no password", async () => {
+		currentAccount = { ...baseAccount, discordLinked: true, hasPassword: false };
+		const { wrapper } = await mountAccount();
+
+		await wrapper.get('[data-cy="account-edit-email"]').trigger("click");
+		await flushPromises();
+		expect(wrapper.find('[data-cy="account-email-current-password"]').exists()).toBe(false);
 		const input = wrapper.get('[data-cy="account-email"] input');
 		await input.setValue("viewer@example.com");
 		await flushPromises();

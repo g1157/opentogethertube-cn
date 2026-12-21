@@ -22,13 +22,21 @@
 	</div>
 	<aside class="notes-sidebar" data-cy="notes-sidebar">
 		<div class="notes-sidebar-header">
-			<div class="sidebar-switcher" role="tablist">
+			<div
+				class="sidebar-switcher"
+				role="tablist"
+				:aria-label="$t('room.tabs.label')"
+				@keydown="onTabKey"
+			>
 				<button
 					type="button"
 					role="tab"
+					:id="`${tabIdPrefix}-tab-chat`"
+					:aria-controls="`${tabIdPrefix}-panel-chat`"
 					class="sidebar-tab-btn"
 					:class="{ 'is-active': sidebarTab === 'chat' }"
 					:aria-selected="sidebarTab === 'chat'"
+					:tabindex="sidebarTab === 'chat' ? 0 : -1"
 					data-cy="sidebar-tab-chat"
 					@click="$emit('update:sidebarTab', 'chat')"
 				>
@@ -37,9 +45,12 @@
 				<button
 					type="button"
 					role="tab"
+					:id="`${tabIdPrefix}-tab-members`"
+					:aria-controls="`${tabIdPrefix}-panel-members`"
 					class="sidebar-tab-btn"
 					:class="{ 'is-active': sidebarTab === 'members' }"
 					:aria-selected="sidebarTab === 'members'"
+					:tabindex="sidebarTab === 'members' ? 0 : -1"
 					data-cy="sidebar-tab-members"
 					@click="$emit('update:sidebarTab', 'members')"
 				>
@@ -50,9 +61,12 @@
 					v-if="showNotesTab"
 					type="button"
 					role="tab"
+					:id="`${tabIdPrefix}-tab-notes`"
+					:aria-controls="`${tabIdPrefix}-panel-notes`"
 					class="sidebar-tab-btn"
 					:class="{ 'is-active': sidebarTab === 'notes' }"
 					:aria-selected="sidebarTab === 'notes'"
+					:tabindex="sidebarTab === 'notes' ? 0 : -1"
 					data-cy="sidebar-tab-notes"
 					@click="$emit('update:sidebarTab', 'notes')"
 				>
@@ -75,21 +89,38 @@
 			</v-btn>
 		</div>
 		<div class="notes-sidebar-body">
-			<div ref="chatTarget" class="sidebar-chat-target" v-show="sidebarTab === 'chat'"></div>
+			<div
+				ref="chatTarget"
+				:id="`${tabIdPrefix}-panel-chat`"
+				role="tabpanel"
+				:aria-labelledby="`${tabIdPrefix}-tab-chat`"
+				class="sidebar-chat-target"
+				v-show="sidebarTab === 'chat'"
+			></div>
 			<div
 				v-show="sidebarTab === 'members'"
+				:id="`${tabIdPrefix}-panel-members`"
+				role="tabpanel"
+				:aria-labelledby="`${tabIdPrefix}-tab-members`"
 				class="sidebar-members-pane"
 				data-cy="sidebar-members"
 			>
 				<UserList :users="users" />
 			</div>
-			<RoomNotes v-if="showNotesTab && sidebarTab === 'notes'" />
+			<div
+				v-if="showNotesTab && sidebarTab === 'notes'"
+				:id="`${tabIdPrefix}-panel-notes`"
+				role="tabpanel"
+				:aria-labelledby="`${tabIdPrefix}-tab-notes`"
+			>
+				<RoomNotes />
+			</div>
 		</div>
 	</aside>
 </template>
 
 <script lang="ts" setup>
-import { defineAsyncComponent, ref } from "vue";
+import { computed, defineAsyncComponent, ref, useId } from "vue";
 import { mdiChevronDoubleRight } from "@mdi/js";
 import type { RoomUserInfo } from "ott-common/models/types";
 import UserList from "@/components/UserList.vue";
@@ -97,7 +128,7 @@ import type { RoomSidebarTab } from "@/components/composables/room-sidebar";
 
 const RoomNotes = defineAsyncComponent(() => import("@/components/RoomNotes.vue"));
 
-defineProps<{
+const props = defineProps<{
 	sidebarTab: RoomSidebarTab;
 	showNotesTab: boolean;
 	notesCount: number;
@@ -108,7 +139,7 @@ defineProps<{
 	maxWidth: number;
 }>();
 
-defineEmits<{
+const emit = defineEmits<{
 	"update:sidebarTab": [tab: RoomSidebarTab];
 	"collapse": [];
 	"resize-start": [event: PointerEvent];
@@ -117,6 +148,44 @@ defineEmits<{
 	"reset-width": [];
 	"resize-keydown": [event: KeyboardEvent];
 }>();
+
+const tabIdPrefix = useId();
+const availableTabs = computed<RoomSidebarTab[]>(() =>
+	props.showNotesTab ? ["chat", "members", "notes"] : ["chat", "members"],
+);
+
+function onTabKey(event: KeyboardEvent) {
+	if (event.altKey || event.ctrlKey || event.metaKey) {
+		return;
+	}
+	const items = availableTabs.value;
+	const index = items.indexOf(props.sidebarTab);
+	if (index < 0) {
+		return;
+	}
+	let next: number;
+	switch (event.key) {
+		case "Home":
+			next = 0;
+			break;
+		case "End":
+			next = items.length - 1;
+			break;
+		case "ArrowLeft":
+			next = (index + items.length - 1) % items.length;
+			break;
+		case "ArrowRight":
+			next = (index + 1) % items.length;
+			break;
+		default:
+			return;
+	}
+	event.preventDefault();
+	event.stopPropagation();
+	emit("update:sidebarTab", items[next]);
+	const nav = event.currentTarget as HTMLElement;
+	nav.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+}
 
 const chatTarget = ref<HTMLDivElement | null>(null);
 

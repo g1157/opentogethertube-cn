@@ -113,6 +113,25 @@
 						</button>
 					</div>
 				</header>
+				<ScreeningTicket
+					v-if="upcomingScreening"
+					class="home-screening-ticket"
+					:title="roomName(upcomingScreening)"
+					:starts-at="upcomingScreening.startsAt"
+					:now="clock"
+					:room-url="ticketRoomUrl"
+				>
+					<template #action>
+						<v-btn
+							size="small"
+							color="primary"
+							variant="flat"
+							:to="{ name: 'room', params: { roomId: upcomingScreening.name } }"
+						>
+							{{ $t("room.ticket.enter-room") }}
+						</v-btn>
+					</template>
+				</ScreeningTicket>
 				<ul class="recent-list">
 					<li
 						v-for="{ room, points, seen } in recentRooms"
@@ -233,7 +252,7 @@ import {
 	mdiPlus,
 	mdiSourceBranch,
 } from "@mdi/js";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from "vue";
 import { useDocumentVisibility } from "@vueuse/core";
 import type { RoomListItem } from "ott-common/models/rest-api";
 import { Visibility } from "ott-common/models/types";
@@ -244,6 +263,7 @@ import smallArt from "@/assets/moonlight-small.webp";
 import { parseStartLink } from "@/util/room-invite";
 import { useI18n } from "vue-i18n";
 import AppFooter from "@/components/AppFooter.vue";
+const ScreeningTicket = defineAsyncComponent(() => import("@/components/ScreeningTicket.vue"));
 import { isEdgePreview } from "@/edge-preview";
 import { useMiscStore, useAppStore } from "@/store";
 import { createRoomHelper } from "@/util/roomcreator";
@@ -388,7 +408,35 @@ const joinRoom = computed(() =>
 	target.value && "room" in target.value ? target.value.room : undefined,
 );
 
-onBeforeUnmount(() => clearTimeout(undoTimeout));
+const clock = ref(Date.now());
+const clockInterval = window.setInterval(() => {
+	clock.value = Date.now();
+}, 30_000);
+
+const upcomingScreening = computed(() => {
+	let soonest: (RecentRoom & { startsAt: number }) | null = null;
+	for (const { room } of recentRooms.value) {
+		if (
+			typeof room.startsAt === "number" &&
+			room.startsAt > clock.value &&
+			(!soonest || room.startsAt < soonest.startsAt)
+		) {
+			soonest = { ...room, startsAt: room.startsAt };
+		}
+	}
+	return soonest;
+});
+
+const ticketRoomUrl = computed(() =>
+	upcomingScreening.value
+		? `${window.location.origin}/room/${encodeURIComponent(upcomingScreening.value.name)}`
+		: "",
+);
+
+onBeforeUnmount(() => {
+	clearTimeout(undoTimeout);
+	clearInterval(clockInterval);
+});
 
 function clear() {
 	quickUrl.value = "";
@@ -505,13 +553,13 @@ h1,
 h2,
 h3 {
 	font-family: var(--font-display);
-	font-weight: 650;
+	font-weight: 600;
 }
 h1 {
 	margin: 0;
 	font-size: clamp(2.2rem, 4.25vw, 3.95rem);
-	letter-spacing: -0.045em;
-	line-height: 1.13;
+	letter-spacing: -0.03em;
+	line-height: 1.16;
 	text-wrap: balance;
 }
 .hero-description {
@@ -542,8 +590,11 @@ h1 {
 	padding-inline: 16px 4px;
 	border-radius: 12px;
 	background: var(--card);
-	border: 1px solid color-mix(in srgb, var(--muted-foreground) 60%, var(--background));
+	border: 1px solid var(--line-strong);
 	color: var(--muted-foreground);
+	transition:
+		border-color 160ms var(--ease-cinema),
+		box-shadow 160ms var(--ease-cinema);
 }
 .quickstart-field input {
 	min-width: 0;
@@ -620,6 +671,9 @@ h2 {
 .oss-strip {
 	justify-content: space-between;
 }
+.home-screening-ticket {
+	margin: 16px 0 14px;
+}
 .recent-list,
 .steps {
 	display: grid;
@@ -637,10 +691,19 @@ h2 {
 	border: 1px solid var(--line);
 	border-radius: 12px;
 	padding-inline: 0 6px;
+	box-shadow: var(--surface-highlight);
+	transition:
+		border-color 160ms var(--ease-cinema),
+		background-color 160ms var(--ease-cinema),
+		transform 160ms var(--ease-cinema),
+		box-shadow 160ms var(--ease-cinema);
 }
 .recent-item:focus-within,
 .recent-item:hover {
-	border-color: var(--muted-foreground);
+	border-color: var(--line-strong);
+	background: var(--surface-2);
+	transform: translateY(-1px);
+	box-shadow: var(--surface-highlight), var(--shadow-panel);
 }
 .recent-link {
 	flex: 1;

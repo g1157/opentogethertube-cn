@@ -108,7 +108,7 @@
 			</li>
 		</ul>
 
-		<div v-if="nextCursor !== null" class="room-actions">
+		<div v-if="nextCursor !== null" class="rooms-pagination">
 			<span v-if="moreFailed" role="alert">{{ $t("room-list.load-failed") }}</span>
 			<v-btn :loading="loadingMore" data-cy="owned-more" @click="loadRooms(true)">{{
 				$t(moreFailed ? "common.retry" : "room-list.load-more")
@@ -386,8 +386,9 @@ async function confirmDelete() {
 	flex-direction: column;
 	gap: 1.25rem;
 	padding: 2rem 1rem;
-	border: 1px dashed var(--line-strong);
-	border-radius: 0.75rem;
+	border: 1px solid var(--line);
+	background: color-mix(in srgb, var(--card) 72%, transparent);
+	border-radius: var(--r-lg);
 	color: var(--muted-foreground);
 	text-align: center;
 }
@@ -498,6 +499,15 @@ async function confirmDelete() {
 	gap: 0.75rem;
 	border-left: 1px solid var(--line);
 	padding: 1rem;
+}
+.rooms-pagination {
+	display: flex;
+	width: 100%;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 0.75rem;
+	margin-top: 1.5rem;
 }
 .enter-link {
 	display: inline-flex;

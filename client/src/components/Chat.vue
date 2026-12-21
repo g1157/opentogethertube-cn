@@ -102,10 +102,11 @@
 			<form class="input-box" v-if="activated" @submit.prevent="onSubmit">
 				<v-menu
 					v-if="emojiMenuAvailable"
-					location="top"
-					:offset="6"
+					location="top start"
+					:offset="8"
 					:close-on-content-click="false"
 					:attach="emojiMenuAttach"
+					content-class="cinema-glass-menu"
 				>
 					<template #activator="{ props: activatorProps }">
 						<v-btn
@@ -120,6 +121,48 @@
 						</v-btn>
 					</template>
 					<ChatEmojiPanel @select="insertEmojiText" />
+				</v-menu>
+				<v-menu
+					v-if="showReactionsTrigger"
+					v-model="reactionsMenuOpen"
+					location="top start"
+					:offset="8"
+					:attach="emojiMenuAttach"
+					content-class="cinema-glass-menu"
+				>
+					<template #activator="{ props: reactionProps }">
+						<v-btn
+							v-bind="reactionProps"
+							icon
+							size="small"
+							variant="text"
+							:aria-label="$t('room.reactions.open')"
+							:title="$t('room.reactions.open')"
+							data-cy="chat-reactions-trigger"
+						>
+							<v-icon :icon="mdiHeartOutline" />
+						</v-btn>
+					</template>
+					<div
+						class="quiet-reaction-bar"
+						role="group"
+						:aria-label="$t('room.reactions.open')"
+						data-cy="chat-reactions-bar"
+					>
+						<button
+							v-for="item in reactionOptions"
+							:key="item.kind"
+							type="button"
+							class="quiet-reaction-btn"
+							:aria-label="$t(`room.reactions.${item.kind}`)"
+							:title="$t(`room.reactions.${item.kind}`)"
+							:data-cy="`chat-reaction-${item.kind}`"
+							@mousedown.prevent
+							@click="onSendReaction(item.kind)"
+						>
+							{{ item.glyph }}
+						</button>
+					</div>
 				</v-menu>
 				<v-text-field
 					variant="solo"
@@ -168,10 +211,22 @@
 				class="manual-activate-btn"
 				@click="setActivated(true)"
 				data-cy="chat-activate"
-				:aria-label="$t('chat.open')"
+				:aria-label="
+					unreadCount > 0
+						? `${$t('chat.open')} (${$t('chat.unread-messages', { count: unreadCount })})`
+						: $t('chat.open')
+				"
 			>
 				<v-icon :icon="mdiCommentOutline" />
 			</v-btn>
+			<span
+				v-if="unreadCount > 0"
+				class="manual-activate-badge"
+				data-cy="chat-activate-unread"
+				aria-hidden="true"
+			>
+				{{ unreadCount > 99 ? "99+" : unreadCount }}
+			</span>
 		</div>
 	</div>
 </template>
@@ -182,6 +237,7 @@ import {
 	mdiChevronDoubleDown,
 	mdiCommentOutline,
 	mdiEmoticonHappyOutline,
+	mdiHeartOutline,
 	mdiSend,
 } from "@mdi/js";
 import { useResizeObserver } from "@vueuse/core";
@@ -189,7 +245,8 @@ import { computed, ref, type Ref, nextTick, onMounted, onUnmounted, watch } from
 import type { ChatMessage } from "ott-common/models/types";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
-import type { ServerMessageChat } from "ott-common/models/messages";
+import type { QuietReactionKind, ServerMessageChat } from "ott-common/models/messages";
+import { isEdgePreview } from "@/edge-preview";
 import { useSfx } from "@/plugins/sfx";
 import { useSettingsStore, useAppStore, useBlocksStore } from "@/store";
 import { insertEmoji } from "@/util/chat-emoji";
@@ -205,12 +262,14 @@ const props = withDefaults(
 		docked?: boolean;
 		belowVideo?: boolean;
 		keyboardOpen?: boolean;
+		reactionsEnabled?: boolean;
 	}>(),
 	{
 		controlsVisible: true,
 		docked: false,
 		belowVideo: false,
 		keyboardOpen: false,
+		reactionsEnabled: false,
 	},
 );
 type ChatResizeAxis = "width" | "height";
@@ -218,6 +277,7 @@ const emit = defineEmits<{
 	"link-click": [text: string];
 	"activation-change": [activated: boolean];
 	"update:draft": [draft: string];
+	"send-reaction": [reaction: QuietReactionKind];
 	"chat-resize-start": [event: PointerEvent, axis: ChatResizeAxis];
 	"chat-resize-move": [event: PointerEvent];
 	"chat-resize-end": [event: PointerEvent];
@@ -253,6 +313,21 @@ const settingsStore = useSettingsStore();
 const appStore = useAppStore();
 const blocksStore = useBlocksStore();
 const overlayDurationMs = computed(() => settingsStore.chatOverlaySeconds * 1000);
+const reactionsMenuOpen = ref(false);
+const showReactionsTrigger = computed(
+	() => props.reactionsEnabled && settingsStore.quietReactionsEnabled && !isEdgePreview,
+);
+function onSendReaction(kind: QuietReactionKind): void {
+	reactionsMenuOpen.value = false;
+	emit("send-reaction", kind);
+}
+const reactionOptions: ReadonlyArray<{ kind: QuietReactionKind; glyph: string }> = [
+	{ kind: "heart", glyph: "❤️" },
+	{ kind: "laugh", glyph: "😂" },
+	{ kind: "wow", glyph: "😮" },
+	{ kind: "clap", glyph: "👏" },
+	{ kind: "popcorn", glyph: "🍿" },
+];
 
 const localDraft = ref("");
 function updateDraft(draft: string) {
@@ -774,6 +849,7 @@ function forceToBottom() {
 }
 
 .manual-activate {
+	position: relative;
 	display: flex;
 	align-self: flex-end;
 	justify-self: end;
@@ -785,6 +861,32 @@ function forceToBottom() {
 	background: rgb(12 10 8 / 68%) !important;
 	color: #fff !important;
 	border: 1px solid rgb(255 255 255 / 14%);
+}
+
+@media (pointer: coarse) {
+	.manual-activate-btn {
+		min-width: 40px;
+		min-height: 40px;
+	}
+}
+
+.manual-activate-badge {
+	position: absolute;
+	top: -5px;
+	right: -5px;
+	min-width: 16px;
+	height: 16px;
+	padding: 0 4px;
+	border-radius: 999px;
+	background: var(--primary);
+	color: var(--primary-foreground, #111);
+	font-family: var(--font-mono);
+	font-size: 0.62rem;
+	font-weight: 700;
+	line-height: 16px;
+	text-align: center;
+	pointer-events: none;
+	box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
 }
 
 .chat-empty {
@@ -851,13 +953,56 @@ function forceToBottom() {
 	transform: translateY(8px);
 }
 
+.quiet-reaction-bar {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 4px 6px;
+	border: 1px solid var(--glass-border, var(--line-strong));
+	border-radius: var(--r-pill);
+	background: var(--glass-bg, var(--popover));
+	backdrop-filter: var(--glass-blur, blur(14px));
+	box-shadow: var(--glass-shadow);
+}
+
+.quiet-reaction-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	font-size: 1.05rem;
+	line-height: 1;
+	cursor: pointer;
+	transition:
+		background-color 140ms ease,
+		transform 140ms ease;
+
+	&:hover,
+	&:focus-visible {
+		background: color-mix(in srgb, var(--foreground) 10%, transparent);
+		transform: scale(1.1);
+	}
+}
+
+@media (pointer: coarse) {
+	.quiet-reaction-btn {
+		width: 40px;
+		height: 40px;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.chat,
 	.message-enter-active,
 	.message-leave-active,
 	.message-move,
 	.input-enter-active,
-	.input-leave-active {
+	.input-leave-active,
+	.quiet-reaction-btn {
 		transition: none;
 	}
 }

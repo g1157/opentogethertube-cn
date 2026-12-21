@@ -24,7 +24,15 @@
 					spellcheck="false"
 					data-cy="command-palette-input"
 				/>
-				<kbd class="cmd-esc">ESC</kbd>
+				<button
+					type="button"
+					class="cmd-esc"
+					:aria-label="$t('common.close')"
+					data-cy="command-palette-close"
+					@click="emit('update:modelValue', false)"
+				>
+					ESC
+				</button>
 			</div>
 
 			<div
@@ -321,7 +329,7 @@ function onKeyDown(e: KeyboardEvent) {
 	} else if (e.key === "ArrowUp") {
 		e.preventDefault();
 		stepActiveIndex(-1);
-	} else if (e.key === "Enter" && !e.isComposing) {
+	} else if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
 		e.preventDefault();
 		if (activeItem.value && !activeItem.value.disabled) {
 			runItem(activeItem.value);
@@ -338,7 +346,7 @@ function onKeyDown(e: KeyboardEvent) {
 	overflow: hidden;
 	border: 1px solid var(--line-strong);
 	border-radius: var(--r-lg);
-	background: var(--popover, var(--card));
+	background: var(--popover);
 	box-shadow:
 		var(--surface-highlight),
 		var(--shadow-panel),
@@ -382,6 +390,16 @@ function onKeyDown(e: KeyboardEvent) {
 	color: var(--muted-foreground);
 	font-family: var(--font-mono);
 	font-size: 0.68rem;
+	cursor: pointer;
+	transition:
+		border-color 150ms ease,
+		color 150ms ease;
+
+	&:hover,
+	&:focus-visible {
+		border-color: var(--primary);
+		color: var(--foreground);
+	}
 }
 
 .cmd-list {

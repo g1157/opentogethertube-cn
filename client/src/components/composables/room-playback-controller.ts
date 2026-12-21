@@ -58,6 +58,7 @@ export interface UseRoomPlaybackControllerOptions {
 	setVideoControlsVisibility: (visible: boolean) => void;
 	activateVideoControls: () => void;
 	rewriteUrlToRoomName: () => void;
+	playbackErrorActive?: Readonly<Ref<boolean>>;
 }
 
 /**
@@ -84,6 +85,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		activateVideoControls,
 		rewriteUrlToRoomName,
 	} = options;
+	const playbackErrorActive = options.playbackErrorActive ?? ref(false);
 	const playerState = createPlayerStateWriter();
 
 	let disposed = false;
@@ -95,6 +97,9 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 	let playbackStatusUnsub: (() => void) | null = null;
 	let handledSeekId: number | undefined;
 	let syncedMediaKey: string | undefined;
+	let syncSeq = 0;
+	let pendingSourceChanged = false;
+	let pendingExplicitSeek = false;
 	const mediaKey = computed(() => mediaSourceKey(currentSource.value));
 	let mediaFrameVersion = 0;
 
@@ -140,6 +145,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 			roomStore.isPlaying &&
 			!!currentSource.value?.id &&
 			player.apiReady.value &&
+			!playbackErrorActive.value &&
 			appStore.playerStatus !== PlayerStatus.error &&
 			!localPlaying.value &&
 			!pendingLocalSeek.value &&
@@ -155,6 +161,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 	);
 	const showStartRoundPrompt = computed(
 		() =>
+			!playbackErrorActive.value &&
 			hasRoomSync.value &&
 			!roomStore.isPlaying &&
 			granted("playback.play-pause") &&
@@ -740,6 +747,7 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		if (disposed) {
 			return;
 		}
+		const seq = ++syncSeq;
 		if (typeof msg.name === "string" && "currentSource" in msg) {
 			if (!hasRoomSync.value) {
 				playerState.setStatus(PlayerStatus.none);
@@ -753,19 +761,32 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		}
 		rewriteUrlToRoomName();
 		const key = mediaKey.value;
-		let sourceChanged = false;
+		if ("currentSource" in msg && (key !== syncedMediaKey || typeof msg.name === "string")) {
+			pendingSourceChanged = true;
+		}
+		if (typeof msg.seekId === "number" && msg.seekId !== handledSeekId) {
+			handledSeekId = msg.seekId;
+			pendingExplicitSeek = true;
+		}
+		let sourceChanged = pendingSourceChanged;
 		if ("currentSource" in msg) {
 			await nextTick();
-			if (disposed || mediaKey.value !== key) {
+			if (disposed || seq !== syncSeq || mediaKey.value !== key) {
 				return;
 			}
-			sourceChanged = key !== syncedMediaKey || typeof msg.name === "string";
+			sourceChanged =
+				pendingSourceChanged || key !== syncedMediaKey || typeof msg.name === "string";
+			if (sourceChanged) {
+				pendingSourceChanged = true;
+			}
 			syncedMediaKey = key;
 		}
-		const explicitSeek = typeof msg.seekId === "number" && msg.seekId !== handledSeekId;
+		const explicitSeek = pendingExplicitSeek;
 		if (explicitSeek) {
-			handledSeekId = msg.seekId;
 			await playbackPreparation.tick();
+			if (disposed || seq !== syncSeq) {
+				return;
+			}
 		} else {
 			void playbackPreparation.tick();
 		}
@@ -786,12 +807,23 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 		const pauseFirst = msg.isPlaying === false;
 		if (pauseFirst) {
 			await applyIsPlaying();
+			if (disposed || seq !== syncSeq) {
+				return;
+			}
 		}
 		// A subtitle or duration update must not seek, or clear a seek awaiting its echo.
 		if (msg.playbackPosition !== undefined || sourceChanged || explicitSeek) {
+			pendingSourceChanged = false;
+			pendingExplicitSeek = false;
+			if (sourceChanged) {
+				syncedMediaKey = key;
+			}
 			if (!playbackPreparationState.value.active) {
 				if (explicitSeek) {
 					await playbackSync.requestSeek("room-seek");
+					if (disposed || seq !== syncSeq) {
+						return;
+					}
 				} else {
 					void playbackSync.requestSeek("room-sync", {
 						tolerateSmallDrift: true,
@@ -994,6 +1026,8 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 	onUnmounted(() => {
 		disposed = true;
 		playbackApplication++;
+		pendingSourceChanged = false;
+		pendingExplicitSeek = false;
 		clearPendingLocalSeek();
 		clearTimeout(mediaEndedTimer);
 		nextPrefetch.reset();

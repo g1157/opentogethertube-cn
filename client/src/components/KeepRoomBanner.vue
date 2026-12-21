@@ -40,6 +40,15 @@ import { promoteRoom } from "@/util/roomcreator";
 import { isEdgePreview } from "@/edge-preview";
 import { rememberRoom } from "@/util/recent-rooms";
 
+const props = withDefaults(
+	defineProps<{
+		hasWatchedMedia?: boolean;
+	}>(),
+	{
+		hasWatchedMedia: false,
+	},
+);
+
 const roomStore = useRoomStore();
 const usersStore = useUsersStore();
 const toastStore = useToastStore();
@@ -59,7 +68,12 @@ const canKeep = computed(() => {
 	return usersStore.self?.role === Role.Owner;
 });
 
-const hasSomethingToKeep = computed(() => roomStore.queue.length > 0);
+const hasSomethingToKeep = computed(
+	() =>
+		Boolean(roomStore.currentSource?.id) ||
+		roomStore.queue.length > 0 ||
+		Boolean(props.hasWatchedMedia),
+);
 
 const visible = computed(
 	() =>
@@ -104,6 +118,8 @@ async function keep(): Promise<void> {
 		busy.value = false;
 	}
 }
+
+defineExpose({ keep, canKeep });
 </script>
 
 <style lang="scss" scoped>

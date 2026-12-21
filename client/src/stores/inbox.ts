@@ -9,6 +9,13 @@ const REFRESH_MIN_INTERVAL_MS = 30_000;
 const RATE_LIMIT_BACKOFF_BASE_MS = 60_000;
 const RATE_LIMIT_BACKOFF_MAX_MS = 10 * 60_000;
 
+function responseStatus(error: unknown): unknown {
+	if (typeof error !== "object" || error === null) {
+		return undefined;
+	}
+	return (error as { response?: { status?: unknown } }).response?.status;
+}
+
 function rateLimitRetryDelay(error: unknown): number | null {
 	if (typeof error !== "object" || error === null) {
 		return null;
@@ -45,6 +52,7 @@ export const useInboxStore = defineStore("inbox", () => {
 	const loadingMore = ref(false);
 	const hasMore = ref(false);
 	const failed = ref(false);
+	const sessionExpired = ref(false);
 	const readers = ref(0);
 	let session: AbortController | undefined;
 	let read: AbortController | undefined;
@@ -105,8 +113,16 @@ export const useInboxStore = defineStore("inbox", () => {
 			lastLoadedAt = Date.now();
 			rateLimitFailures = 0;
 			backoffUntil = 0;
+			sessionExpired.value = false;
 		} catch (error) {
 			if (!controller.signal.aborted) {
+				if (responseStatus(error) === 401) {
+					// The HTTP layer already reports an expired session once. Back off quietly
+					// instead of painting a generic network error over the transition.
+					sessionExpired.value = true;
+					backoffUntil = Math.max(backoffUntil, Date.now() + RATE_LIMIT_BACKOFF_BASE_MS);
+					return;
+				}
 				const retryDelay = rateLimitRetryDelay(error);
 				if (retryDelay !== null) {
 					rateLimitFailures++;
@@ -179,6 +195,7 @@ export const useInboxStore = defineStore("inbox", () => {
 			notifications.value = [];
 			unreadCount.value = 0;
 			failed.value = false;
+			sessionExpired.value = false;
 			hasMore.value = false;
 			writes = 0;
 			reconcile = false;
@@ -230,6 +247,7 @@ export const useInboxStore = defineStore("inbox", () => {
 		loadingMore,
 		hasMore,
 		failed,
+		sessionExpired,
 		load,
 		markRead,
 		subscribe,

@@ -70,7 +70,7 @@
 							hide-details
 							:disabled="views.length === 0"
 							data-cy="emby-library"
-							@update:model-value="reload"
+							@update:model-value="onViewChange"
 						/>
 						<v-text-field
 							v-model="search"
@@ -81,6 +81,7 @@
 							hide-details
 							clearable
 							data-cy="emby-search"
+							@click:clear="clearSearch"
 							@keydown.enter.prevent="reload"
 						>
 							<template #prepend-inner>
@@ -95,7 +96,7 @@
 						</span>
 						<v-spacer />
 						<v-btn
-							v-if="search !== ''"
+							v-if="Boolean(search)"
 							size="small"
 							variant="text"
 							data-cy="emby-clear-search"
@@ -729,20 +730,19 @@ async function load(append: boolean): Promise<void> {
 	}
 	error.value = "";
 	try {
+		const trimmedSearch = (search.value ?? "").trim();
 		const result = await listEmbyItems(server.value, token.value, userId.value, {
 			parentId: seriesContext.value?.id ?? (selectedView.value || undefined),
-			search: search.value,
+			search: trimmedSearch,
 			startIndex: append ? items.value.length : 0,
 			// Inside a series only episodes make sense; a global search keeps everything so
 			// the show itself can be found and opened.
 			itemTypes:
-				seriesContext.value && search.value.trim() === ""
-					? "Episode"
-					: "Movie,Series,Episode",
+				seriesContext.value && trimmedSearch === "" ? "Episode" : "Movie,Series,Episode",
 			// SortName orders episodes alphabetically by title, which reads as a puzzle when
 			// the grid is one show's episodes.
 			sortBy:
-				seriesContext.value && search.value.trim() === ""
+				seriesContext.value && trimmedSearch === ""
 					? "ParentIndexNumber,IndexNumber"
 					: undefined,
 		});
@@ -767,6 +767,11 @@ async function load(append: boolean): Promise<void> {
 function reload(): void {
 	resetLibrary();
 	void load(false);
+}
+
+function onViewChange(): void {
+	seriesContext.value = undefined;
+	reload();
 }
 
 function loadMore(): void {

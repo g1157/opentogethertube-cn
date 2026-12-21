@@ -19,6 +19,8 @@ export interface Toast {
 	style: ToastStyle;
 	event?: ServerMessageEvent;
 	level?: ToastLevel;
+	/** Timestamp used to coalesce rapid plain notifications of the same kind. */
+	createdAt?: number;
 }
 
 export enum ToastStyle {

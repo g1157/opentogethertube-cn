@@ -9,18 +9,19 @@ export const API_BASE_URL = baseURL;
 
 export const API = axios.create({
 	baseURL,
-	transformRequest: [
-		(data, headers) => {
-			const token = getAuthToken();
-			if (token) {
-				headers.Authorization = `Bearer ${token}`;
-			}
-			return JSON.stringify(data);
-		},
-	],
 	headers: {
 		"Content-Type": "application/json",
 	},
+});
+
+// Axios skips transformRequest for bodyless requests (GET/HEAD), so the bearer token must
+// be attached in a request interceptor or authenticated GETs would silently run as guests.
+API.interceptors.request.use(config => {
+	const token = getAuthToken();
+	if (token && !config.headers?.Authorization) {
+		config.headers.set("Authorization", `Bearer ${token}`);
+	}
+	return config;
 });
 
 /** Logging in or registering can legitimately return 401; those are not expired sessions. */

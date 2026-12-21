@@ -7,6 +7,8 @@ export interface MiscState {
 	showCreateRoomForm: boolean;
 	/** Same idea for the login dialog: a page that needs an account cannot own it. */
 	showLoginForm: boolean;
+	/** Mobile portrait chat drawer is open and owns the bottom of the viewport. */
+	portraitChatOpen: boolean;
 }
 
 /** I couldn't figure out what to name this one. */
@@ -16,6 +18,7 @@ export const useMiscStore = defineStore("misc", {
 		roomCreationId: 0,
 		showCreateRoomForm: false,
 		showLoginForm: false,
+		portraitChatOpen: false,
 	}),
 	actions: {
 		creatingRoom() {
@@ -27,6 +30,9 @@ export const useMiscStore = defineStore("misc", {
 		},
 		setLoginForm(value: boolean) {
 			this.showLoginForm = value;
+		},
+		setPortraitChatOpen(value: boolean) {
+			this.portraitChatOpen = value;
 		},
 		cancelledRoomCreation() {
 			this.isLoadingCreateRoom = false;

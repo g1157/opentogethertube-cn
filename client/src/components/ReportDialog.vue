@@ -5,7 +5,19 @@
 		@update:model-value="value => emit('update:modelValue', value)"
 	>
 		<v-card class="report-dialog">
-			<v-card-title class="report-title">{{ $t("report.title") }}</v-card-title>
+			<div class="ott-dialog-header">
+				<v-card-title class="report-title">{{ $t("report.title") }}</v-card-title>
+				<v-btn
+					icon
+					variant="text"
+					size="small"
+					:aria-label="$t('common.close')"
+					:disabled="busy"
+					@click="close"
+				>
+					<v-icon :icon="mdiClose" />
+				</v-btn>
+			</div>
 			<v-card-text>
 				<p class="report-target">
 					{{ $t("report.target", { name: targetLabel || targetId }) }}
@@ -66,6 +78,7 @@
 </template>
 
 <script setup lang="ts">
+import { mdiClose } from "@mdi/js";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { ReportReason, ReportTargetType } from "ott-common/models/types";

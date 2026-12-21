@@ -30,29 +30,44 @@
 		<v-card class="notification-menu" width="340" max-width="92vw">
 			<div class="notification-head">
 				<strong>{{ $t("notifications.title") }}</strong>
-				<v-btn
-					v-if="unreadCount > 0"
-					variant="text"
-					size="small"
-					data-cy="notification-mark-all"
-					@click="inbox.markRead()"
-				>
-					{{ $t("notifications.mark-all-read") }}
-				</v-btn>
+				<div class="notification-head-actions">
+					<v-btn
+						v-if="unreadCount > 0"
+						variant="text"
+						size="small"
+						data-cy="notification-mark-all"
+						@click="inbox.markRead()"
+					>
+						{{ $t("notifications.mark-all-read") }}
+					</v-btn>
+					<v-btn
+						icon
+						variant="text"
+						size="x-small"
+						:aria-label="$t('common.close')"
+						data-cy="notification-close"
+						@click="menuOpen = false"
+					>
+						<v-icon :icon="mdiClose" />
+					</v-btn>
+				</div>
 			</div>
 			<v-divider />
 			<div v-if="failed" class="notification-state" role="alert">
 				{{ $t("errors.network") }}
 				<v-btn variant="text" @click="inbox.load()">{{ $t("common.retry") }}</v-btn>
 			</div>
+			<div v-else-if="sessionExpired" class="notification-state" role="alert">
+				{{ $t("errors.session-expired") }}
+			</div>
 			<div
-				v-if="loading && notifications.length === 0"
+				v-else-if="loading && notifications.length === 0"
 				class="notification-state"
 				role="status"
 			>
 				{{ $t("common.loading") }}
 			</div>
-			<div v-else-if="notifications.length === 0 && !failed" class="notification-state">
+			<div v-else-if="notifications.length === 0" class="notification-state">
 				{{ $t("notifications.empty") }}
 			</div>
 			<v-list
@@ -99,7 +114,7 @@ import { useInboxStore } from "@/stores/inbox";
 import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { mdiBellOutline } from "@mdi/js";
+import { mdiBellOutline, mdiClose } from "@mdi/js";
 import type { NotificationItem } from "ott-common/models/rest-api";
 import { useAppStore } from "@/store";
 const appStore = useAppStore();
@@ -109,7 +124,8 @@ const { t, locale } = useI18n();
 const loggedIn = computed(() => !!appStore.user);
 const menuOpen = ref(false);
 const inbox = useInboxStore();
-const { notifications, unreadCount, loading, loadingMore, hasMore, failed } = storeToRefs(inbox);
+const { notifications, unreadCount, loading, loadingMore, hasMore, failed, sessionExpired } =
+	storeToRefs(inbox);
 const list = ref<{ $el: HTMLElement } | null>(null);
 // Keep the first visible row fixed when a foreground refresh prepends new messages.
 watch(notifications, async () => {
@@ -178,7 +194,14 @@ function openNotification(item: NotificationItem) {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	gap: 8px;
 	padding: 6px 8px 6px 14px;
+}
+
+.notification-head-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
 }
 
 .notification-state {

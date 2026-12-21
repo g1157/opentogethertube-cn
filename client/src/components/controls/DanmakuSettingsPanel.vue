@@ -244,18 +244,20 @@ const blockedTypes = computed({
 	display: flex;
 	flex-direction: column;
 	gap: 0;
-	padding: 6px 10px 8px;
+	padding: 8px 12px 10px;
 	font-size: 0.85rem;
 
-	/* Both pages share one fixed height: switching tabs never resizes the menu and the
-	   pages themselves never scroll; only a search list scrolls inside its own box. */
+	/* Both pages share one minimum height so switching tabs does not jump, while the
+	   bottom row stays fully reachable when the panel content grows. */
 	.danmaku-page {
 		display: flex;
 		flex-direction: column;
 		/* The rows keep a small gap so adjacent chip groups never look merged. */
-		gap: 4px;
-		height: 304px;
-		overflow: hidden;
+		gap: 6px;
+		min-height: 304px;
+		max-height: min(392px, 64vh);
+		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 
 	.danmaku-row {

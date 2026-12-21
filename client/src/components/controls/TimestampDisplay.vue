@@ -57,3 +57,14 @@ const lengthDisplay = computed(() => {
 <style lang="scss">
 @use "./media-controls.scss";
 </style>
+
+<style lang="scss" scoped>
+@media (pointer: coarse) {
+	.media-control :deep(.editable) {
+		display: inline-flex;
+		align-items: center;
+		min-height: 40px;
+		padding-inline: 6px;
+	}
+}
+</style>

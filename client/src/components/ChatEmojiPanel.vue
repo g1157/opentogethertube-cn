@@ -43,11 +43,16 @@ const emit = defineEmits<{ select: [emoji: string] }>();
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
-	width: min(336px, 84vw);
-	max-height: min(320px, 52vh);
+	width: min(320px, calc(100vw - 24px));
+	max-height: min(320px, 50vh);
 	overflow-y: auto;
-	padding: 10px;
-	background: rgb(var(--v-theme-surface));
+	overscroll-behavior: contain;
+	padding: 12px;
+	border: 1px solid var(--glass-border);
+	border-radius: var(--glass-radius);
+	background: var(--glass-bg);
+	backdrop-filter: var(--glass-blur);
+	box-shadow: var(--glass-shadow);
 }
 
 .emoji-quick {

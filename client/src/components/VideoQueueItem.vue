@@ -277,7 +277,15 @@ import {
 	mdiPencil,
 	mdiMagnify,
 } from "@mdi/js";
-import { ref, toRefs, computed, watch, onMounted, onBeforeUnmount } from "vue";
+import {
+	ref,
+	toRefs,
+	computed,
+	defineAsyncComponent,
+	watch,
+	onMounted,
+	onBeforeUnmount,
+} from "vue";
 import { API } from "@/common-http";
 import { secondsToTimestamp } from "@/util/timestamp";
 import { ToastStyle } from "@/models/toast";
@@ -294,7 +302,9 @@ import { useConnection } from "@/plugins/connection";
 import type { OttResponseBody } from "ott-common/models/rest-api";
 import { useGrants } from "./composables/grants";
 import { serverErrorMessage } from "@/util/server-error";
-import VideoQueueItemEditDialog from "./VideoQueueItemEditDialog.vue";
+const VideoQueueItemEditDialog = defineAsyncComponent(
+	() => import("./VideoQueueItemEditDialog.vue"),
+);
 
 import { MAX_DPR, usesCnnSupersampling } from "@/util/upscale/scale";
 import { enhancementBackend } from "@/util/upscale/status";

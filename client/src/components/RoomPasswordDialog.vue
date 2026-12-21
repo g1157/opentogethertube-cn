@@ -5,7 +5,18 @@
 		@update:model-value="$emit('update:modelValue', $event)"
 	>
 		<v-card>
-			<v-card-title>{{ $t("room-password.enter-title") }}</v-card-title>
+			<div class="ott-dialog-header">
+				<v-card-title>{{ $t("room-password.enter-title") }}</v-card-title>
+				<v-btn
+					icon
+					variant="text"
+					size="small"
+					:aria-label="$t('common.close')"
+					@click="$emit('update:modelValue', false)"
+				>
+					<v-icon :icon="mdiClose" />
+				</v-btn>
+			</div>
 			<v-card-text>
 				<p class="text-body-2 mb-3">{{ $t("room-password.enter-hint") }}</p>
 				<v-text-field
@@ -58,7 +69,7 @@
 </template>
 
 <script lang="ts" setup>
-import { mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
+import { mdiClose, mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
 import { ref } from "vue";
 import { API } from "@/common-http";
 import { useI18n } from "vue-i18n";

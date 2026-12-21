@@ -56,4 +56,20 @@ describe("PeerTube embed teardown", () => {
 		// The embed API does provide destroy(), so the teardown must use it.
 		expect(embed?.destroy).toHaveBeenCalledTimes(1);
 	});
+
+	it("guards playback rate methods before the player is ready and after unmount", async () => {
+		const { wrapper } = mountComponent(PeertubePlayer, {
+			props: { videoId: "video.example.com:9c9b1b1e-0000-0000-0000-000000000000" },
+		});
+		const api = wrapper.vm as unknown as {
+			getAvailablePlaybackRates: () => number[];
+			getPlaybackRate: () => Promise<number>;
+			setPlaybackRate: (rate: number) => Promise<void>;
+		};
+		wrapper.unmount();
+
+		expect(api.getAvailablePlaybackRates()).toEqual([1]);
+		await expect(api.getPlaybackRate()).resolves.toBe(1);
+		await expect(api.setPlaybackRate(1.5)).resolves.toBeUndefined();
+	});
 });

@@ -122,17 +122,19 @@ describe("useMediaAudioBoost", () => {
 		await nextTick();
 	}
 
-	it("does not create the graph on init or at 100% boost", () => {
+	it("does not create the AudioContext or graph on init or at 100% boost", () => {
 		const { context } = makeContext();
 		const factory = vi.fn(() => context);
 		const { api } = mountComposable(factory);
 
-		expect(factory).toHaveBeenCalledTimes(1);
+		expect(factory).not.toHaveBeenCalled();
+		expect(api.context.value).toBeUndefined();
 		expect(api.source.value).toBeUndefined();
 		expect(api.gain.value).toBeUndefined();
 
 		api.setBoost(100);
 
+		expect(factory).not.toHaveBeenCalled();
 		expect(context.createMediaElementSource).not.toHaveBeenCalled();
 		expect(context.createGain).not.toHaveBeenCalled();
 		expect(context.createBiquadFilter).not.toHaveBeenCalled();
@@ -190,11 +192,13 @@ describe("useMediaAudioBoost", () => {
 
 	it("refuses to reach Web Audio for a source that cannot be routed, and says so", () => {
 		const { context } = makeContext();
-		const { api, video } = mountComposable(() => context, { routable: false });
+		const factory = vi.fn(() => context);
+		const { api, video } = mountComposable(factory, { routable: false });
 
 		api.setEq("bass");
 		api.setBoost(200);
 
+		expect(factory).not.toHaveBeenCalled();
 		expect(context.createMediaElementSource).not.toHaveBeenCalled();
 		expect(audioEqSourceBlocked.value).toBe(true);
 
@@ -203,6 +207,7 @@ describe("useMediaAudioBoost", () => {
 		api.resetFailedSetup();
 		api.setEq("bass");
 
+		expect(factory).toHaveBeenCalledTimes(1);
 		expect(context.createMediaElementSource).toHaveBeenCalledTimes(1);
 		expect(audioEqSourceBlocked.value).toBe(false);
 	});
@@ -211,7 +216,8 @@ describe("useMediaAudioBoost", () => {
 		// Safari (and every iOS browser) stutters permanently once element audio is
 		// attached, so neither the boost nor a preset may build the graph there.
 		const { context } = makeContext();
-		const { api } = mountComposable(() => context);
+		const factory = vi.fn(() => context);
+		const { api } = mountComposable(factory);
 		const userAgent = vi.spyOn(window.navigator, "userAgent", "get");
 		userAgent.mockReturnValue(
 			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
@@ -220,6 +226,7 @@ describe("useMediaAudioBoost", () => {
 		api.setEq("bass");
 		api.setBoost(200);
 
+		expect(factory).not.toHaveBeenCalled();
 		expect(context.createMediaElementSource).not.toHaveBeenCalled();
 		userAgent.mockRestore();
 	});

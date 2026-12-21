@@ -116,6 +116,7 @@ const queuedPlaying = ref<boolean | null>(null);
 const queuedVolume = ref<number | null>(null);
 const captionsEnabled = ref(false);
 const isCaptionsLoaded = ref(false);
+let disposed = false;
 
 const debugData = computed(() => ({
 	YoutubeState: youtubeState.value,
@@ -131,6 +132,9 @@ onMounted(async () => {
 		"YT",
 		"onYouTubeIframeAPIReady",
 	)) as YoutubeSdk;
+	if (disposed) {
+		return;
+	}
 
 	if (!player.value && containerElem.value) {
 		player.value = new YT.Player(containerElem.value, {
@@ -160,6 +164,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+	disposed = true;
 	resizeObserver.value?.disconnect();
 	resizeObserver.value = null;
 	player.value?.destroy?.();

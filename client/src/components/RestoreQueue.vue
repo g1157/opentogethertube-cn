@@ -18,9 +18,20 @@
 		</Transition>
 		<v-dialog v-model="showRestorePreview" transition="dialog-bottom-transition" width="auto">
 			<v-card>
-				<v-card-title>
-					{{ $t("video-queue.restore-queue") }}
-				</v-card-title>
+				<div class="ott-dialog-header">
+					<v-card-title>
+						{{ $t("video-queue.restore-queue") }}
+					</v-card-title>
+					<v-btn
+						icon
+						variant="text"
+						size="small"
+						:aria-label="$t('common.close')"
+						@click="showRestorePreview = false"
+					>
+						<v-icon :icon="mdiClose" />
+					</v-btn>
+				</div>
 				<v-card-text>
 					<div>{{ $t("video-queue.restore-queue-hint") }}</div>
 					<div v-for="video in roomStore.prevQueue" :key="video.id">
@@ -37,6 +48,7 @@
 </template>
 
 <script lang="ts" setup>
+import { mdiClose } from "@mdi/js";
 import { ref } from "vue";
 import { useRoomStore } from "@/store";
 import { useConnection } from "@/plugins/connection";

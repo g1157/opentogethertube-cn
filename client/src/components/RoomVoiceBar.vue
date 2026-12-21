@@ -1,7 +1,7 @@
 <template>
 	<div
 		class="voice-bar"
-		:class="{ 'voice-bar-collapsed': voiceBarCollapsed }"
+		:class="{ 'voice-bar-collapsed': voiceBarCollapsed, 'voice-bar-idle': idle }"
 		data-cy="voice-bar"
 	>
 		<v-btn
@@ -87,18 +87,24 @@ export interface VoiceStatusDisplay {
 	tone: string;
 }
 
-defineProps<{
-	voiceBarCollapsed: boolean;
-	voiceSpeaking: boolean;
-	voiceJoined: boolean;
-	voiceMuted: boolean;
-	voiceToggleLabel: string;
-	voiceParticipants: string[];
-	voiceStatus: VoiceStatusDisplay | null;
-	voiceStatusDetail: string;
-	voiceError: unknown;
-	voiceErrorText: string;
-}>();
+withDefaults(
+	defineProps<{
+		voiceBarCollapsed: boolean;
+		voiceSpeaking: boolean;
+		voiceJoined: boolean;
+		voiceMuted: boolean;
+		voiceToggleLabel: string;
+		voiceParticipants: string[];
+		voiceStatus: VoiceStatusDisplay | null;
+		voiceStatusDetail: string;
+		voiceError: unknown;
+		voiceErrorText: string;
+		idle?: boolean;
+	}>(),
+	{
+		idle: false,
+	},
+);
 
 const emit = defineEmits<{
 	"join": [];
@@ -128,6 +134,12 @@ const emit = defineEmits<{
 		flex-wrap: nowrap;
 		gap: 4px;
 		padding: 3px 5px 3px 3px;
+	}
+
+	&.voice-bar-idle {
+		top: 10px;
+		left: 10px;
+		bottom: auto;
 	}
 
 	.voice-count,
@@ -172,12 +184,25 @@ const emit = defineEmits<{
 		gap: 4px;
 		padding: 3px 5px 3px 3px;
 
+		&.voice-bar-idle {
+			top: 8px;
+			left: 8px;
+			bottom: auto;
+		}
+
 		.voice-count,
 		.voice-status,
 		.voice-error {
 			padding-right: 4px;
 			font-size: 11px;
 		}
+	}
+}
+
+@media (pointer: coarse) {
+	.voice-bar :deep(.v-btn) {
+		min-width: 40px;
+		min-height: 40px;
 	}
 }
 </style>

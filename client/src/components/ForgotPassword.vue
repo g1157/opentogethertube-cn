@@ -5,25 +5,47 @@
 		<v-dialog activator="parent" v-model="showForgotPassword" width="400">
 			<v-container>
 				<v-card>
-					<v-card-title>
-						{{ $t("login-form.change-password.forgot") }}
-					</v-card-title>
+					<div class="ott-dialog-header">
+						<v-card-title>
+							{{ $t("login-form.change-password.forgot") }}
+						</v-card-title>
+						<v-btn
+							icon
+							variant="text"
+							size="small"
+							:aria-label="$t('common.close')"
+							@click="showForgotPassword = false"
+						>
+							<v-icon :icon="mdiClose" />
+						</v-btn>
+					</div>
 					<v-form @submit="startPasswordReset">
 						<v-card-text>
 							{{ $t("login-form.change-password.prompt") }}
 							<v-text-field
 								:loading="isLoading"
 								:label="$t('login-form.email')"
+								variant="outlined"
+								density="comfortable"
 								v-model="email"
 							/>
 							<v-text-field
 								:loading="isLoading"
 								:label="$t('login-form.username')"
+								variant="outlined"
+								density="comfortable"
 								v-model="username"
 							/>
 						</v-card-text>
 						<v-card-actions>
 							<v-spacer />
+							<v-btn
+								variant="text"
+								:disabled="isLoading"
+								@click="showForgotPassword = false"
+							>
+								{{ $t("common.cancel") }}
+							</v-btn>
 							<v-btn
 								type="submit"
 								color="primary"
@@ -41,6 +63,7 @@
 </template>
 
 <script lang="ts" setup>
+import { mdiClose } from "@mdi/js";
 import { ref } from "vue";
 import type { OttResponseBody } from "ott-common/models/rest-api";
 import toast from "@/util/toast";

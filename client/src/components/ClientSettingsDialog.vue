@@ -212,6 +212,19 @@
 							/>
 						</div>
 
+						<v-switch
+							:label="$t('client-settings.quiet-reactions')"
+							:hint="$t('client-settings.quiet-reactions-hint')"
+							color="primary"
+							density="comfortable"
+							persistent-hint
+							:model-value="settingsStore.quietReactionsEnabled"
+							data-cy="toggle-quiet-reactions"
+							@update:model-value="
+								updateSetting('quietReactionsEnabled', Boolean($event))
+							"
+						/>
+
 						<v-select
 							:menu-props="menuProps"
 							:model-value="settingsStore.presenceNoticeSeconds"
@@ -515,15 +528,17 @@ const audioBoostHint = computed(() =>
 
 .prefs-title {
 	margin: 0;
-	font-size: 1.1rem;
+	font-size: 1.0625rem;
 	font-weight: 600;
-	line-height: 1.3;
+	letter-spacing: -0.015em;
+	line-height: 1.35;
 }
 
 .prefs-subtitle {
 	margin: 4px 0 0;
 	color: var(--muted-foreground);
 	font-size: 0.84rem;
+	line-height: 1.55;
 }
 
 .prefs-body {
@@ -558,11 +573,12 @@ const audioBoostHint = computed(() =>
 	font: inherit;
 	font-size: 0.86rem;
 	font-weight: 500;
+	line-height: 1.4;
 	text-align: left;
 	cursor: pointer;
 	transition:
-		background-color 0.15s ease,
-		color 0.15s ease;
+		background-color 160ms var(--ease-cinema),
+		color 160ms var(--ease-cinema);
 
 	&:hover {
 		background: color-mix(in srgb, var(--foreground) 6%, transparent);
@@ -570,9 +586,9 @@ const audioBoostHint = computed(() =>
 	}
 
 	&.is-active {
-		background: color-mix(in srgb, var(--primary) 15%, transparent);
-		color: var(--primary);
-		font-weight: 600;
+		background: color-mix(in srgb, var(--primary) 12%, transparent);
+		color: var(--foreground);
+		font-weight: 550;
 	}
 }
 
@@ -587,7 +603,7 @@ const audioBoostHint = computed(() =>
 	overscroll-behavior: contain;
 
 	> * {
-		flex-shrink: 0;
+		flex: 0 0 auto;
 	}
 }
 
@@ -613,7 +629,8 @@ const audioBoostHint = computed(() =>
 .prefs-subcard-title {
 	margin: 0 0 10px;
 	font-size: 0.9rem;
-	font-weight: 600;
+	font-weight: 550;
+	line-height: 1.4;
 }
 
 .prefs-footer {

@@ -115,14 +115,23 @@ const PeertubePlayer = defineComponent({
 		}
 
 		function getAvailablePlaybackRates(): number[] {
+			if (!player) {
+				return [1];
+			}
 			return player.getPlaybackRates();
 		}
 
 		async function getPlaybackRate(): Promise<number> {
+			if (!player) {
+				return 1;
+			}
 			return await player.getPlaybackRate();
 		}
 
 		async function setPlaybackRate(rate: number): Promise<void> {
+			if (!player) {
+				return;
+			}
 			await player.setPlaybackRate(rate);
 		}
 

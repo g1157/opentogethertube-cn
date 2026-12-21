@@ -5,9 +5,26 @@
 		@update:model-value="emit('update:modelValue', $event)"
 	>
 		<v-card data-cy="account-email-dialog">
-			<v-card-title>{{ emailFormTitle }}</v-card-title>
-			<v-form ref="emailForm" v-model="emailValid" @submit.prevent="saveEmail">
-				<v-card-text class="pt-1">
+			<div class="ott-dialog-header">
+				<v-card-title>{{ emailFormTitle }}</v-card-title>
+				<v-btn
+					icon
+					variant="text"
+					size="small"
+					:aria-label="$t('common.close')"
+					:disabled="isSavingEmail"
+					@click="emit('update:modelValue', false)"
+				>
+					<v-icon :icon="mdiClose" />
+				</v-btn>
+			</div>
+			<v-form
+				ref="emailForm"
+				v-model="emailValid"
+				validate-on="blur lazy"
+				@submit.prevent="saveEmail"
+			>
+				<v-card-text class="pt-1 email-fields">
 					<v-text-field
 						v-model="email"
 						data-cy="account-email"
@@ -20,6 +37,38 @@
 						autofocus
 						required
 					/>
+					<v-text-field
+						v-if="hasPassword"
+						v-model="currentPassword"
+						data-cy="account-email-current-password"
+						:label="$t('account.current-password')"
+						:type="showCurrentPassword ? 'text' : 'password'"
+						autocomplete="current-password"
+						:loading="isSavingEmail"
+						:rules="currentPasswordRules"
+						variant="outlined"
+						density="compact"
+						validate-on="blur lazy"
+						required
+					>
+						<template #append-inner>
+							<v-btn
+								type="button"
+								:icon="showCurrentPassword ? mdiEyeOffOutline : mdiEyeOutline"
+								variant="text"
+								size="x-small"
+								:aria-label="
+									$t(
+										showCurrentPassword
+											? 'room-password.hide'
+											: 'room-password.show',
+									)
+								"
+								:aria-pressed="showCurrentPassword"
+								@click="showCurrentPassword = !showCurrentPassword"
+							/>
+						</template>
+					</v-text-field>
 				</v-card-text>
 				<v-card-actions>
 					<v-btn
@@ -36,7 +85,7 @@
 						type="submit"
 						data-cy="account-save-email"
 						:loading="isSavingEmail"
-						:disabled="!emailValid"
+						:disabled="isSavingEmail"
 					>
 						{{ emailSubmitText }}
 					</v-btn>
@@ -47,8 +96,9 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { mdiClose, mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
 import { AxiosError } from "axios";
 import isEmail from "validator/es/lib/isEmail";
 import type { OttResponseBody } from "ott-common/models/rest-api";
@@ -60,6 +110,7 @@ import toast from "@/util/toast";
 const props = defineProps<{
 	modelValue: boolean;
 	currentEmail?: string;
+	hasPassword: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -70,6 +121,8 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const email = ref("");
+const currentPassword = ref("");
+const showCurrentPassword = ref(false);
 const isSavingEmail = ref(false);
 const emailValid = ref(false);
 const emailForm = ref<VForm | undefined>(null);
@@ -78,6 +131,7 @@ const emailRules = [
 	v => !!v || t("login-form.rules.email-required"),
 	v => (v && isEmail(v)) || t("login-form.rules.valid-email"),
 ];
+const currentPasswordRules = [v => !!v || t("account.current-password-required")];
 
 const emailFormTitle = computed(() =>
 	props.currentEmail ? t("account.change-email") : t("account.add-email"),
@@ -100,22 +154,29 @@ watch(
 			return;
 		}
 		email.value = props.currentEmail ?? "";
+		currentPassword.value = "";
+		showCurrentPassword.value = false;
 		emailValid.value = false;
-		await Promise.resolve();
-		await emailForm.value?.validate();
+		await nextTick();
+		emailForm.value?.resetValidation();
 	},
 );
 
 async function saveEmail() {
-	await emailForm.value?.validate();
-	if (!emailValid.value) {
+	const valid = await emailForm.value?.validate();
+	if (!valid) {
 		return;
 	}
 	isSavingEmail.value = true;
 	try {
-		const resp = await API.patch<OttResponseBody>("/user/account", {
+		const isChangingEmail = email.value !== (props.currentEmail ?? "");
+		const payload: { email: string; currentPassword?: string } = {
 			email: email.value,
-		});
+		};
+		if (props.hasPassword && isChangingEmail) {
+			payload.currentPassword = currentPassword.value;
+		}
+		const resp = await API.patch<OttResponseBody>("/user/account", payload);
 		if (!resp.data.success) {
 			throw new Error("Failed to save email");
 		}
@@ -124,6 +185,7 @@ async function saveEmail() {
 			content: t("account.email-saved"),
 			duration: 4000,
 		});
+		currentPassword.value = "";
 		emit("update:modelValue", false);
 		emit("saved");
 	} catch (err) {
@@ -137,3 +199,11 @@ async function saveEmail() {
 	}
 }
 </script>
+
+<style lang="scss" scoped>
+.email-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 0.55rem;
+}
+</style>

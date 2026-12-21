@@ -203,6 +203,11 @@ export function useRoomShortcuts(options: UseRoomShortcutsOptions) {
 		});
 		activateVideoControls();
 	});
+	shortcuts.bind({ code: "KeyD", shiftKey: true }, () => {
+		settingsStore.update({
+			cinemaDimmer: !settingsStore.cinemaDimmer,
+		});
+	});
 	shortcuts.bind({ code: "KeyT" }, () => {
 		// Opening chat with the keyboard should leave the caret in the composer, so the next
 		// keystroke types instead of triggering another shortcut.

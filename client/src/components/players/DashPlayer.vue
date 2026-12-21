@@ -449,7 +449,9 @@ function loadVideoSource(resumePosition: number | null = null, resetRecovery = t
 		if (generation !== sourceGeneration) {
 			return;
 		}
-		emit("ready");
+		if (!native.recovery.isFailed()) {
+			emit("ready");
+		}
 	});
 	dash.value.on(MediaPlayer.events.TEXT_TRACKS_ADDED, () => {
 		if (generation !== sourceGeneration) {
@@ -486,13 +488,15 @@ function loadVideoSource(resumePosition: number | null = null, resetRecovery = t
 		qualities.currentVideoTrack.value = isAuto ? -1 : currentVideoTrack;
 		qualities.currentActiveQuality.value = getCurrentActiveQuality();
 		syncCaptions();
-		emit("ready");
+		if (!native.recovery.isFailed()) {
+			emit("ready");
+		}
 	});
 	dash.value.on(MediaPlayer.events.BUFFER_EMPTY, () => {
 		if (generation !== sourceGeneration) {
 			return;
 		}
-		emit("buffering");
+		native.onBuffering();
 	});
 	dash.value.on(MediaPlayer.events.BUFFER_LOADED, () => {
 		if (generation !== sourceGeneration) {
@@ -502,7 +506,9 @@ function loadVideoSource(resumePosition: number | null = null, resetRecovery = t
 		native.loadingState.refresh();
 		if (!holdingClock()) {
 			reconcileRate();
-			emit("ready");
+			if (!native.recovery.isFailed()) {
+				emit("ready");
+			}
 		}
 	});
 	dash.value.on(MediaPlayer.events.QUALITY_CHANGE_RENDERED, () => {

@@ -1508,4 +1508,77 @@ describe("room player interactions", () => {
 			window.dispatchEvent(new Event("resize"));
 		}
 	});
+
+	it("hides VideoControls and keeps KeepRoomBanner visible after a single movie ends", async () => {
+		page.roomStore.isTemporary = true;
+		page.roomStore.hasOwner = false;
+		page.roomStore.queue = [];
+		page.roomStore.applySync({
+			currentSource: null,
+			isPlaying: false,
+			playbackPosition: 0,
+		});
+		await nextTick();
+
+		expect(page.wrapper.find(".video-controls").exists()).toBe(false);
+		expect(page.wrapper.find('[data-cy="keep-room-banner"]').exists()).toBe(true);
+		expect(page.wrapper.find(".voice-bar:not(.voice-bar-idle)").exists()).toBe(false);
+		const subcontainer = page.wrapper.get(".video-subcontainer").element as HTMLElement;
+		expect(subcontainer.style.getPropertyValue("--player-controls-height")).toBe("0px");
+	});
+
+	it("replays the last video with metadata and respects queue permissions", async () => {
+		const omni = page.wrapper.findComponent({ name: "OmniPlayer" });
+		const item = {
+			service: "direct" as const,
+			id: "https://example.test/solo.mp4",
+			title: "Solo Film",
+			mime: "video/mp4",
+			length: 300,
+			subtitleUrl: "https://example.test/solo.vtt",
+		};
+		omni.vm.$emit("replay-last", item);
+		await nextTick();
+		expect(page.connection.sent).toEqual([]);
+
+		page.roomStore.grants.setRoleGrants(Role.UnregisteredUser, [
+			"manage-queue.play-now",
+			"manage-queue.add",
+		]);
+		omni.vm.$emit("replay-last", item);
+		await nextTick();
+		expect(page.connection.sent).toEqual([
+			{
+				action: "req",
+				request: {
+					type: RoomRequestType.PlayNowRequest,
+					video: {
+						service: "direct",
+						id: "https://example.test/solo.mp4",
+						subtitleUrl: "https://example.test/solo.vtt",
+						metadata: {
+							title: "Solo Film",
+							mime: "video/mp4",
+							length: 300,
+						},
+					},
+				},
+			},
+		]);
+	});
+
+	it("handles keep-room and open-post-watch-notes events from OmniPlayer", async () => {
+		page.roomStore.isTemporary = true;
+		page.roomStore.hasOwner = false;
+		const omni = page.wrapper.findComponent({ name: "OmniPlayer" });
+		omni.vm.$emit("keep-room");
+		await flush();
+		expect(page.miscStore.showLoginForm).toBe(true);
+
+		page.roomStore.isTemporary = false;
+		await nextTick();
+		omni.vm.$emit("open-post-watch-notes");
+		await nextTick();
+		expect(page.wrapper.find('[data-cy="sidebar-tab-notes"]').classes()).toContain("is-active");
+	});
 });

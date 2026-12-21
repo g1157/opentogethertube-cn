@@ -79,8 +79,11 @@ const VimeoPlayer = defineComponent({
 
 		function fitToContainer() {
 			const container = document.getElementById("vimeo-player");
-			const iframe = document.querySelector("iframe");
-			if (!iframe || !container) {
+			if (!container) {
+				return;
+			}
+			const iframe = container.querySelector("iframe");
+			if (!iframe) {
 				return;
 			}
 			iframe.width = container.clientWidth.toString();

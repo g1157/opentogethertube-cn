@@ -34,38 +34,25 @@ defineProps<{
 }
 
 .page-eyebrow {
-	margin: 0 0 0.5rem;
-	color: var(--primary);
-	font-family: var(--font-mono);
-	font-size: 0.72rem;
-	font-weight: 600;
-	letter-spacing: 0.08em;
+	margin: 0 0 0.45rem;
+	color: var(--muted-foreground);
+	font-family: var(--font-body);
+	font-size: 0.78rem;
+	font-weight: 500;
+	letter-spacing: 0.06em;
 	line-height: 1.5;
-	text-transform: uppercase;
 }
 
 .page-title {
-	position: relative;
 	margin: 0;
-	padding-left: 0.9rem;
+	padding-left: 0;
 	color: var(--foreground);
 	font-family: var(--font-display);
 	font-size: clamp(1.55rem, 3.2vw, 2.15rem);
-	font-weight: 700;
-	line-height: 1.25;
-	letter-spacing: -0.02em;
+	font-weight: 600;
+	line-height: 1.28;
+	letter-spacing: -0.015em;
 	overflow-wrap: anywhere;
-}
-
-.page-title::before {
-	content: "";
-	position: absolute;
-	left: 0;
-	top: 0.14em;
-	bottom: 0.14em;
-	width: 3px;
-	border-radius: 999px;
-	background: var(--primary);
 }
 
 .page-description {

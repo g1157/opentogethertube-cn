@@ -31,6 +31,7 @@ export default {
 		ok: "OK",
 		cancel: "Cancel",
 		close: "Close",
+		or: "or",
 		"close-all": "Close All",
 		"more-notices": "{count} more notices",
 		"show-notices": "Show new notices ({count})",
@@ -349,6 +350,9 @@ export default {
 			"load-failed": "Unable to load notification settings.",
 			enabled: "Browser notifications enabled.",
 			"save-failed": "Unable to save notification settings. Please try again.",
+			"screening-reminders": "Screening reminders",
+			"screening-reminders-hint":
+				"Notify you via inbox or browser push before a followed room's scheduled screening.",
 		},
 	},
 	"room-list": {
@@ -387,6 +391,44 @@ export default {
 		"toggle-fullscreen": "Toggle fullscreen",
 		"fullscreen-hint":
 			"The browser blocked automatic fullscreen. Use the fullscreen button if needed.",
+		presence: {
+			title: "Viewers ({count})",
+			you: "You",
+			"online-count": "{count} in room",
+			"all-synced": "{count} synced",
+			"buffering-count": "{count} buffering",
+			"issue-count": "{count} playback issue",
+			aria: "Inspect room viewers: {status}",
+			"manage-members": "View all members",
+			status: {
+				ready: "Synced",
+				buffering: "Buffering",
+				error: "Error",
+				idle: "Idle",
+			},
+		},
+		"cinema-dimmer": {
+			enable: "Dim surrounding UI",
+			disable: "Restore lighting",
+		},
+		ticket: {
+			eyebrow: "NEXT SCREENING",
+			"add-calendar": "Add to calendar",
+			"enter-room": "Enter room",
+			"in-minutes": "Starts in {n}m",
+			"in-hours-minutes": "Starts in {h}h {m}m",
+			"in-days": "Starts in {n}d",
+			"added-calendar": "Added to calendar",
+			"exported-toast": "Calendar file (.ics) downloaded",
+		},
+		reactions: {
+			open: "Send quiet reaction",
+			heart: "Love",
+			laugh: "Laugh",
+			wow: "Wow",
+			clap: "Applaud",
+			popcorn: "Popcorn",
+		},
 		upscale: {
 			title: "Video enhancement",
 			off: "Off",
@@ -806,6 +848,7 @@ export default {
 			mute: "Toggle mute",
 			subtitles: "Toggle subtitles",
 			danmaku: "Toggle bullet comments",
+			"cinema-dimmer": "Toggle cinema dimmer",
 			pip: "Toggle Picture-in-Picture",
 			theater: "Toggle theater / default layout",
 			fullscreen: "Toggle fullscreen",
@@ -877,6 +920,17 @@ export default {
 		"zero-state-invite": "Copy invite link",
 		"zero-state-waiting": "Waiting for the host to pick a video",
 		"zero-state-viewers": "{count} watching in room",
+		"post-watch": {
+			eyebrow: "Just finished together",
+			subtitle: "Leave a note, keep this room for next time, or queue the next film.",
+			replay: "Watch again",
+			"keep-room": "Keep this room",
+			"leave-note": "Leave a note",
+		},
+		"up-next": {
+			label: "Up next",
+			"play-now": "Play now",
+		},
 	},
 	"emby-browser": {
 		open: "Emby",
@@ -1170,11 +1224,11 @@ export default {
 		"card-title": "Create a Permanent Room",
 		"create-room": "Create Room",
 		"create-failed": "Failed to create a room. Please try again.",
-		name: "Name",
+		name: "URL slug",
 		"name-hint":
 			"Used in the room URL. Supports Chinese, letters, numbers, dashes, and underscores. Can't be changed later.",
-		title: "Title",
-		"title-hint": "Optional",
+		title: "Room title (displayed)",
+		"title-hint": "Optional. Shown in the room list and page title.",
 		description: "Description",
 		"description-hint": "@:create-room-form.title-hint",
 		visibility: "Visibility",
@@ -1385,6 +1439,9 @@ export default {
 		"sfx-enable": "New message sound",
 		"sfx-hint": "Off by default. Only affects new message sounds, not video volume.",
 		"sfx-volume": "Message sound volume",
+		"quiet-reactions": "Quiet reactions",
+		"quiet-reactions-hint":
+			"Show subtle floating reactions from viewers without adding chat messages.",
 		"room-settings": "Default Room Settings",
 		"enable-adapter-selector": "Show adapter selector (advanced)",
 		"series-probe-limit": "Same-series probe limit",
@@ -1558,6 +1615,7 @@ export default {
 			volume: "Volume up / down 5%",
 			mute: "Mute / unmute",
 			danmaku: "Toggle bullet comments",
+			"cinema-dimmer": "Toggle cinema dimmer",
 			fullscreen: "Toggle player fullscreen",
 			escape: "Close overlay / exit fullscreen",
 			chat: "Open / close chat",
@@ -1683,5 +1741,9 @@ export default {
 		},
 		"retry-local-hint":
 			"Reloads the video on this device without changing the room's playback state.",
+	},
+	voice: {
+		muted: "Muted",
+		"in-voice": "In voice",
 	},
 };

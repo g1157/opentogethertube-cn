@@ -112,6 +112,12 @@ const surfaceGeneration = ref(0);
 const manifest = ref<CustomMediaManifest | null>(null);
 let activeMediaUrl = "";
 let sourceGeneration = 0;
+let loadedSourceKey = "";
+let sourceLoadingInTick = false;
+
+function currentLoadKey() {
+	return `${videoUrl.value}\0${videoMime.value}\0${referrerPolicy.value ?? ""}`;
+}
 // Keep an explicit "off" for this video even when the room briefly has no subtitle URL.
 let captionsDisabled = false;
 let manifestRequest: AbortController | undefined;
@@ -381,6 +387,7 @@ async function loadVideoSource() {
 	if (!videoElem.value) {
 		return;
 	}
+	loadedSourceKey = currentLoadKey();
 	sourceGeneration++;
 	captionsDisabled = false;
 	native.loadingState.reset();
@@ -497,7 +504,11 @@ async function onError() {
 		}
 		sourceProbe ??= probeSourceReachability(activeMediaUrl);
 		if (native.audioBoost.hasActiveGraph()) {
+			const gen = sourceGeneration;
 			await remountSurface();
+			if (gen !== sourceGeneration) {
+				return;
+			}
 			void applyActiveTrack(
 				captions.currentTrack.value ?? -1,
 				captions.isCaptionsEnabled.value,
@@ -530,11 +541,19 @@ onMounted(() => {
 });
 
 watch([videoUrl, videoMime, referrerPolicy], () => {
+	sourceLoadingInTick = true;
+	void nextTick().then(() => {
+		sourceLoadingInTick = false;
+	});
 	void loadVideoSource();
 });
 
 watch(subtitleUrl, async () => {
-	if (videoMime.value === "application/json") {
+	if (
+		videoMime.value === "application/json" ||
+		sourceLoadingInTick ||
+		currentLoadKey() !== loadedSourceKey
+	) {
 		return;
 	}
 	const enabled = !captionsDisabled;

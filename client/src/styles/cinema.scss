@@ -8,8 +8,7 @@
 :root {
 	--font-body: "Inter", "Hanken Grotesk", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui,
 	sans-serif;
-	--font-display: "Inter", "Hanken Grotesk", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui,
-	sans-serif;
+	--font-display: var(--font-body);
 	--font-mono: "JetBrains Mono", "Space Mono", "SFMono-Regular", ui-monospace, "PingFang SC", monospace;
 	--line: var(--border);
 	--line-strong: color-mix(in srgb, var(--foreground) 16%, transparent);
@@ -29,6 +28,12 @@
 	--h-ctrl-lg: 44px;
 	--radius-md: var(--r-md);
 	--radius-lg: var(--r-lg);
+}
+
+html:lang(zh-CN) {
+	--font-body: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Source Han Sans SC", "Hiragino Sans GB", "Segoe UI Variable", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+	--font-display: var(--font-body);
+	--font-mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", ui-monospace, "Noto Sans SC", "MiSans", "Microsoft YaHei UI", monospace;
 }
 
 html {
@@ -69,16 +74,34 @@ body {
 		font-weight: 500;
 		letter-spacing: 0.01em;
 		text-transform: none;
+		transition:
+			background-color 160ms var(--ease-cinema),
+			border-color 160ms var(--ease-cinema),
+			color 160ms var(--ease-cinema),
+			box-shadow 160ms var(--ease-cinema),
+			opacity 160ms var(--ease-cinema);
+	}
+
+	.v-btn--variant-flat,
+	.v-btn--variant-elevated {
+		font-weight: 550;
+	}
+
+	.v-btn--variant-outlined {
+		border-color: var(--line-strong);
 	}
 
 	.v-btn--variant-elevated {
-		box-shadow: var(--shadow-panel);
+		box-shadow: var(--surface-highlight), var(--shadow-panel);
 	}
 
 	.v-card {
 		border: 1px solid var(--line);
 		border-radius: var(--r-lg);
 		box-shadow: var(--surface-highlight), var(--shadow-panel);
+		transition:
+			border-color 160ms var(--ease-cinema),
+			box-shadow 160ms var(--ease-cinema);
 	}
 
 	.v-card-title {
@@ -93,6 +116,25 @@ body {
 
 	.v-field {
 		border-radius: var(--r-md);
+		transition:
+			background-color 160ms var(--ease-cinema),
+			border-color 160ms var(--ease-cinema),
+			box-shadow 160ms var(--ease-cinema);
+	}
+
+	.v-field--variant-outlined .v-field__outline {
+		--v-field-border-opacity: 0.2;
+	}
+
+	.v-field--variant-outlined.v-field--focused .v-field__outline {
+		--v-field-border-opacity: 0.65;
+	}
+
+	.v-switch .v-switch__track {
+		border: 1px solid var(--line);
+		transition:
+			background-color 160ms var(--ease-cinema),
+			border-color 160ms var(--ease-cinema);
 	}
 
 	/* Vuetify draws a field's resting label and its native placeholder in the same spot, so any
@@ -109,11 +151,35 @@ body {
 	}
 }
 
+html:lang(zh-CN) .ott-app {
+	letter-spacing: 0.01em;
+	line-height: 1.6;
+	text-rendering: optimizeLegibility;
+}
+
 html:lang(zh-CN) .ott-app :where(h1, h2, h3) {
-	font-family: var(--font-body);
-	font-weight: 650;
-	letter-spacing: 0;
-	line-height: 1.3;
+	font-family: var(--font-display);
+	font-weight: 600;
+	letter-spacing: -0.015em;
+	line-height: 1.32;
+	font-feature-settings: "kern" 1;
+}
+
+.ott-dialog-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 16px 16px 12px 20px;
+
+	> h2,
+	> .v-card-title {
+		margin: 0;
+		padding: 0;
+		font-size: 1.0625rem;
+		font-weight: 600;
+		min-width: 0;
+	}
 }
 
 ::selection {
@@ -133,54 +199,70 @@ html:lang(zh-CN) .ott-app :where(h1, h2, h3) {
 	font-variant-numeric: tabular-nums;
 }
 
-.ott-text-scanlines {
-	position: relative;
+:root {
+	--glass-bg: color-mix(in srgb, var(--popover) 90%, transparent);
+	--glass-border: var(--line-strong);
+	--glass-radius: 12px;
+	--glass-shadow: 0 18px 48px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.06);
+	--glass-blur: blur(14px);
 }
 
-.ott-text-scanlines::after {
-	content: attr(data-text);
-	position: absolute;
-	inset: 0;
-	pointer-events: none;
-	background: repeating-linear-gradient(
-		to bottom,
-		transparent 0 2px,
-		rgb(var(--v-theme-background) / 0.35) 3px,
-		transparent 4px
-	);
-	-webkit-background-clip: text;
-	background-clip: text;
-	-webkit-text-fill-color: transparent;
-	color: transparent;
-	text-shadow: none;
+:root[data-theme="light"],
+:root[data-theme="strawberry"],
+:root[data-theme="mint"] {
+	--glass-bg: color-mix(in srgb, var(--popover) 94%, transparent);
+	--glass-shadow: 0 14px 36px rgb(0 0 0 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.85);
 }
 
-.ticket-notch {
-	clip-path: polygon(
-		0 0,
-		calc(100% - 10px) 0,
-		100% 10px,
-		100% 100%,
-		10px 100%,
-		0 calc(100% - 10px)
-	);
-}
-
-@keyframes ott-fade-up {
-	from {
-		opacity: 0;
-		transform: translateY(12px);
+@supports not (backdrop-filter: blur(1px)) {
+	:root,
+	:root[data-theme="light"],
+	:root[data-theme="strawberry"],
+	:root[data-theme="mint"] {
+		--glass-bg: var(--popover);
+		--glass-blur: none;
 	}
-	to {
+}
+
+.room.is-watching:not(.fullscreen) {
+	.room-header .v-btn:not(.header-invite-btn),
+	.under-video-tabs,
+	:is(.room-sidebar, .notes-sidebar) {
+		--line: color-mix(in srgb, var(--border) 62%, transparent);
+	}
+}
+
+.ott-app.is-cinema-dimmed {
+	:is(
+		.ott-app-bar,
+		.room-header,
+		.under-video-grid,
+		.room-footer,
+		.room-sidebar,
+		.notes-sidebar
+	) {
+		transition: opacity 260ms var(--ease-cinema);
+	}
+
+	:is(.ott-app-bar, .room-header, .under-video-grid, .room-footer) {
+		opacity: 0.22;
+	}
+
+	:is(.ott-app-bar, .room-header, .under-video-grid):is(:hover, :focus-within) {
 		opacity: 1;
-		transform: translateY(0);
+	}
+
+	:is(.room-sidebar, .notes-sidebar) {
+		opacity: 0.52;
+
+		&:is(:hover, :focus-within) {
+			opacity: 1;
+		}
 	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.ott-app .marquee-flicker,
-	.ott-app .animate-fade-up,
-	.ott-app .feature-card {
-		animation: none;
+	.ott-app.is-cinema-dimmed * {
+		transition: none !important;
 	}
 }

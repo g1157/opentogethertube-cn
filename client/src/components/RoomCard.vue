@@ -4,17 +4,27 @@
 		:to="'/room/' + encodeURIComponent(room.name)"
 		data-cy="room-card"
 	>
-		<v-img
-			class="room-thumbnail"
-			:src="room.currentSource?.thumbnail || placeholderUrl"
-			:aspect-ratio="1.8"
-			alt=""
-			cover
-		>
-			<template #error>
-				<v-img :src="placeholderUrl" :aspect-ratio="1.8" alt="" cover />
-			</template>
-		</v-img>
+		<div class="room-cover">
+			<v-img
+				v-if="hasThumbnail"
+				class="room-thumbnail"
+				:src="thumbnailSrc"
+				:aspect-ratio="1.8"
+				alt=""
+				cover
+				@error="thumbnailError = true"
+			/>
+			<div
+				v-else
+				class="room-poster-fallback"
+				:style="{ 'background': poster.gradient, '--poster-accent': poster.accent }"
+				aria-hidden="true"
+			>
+				<span class="poster-sprockets"></span>
+				<span class="poster-monogram">{{ poster.monogram }}</span>
+				<span v-if="room.isPlaying" class="poster-live-dot"></span>
+			</div>
+		</div>
 		<div class="room-details">
 			<div class="room-meta">
 				<span class="room-type" :class="{ permanent: !room.isTemporary }">
@@ -59,19 +69,32 @@
 	</router-link>
 </template>
 
-<script setup lang="ts">
-import { computed } from "vue";
+<script lang="ts" setup>
+import { computed, ref, watch } from "vue";
 import { mdiAccountMultiple, mdiArrowRight, mdiLockOutline, mdiPlayCircleOutline } from "@mdi/js";
 import type { RoomListItem } from "ott-common/models/rest-api";
 import UserAvatar from "@/components/UserAvatar.vue";
 import { nowPlayingDetails } from "@/util/now-playing";
-import placeholderUrl from "@/assets/placeholder.svg";
+import { roomPosterStyle } from "@/util/poster-palette";
 
 const props = defineProps<{
 	room: RoomListItem;
 }>();
 
 const videoTitle = computed(() => nowPlayingDetails(props.room.currentSource).title);
+const thumbnailError = ref(false);
+watch(
+	() => props.room.currentSource?.thumbnail,
+	() => {
+		thumbnailError.value = false;
+	},
+);
+const thumbnailSrc = computed(() => props.room.currentSource?.thumbnail ?? "");
+const hasThumbnail = computed(() => Boolean(thumbnailSrc.value) && !thumbnailError.value);
+const displayTitle = computed(
+	() => props.room.title?.trim() || (props.room.isTemporary ? "" : props.room.name),
+);
+const poster = computed(() => roomPosterStyle(props.room.name, displayTitle.value));
 </script>
 
 <style scoped>
@@ -103,10 +126,60 @@ const videoTitle = computed(() => nowPlayingDetails(props.room.currentSource).ti
 	outline: 2px solid var(--primary);
 	outline-offset: 3px;
 }
-.room-thumbnail {
+.room-cover {
+	position: relative;
+	aspect-ratio: 1.8;
 	flex: none;
 	border-bottom: 1px solid var(--line);
+	overflow: hidden;
+	background: var(--ink);
+}
+.room-thumbnail {
+	width: 100%;
+	height: 100%;
 	background: var(--background);
+}
+.room-poster-fallback {
+	position: relative;
+	display: grid;
+	place-items: center;
+	width: 100%;
+	height: 100%;
+}
+.room-poster-fallback::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background: radial-gradient(circle at 50% 45%, transparent 32%, rgb(0 0 0 / 0.34) 100%);
+}
+.poster-sprockets {
+	position: absolute;
+	inset: 8px 10px auto;
+	border-top: 2px dashed rgb(255 255 255 / 0.14);
+}
+.poster-live-dot {
+	position: absolute;
+	top: 10px;
+	right: 12px;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--poster-accent);
+}
+.poster-monogram {
+	position: relative;
+	z-index: 1;
+	display: grid;
+	place-items: center;
+	width: 54px;
+	height: 54px;
+	border: 1px solid var(--poster-accent);
+	border-radius: 14px;
+	background: rgb(0 0 0 / 0.28);
+	color: #f8fafc;
+	font-size: 1.45rem;
+	font-weight: 700;
 }
 .room-details {
 	display: flex;
@@ -235,9 +308,10 @@ const videoTitle = computed(() => nowPlayingDetails(props.room.currentSource).ti
 		flex-direction: row;
 		align-items: stretch;
 	}
-	.room-thumbnail {
+	.room-cover {
 		width: 112px;
 		min-width: 112px;
+		aspect-ratio: auto;
 		border-right: 1px solid var(--line);
 		border-bottom: 0;
 	}

@@ -172,6 +172,7 @@
 			<div
 				class="manual-search"
 				v-if="
+					searchEnabled &&
 					videos.length === 0 &&
 					inputAddPreview.length > 0 &&
 					!hasAddPreviewFailed &&
@@ -591,6 +592,23 @@ const adapterOptions = computed(() => {
 const completedChunks = ref(0);
 const chunkCount = ref(0);
 let previousQuery = "";
+
+watch(selectedAdapter, () => {
+	cancelAddPreview();
+	videos.value = [];
+	highlightedAddPreviewItem.value = undefined;
+	addPreviewFailures.value = [];
+	hasAddPreviewFailed.value = false;
+	videosLoadFailureText.value = "";
+	completedChunks.value = 0;
+	chunkCount.value = 0;
+	if (
+		trim(inputAddPreview.value).length > 0 &&
+		(searchEnabled.value || isAddPreviewInputUrl.value)
+	) {
+		void requestAddPreview();
+	}
+});
 async function requestAddPreview(resume = false) {
 	const key = JSON.stringify([inputAddPreview.value, selectedAdapter.value]);
 	if (!resume || key !== previousQuery) {
@@ -690,7 +708,14 @@ async function requestAddPreview(resume = false) {
 			console.error(`add preview response: ${err.response.status}`, err.response.data);
 
 			const errorName = err.response.data?.error?.name;
-			if (err.response.status === 400 || (errorName && errorName !== "Unknown")) {
+			if (err.response.status === 429) {
+				unknownFail = false;
+				const retryAfter =
+					err.response.headers["retry-after"] ?? err.response.headers["Retry-After"];
+				videosLoadFailureText.value = retryAfter
+					? t("errors.rate-limited", { duration: retryAfter })
+					: t("errors.TooManyRequests");
+			} else if (err.response.status === 400 || (errorName && errorName !== "Unknown")) {
 				unknownFail = false;
 				videosLoadFailureText.value = serverErrorMessage(err.response.data.error);
 				if (
@@ -705,13 +730,6 @@ async function requestAddPreview(resume = false) {
 						"_blank",
 					);
 				}
-			} else if (err.response.status === 429) {
-				unknownFail = false;
-				const retryAfter =
-					err.response.headers["retry-after"] ?? err.response.headers["Retry-After"];
-				videosLoadFailureText.value = retryAfter
-					? t("errors.rate-limited", { duration: retryAfter })
-					: t("errors.TooManyRequests");
 			}
 		}
 

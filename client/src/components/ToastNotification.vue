@@ -1,5 +1,14 @@
 <template>
-	<v-sheet :color="color" class="toast" elevation="12" aria-live="polite">
+	<v-sheet
+		:color="color"
+		class="toast"
+		:class="{ 'is-paused': paused }"
+		elevation="12"
+		@mouseenter="pauseAutoClose"
+		@mouseleave="resumeAutoClose"
+		@focusin="pauseAutoClose"
+		@focusout="resumeAutoClose"
+	>
 		<v-icon class="toast-icon" v-if="!!icon" :icon="icon" />
 		<span class="toast-content">
 			<ProcessedText :text="toast.content" :show-add-queue-tooltip="false" />
@@ -44,6 +53,9 @@ const props = defineProps<{ toast: Toast; number?: number; persistent?: boolean 
 const { toast } = toRefs(props);
 const roomStore = useRoomStore();
 const closeTimeoutId: Ref<ReturnType<typeof setTimeout> | null> = ref(null);
+const remainingMs = ref(0);
+const startedAt = ref(0);
+const paused = ref(false);
 
 function clearCloseTimer() {
 	if (closeTimeoutId.value) {
@@ -56,13 +68,37 @@ function scheduleAutoClose() {
 	clearCloseTimer();
 	// The review view holds notices open until they are closed on purpose.
 	if (!props.persistent && toast.value.duration) {
+		if (remainingMs.value <= 0) {
+			remainingMs.value = toast.value.duration;
+		}
+		startedAt.value = Date.now();
 		closeTimeoutId.value = setTimeout(() => {
 			close();
-		}, toast.value.duration);
+		}, remainingMs.value);
+	}
+}
+
+function pauseAutoClose() {
+	if (closeTimeoutId.value === null) {
+		return;
+	}
+	clearCloseTimer();
+	remainingMs.value = Math.max(0, remainingMs.value - (Date.now() - startedAt.value));
+	paused.value = true;
+}
+
+function resumeAutoClose() {
+	if (!paused.value) {
+		return;
+	}
+	paused.value = false;
+	if (!props.persistent && toast.value.duration && closeTimeoutId.value === null) {
+		scheduleAutoClose();
 	}
 }
 
 onMounted(() => {
+	remainingMs.value = toast.value.duration ?? 0;
 	scheduleAutoClose();
 });
 
@@ -72,6 +108,9 @@ watch(
 		// Notices that mounted while the review view was expanded never armed a timer.
 		// Start their countdown once the stack collapses back to normal mode.
 		if (wasPersistent && !persistent && closeTimeoutId.value === null) {
+			if (remainingMs.value <= 0) {
+				remainingMs.value = toast.value.duration ?? 0;
+			}
 			scheduleAutoClose();
 		}
 	},
@@ -138,14 +177,6 @@ function close() {
 </script>
 
 <style lang="scss" scoped>
-$toast-height: 48px; // $snackbar-wrapper-min-height;
-$toast-height-multiline: 68px; // vuetify.$snackbar-multi-line-wrapper-min-height;
-$toast-min-width: 344px; // $snackbar-wrapper-min-width;
-$toast-max-width: 672px; // $snackbar-wrapper-max-width;
-$toast-margin: 8px; // vuetify.$snackbar-wrapper-margin;
-$toast-padding: 0; // vuetify.$snackbar-wrapper-padding;
-$toast-content-padding: 14px 16px;
-
 @keyframes toast_timer {
 	0% {
 		transform: scaleX(1);
@@ -157,21 +188,30 @@ $toast-content-padding: 14px 16px;
 
 .toast {
 	position: relative;
-	display: inline-flex;
-	min-height: $toast-height;
-	margin: $toast-margin;
-	padding: $toast-padding;
-	min-width: $toast-min-width;
-	max-width: $toast-max-width;
+	display: flex;
 	align-items: center;
-	border-radius: 4px;
+	gap: 8px;
+	min-width: 0;
+	max-width: 100%;
+	margin: 0;
+	padding: 8px 10px 8px 12px;
+	border: 1px solid var(--glass-border);
+	border-radius: var(--glass-radius);
+	font-size: 0.84rem;
+
+	&:not(.bg-success):not(.bg-error):not(.bg-warning) {
+		background: var(--glass-bg);
+		backdrop-filter: var(--glass-blur);
+		box-shadow: var(--glass-shadow);
+		color: var(--popover-foreground, var(--foreground));
+	}
 
 	.toast-icon {
-		margin-left: 10px;
+		margin-left: 2px;
 	}
 
 	.toast-content {
-		padding: $toast-content-padding;
+		padding: 6px 10px;
 	}
 
 	.toast-actions {
@@ -195,13 +235,14 @@ $toast-content-padding: 14px 16px;
 		animation-timing-function: linear;
 		animation-fill-mode: forwards;
 	}
+
+	&.is-paused .bar {
+		animation-play-state: paused;
+	}
 }
 
-// Phones: the 344px minimum is a 360px screen's whole width, and the room notices
-// ("X added a video", "skipped 30s") are long enough to wrap — so a single toast used
-// to cover a third of the picture. Keep the card compact and let it sit against the
-// screen edge instead. A coarse pointer catches the landscape case as well, where the
-// viewport is wider than the phone breakpoint but the screen is still a phone's.
+// Phones: keep the card compact and let it sit against the screen edge instead of
+// forcing a desktop-width toast over the picture.
 @media (max-width: 800px), (pointer: coarse) {
 	.toast {
 		min-width: 0;
@@ -211,7 +252,7 @@ $toast-content-padding: 14px 16px;
 		font-size: 0.82rem;
 
 		.toast-icon {
-			margin-left: 8px;
+			margin-left: 0;
 		}
 
 		.toast-content {
@@ -228,6 +269,13 @@ $toast-content-padding: 14px 16px;
 		.bar {
 			height: 2px;
 		}
+	}
+}
+
+@media (pointer: coarse) {
+	.toast-actions :deep(.v-btn) {
+		min-width: 40px;
+		min-height: 40px;
 	}
 }
 </style>

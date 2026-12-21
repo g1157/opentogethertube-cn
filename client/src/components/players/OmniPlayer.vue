@@ -186,8 +186,125 @@
 				@paused="onPaused"
 				@buffering="onBuffering"
 			/>
-			<div v-else class="no-video" data-cy="zero-state-stage" @pointerdown.stop @click.stop>
-				<div class="zero-stage-card">
+			<div
+				v-else
+				class="no-video"
+				:data-cy="postWatchMeta ? 'post-watch-stage' : 'zero-state-stage'"
+				@pointerdown.stop
+				@click.stop
+			>
+				<div v-if="postWatchMeta" class="zero-stage-card post-watch-card">
+					<div class="post-watch-eyebrow-row">
+						<span class="post-watch-eyebrow">
+							{{ $t("video.post-watch.eyebrow") }}
+						</span>
+						<span
+							v-if="postWatchMeta.episode"
+							class="post-watch-badge"
+							data-cy="post-watch-episode"
+						>
+							{{ postWatchMeta.episode }}
+						</span>
+					</div>
+					<h1 class="zero-stage-title post-watch-title" data-cy="post-watch-title">
+						{{ postWatchMeta.title }}
+					</h1>
+					<p class="zero-stage-subtitle">
+						{{ $t("video.post-watch.subtitle") }}
+					</p>
+
+					<div v-if="hasPostWatchActions" class="post-watch-actions">
+						<v-btn
+							v-if="canAddVideo"
+							color="primary"
+							variant="flat"
+							size="small"
+							:prepend-icon="mdiReplay"
+							class="zero-stage-btn"
+							data-cy="post-watch-replay"
+							@click="emit('replay-last', postWatchMeta.item)"
+						>
+							{{ $t("video.post-watch.replay") }}
+						</v-btn>
+						<v-btn
+							v-if="canKeepPostWatchRoom"
+							variant="tonal"
+							size="small"
+							:prepend-icon="mdiBookmarkPlusOutline"
+							class="zero-stage-btn"
+							data-cy="post-watch-keep"
+							@click="emit('keep-room')"
+						>
+							{{ $t("video.post-watch.keep-room") }}
+						</v-btn>
+						<v-btn
+							v-if="canLeavePostWatchNote"
+							variant="tonal"
+							size="small"
+							:prepend-icon="mdiNoteEditOutline"
+							class="zero-stage-btn"
+							data-cy="post-watch-notes"
+							@click="emit('open-post-watch-notes')"
+						>
+							{{ $t("video.post-watch.leave-note") }}
+						</v-btn>
+					</div>
+
+					<form
+						v-if="canAddVideo"
+						class="zero-stage-form post-watch-form"
+						@submit.prevent="submitQuickAdd"
+					>
+						<input
+							v-model="quickAddInput"
+							type="text"
+							class="zero-stage-input"
+							:placeholder="$t(quickAddPlaceholder)"
+							data-cy="zero-state-input"
+							@keydown.stop
+						/>
+						<v-btn
+							type="submit"
+							color="primary"
+							variant="tonal"
+							class="zero-stage-submit"
+							:disabled="!quickAddInput.trim()"
+							data-cy="zero-state-submit"
+						>
+							{{ $t("video.zero-state-submit") }}
+						</v-btn>
+					</form>
+
+					<div class="zero-stage-actions post-watch-secondary-actions">
+						<v-btn
+							v-if="canAddVideo"
+							variant="tonal"
+							size="small"
+							:prepend-icon="mdiServerNetwork"
+							class="zero-stage-btn"
+							data-cy="zero-state-emby"
+							@click="emit('open-emby')"
+						>
+							{{ $t("video.zero-state-emby") }}
+						</v-btn>
+						<v-btn
+							variant="outlined"
+							size="small"
+							:prepend-icon="inviteCopied ? mdiCheck : mdiLinkVariant"
+							:color="inviteCopied ? 'success' : undefined"
+							class="zero-stage-btn"
+							data-cy="zero-state-invite"
+							@click="onCopyInviteClick"
+						>
+							{{
+								inviteCopied
+									? $t("room.invite-copied")
+									: $t("video.zero-state-invite")
+							}}
+						</v-btn>
+					</div>
+				</div>
+				<div v-else class="zero-stage-card">
 					<div class="zero-stage-icon" aria-hidden="true">
 						<v-icon :icon="mdiMovieOpenPlayOutline" size="28" />
 					</div>
@@ -285,14 +402,18 @@
 <script lang="ts" setup>
 import {
 	mdiAlertCircle,
+	mdiBookmarkPlusOutline,
 	mdiCheck,
 	mdiLinkVariant,
-	mdiPlayCircleOutline,
 	mdiMovieOpenPlayOutline,
+	mdiNoteEditOutline,
 	mdiPictureInPictureBottomRight,
+	mdiPlayCircleOutline,
+	mdiReplay,
 	mdiServerNetwork,
 } from "@mdi/js";
 import { ALL_VIDEO_SERVICES } from "ott-common";
+import { mediaLabel, nowPlayingDetails } from "ott-common/media-label";
 import { PlayerStatus } from "ott-common/models/types";
 import type { QueueItem } from "ott-common/models/video";
 import {
@@ -306,6 +427,7 @@ import {
 	watch,
 	watchEffect,
 } from "vue";
+import { useI18n } from "vue-i18n";
 import { useSettingsStore, useRoomStore, useUsersStore, useAppStore } from "@/store";
 import { isEdgePreview } from "@/edge-preview";
 import { mediaSourceKey } from "@/util/media-access";
@@ -342,24 +464,29 @@ const props = defineProps({
 	preparationFailed: { type: Boolean, default: false },
 	preparingPlayback: { type: Boolean, default: false },
 	waitingForPreparedPlayback: { type: Boolean, default: false },
+	canKeepRoom: { type: Boolean, default: false },
 });
 
-const emit = defineEmits([
-	"apiready",
-	"playing",
-	"paused",
-	"ready",
-	"buffering",
-	"error",
-	"loading-state",
-	"end",
-	"retry",
-	"quick-add",
-	"open-emby",
-	"copy-invite",
-	"unblock-playback",
-	"show-stats",
-]);
+const emit = defineEmits<{
+	"apiready": [];
+	"playing": [];
+	"paused": [];
+	"ready": [];
+	"buffering": [];
+	"error": [];
+	"loading-state": [state: MediaLoadingState];
+	"end": [];
+	"retry": [];
+	"quick-add": [value: string];
+	"open-emby": [];
+	"copy-invite": [];
+	"unblock-playback": [];
+	"show-stats": [];
+	"replay-last": [item: QueueItem];
+	"keep-room": [];
+	"open-post-watch-notes": [];
+	"playback-error-change": [active: boolean];
+}>();
 
 const YoutubePlayer = defineAsyncComponent(() => import("./YoutubePlayer.vue"));
 const VimeoPlayer = defineAsyncComponent(() => import("./VimeoPlayer.vue"));
@@ -373,8 +500,38 @@ const settingsStore = useSettingsStore();
 const roomStore = useRoomStore();
 const usersStore = useUsersStore();
 const appStore = useAppStore();
+const { t } = useI18n();
 const granted = useGrants();
 const canAddVideo = computed(() => granted("manage-queue.add"));
+const canKeepPostWatchRoom = computed(
+	() => !isEdgePreview && roomStore.isTemporary && props.canKeepRoom,
+);
+const canLeavePostWatchNote = computed(
+	() => !isEdgePreview && !roomStore.isTemporary && granted("configure-room.set-notes"),
+);
+const hasPostWatchActions = computed(
+	() => canAddVideo.value || canKeepPostWatchRoom.value || canLeavePostWatchNote.value,
+);
+let activeSourceSnapshot: QueueItem | null = props.source?.id ? { ...props.source } : null;
+let playedCurrentSource = false;
+let endedCurrentSource: QueueItem | null = null;
+const lastFinishedSource = ref<QueueItem | null>(null);
+const postWatchMeta = computed(() => {
+	const item = lastFinishedSource.value;
+	if (!item) {
+		return null;
+	}
+	const label = mediaLabel(item);
+	const details = nowPlayingDetails(item);
+	const title = label?.title || item.title || item.id;
+	const episode = details.episode
+		? t(details.season ? "player.season-episode" : "player.episode", {
+				episode: details.episode,
+				season: details.season ?? "",
+			})
+		: null;
+	return { item, title, episode };
+});
 const viewerCount = computed(() => Math.max(1, usersStore.users.size));
 const quickAddInput = ref("");
 const quickAddPlaceholder = ref(
@@ -602,7 +759,7 @@ watch(playbackRate.playbackRate, v => {
 watchEffect(() => {
 	playbackRate.setRoomRate(roomStore.playbackSpeed);
 });
-// Clear error state when source changes
+// Clear error state when source changes; capture post-watch curtain when a played video ends into an empty queue.
 watch(
 	sourceKey,
 	() => {
@@ -610,15 +767,52 @@ watch(
 		currentPlaybackError.value = null;
 		onLoadingState({ phase: "preparing", currentTime: null, bufferAhead: null });
 		playerState.resetBuffer();
+		if (!props.source?.id) {
+			playerState.setStatus(PlayerStatus.none);
+			if (
+				(endedCurrentSource || (playedCurrentSource && activeSourceSnapshot)) &&
+				roomStore.queue.length === 0
+			) {
+				lastFinishedSource.value = endedCurrentSource ?? activeSourceSnapshot;
+			}
+			activeSourceSnapshot = null;
+			playedCurrentSource = false;
+			endedCurrentSource = null;
+		} else {
+			activeSourceSnapshot = { ...props.source };
+			playedCurrentSource = false;
+			endedCurrentSource = null;
+			lastFinishedSource.value = null;
+		}
 	},
 	{ flush: "sync" },
+);
+watch(
+	() => props.source,
+	next => {
+		if (next?.id) {
+			activeSourceSnapshot = { ...next };
+			lastFinishedSource.value = null;
+		}
+	},
+	{ flush: "sync", deep: true },
+);
+watch(
+	() => roomStore.name,
+	() => {
+		lastFinishedSource.value = null;
+		activeSourceSnapshot = props.source?.id ? { ...props.source } : null;
+		playedCurrentSource = false;
+		endedCurrentSource = null;
+	},
 );
 // player events re-emitted or data stored
 async function onApiReady() {
 	// mounted may emit before Vue assigns the template ref. The same component may also
 	// emit again after a source/manifest change, so waiting for a new ref would deadlock.
+	const keyAtCall = sourceKey.value;
 	await nextTick();
-	if (!player.value) {
+	if (!player.value || sourceKey.value !== keyAtCall) {
 		return;
 	}
 
@@ -663,6 +857,7 @@ function hackReadyEdgeCase() {
 function onPlaying() {
 	embeddedPlayerReady();
 	currentPlaybackError.value = null;
+	playedCurrentSource = true;
 	playerState.setStatus(PlayerStatus.ready);
 	controls.playing.value = true;
 	emit("playing");
@@ -675,6 +870,10 @@ function onPaused() {
 }
 
 function onEnd() {
+	playedCurrentSource = true;
+	if (props.source?.id) {
+		endedCurrentSource = { ...props.source };
+	}
 	controls.playing.value = false;
 	emit("end");
 }
@@ -698,6 +897,14 @@ const currentPlaybackError = ref<MediaPlayerError | null>(null);
 const showPlaybackError = computed(() => {
 	return appStore.playerStatus === PlayerStatus.error;
 });
+
+watch(
+	showPlaybackError,
+	active => {
+		emit("playback-error-change", active);
+	},
+	{ immediate: true },
+);
 const playbackErrorMessageKey = computed(() => {
 	const error = currentPlaybackError.value;
 	if (!error) {
@@ -805,7 +1012,8 @@ onBeforeUnmount(() => {
 	height: 100%;
 	align-items: center;
 	flex-direction: column;
-	justify-content: center;
+	justify-content: safe center;
+	overflow-y: auto;
 
 	padding: 16px;
 	background: var(--card);
@@ -878,13 +1086,12 @@ onBeforeUnmount(() => {
 	flex-direction: column;
 	align-items: center;
 	width: min(520px, calc(100% - 32px));
-	padding: 28px 24px;
-	border: 1px solid var(--line-strong);
-	border-radius: 14px;
-	background: color-mix(in srgb, var(--card) 92%, transparent);
-	box-shadow:
-		inset 0 1px 0 rgb(255 255 255 / 0.06),
-		0 18px 44px rgb(0 0 0 / 0.34);
+	padding: 32px 28px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-lg);
+	background: color-mix(in srgb, var(--card) 86%, transparent);
+	backdrop-filter: blur(12px);
+	box-shadow: var(--surface-highlight), var(--shadow-panel);
 	text-align: center;
 }
 
@@ -894,27 +1101,28 @@ onBeforeUnmount(() => {
 	justify-content: center;
 	width: 52px;
 	height: 52px;
-	margin-bottom: 14px;
-	border: 1px solid color-mix(in srgb, var(--primary) 28%, transparent);
-	border-radius: 14px;
-	background: color-mix(in srgb, var(--primary) 12%, transparent);
-	color: var(--primary);
+	margin-bottom: 16px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-lg);
+	background: color-mix(in srgb, var(--foreground) 5%, transparent);
+	color: var(--foreground);
 }
 
 .zero-stage-title {
 	margin: 0;
-	font-size: 1.25rem;
+	font-size: 1.2rem;
 	font-weight: 600;
 	letter-spacing: -0.015em;
+	line-height: 1.35;
 	color: var(--foreground);
 }
 
 .zero-stage-subtitle {
-	margin: 6px 0 0;
+	margin: 8px 0 0;
 	max-width: 420px;
 	color: var(--muted-foreground);
 	font-size: 0.875rem;
-	line-height: 1.55;
+	line-height: 1.65;
 }
 
 .zero-stage-form {
@@ -968,14 +1176,133 @@ onBeforeUnmount(() => {
 	text-transform: none;
 }
 
+.post-watch-card {
+	border-color: var(--line-strong);
+	background:
+		radial-gradient(
+			circle at 50% 0%,
+			color-mix(in srgb, var(--signal) 7%, transparent),
+			transparent 62%
+		),
+		color-mix(in srgb, var(--card) 88%, transparent);
+}
+
+.post-watch-eyebrow-row {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	margin-bottom: 10px;
+}
+
+.post-watch-eyebrow {
+	color: var(--muted-foreground);
+	font-size: 0.76rem;
+	font-weight: 500;
+	letter-spacing: 0.06em;
+}
+
+.post-watch-badge {
+	padding: 2px 8px;
+	border: 1px solid var(--line);
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--foreground) 6%, transparent);
+	color: var(--foreground);
+	font-size: 0.72rem;
+	font-weight: 500;
+}
+
+.post-watch-title {
+	max-width: 100%;
+	overflow-wrap: anywhere;
+	text-wrap: balance;
+}
+
+.post-watch-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+	margin-top: 16px;
+}
+
+.post-watch-form {
+	margin-top: 16px;
+	padding-top: 14px;
+	border-top: 1px solid var(--line);
+}
+
+.post-watch-secondary-actions {
+	margin-top: 10px;
+}
+
 @media (max-width: 520px) {
+	.no-video {
+		padding: 48px 12px 16px;
+	}
+
 	.zero-stage-card {
+		width: 100%;
 		padding: 18px 16px;
 	}
 
 	.zero-stage-form {
 		flex-direction: column;
 		align-items: stretch;
+	}
+
+	.zero-stage-input,
+	.zero-stage-submit {
+		height: 40px;
+		min-height: 40px;
+	}
+
+	.zero-stage-btn {
+		min-height: 40px;
+	}
+}
+
+@media (max-height: 540px) {
+	.no-video {
+		padding: 10px 14px;
+	}
+
+	.zero-stage-card {
+		padding: 14px 16px;
+	}
+
+	.zero-stage-icon {
+		display: none;
+	}
+
+	.zero-stage-title {
+		font-size: 1.05rem;
+	}
+
+	.zero-stage-subtitle {
+		margin-top: 4px;
+		font-size: 0.8rem;
+		line-height: 1.35;
+	}
+
+	.post-watch-eyebrow-row {
+		margin-bottom: 6px;
+	}
+
+	.post-watch-actions,
+	.zero-stage-form {
+		margin-top: 10px;
+	}
+
+	.post-watch-form {
+		margin-top: 10px;
+		padding-top: 10px;
+	}
+
+	.zero-stage-actions,
+	.post-watch-secondary-actions {
+		margin-top: 8px;
 	}
 }
 </style>

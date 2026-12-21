@@ -144,6 +144,7 @@ import {
 } from "@mdi/js";
 import type { RoomListItem } from "ott-common/models/rest-api";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { API } from "@/common-http";
 import PageHeader from "@/components/PageHeader.vue";
 import RoomCardSkeleton from "@/components/RoomCardSkeleton.vue";
@@ -169,6 +170,7 @@ function resetFilters() {
 	openOnly.value = false;
 }
 
+const { locale } = useI18n();
 const sortOrder = ref("default");
 const PAGE_SIZE = 24;
 const rooms = ref<RoomListItem[]>([]);
@@ -182,12 +184,15 @@ const displayRooms = computed(() => {
 			(!query ||
 				room.name.toLocaleLowerCase().includes(query) ||
 				room.title?.toLocaleLowerCase().includes(query) ||
+				room.description?.toLocaleLowerCase().includes(query) ||
 				room.videoTitle.toLocaleLowerCase().includes(query)),
 	);
 	if (sortOrder.value !== "default") {
 		filtered.sort((left, right) => {
 			const byUsers = sortOrder.value === "users" ? right.users - left.users : 0;
-			return byUsers || left.name.localeCompare(right.name);
+			const leftLabel = left.title?.trim() || left.name;
+			const rightLabel = right.title?.trim() || right.name;
+			return byUsers || leftLabel.localeCompare(rightLabel, locale.value);
 		});
 	}
 	return filtered;
@@ -281,22 +286,52 @@ async function createRoom() {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
-	gap: 4px 12px;
-	font-size: 0.875rem;
-	margin-block: -12px 18px;
+	gap: 8px;
+	font-size: 0.84rem;
+	margin-block: -6px 20px;
 	color: var(--muted-foreground);
 }
 
 .room-filters button {
-	min-height: 44px;
-	padding: 0 10px;
-	border-bottom: 2px solid transparent;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 36px;
+	padding: 0 14px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-pill);
+	background: color-mix(in srgb, var(--card) 70%, transparent);
+	color: var(--muted-foreground);
+	font-weight: 500;
+	transition:
+		background-color 160ms var(--ease-cinema),
+		border-color 160ms var(--ease-cinema),
+		color 160ms var(--ease-cinema);
 }
 .room-filters button:hover,
-.room-filters button:focus-visible,
-.room-filters [aria-pressed="true"] {
+.room-filters button:focus-visible {
 	color: var(--foreground);
-	border-color: var(--primary);
+	border-color: var(--line-strong);
+	background: color-mix(in srgb, var(--surface-2) 85%, transparent);
+}
+@media (pointer: coarse) {
+	.room-filters button {
+		min-height: 40px;
+	}
+}
+.room-filters [aria-pressed="true"] {
+	border-color: var(--line-strong);
+	background: var(--surface-3);
+	color: var(--foreground);
+}
+.room-filters button[data-cy="filter-reset"] {
+	border-color: transparent;
+	background: transparent;
+	padding-inline: 10px;
+}
+.room-filters button[data-cy="filter-reset"]:hover {
+	background: color-mix(in srgb, var(--foreground) 6%, transparent);
+	border-color: transparent;
 }
 .room-filters span {
 	margin-inline-start: auto;
@@ -331,9 +366,6 @@ async function createRoom() {
 	color: var(--muted-foreground);
 	pointer-events: none;
 }
-.room-search-field input {
-	padding-left: 2.5rem;
-}
 .room-controls input,
 .room-controls select {
 	width: 100%;
@@ -343,6 +375,9 @@ async function createRoom() {
 	padding: 0.6rem 0.75rem;
 	background: var(--card);
 	color: var(--foreground);
+}
+.room-controls .room-search-field input {
+	padding-left: 2.5rem;
 }
 .room-controls input:focus-visible,
 .room-controls select:focus-visible {

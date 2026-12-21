@@ -74,9 +74,13 @@ export function useRoomServerBridge(options: UseRoomServerBridgeOptions) {
 	});
 
 	const loginUnsub = roomapi
-		? appStore.$onAction(({ name }) => {
+		? appStore.$onAction(({ name, after }) => {
 				if (name === "login" || name === "logout") {
-					roomapi.notify("usernameChanged");
+					after(() => {
+						if (connection.connected.value) {
+							roomapi.notify("usernameChanged");
+						}
+					});
 				}
 			})
 		: null;

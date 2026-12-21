@@ -213,6 +213,93 @@ describe("media error recovery", () => {
 		expect(onStallSkip).toHaveBeenCalledWith(3);
 	});
 
+	it("holds paused while a stall recovery seek is still pending", async () => {
+		recovery.dispose();
+		recovery = createMediaRecovery({
+			media: () => media,
+			restart,
+			onError,
+			onRecovering,
+			stallFirstResponse: () => "wait",
+		});
+		recovery.canPlay();
+
+		Object.defineProperty(media, "paused", { configurable: true, value: false });
+		Object.defineProperty(media, "readyState", { configurable: true, value: 2 });
+		media.currentTime = 100;
+		vi.mocked(media.play).mockClear();
+
+		// First trigger waits.
+		await vi.advanceTimersByTimeAsync(9000);
+		expect(media.play).not.toHaveBeenCalled();
+
+		// Second trigger nudges +0.3s; seek.pending() is true so media.play() is held back.
+		await vi.advanceTimersByTimeAsync(8000);
+		expect(media.currentTime).toBeCloseTo(100.3, 5);
+		expect(recovery.isSeeking()).toBe(true);
+		expect(media.play).not.toHaveBeenCalled();
+	});
+
+	it("caps consecutive stall skips at the same anchor and raises a decode error", async () => {
+		const onStallSkip = vi.fn();
+		recovery.dispose();
+		recovery = createMediaRecovery({
+			media: () => media,
+			restart,
+			onError,
+			onRecovering,
+			stallFirstResponse: () => "wait",
+			onStallSkip,
+		});
+		recovery.canPlay();
+
+		Object.defineProperty(media, "paused", { configurable: true, value: false });
+		Object.defineProperty(media, "readyState", { configurable: true, value: 2 });
+		// Clamp the position near duration so every skip stays at the same anchor.
+		Object.defineProperty(media, "duration", { configurable: true, value: 100.4 });
+		media.currentTime = 100;
+
+		// 1: wait, 2: nudge, 3: skip #1, 4: skip #2, 5: decode error (schedules restart).
+		for (let i = 0; i < 5; i++) {
+			await vi.advanceTimersByTimeAsync(9000);
+		}
+		expect(onStallSkip).toHaveBeenCalledTimes(2);
+		expect(restart).toHaveBeenCalledWith({ type: "decode" }, false);
+	});
+
+	it("completes restore when a seek snaps to a keyframe without re-issuing the seek", () => {
+		media.currentTime = 100;
+		recovery.handleError({ type: "network" });
+		media.currentTime = 0;
+		vi.advanceTimersByTime(1000);
+
+		let actualTime = 0;
+		const setTime = vi.fn((next: number) => {
+			// Simulate browser holding old currentTime until seeked snaps to a keyframe.
+			actualTime = next === 100 ? 0 : next;
+		});
+		Object.defineProperty(media, "currentTime", {
+			configurable: true,
+			get: () => actualTime,
+			set: setTime,
+		});
+
+		// First canPlay issues restore seek to 100; stale currentTime keeps it pending.
+		expect(recovery.canPlay()).toBe(false);
+		expect(setTime).toHaveBeenCalledTimes(1);
+		expect(setTime).toHaveBeenCalledWith(100);
+
+		// Element completes seek snapped to keyframe at 97.5 (> 0.5s away from 100).
+		actualTime = 97.5;
+		media.dispatchEvent(new Event("seeked"));
+		setTime.mockClear();
+
+		expect(recovery.canPlay()).toBe(true);
+		expect(setTime).not.toHaveBeenCalled();
+		expect(recovery.isRecovering()).toBe(false);
+		expect(media.currentTime).toBe(97.5);
+	});
+
 	it("keeps live playback in place when a waited-out stall resolves on its own", async () => {
 		recovery.dispose();
 		recovery = createMediaRecovery({

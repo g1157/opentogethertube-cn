@@ -401,4 +401,77 @@ describe("room WebSocket recovery", () => {
 		vi.advanceTimersByTime(1000);
 		expect(TestWebSocket.sockets).toHaveLength(1);
 	});
+
+	it("does not reconnect on online or visibilitychange while recovering a missing token", async () => {
+		const socket = join();
+		let finishRefresh!: () => void;
+		getNewToken.mockReturnValueOnce(
+			new Promise(resolve => {
+				finishRefresh = () => {
+					localStorage.setItem("token", "fresh-guest");
+					resolve();
+				};
+			}),
+		);
+		socket.finishClose(4004);
+		expect(TestWebSocket.sockets).toHaveLength(1);
+
+		window.dispatchEvent(new Event("online"));
+		document.dispatchEvent(new Event("visibilitychange"));
+		expect(TestWebSocket.sockets).toHaveLength(1);
+
+		finishRefresh();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(TestWebSocket.sockets).toHaveLength(2);
+	});
+
+	it("bails out of an in-flight token recovery after disconnect", async () => {
+		const socket = join();
+		let finishRefresh!: () => void;
+		getNewToken.mockReturnValueOnce(
+			new Promise(resolve => {
+				finishRefresh = () => {
+					localStorage.setItem("token", "fresh-guest");
+					resolve();
+				};
+			}),
+		);
+		socket.finishClose(4004);
+		connection.disconnect();
+
+		finishRefresh();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(TestWebSocket.sockets).toHaveLength(1);
+		expect(connection.active.value).toBe(false);
+	});
+
+	it("invokes all message and event handlers even when a handler removes itself", () => {
+		const calls: string[] = [];
+		const selfRemovingMsg = () => {
+			calls.push("msg1");
+			connection.removeMessageHandler("sync", selfRemovingMsg);
+		};
+		connection.addMessageHandler("sync", selfRemovingMsg);
+		connection.addMessageHandler("sync", () => {
+			calls.push("msg2");
+		});
+
+		const selfRemovingEvent = () => {
+			calls.push("evt1");
+			connection.removeEventHandler("connected", selfRemovingEvent);
+		};
+		connection.addEventHandler("connected", selfRemovingEvent);
+		connection.addEventHandler("connected", () => {
+			calls.push("evt2");
+		});
+
+		const socket = join();
+		socket.message({ action: "sync", name: "test-room" });
+		expect(calls).toContain("msg1");
+		expect(calls).toContain("msg2");
+		expect(calls).toContain("evt1");
+		expect(calls).toContain("evt2");
+	});
 });

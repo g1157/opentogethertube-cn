@@ -81,6 +81,7 @@ const SHORTCUT_EVENTS: Record<string, KeyboardEventInit> = {
 	N: { code: "KeyN" },
 	V: { code: "KeyV" },
 	S: { code: "KeyS" },
+	"Shift+D": { code: "KeyD", shiftKey: true },
 	"?": { code: "Slash", shiftKey: true },
 };
 
@@ -138,6 +139,7 @@ function observableState(page: ReturnType<typeof mountShortcuts>) {
 		shortcutHelp: state.shortcutHelp.value,
 		debugMode: state.debugMode.value,
 		danmakuEnabled: page.settingsStore.danmakuEnabled,
+		cinemaDimmer: page.settingsStore.cinemaDimmer,
 	});
 }
 
@@ -164,6 +166,26 @@ describe("room shortcut bindings", () => {
 		const { wrapper, actions } = mountShortcuts();
 		press(code);
 		expect(actions[action]).toHaveBeenCalledTimes(1);
+		wrapper.unmount();
+	});
+
+	it("binds D to danmaku and Shift+D to cinema dimmer", () => {
+		const { wrapper, settingsStore, state } = mountShortcuts();
+		const initialDanmaku = settingsStore.danmakuEnabled;
+		const initialDimmer = settingsStore.cinemaDimmer;
+
+		press("KeyD");
+		expect(settingsStore.danmakuEnabled).toBe(!initialDanmaku);
+		expect(settingsStore.cinemaDimmer).toBe(initialDimmer);
+		expect(state.activateVideoControls).toHaveBeenCalledTimes(1);
+
+		state.danmakuAvailable.value = false;
+		press("KeyD");
+		expect(settingsStore.danmakuEnabled).toBe(!initialDanmaku);
+
+		press("KeyD", { shiftKey: true });
+		expect(settingsStore.cinemaDimmer).toBe(!initialDimmer);
+		expect(settingsStore.danmakuEnabled).toBe(!initialDanmaku);
 		wrapper.unmount();
 	});
 

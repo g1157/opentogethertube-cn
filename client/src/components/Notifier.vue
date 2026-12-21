@@ -4,72 +4,121 @@
 			appear
 			name="toast-list"
 			tag="div"
+			role="status"
+			aria-live="polite"
+			aria-atomic="false"
 			class="toast-list"
 			:class="{
 				'toast-list--fullscreen': teleportTarget !== null,
 				'toast-list--expanded': expanded,
-				'toast-list--watching': !!roomStore.currentSource?.id,
+				'toast-list--watching': isWatching,
+				'toast-list--top-safe': avoidBottomComposer,
 			}"
 		>
+			<div
+				v-if="visibleToasts.length > 1 || hiddenCount > 0 || expanded"
+				key="controls"
+				class="toast-stack-bar"
+			>
+				<button
+					v-if="!expanded && hiddenCount > 0"
+					type="button"
+					class="toast-chip-btn toast-more"
+					data-cy="toast-more-toggle"
+					:aria-label="$t('common.show-notices', { count: hiddenCount })"
+					@click="expanded = true"
+				>
+					{{ $t("common.more-notices", { count: hiddenCount }) }}
+					<v-icon :icon="mdiChevronUp" :size="14" aria-hidden="true" />
+				</button>
+				<button
+					v-else-if="expanded"
+					type="button"
+					class="toast-chip-btn"
+					data-cy="toast-collapse"
+					:aria-label="$t('common.collapse-notices')"
+					@click="expanded = false"
+				>
+					{{ $t("common.collapse-notices") }}
+					<v-icon :icon="mdiChevronDown" :size="14" aria-hidden="true" />
+				</button>
+				<button
+					v-if="visibleToasts.length > 1"
+					type="button"
+					class="toast-chip-btn toast-close-all"
+					data-cy="toast-close-all"
+					@click="closeAll"
+				>
+					{{ $t("common.close-all") }}
+				</button>
+			</div>
+
 			<div v-for="(t, index) in visibleToasts" :key="t.id" class="toast-item">
 				<ToastNotification :toast="t" :number="index" :persistent="expanded" />
 			</div>
-			<button
-				v-if="!expanded && hiddenCount > 0"
-				type="button"
-				class="toast-more"
-				data-cy="toast-more-toggle"
-				:aria-label="$t('common.show-notices', { count: hiddenCount })"
-				@click="expanded = true"
-			>
-				{{ $t("common.more-notices", { count: hiddenCount }) }}
-				<v-icon :icon="mdiChevronUp" :size="14" aria-hidden="true" />
-			</button>
-			<button
-				v-else-if="expanded"
-				type="button"
-				class="toast-more toast-collapse"
-				data-cy="toast-collapse"
-				:aria-label="$t('common.collapse-notices')"
-				@click="expanded = false"
-			>
-				{{ $t("common.collapse-notices") }}
-				<v-icon :icon="mdiChevronDown" :size="14" aria-hidden="true" />
-			</button>
-			<v-btn
-				block
-				color="primary"
-				key="closeall"
-				@click="closeAll"
-				v-if="visibleToasts.length > 1"
-				data-cy="toast-close-all"
-			>
-				{{ $t("common.close-all") }}
-			</v-btn>
 		</transition-group>
 	</Teleport>
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { mdiChevronDown, mdiChevronUp } from "@mdi/js";
+import { useMediaQuery } from "@vueuse/core";
 import ToastNotification from "@/components/ToastNotification.vue";
-import { useRoomStore, useToastStore, useAppStore } from "@/store";
+import { useRoomStore, useToastStore, useAppStore, useMiscStore } from "@/store";
 import { FULLSCREEN_TOAST_LEVELS, fullscreenNoticeHost, toastLevel } from "@/util/toast";
 
 /** Two stacked notices are the most a full-screen picture should give up at once. */
 const MAX_FULLSCREEN_TOASTS = 2;
 /** A burst of room events must not grow the corner stack until it covers the page. */
 const MAX_WINDOW_TOASTS = 4;
+/** While a video is on screen the stack stays even quieter. */
+const MAX_WATCHING_TOASTS = 2;
+/** A phone held sideways gets a single compact notice over the picture. */
+const MAX_LANDSCAPE_WATCHING_TOASTS = 1;
 
 const roomStore = useRoomStore();
 const toastStore = useToastStore();
 const appStore = useAppStore();
+const miscStore = useMiscStore();
 
 const teleportTarget = computed(() => (appStore.fullscreen ? fullscreenNoticeHost.value : null));
 
+const isWatching = computed(() => !!roomStore.currentSource?.id);
+const compactLandscape = useMediaQuery("(orientation: landscape) and (max-height: 540px)");
+
 /** The review view: every pending notice, held open until each one is closed. */
 const expanded = ref(false);
+
+const domPortraitChatLocked = ref(false);
+let lockObserver: MutationObserver | undefined;
+
+function syncPortraitLock() {
+	domPortraitChatLocked.value =
+		typeof document !== "undefined" &&
+		document.documentElement.classList.contains("ott-portrait-chat-lock");
+}
+
+onMounted(() => {
+	syncPortraitLock();
+	if (typeof MutationObserver !== "undefined") {
+		lockObserver = new MutationObserver(syncPortraitLock);
+		lockObserver.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ["class"],
+		});
+	}
+});
+
+onUnmounted(() => {
+	lockObserver?.disconnect();
+});
+
+const avoidBottomComposer = computed(
+	() =>
+		teleportTarget.value === null &&
+		(miscStore.portraitChatOpen || domPortraitChatLocked.value),
+);
 
 const visibleToasts = computed(() => {
 	const notifications = toastStore.notifications;
@@ -78,15 +127,20 @@ const visibleToasts = computed(() => {
 		// social notices fullscreen would otherwise filter out.
 		return notifications;
 	}
-	if (teleportTarget.value === null) {
-		// Newest first; older cards collapse into the counter instead of stacking upward.
-		return notifications.slice(-MAX_WINDOW_TOASTS);
+	if (teleportTarget.value !== null) {
+		// Inside the player container only the notices that explain the picture or its playback
+		// survive, newest first.
+		return notifications
+			.filter(notification => FULLSCREEN_TOAST_LEVELS.includes(toastLevel(notification)))
+			.slice(-MAX_FULLSCREEN_TOASTS);
 	}
-	// Inside the player container only the notices that explain the picture or its playback
-	// survive, newest first.
-	return notifications
-		.filter(notification => FULLSCREEN_TOAST_LEVELS.includes(toastLevel(notification)))
-		.slice(-MAX_FULLSCREEN_TOASTS);
+	const cap = !isWatching.value
+		? MAX_WINDOW_TOASTS
+		: compactLandscape.value
+			? MAX_LANDSCAPE_WATCHING_TOASTS
+			: MAX_WATCHING_TOASTS;
+	// Newest first; older cards collapse into the counter instead of stacking upward.
+	return notifications.slice(-cap);
 });
 
 const hiddenCount = computed(() => {
@@ -120,10 +174,11 @@ function closeAll() {
 	display: flex;
 	flex-direction: column;
 	align-items: flex-end;
+	gap: 6px;
 	position: fixed;
-	padding: 0;
-	bottom: 0;
-	right: 0;
+	right: max(12px, env(safe-area-inset-right));
+	bottom: max(12px, env(safe-area-inset-bottom));
+	max-width: min(360px, calc(100vw - 24px));
 	pointer-events: none;
 	z-index: 1200;
 
@@ -131,29 +186,42 @@ function closeAll() {
 	button {
 		pointer-events: auto;
 	}
+}
 
-	.toast-more {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.35rem;
-		margin-top: 4px;
-		padding: 3px 10px;
-		border: 0;
-		border-radius: 999px;
-		background: rgb(0 0 0 / 55%);
-		color: white;
-		font: inherit;
-		font-size: 0.72rem;
-		min-height: 24px;
-		opacity: 0.9;
-		cursor: pointer;
-	}
+.toast-stack-bar {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
 
-	.toast-more:hover,
-	.toast-more:focus-visible {
-		background: rgb(0 0 0 / 72%);
-		opacity: 1;
+.toast-chip-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 28px;
+	padding: 4px 10px;
+	border: 1px solid var(--glass-border);
+	border-radius: var(--r-pill);
+	background: var(--glass-bg);
+	backdrop-filter: var(--glass-blur);
+	color: var(--muted-foreground);
+	font: inherit;
+	font-size: 0.74rem;
+	cursor: pointer;
+	transition:
+		color 150ms ease,
+		border-color 150ms ease;
+
+	&:hover,
+	&:focus-visible {
+		color: var(--foreground);
+		border-color: var(--primary);
 	}
+}
+
+.toast-list--top-safe {
+	top: max(56px, calc(8px + env(safe-area-inset-top)));
+	bottom: auto;
 }
 
 // define the animations for individual toasts
@@ -229,12 +297,11 @@ function closeAll() {
 // near the navigation bar and leave its playback buttons and subtitle line usable.
 @media (orientation: landscape) and (max-height: 540px) {
 	.toast-list--watching:not(.toast-list--fullscreen) {
-		--notice-top: max(56px, calc(4px + env(safe-area-inset-top)));
-		top: var(--notice-top);
+		top: max(56px, calc(6px + env(safe-area-inset-top)));
 		bottom: auto;
-		right: max(4px, env(safe-area-inset-right));
-		max-width: min(360px, calc(100vw - 20px));
-		max-height: calc(100dvh - 100px - var(--notice-top) - env(safe-area-inset-bottom));
+		right: max(8px, env(safe-area-inset-right));
+		max-width: min(300px, 42vw);
+		max-height: calc(100dvh - 100px - 56px - env(safe-area-inset-bottom));
 		pointer-events: auto;
 		overflow-y: auto;
 		overscroll-behavior: contain;
@@ -254,27 +321,13 @@ function closeAll() {
 			padding: 6px 10px;
 			overflow-wrap: anywhere;
 		}
-		:deep(.toast-actions button) {
-			min-width: 44px;
-			min-height: 44px;
-		}
 	}
 }
 
-// Phones: this is a full-width material button by default, which costs a whole toast's
-// height for one tap. Keep it a small chip at the right edge. The coarse-pointer clause
-// covers landscape, where the viewport is wider than the phone breakpoint.
-@media (max-width: 800px), (pointer: coarse) {
-	.toast-list button.v-btn {
-		width: auto;
-		// The block variant pins both of these to the full stack width; a chip avoids it.
-		min-width: 0;
-		flex: 0 0 auto;
-		height: 30px;
-		min-height: 30px;
-		margin: 2px 6px 4px 0;
-		padding: 0 12px;
-		font-size: 0.75rem;
+@media (pointer: coarse) {
+	.toast-chip-btn {
+		min-height: 40px;
+		padding: 6px 12px;
 	}
 }
 </style>

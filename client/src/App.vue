@@ -1,5 +1,5 @@
 <template>
-	<v-app id="app" class="ott-app">
+	<v-app id="app" class="ott-app" :class="{ 'is-cinema-dimmed': isCinemaDimmed }">
 		<a class="skip-link" href="#main-content">{{ $t("common.skip-content") }}</a>
 		<v-app-bar
 			v-show="!fullscreen"
@@ -226,7 +226,7 @@
 		<v-dialog
 			v-model="showLogin"
 			:fullscreen="$vuetify.display.xs"
-			:max-width="$vuetify.display.xs ? undefined : 600"
+			:max-width="$vuetify.display.xs ? undefined : 440"
 			scrollable
 			:aria-label="$t('nav.login')"
 		>
@@ -350,6 +350,12 @@ const App = defineComponent({
 							(roomStore.isTemporary ? t("room.title-temp") : "")
 						: "";
 				document.title = `${roomTitle || id || t("page-title.room")} · ${site}`;
+				return;
+			}
+			if (route.name === "user-profile") {
+				const profileName =
+					typeof route.params.username === "string" ? route.params.username.trim() : "";
+				document.title = `${profileName || t("profile.eyebrow")} · ${site}`;
 				return;
 			}
 			const titleKey = routeTitleKeys[String(route.name)];
@@ -476,10 +482,19 @@ const App = defineComponent({
 		});
 
 		const logout = async () => {
-			await clearPushBindingOnLogout();
-			const res = await API.post("/user/logout");
-			if (res.data.success) {
+			try {
+				await clearPushBindingOnLogout();
+				const res = await API.post("/user/logout");
+				if (!res.data.success) {
+					throw new Error("Logout failed");
+				}
 				appStore.logout();
+			} catch {
+				toastStore.addToast({
+					style: ToastStyle.Error,
+					content: t("errors.network"),
+					duration: 6000,
+				});
 			}
 		};
 
@@ -562,6 +577,13 @@ const App = defineComponent({
 		});
 
 		const fullscreen = computed(() => appStore.fullscreen);
+		const isCinemaDimmed = computed(
+			() =>
+				router.currentRoute.value.name === "room" &&
+				Boolean(roomStore.currentSource?.id) &&
+				!fullscreen.value &&
+				settingsStore.cinemaDimmer,
+		);
 
 		return {
 			isEdgePreview,
@@ -576,6 +598,7 @@ const App = defineComponent({
 			showCreateMenu,
 			showMoreMenu,
 			fullscreen,
+			isCinemaDimmed,
 			logout,
 			cancelRoom,
 			createTempRoom,
@@ -639,7 +662,7 @@ export default App;
 	backdrop-filter: blur(16px);
 
 	&.is-room-route {
-		border-bottom-color: color-mix(in srgb, var(--line) 65%, transparent);
+		border-bottom-color: color-mix(in srgb, var(--line) 72%, transparent);
 		background: color-mix(in srgb, var(--background) 92%, transparent);
 	}
 }
@@ -653,18 +676,19 @@ export default App;
 	margin: 0 auto;
 }
 .nav-brand {
-	display: flex;
+	display: inline-flex;
 	align-items: center;
 	gap: 9px;
+	min-height: 40px;
 	flex: 0 1 auto;
 	min-width: 0;
 	color: var(--foreground) !important;
 	font-family: var(--font-display);
-	font-size: 1.05rem;
-	font-weight: 700;
+	font-size: 1rem;
+	font-weight: 600;
 	line-height: 1;
-	letter-spacing: -0.02em;
-	transition: opacity 0.16s ease;
+	letter-spacing: -0.015em;
+	transition: opacity 160ms var(--ease-cinema);
 
 	&:hover {
 		opacity: 0.88;
@@ -707,11 +731,11 @@ export default App;
 	&::after {
 		content: "";
 		position: absolute;
-		left: 10px;
-		right: 10px;
+		left: 12px;
+		right: 12px;
 		bottom: -9px;
-		height: 2px;
-		border-radius: 2px;
+		height: 1.5px;
+		border-radius: var(--r-pill);
 		background: var(--primary);
 	}
 }
@@ -728,6 +752,14 @@ export default App;
 }
 .ott-app .nav-drawer {
 	border-right: 1px solid var(--line-strong);
+
+	.v-list-item {
+		color: var(--foreground);
+	}
+
+	.v-list-item--active {
+		color: var(--primary);
+	}
 }
 .drawer-heading,
 .drawer-account {

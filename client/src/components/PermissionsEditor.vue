@@ -116,7 +116,6 @@ function permissionLabel(name: string): string {
 const model = defineModel<Grants>({ required: true, validator: val => val instanceof Grants });
 const props = withDefaults(
 	defineProps<{
-		modelValue: Grants;
 		currentRole: number;
 	}>(),
 	{
@@ -125,7 +124,7 @@ const props = withDefaults(
 );
 const { currentRole } = toRefs(props);
 
-const permissions: Ref<Permission[]> = ref(extractFromGrants(props.modelValue));
+const permissions: Ref<Permission[]> = ref(extractFromGrants(model.value));
 const granted = useGrants();
 
 interface PermissionGroup {
@@ -171,14 +170,15 @@ function getLowestGranted(permission): Role {
 function extractFromGrants(grants: Grants): Permission[] {
 	const extracted: Permission[] = [];
 	for (const perm of PERMISSIONS) {
+		const copy: Permission = { ...perm };
 		for (let role = 4; role >= 0; role--) {
 			let fullmask = grants.getMask(role);
 			for (let r = role - 1; r >= 0; r--) {
 				fullmask |= grants[r];
 			}
-			perm[role] = (fullmask & perm.mask) > 0;
+			copy[role] = (fullmask & copy.mask) > 0;
 		}
-		extracted.push(perm);
+		extracted.push(copy);
 	}
 	return extracted;
 }

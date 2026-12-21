@@ -106,6 +106,7 @@ export function voiceDroppedByReconnect(
 
 /** How long a voice failure stays visible before the pill returns to its idle state. */
 const VOICE_ERROR_VISIBLE_MS = 6000;
+const MAX_PENDING_CANDIDATES = 100;
 
 export function useVoice() {
 	const connection = useConnection();
@@ -426,10 +427,16 @@ export function useVoice() {
 		}
 		pendingCandidates.delete(remoteId);
 		for (const candidate of pending) {
+			if (!joined.value || peers.get(remoteId) !== pc) {
+				return;
+			}
 			try {
 				await pc.addIceCandidate(candidate);
 			} catch (e) {
 				console.warn("voice: rejected a buffered candidate", e);
+			}
+			if (!joined.value || peers.get(remoteId) !== pc) {
+				return;
 			}
 		}
 	}
@@ -438,7 +445,13 @@ export function useVoice() {
 		try {
 			const pc = ensurePeer(remoteId);
 			const offer = await pc.createOffer();
+			if (!joined.value || peers.get(remoteId) !== pc) {
+				return;
+			}
 			await pc.setLocalDescription(offer);
+			if (!joined.value || peers.get(remoteId) !== pc) {
+				return;
+			}
 			sendSignal(remoteId, { kind: "offer", sdp: offer.sdp ?? "" });
 		} catch (e) {
 			console.warn("voice: failed to create an offer", e);
@@ -446,6 +459,9 @@ export function useVoice() {
 	}
 
 	async function handleSignal(msg: ServerMessageSignal) {
+		if (!joined.value) {
+			return;
+		}
 		const remoteId = msg.from;
 		if (remoteId === selfId()) {
 			return;
@@ -456,12 +472,17 @@ export function useVoice() {
 			if (!pc || !pc.remoteDescription) {
 				// Candidates routinely arrive before the description they belong to.
 				const queue = pendingCandidates.get(remoteId) ?? [];
-				queue.push(signal.candidate as RTCIceCandidateInit);
-				pendingCandidates.set(remoteId, queue);
+				if (queue.length < MAX_PENDING_CANDIDATES) {
+					queue.push(signal.candidate as RTCIceCandidateInit);
+					pendingCandidates.set(remoteId, queue);
+				}
 				return;
 			}
 			try {
 				await pc.addIceCandidate(signal.candidate as RTCIceCandidateInit);
+				if (!joined.value || peers.get(remoteId) !== pc) {
+					return;
+				}
 			} catch (e) {
 				console.warn("voice: rejected a candidate", e);
 			}
@@ -471,9 +492,21 @@ export function useVoice() {
 			try {
 				const pc = ensurePeer(remoteId);
 				await pc.setRemoteDescription({ type: "offer", sdp: signal.sdp });
+				if (!joined.value || peers.get(remoteId) !== pc) {
+					return;
+				}
 				await flushCandidates(remoteId, pc);
+				if (!joined.value || peers.get(remoteId) !== pc) {
+					return;
+				}
 				const answer = await pc.createAnswer();
+				if (!joined.value || peers.get(remoteId) !== pc) {
+					return;
+				}
 				await pc.setLocalDescription(answer);
+				if (!joined.value || peers.get(remoteId) !== pc) {
+					return;
+				}
 				sendSignal(remoteId, { kind: "answer", sdp: answer.sdp ?? "" });
 			} catch (e) {
 				console.warn("voice: failed to answer an offer", e);
@@ -486,7 +519,13 @@ export function useVoice() {
 		}
 		try {
 			await pc.setRemoteDescription({ type: "answer", sdp: signal.sdp });
+			if (!joined.value || peers.get(remoteId) !== pc) {
+				return;
+			}
 			await flushCandidates(remoteId, pc);
+			if (!joined.value || peers.get(remoteId) !== pc) {
+				return;
+			}
 		} catch (e) {
 			console.warn("voice: failed to apply an answer", e);
 		}
@@ -685,6 +724,7 @@ export function useVoice() {
 		for (const id of [...peers.keys()]) {
 			closePeer(id);
 		}
+		pendingCandidates.clear();
 		for (const timers of [connectTimers, pathTimers, retryTimers]) {
 			for (const timer of timers.values()) {
 				clearTimeout(timer);

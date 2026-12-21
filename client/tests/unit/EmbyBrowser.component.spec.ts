@@ -657,4 +657,91 @@ describe("EmbyBrowser component", () => {
 			},
 		]);
 	});
+
+	it("handles clearing search and drops stale series context when switching libraries", async () => {
+		const fetchMock = vi.fn(async (input: string | URL | Request) => {
+			const url = String(input);
+			if (url.endsWith("/Users/AuthenticateByName")) {
+				return jsonResponse({
+					AccessToken: "token-1",
+					User: { Id: "user-1", Name: "Alice" },
+				});
+			}
+			if (url.endsWith("/System/Info/Public")) {
+				return jsonResponse({ ServerName: "Home" });
+			}
+			if (url.endsWith("/Users/user-1/Views")) {
+				return jsonResponse({
+					Items: [
+						{ Id: "view-1", Name: "Shows" },
+						{ Id: "view-2", Name: "Movies" },
+					],
+				});
+			}
+			if (url.includes("/Users/user-1/Items")) {
+				if (url.includes("ParentId=series-1")) {
+					return jsonResponse({
+						Items: [
+							{
+								Id: "ep-1",
+								Name: "Ep 1",
+								Type: "Episode",
+								SeriesName: "Show A",
+								ParentIndexNumber: 1,
+								IndexNumber: 1,
+							},
+						],
+						TotalRecordCount: 1,
+					});
+				}
+				return jsonResponse({
+					Items: [{ Id: "series-1", Name: "Show A", Type: "Series" }],
+					TotalRecordCount: 1,
+				});
+			}
+			throw new Error("Unexpected Emby request: " + url);
+		});
+		vi.stubGlobal("fetch", fetchMock);
+
+		const { wrapper } = mountComponent(EmbyBrowser, { props: { modelValue: true } });
+		await flush();
+		await connect();
+		await vi.waitFor(() => {
+			expect(document.querySelector('[data-cy="emby-item-series-1"]')).not.toBeNull();
+		});
+
+		// Enter a series so seriesContext is set.
+		document.querySelector<HTMLElement>('[data-cy="emby-item-series-1"]')!.click();
+		await vi.waitFor(() => {
+			expect(document.querySelector('[data-cy="emby-series-bar"]')).not.toBeNull();
+		});
+
+		// Trigger clearable search icon; must not throw when Vuetify clears model to null.
+		input('[data-cy="emby-search"]').value = "foo";
+		input('[data-cy="emby-search"]').dispatchEvent(new Event("input"));
+		await flush();
+		const clearIcon = document.querySelector<HTMLElement>(
+			'[data-cy="emby-search"] .v-field__clearable [role="button"], [data-cy="emby-search"] .v-field__clearable .v-icon',
+		);
+		clearIcon?.click();
+		await flush();
+		expect(document.querySelector('[data-cy="emby-clear-search"]')).toBeNull();
+
+		// Switch library via the VSelect component model update and verify seriesContext clears.
+		const librarySelect = wrapper.findComponent('[data-cy="emby-library"]');
+		(librarySelect as unknown as { vm: { $emit: (e: string, v: string) => void } }).vm.$emit(
+			"update:modelValue",
+			"view-2",
+		);
+		await flush();
+		await vi.waitFor(() => {
+			expect(document.querySelector('[data-cy="emby-series-bar"]')).toBeNull();
+		});
+		const lastItemsCall = fetchMock.mock.calls
+			.map(call => String(call[0]))
+			.filter(url => url.includes("/Users/user-1/Items"))
+			.at(-1)!;
+		expect(lastItemsCall).toContain("ParentId=view-2");
+		expect(lastItemsCall).not.toContain("ParentId=series-1");
+	});
 });

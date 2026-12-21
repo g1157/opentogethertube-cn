@@ -1227,4 +1227,85 @@ describe("native and HLS player reliability", () => {
 		expect(wrapper.text()).toContain("无法播放此视频源");
 		expect(wrapper.text()).toContain("连不上视频源");
 	});
+
+	it("does not double-load subtitles when videoUrl and subtitleUrl change together", async () => {
+		const fetchMock = stubSubtitleFetch();
+		({ wrapper } = mountComponent(DirectPlayer, {
+			props: { ...directProps, subtitleUrl: "https://media.example/first.ass" },
+		}));
+		await playable(wrapper);
+		fetchMock.mockClear();
+
+		await wrapper.setProps({
+			videoUrl: "https://media.example/second.mp4",
+			subtitleUrl: "https://media.example/second.ass",
+		});
+		await flushPromises();
+
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(fetchMock).toHaveBeenCalledWith(
+			"https://media.example/second.ass",
+			expect.anything(),
+		);
+	});
+
+	it("bails out of no-CORS remount error handling when the source changes mid-remount", async () => {
+		vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 206 })));
+		audioBoostMock.active = true;
+		({ wrapper } = mountComponent(DirectPlayer, { props: directProps }));
+		await playable(wrapper);
+		const api = wrapper.vm.$.exposed as MediaPlayer;
+
+		// Trigger no-CORS error which suspends at await remountSurface().
+		const errPromise = nativeError(wrapper, 4);
+		// Immediately change source before nextTick completes inside remountSurface().
+		await wrapper.setProps({ videoUrl: "https://media.example/replacement.mp4" });
+		await errPromise;
+		await flushPromises();
+
+		expect(wrapper.get("video").attributes("src")).toBe(
+			"https://media.example/replacement.mp4",
+		);
+		expect(api.isRecovering?.()).toBe(true);
+	});
+
+	it("ignores a stale OmniPlayer apiready event if the source changed before nextTick", async () => {
+		const sourceA: QueueItem = {
+			service: "direct",
+			id: directProps.videoUrl,
+			mime: "video/mp4",
+		};
+		const sourceB: QueueItem = {
+			service: "direct",
+			id: "https://media.example/next.mp4",
+			mime: "video/mp4",
+		};
+		const { defineComponent, reactive } = await import("vue");
+		const source = reactive<QueueItem>({ ...sourceA });
+		const onApiReady = vi.fn();
+		const Host = defineComponent({
+			components: { OmniPlayer },
+			setup() {
+				return { source, onApiReady };
+			},
+			template: '<OmniPlayer :source="source" @apiready="onApiReady" />',
+		});
+		({ wrapper } = mountComponent(Host));
+		await flushPromises();
+		await nextTick();
+		onApiReady.mockClear();
+
+		// Emit apiready while sourceA is active, then mutate the reactive source key
+		// before OmniPlayer's awaited nextTick() resumes.
+		const direct = wrapper.getComponent(DirectPlayer);
+		direct.vm.$emit("apiready");
+		source.id = sourceB.id;
+		await flushPromises();
+		await nextTick();
+
+		// sourceB emits apiready twice (before and after resolveVideoSource); the stale sourceA
+		// emission must have been dropped instead of firing a 3rd time.
+		expect(onApiReady).toHaveBeenCalledTimes(2);
+		expect(direct.props("videoUrl")).toBe(sourceB.id);
+	});
 });

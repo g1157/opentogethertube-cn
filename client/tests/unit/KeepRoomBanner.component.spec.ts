@@ -54,9 +54,34 @@ describe("keep room banner", () => {
 	it("stays out of the way while the queue is still empty", async () => {
 		const { wrapper, roomStore } = mountComponent(KeepRoomBanner);
 		seedRoom(roomStore, { queue: 0 });
+		roomStore.currentSource = null;
 		await nextTick();
 
 		expect(wrapper.find('[data-cy="keep-room-banner"]').exists()).toBe(false);
+	});
+
+	it("offers to keep a temporary room while a single movie is playing with an empty queue", async () => {
+		const { wrapper, roomStore } = mountComponent(KeepRoomBanner);
+		seedRoom(roomStore, { queue: 0 });
+		roomStore.currentSource = {
+			service: "direct",
+			id: "https://media.test/movie.mp4",
+			title: "Solo Movie",
+		};
+		await nextTick();
+
+		expect(wrapper.find('[data-cy="keep-room-banner"]').exists()).toBe(true);
+	});
+
+	it("offers to keep a temporary room after a single movie finishes", async () => {
+		const { wrapper, roomStore } = mountComponent(KeepRoomBanner, {
+			props: { hasWatchedMedia: true },
+		});
+		seedRoom(roomStore, { queue: 0 });
+		roomStore.currentSource = null;
+		await nextTick();
+
+		expect(wrapper.find('[data-cy="keep-room-banner"]').exists()).toBe(true);
 	});
 
 	it("hides from a guest in someone else's room", async () => {

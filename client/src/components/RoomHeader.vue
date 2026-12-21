@@ -1,12 +1,27 @@
 <template>
 	<div class="room-header">
 		<h1 class="room-title" :title="roomDisplayTitle">{{ roomDisplayTitle }}</h1>
+		<div class="room-presence">
+			<RoomPresencePill :sidebar-open="sidebarOpen" @open-members="$emit('open-members')" />
+		</div>
 		<div class="room-status" role="status">
 			<v-icon :icon="mdiCircle" :color="connectionStatusColor" size="9" aria-hidden="true" />
 			<span id="connectStatus">{{ connectionStatus }}</span>
 		</div>
 		<RoomVisibilityMenu @open-settings="$emit('open-visibility')" />
 		<div class="room-tools">
+			<v-btn
+				v-if="mdAndUp && hasSource"
+				variant="text"
+				class="dimmer-toggle-btn"
+				:icon="settingsStore.cinemaDimmer ? mdiLightbulbOnOutline : mdiLightbulbOffOutline"
+				size="44"
+				:aria-label="dimmerLabel"
+				:title="dimmerLabel"
+				:aria-pressed="settingsStore.cinemaDimmer"
+				data-cy="cinema-dimmer-toggle"
+				@click="toggleCinemaDimmer"
+			/>
 			<v-btn
 				v-if="mdAndUp"
 				variant="text"
@@ -52,9 +67,20 @@
 </template>
 
 <script lang="ts" setup>
-import { ref } from "vue";
-import { mdiCheck, mdiCircle, mdiLinkVariant, mdiMagnify, mdiShareVariant } from "@mdi/js";
+import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
+import {
+	mdiCheck,
+	mdiCircle,
+	mdiLightbulbOffOutline,
+	mdiLightbulbOnOutline,
+	mdiLinkVariant,
+	mdiMagnify,
+	mdiShareVariant,
+} from "@mdi/js";
+import { useRoomStore, useSettingsStore } from "@/store";
 import ClientSettingsDialog from "@/components/ClientSettingsDialog.vue";
+import RoomPresencePill from "@/components/RoomPresencePill.vue";
 import RoomVisibilityMenu from "@/components/RoomVisibilityMenu.vue";
 import RoomFollowButton from "@/components/RoomFollowButton.vue";
 
@@ -68,14 +94,28 @@ defineProps<{
 	roomLink: string;
 	canShare: boolean;
 	fullscreenOverlayDefaults: Record<string, unknown>;
+	sidebarOpen?: boolean;
 }>();
 
 defineEmits<{
 	"open-visibility": [];
 	"open-command-palette": [];
+	"open-members": [];
 	"copy-invite": [];
 	"share-room": [];
 }>();
+
+const settingsStore = useSettingsStore();
+const roomStore = useRoomStore();
+const { t } = useI18n();
+const hasSource = computed(() => Boolean(roomStore.currentSource?.id));
+const dimmerLabel = computed(() =>
+	t(settingsStore.cinemaDimmer ? "room.cinema-dimmer.disable" : "room.cinema-dimmer.enable"),
+);
+
+function toggleCinemaDimmer() {
+	settingsStore.update({ cinemaDimmer: !settingsStore.cinemaDimmer });
+}
 
 const clientSettingsDialog = ref<InstanceType<typeof ClientSettingsDialog> | null>(null);
 
@@ -109,8 +149,8 @@ defineExpose({
 
 .room-header {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto auto auto;
-	grid-template-areas: "title status visibility tools";
+	grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+	grid-template-areas: "title presence status visibility tools";
 	align-items: center;
 	gap: 12px;
 	margin: 0 0 12px;
@@ -155,6 +195,11 @@ defineExpose({
 	overflow: hidden;
 }
 
+.room-presence {
+	grid-area: presence;
+	justify-self: end;
+}
+
 .room-status {
 	grid-area: status;
 	justify-self: end;
@@ -169,9 +214,9 @@ defineExpose({
 @media (max-width: 719px) {
 	.room-header {
 		grid-template-areas:
-			"title title status"
+			"title presence status"
 			"visibility tools tools";
-		grid-template-columns: auto minmax(0, 1fr) auto;
+		grid-template-columns: minmax(0, 1fr) auto auto;
 		gap: 6px;
 	}
 }

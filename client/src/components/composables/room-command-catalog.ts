@@ -14,6 +14,8 @@ import {
 	mdiHomeOutline,
 	mdiInformationOutline,
 	mdiKeyboardOutline,
+	mdiLightbulbOffOutline,
+	mdiLightbulbOnOutline,
 	mdiLinkVariant,
 	mdiMicrophone,
 	mdiMicrophoneOff,
@@ -428,6 +430,16 @@ export function buildRoomCommandItems(ctx: RoomCommandContext): PaletteItem[] {
 		});
 	}
 	items.push(
+		{
+			id: "cinema-dimmer",
+			group: "playback",
+			label: t("command-palette.actions.cinema-dimmer"),
+			subtitle: settingsStore.cinemaDimmer ? t("common.on") : t("common.off"),
+			shortcut: "Shift+D",
+			keywords: "dimmer lights dark cinema mode 熄灯 模式 暗 观影",
+			icon: settingsStore.cinemaDimmer ? mdiLightbulbOnOutline : mdiLightbulbOffOutline,
+			run: () => settingsStore.update({ cinemaDimmer: !settingsStore.cinemaDimmer }),
+		},
 		{
 			id: "theater",
 			group: "playback",

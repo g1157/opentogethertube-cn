@@ -35,9 +35,36 @@ export const useToastStore = defineStore("toast", {
 				// Avoid stacking identical active error toasts (e.g. repeated subtitle failures).
 				return;
 			}
+			const now = Date.now();
+			const isSocial =
+				notification.style === ToastStyle.Neutral &&
+				(notification.level === "social" || (!!notification.event && !notification.level));
+			if (isSocial && this.notifications.length > 0) {
+				const previous = this.notifications[this.notifications.length - 1];
+				const previousIsSameKind =
+					previous.style === ToastStyle.Neutral &&
+					(previous.level === "social" || (!!previous.event && !previous.level)) &&
+					Boolean(previous.event && notification.event) &&
+					previous.event?.request.type === notification.event?.request.type &&
+					previous.event?.user.name === notification.event?.user.name;
+				if (previousIsSameKind && now - (previous.createdAt ?? 0) <= 3000) {
+					// A rapid burst of the same kind of social notice replaces the card in place
+					// and resets its timer instead of stacking duplicate cards.
+					this.notifications.splice(this.notifications.length - 1, 1, {
+						...notification,
+						id: Symbol(),
+						createdAt: now,
+					});
+					return;
+				}
+			}
 			if (this.notifications.length > 0) {
 				const last = this.notifications[this.notifications.length - 1];
-				if (notification.event?.request.type === last.event?.request.type) {
+				if (
+					notification.event &&
+					last.event &&
+					notification.event.request.type === last.event.request.type
+				) {
 					if (last.event?.request.type === RoomRequestType.PlaybackRequest) {
 						this.notifications.splice(this.notifications.length - 1, 1);
 					} else if (
@@ -53,6 +80,7 @@ export const useToastStore = defineStore("toast", {
 			this.notifications.push({
 				...notification,
 				id: Symbol(),
+				createdAt: now,
 			});
 			if (this.notifications.length > MAX_QUEUED_TOASTS) {
 				this.notifications.splice(0, this.notifications.length - MAX_QUEUED_TOASTS);

@@ -1,7 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createPinia, setActivePinia } from "pinia";
+import { defineComponent } from "vue";
+import { mount } from "@vue/test-utils";
+import { connectionInjectKey, OttRoomConnectionMock } from "@/plugins/connection";
+import { useUsersStore } from "@/store";
 import {
 	getPeerPath,
 	summarizeVoicePeers,
+	useVoice,
 	voiceDroppedByReconnect,
 	type VoicePeerState,
 } from "@/util/voice";
@@ -143,5 +149,182 @@ describe("voice reconnect detection", () => {
 
 	it("does not rejoin when the id is unchanged", () => {
 		expect(voiceDroppedByReconnect("same-id", "same-id", false, false)).toBe(false);
+	});
+});
+
+describe("voice signaling gate and cleanup", () => {
+	interface FakePc {
+		remoteDescription: RTCSessionDescriptionInit | null;
+		connectionState: RTCPeerConnectionState;
+		onicecandidate: ((e: unknown) => void) | null;
+		ontrack: ((e: unknown) => void) | null;
+		onconnectionstatechange: (() => void) | null;
+		addTrack: ReturnType<typeof vi.fn>;
+		createOffer: ReturnType<typeof vi.fn>;
+		createAnswer: ReturnType<typeof vi.fn>;
+		setLocalDescription: ReturnType<typeof vi.fn>;
+		setRemoteDescription: ReturnType<typeof vi.fn>;
+		addIceCandidate: ReturnType<typeof vi.fn>;
+		getStats: ReturnType<typeof vi.fn>;
+		close: ReturnType<typeof vi.fn>;
+	}
+
+	let pcs: FakePc[];
+	let originalMediaDevices: PropertyDescriptor | undefined;
+
+	beforeEach(() => {
+		pcs = [];
+		vi.stubGlobal(
+			"RTCPeerConnection",
+			class {
+				remoteDescription: RTCSessionDescriptionInit | null = null;
+				connectionState: RTCPeerConnectionState = "new";
+				onicecandidate = null;
+				ontrack = null;
+				onconnectionstatechange = null;
+				addTrack = vi.fn();
+				createOffer = vi.fn(async () => ({ type: "offer", sdp: "v=0 offer" }));
+				createAnswer = vi.fn(async () => ({ type: "answer", sdp: "v=0 answer" }));
+				setLocalDescription = vi.fn(async () => undefined);
+				setRemoteDescription = vi.fn(async (desc: RTCSessionDescriptionInit) => {
+					this.remoteDescription = desc;
+				});
+				addIceCandidate = vi.fn(async () => undefined);
+				getStats = vi.fn(async () => new Map());
+				close = vi.fn();
+				constructor() {
+					pcs.push(this as unknown as FakePc);
+				}
+			},
+		);
+		originalMediaDevices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+		Object.defineProperty(navigator, "mediaDevices", {
+			configurable: true,
+			value: {
+				getUserMedia: vi.fn(async () => ({
+					getTracks: () => [{ stop: vi.fn() }],
+					getAudioTracks: () => [],
+				})),
+			},
+		});
+	});
+
+	afterEach(() => {
+		if (originalMediaDevices) {
+			Object.defineProperty(navigator, "mediaDevices", originalMediaDevices);
+		} else {
+			Reflect.deleteProperty(navigator, "mediaDevices");
+		}
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	function mountVoice() {
+		const pinia = createPinia();
+		setActivePinia(pinia);
+		const usersStore = useUsersStore();
+		usersStore.you.id = "a-self";
+		const connection = new OttRoomConnectionMock();
+		let voice!: ReturnType<typeof useVoice>;
+		const wrapper = mount(
+			defineComponent({
+				setup() {
+					voice = useVoice();
+					return () => null;
+				},
+			}),
+			{
+				global: {
+					plugins: [pinia],
+					provide: { [connectionInjectKey as symbol]: connection },
+				},
+			},
+		);
+		return { wrapper, connection, voice };
+	}
+
+	it("ignores incoming offers when not joined", async () => {
+		const { wrapper, connection } = mountVoice();
+		connection.mockReceive({
+			action: "signal",
+			from: "b-peer",
+			signal: { kind: "offer", sdp: "v=0" },
+		});
+		await Promise.resolve();
+		expect(pcs).toHaveLength(0);
+		wrapper.unmount();
+	});
+
+	it("caps pending candidates at 100 per peer and clears them on leave", async () => {
+		const { wrapper, connection, voice } = mountVoice();
+		await voice.join();
+		for (let i = 0; i < 120; i++) {
+			connection.mockReceive({
+				action: "signal",
+				from: "b-peer",
+				signal: { kind: "candidate", candidate: { candidate: `cand-${i}` } },
+			});
+		}
+		// Leave clears pendingCandidates so rejoining starts with an empty buffer.
+		voice.leave();
+		await voice.join();
+		connection.mockReceive({
+			action: "signal",
+			from: "b-peer",
+			signal: { kind: "offer", sdp: "v=0" },
+		});
+		await vi.waitFor(() => expect(pcs).toHaveLength(1));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(pcs[0].addIceCandidate).not.toHaveBeenCalled();
+
+		// Buffer 120 candidates while joined before offer arrives: only 100 are flushed.
+		for (let i = 0; i < 120; i++) {
+			connection.mockReceive({
+				action: "signal",
+				from: "c-peer",
+				signal: { kind: "candidate", candidate: { candidate: `cand-${i}` } },
+			});
+		}
+		connection.mockReceive({
+			action: "signal",
+			from: "c-peer",
+			signal: { kind: "offer", sdp: "v=0" },
+		});
+		await vi.waitFor(() => expect(pcs).toHaveLength(2));
+		await vi.waitFor(() => expect(pcs[1].addIceCandidate).toHaveBeenCalledTimes(100));
+		wrapper.unmount();
+	});
+
+	it("bails out of startOffer after leave while createOffer is pending", async () => {
+		const { wrapper, connection, voice } = mountVoice();
+		await voice.join();
+		let resolveOffer!: (desc: RTCSessionDescriptionInit) => void;
+		const origPc = window.RTCPeerConnection;
+		vi.stubGlobal(
+			"RTCPeerConnection",
+			class extends origPc {
+				override createOffer = vi.fn(
+					() =>
+						new Promise<RTCSessionDescriptionInit>(resolve => {
+							resolveOffer = resolve;
+						}),
+				) as unknown as RTCPeerConnection["createOffer"];
+			},
+		);
+		connection.sent = [];
+		connection.mockReceive({
+			action: "voice",
+			relay: false,
+			iceServers: [],
+			participants: ["a-self", "b-peer"],
+		});
+		await vi.waitFor(() => expect(pcs).toHaveLength(1));
+		voice.leave();
+		resolveOffer({ type: "offer", sdp: "stale-offer" });
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(connection.sent.filter(msg => msg.action === "signal")).toHaveLength(0);
+		wrapper.unmount();
 	});
 });

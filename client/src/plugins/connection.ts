@@ -127,8 +127,10 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 	/** Probes sent since the last pong; see MAX_UNANSWERED_PROBES. */
 	private unansweredProbes = 0;
 	private tokenRecoveryAttempts = 0;
+	private connectionGeneration = 0;
+	private recoveringToken = false;
 	private readonly onOnline = () => {
-		if (this.active.value && !this.connected.value) {
+		if (this.active.value && !this.connected.value && !this.recoveringToken) {
 			this.reconnect();
 		}
 	};
@@ -157,7 +159,12 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 		const check =
 			this.hiddenSince !== null && Date.now() - this.hiddenSince >= LATENCY_PROBE_INTERVAL_MS;
 		this.hiddenSince = null;
-		if (this.active.value && !this.connected.value && this.issue.value) {
+		if (
+			this.active.value &&
+			!this.connected.value &&
+			this.issue.value &&
+			!this.recoveringToken
+		) {
 			this.reconnect();
 			return;
 		}
@@ -203,6 +210,8 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 		this.issue.value = null;
 		this.reconnectAttempts.value = 0;
 		this.tokenRecoveryAttempts = 0;
+		this.connectionGeneration++;
+		this.recoveringToken = false;
 		window.addEventListener("online", this.onOnline);
 		window.addEventListener("offline", this.onOffline);
 		document.addEventListener("visibilitychange", this.onVisibilityChange);
@@ -274,6 +283,8 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 	}
 
 	disconnect() {
+		this.connectionGeneration++;
+		this.recoveringToken = false;
 		this.active.value = false;
 		this.connected.value = false;
 		this.reconnecting.value = false;
@@ -330,19 +341,27 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 	}
 
 	private async recoverMissingToken() {
+		const gen = this.connectionGeneration;
+		this.recoveringToken = true;
 		try {
-			await useUsersStore().getNewToken();
-		} catch (error) {
-			console.warn("Could not refresh the auth token", error);
+			try {
+				await useUsersStore().getNewToken();
+			} catch (error) {
+				console.warn("Could not refresh the auth token", error);
+			}
+			if (!this.active.value || gen !== this.connectionGeneration) {
+				return;
+			}
+			if (!getAuthToken()?.trim()) {
+				this.finishKicked(OttWebsocketError.MISSING_TOKEN, false);
+				return;
+			}
+			this.reconnect();
+		} finally {
+			if (gen === this.connectionGeneration) {
+				this.recoveringToken = false;
+			}
 		}
-		if (!this.active.value) {
-			return;
-		}
-		if (!getAuthToken()?.trim()) {
-			this.finishKicked(OttWebsocketError.MISSING_TOKEN, false);
-			return;
-		}
-		this.reconnect();
 	}
 
 	private onClose(e: { code: number }) {
@@ -615,7 +634,7 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 			console.error("connection: no message handlers for message: ", msg.action);
 			return;
 		}
-		for (const handler of handlers) {
+		for (const handler of [...handlers]) {
 			handler(msg);
 		}
 	}
@@ -638,7 +657,7 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 	dispatchEvent(e: ConnectionEvent) {
 		console.info("dispatching event", e);
 		const handlers = this.eventHandlers.get(e.kind) ?? [];
-		for (const handler of handlers) {
+		for (const handler of [...handlers]) {
 			handler(e);
 		}
 	}
@@ -710,7 +729,7 @@ export class OttRoomConnectionMock implements OttRoomConnection {
 		if (handlers.length === 0) {
 			return;
 		}
-		for (const handler of handlers) {
+		for (const handler of [...handlers]) {
 			handler(msg);
 		}
 	}

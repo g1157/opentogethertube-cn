@@ -29,14 +29,26 @@
 				:header-invite-copied="headerInviteCopied"
 				:room-link="roomLink"
 				:can-share="canShare"
+				:sidebar-open="showNotesSidebar && notesPanelOpen"
 				:fullscreen-overlay-defaults="fullscreenOverlayDefaults"
 				@open-visibility="onVisibilityClick"
 				@open-command-palette="openCommandPalette"
+				@open-members="openMembersFromPresence"
 				@copy-invite="copyRoomInvite"
 				@share-room="shareRoom"
 			/>
 			<RoomConnectionNotice />
-			<KeepRoomBanner />
+			<KeepRoomBanner ref="keepRoomBanner" :has-watched-media="hasWatchedInSession" />
+			<ScreeningTicket
+				v-if="!currentSource?.id && upcomingScreening"
+				class="room-screening-ticket"
+				:title="upcomingScreeningTitle"
+				:starts-at="upcomingScreening.moment!.startsAt!"
+				:now="screeningClock"
+				:room-url="roomLink"
+				:note-text="upcomingScreening.text"
+				dismiss-on-export
+			/>
 			<div class="video-container" :class="{ 'with-notes': showNotesSidebar }">
 				<div
 					class="video-subcontainer"
@@ -49,7 +61,12 @@
 						'with-details': statsOpen && !statsBelow,
 					}"
 					ref="fullscreenContainer"
-					:style="{ '--player-controls-height': `${controlsHeight}px` }"
+					:style="{
+						'--player-controls-height':
+							currentSource?.id || appStore.fullscreen
+								? `${controlsHeight}px`
+								: '0px',
+					}"
 					@pointermove.capture="controls.mouseMove"
 				>
 					<div class="player-container" data-cy="player-container">
@@ -62,6 +79,7 @@
 						<Transition name="cinema-fade">
 							<RoomVoiceBar
 								v-if="voiceAvailable && controlsVisible"
+								:idle="!currentSource?.id"
 								:voice-bar-collapsed="voiceBarCollapsed"
 								:voice-speaking="voiceSpeaking"
 								:voice-joined="voiceJoined"
@@ -86,6 +104,7 @@
 							:preparing-playback="playbackPreparationState.active"
 							:preparation-failed="playbackPreparationState.failed"
 							:waiting-for-prepared-playback="waitingForPreparedPlayback"
+							:can-keep-room="canKeepRoom"
 							@apiready="onPlayerApiReady"
 							@playing="onPlaybackChange(true)"
 							@paused="onPlaybackChange(false)"
@@ -99,6 +118,10 @@
 							@open-emby="openEmbyFromPalette"
 							@copy-invite="copyRoomInvite"
 							@unblock-playback="onClickUnblockPlayback"
+							@playback-error-change="playerHasError = $event"
+							@replay-last="replayLastVideo"
+							@keep-room="onKeepRoomFromStage"
+							@open-post-watch-notes="openPostWatchNotes"
 						/>
 						<div
 							v-else
@@ -224,6 +247,20 @@
 								</v-btn>
 							</div>
 						</Transition>
+						<QuietReactionOverlay
+							v-if="settingsStore.quietReactionsEnabled"
+							ref="reactionOverlay"
+						/>
+						<UpNextPill
+							v-if="currentSource?.id && roomStore.queue.length > 0"
+							:current-source="currentSource"
+							:next-item="roomStore.queue[0] ?? null"
+							:current-time="truePosition"
+							:duration="effectiveDuration"
+							:is-playing="roomStore.isPlaying"
+							:can-skip="granted('playback.skip')"
+							@play-next="skipVideo"
+						/>
 						<div
 							class="in-video-chat"
 							:class="{ 'in-video-chat--open': chatOpen }"
@@ -234,6 +271,7 @@
 					</div>
 					<v-defaults-provider :defaults="fullscreenOverlayDefaults">
 						<VideoControls
+							v-if="currentSource?.id || appStore.fullscreen"
 							:slider-position="sliderPosition"
 							:true-position="truePosition"
 							:controls-visible="controlsVisible"
@@ -322,6 +360,7 @@
 					icon
 					size="small"
 					variant="flat"
+					:aria-label="$t('room.sidebar.expand')"
 					data-cy="notes-expand"
 					@click="setNotesPanelOpen(true)"
 				>
@@ -337,10 +376,12 @@
 						:docked="chatDockedInSidebar"
 						:below-video="portraitChatBelow"
 						:keyboard-open="portraitKeyboardOpen"
+						:reactions-enabled="isConnected && !isEdgePreview"
 						@update:draft="chatDraft = $event"
 						:controls-visible="controlsVisible"
 						@activation-change="chatOpen = $event"
 						@link-click="setAddPreviewText"
+						@send-reaction="sendQuietReaction"
 						@chat-resize-start="onChatResizeStart"
 						@chat-resize-move="onChatResizeMove"
 						@chat-resize-end="onChatResizeEnd"
@@ -440,7 +481,7 @@
 							<RoomSettingsForm
 								v-if="settingsTabLoaded"
 								:key="roomStore.name"
-								ref="settings"
+								ref="roomSettingsForm"
 							/>
 						</v-window-item>
 						<v-window-item
@@ -456,61 +497,16 @@
 					</v-window>
 				</div>
 				<div v-if="!showNotesSidebar || debugMode" class="user-invite-container">
-					<div v-if="debugMode" class="debug-container">
-						<v-card>
-							<v-card-title> Debug (prod: {{ production }}) </v-card-title>
-							<v-list-item> Player status: {{ appStore.playerStatus }} </v-list-item>
-							<v-list-item v-if="appStore.playerBufferPercent">
-								Buffered:
-								{{ Math.round(appStore.playerBufferPercent * 10000) / 100 }}%
-							</v-list-item>
-							<v-list-item
-								v-if="
-									appStore.playerBufferSpans &&
-									appStore.playerBufferSpans.length > 0
-								"
-							>
-								Buffered spans:
-								{{ appStore.playerBufferSpans.length }}
-								{{
-									Array.from(
-										{ length: appStore.playerBufferSpans.length },
-										(v, k) => k++,
-									)
-										.map(
-											i =>
-												`${i}: [${secondsToTimestamp(
-													appStore.playerBufferSpans?.start(i) ?? 0,
-												)} => ${secondsToTimestamp(
-													appStore.playerBufferSpans?.end(i) ?? 0,
-												)}]`,
-										)
-										.join(" ")
-								}}
-							</v-list-item>
-							<v-list-item>
-								<span>Is Mobile: {{ isMobile }}</span>
-							</v-list-item>
-							<v-list-item>
-								<span>Device Orientation: {{ orientation }}</span>
-							</v-list-item>
-							<v-list-item>
-								<span>
-									Video controls: timeoutId:
-									{{ videoControlsHideTimeout }} visible:
-									{{ controlsVisible }}
-								</span>
-							</v-list-item>
-							<v-list-item>
-								<v-btn @click="roomapi.kickMe()" :disabled="!isConnected">
-									{{ $t("room.kick-me") }}
-								</v-btn>
-								<v-btn @click="roomapi.kickMe(1000)" :disabled="!isConnected">
-									Disconnect Me
-								</v-btn>
-							</v-list-item>
-						</v-card>
-					</div>
+					<RoomDebugCard
+						v-if="debugMode"
+						:production="production"
+						:is-mobile="isMobile"
+						:orientation="orientation.orientation.value"
+						:video-controls-hide-timeout="videoControlsHideTimeout"
+						:controls-visible="controlsVisible"
+						:is-connected="isConnected"
+						:kick-me="kickMe"
+					/>
 					<ShareInvite v-if="!showNotesSidebar && roomLink" />
 					<UserList v-if="!showNotesSidebar" :users="roomUsersList" />
 				</div>
@@ -582,7 +578,7 @@
 	</div>
 </template>
 
-<script lang="ts">
+<script lang="ts" setup>
 import {
 	mdiCommentOutline,
 	mdiShareVariant,
@@ -590,24 +586,18 @@ import {
 	mdiFormatListBulleted,
 	mdiPlus,
 	mdiTuneVariant,
-	mdiChevronLeft,
-	mdiChevronRight,
 	mdiNoteTextOutline,
-	mdiMicrophone,
-	mdiMicrophoneOff,
-	mdiPhoneHangup,
 	mdiPencil,
 } from "@mdi/js";
 
 import {
-	defineComponent,
 	defineAsyncComponent,
 	ref,
-	unref,
 	computed,
 	watch,
 	onMounted,
 	onUnmounted,
+	onBeforeUnmount,
 	nextTick,
 	provide,
 	useTemplateRef,
@@ -644,8 +634,20 @@ const PlayerStatsPanel = defineAsyncComponent(() => import("@/components/PlayerS
 const VideoQueueItemEditDialog = defineAsyncComponent(
 	() => import("@/components/VideoQueueItemEditDialog.vue"),
 );
+const RoomDebugCard = defineAsyncComponent(() => import("@/components/RoomDebugCard.vue"));
+const ScreeningTicket = defineAsyncComponent(() => import("@/components/ScreeningTicket.vue"));
+const UpNextPill = defineAsyncComponent(() => import("@/components/controls/UpNextPill.vue"));
+const QuietReactionOverlay = defineAsyncComponent(
+	() => import("@/components/players/QuietReactionOverlay.vue"),
+);
 import RoomConnectionNotice from "@/components/RoomConnectionNotice.vue";
 import BufferGateNotice from "@/components/BufferGateNotice.vue";
+import type QuietReactionOverlayComponent from "@/components/players/QuietReactionOverlay.vue";
+import type {
+	QuietReactionKind,
+	ServerMessage,
+	ServerMessageReaction,
+} from "ott-common/models/messages";
 import { isEdgePreview } from "@/edge-preview";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
@@ -656,6 +658,7 @@ import {
 	useRoomStore,
 	useSettingsStore,
 	useToastStore,
+	useUsersStore,
 	waitForToken,
 } from "@/store";
 import { useI18n } from "vue-i18n";
@@ -665,11 +668,11 @@ import VideoControls from "@/components/controls/VideoControls.vue";
 import RestoreQueue from "@/components/RestoreQueue.vue";
 import KeepRoomBanner from "@/components/KeepRoomBanner.vue";
 import { rememberRoom } from "@/util/recent-rooms";
+import { promoteRoom } from "@/util/roomcreator";
 import { NoteComposerKey, useNoteComposer } from "@/components/composables/note-submission";
 import { useScreeningClock } from "@/components/composables/screening-clock";
 import { latestBookmark, nextScreening } from "@/util/room-moments";
 import VoteSkip from "@/components/VoteSkip.vue";
-import { secondsToTimestamp } from "@/util/timestamp";
 import {
 	useCaptions,
 	useDanmaku,
@@ -693,7 +696,8 @@ import {
 } from "@/components/composables/room-server-bridge";
 import { useRoomShortcuts } from "@/components/composables/room-shortcuts";
 import { useRoomVoiceDisplay } from "@/components/composables/room-voice-display";
-import { PlayerStatus, OttWebsocketError } from "ott-common/models/types";
+import { PlayerStatus, OttWebsocketError, Role } from "ott-common/models/types";
+import type { QueueItem, VideoAdd } from "ott-common/models/video";
 import toast from "@/util/toast";
 import { ToastStyle } from "@/models/toast";
 import { PHONE_MAX_QUERY } from "@/util/breakpoints";
@@ -705,1027 +709,944 @@ import { subscribeServerClock } from "@/util/connection-latency";
 import { waitWithin } from "@/util/wait-within";
 import { attachServerClock } from "@/stores/room";
 
-// biome-ignore lint/style/noVueOptionsApi: TODO: convert to setup
-export default defineComponent({
-	name: "room",
-	components: {
-		VideoControls,
-		VideoQueue,
-		OmniPlayer,
-		Chat,
-		UserList,
-		AddPreview,
-		RoomSettingsForm,
-		RoomNotes,
-		SharedPlayback,
-		ShareInvite,
-		RoomHeader,
-		RoomVoiceBar,
-		RoomSidebar,
-		RoomDisconnected,
-		RoomPasswordDialog,
-		RoomCommandPalette,
-		RoomConnectionNotice,
-		BufferGateNotice,
-		RestoreQueue,
-		KeepRoomBanner,
-		VoteSkip,
-		PlayerShortcutsDialog,
-		PlayerStatsPanel,
-		VideoQueueItemEditDialog,
-		AppFooter,
+defineOptions({ name: "room" });
+
+const settingsStore = useSettingsStore();
+const roomStore = useRoomStore();
+const toastStore = useToastStore();
+const notesStore = useNotesStore();
+const appStore = useAppStore();
+const miscStore = useMiscStore();
+const usersStore = useUsersStore();
+const connection = useConnection();
+const roomapi = useRoomApi(connection);
+const kickMe = (code?: number) => roomapi.kickMe(code);
+provide(NoteComposerKey, useNoteComposer());
+const { t, n } = useI18n();
+const router = useRouter();
+const route = useRoute();
+const goTo = useGoTo();
+const roomDisplayTitle = computed(() =>
+	roomStore.title !== ""
+		? roomStore.title
+		: roomStore.isTemporary
+			? t("room.title-temp")
+			: roomStore.name,
+);
+const queueCount = computed(() => roomStore.queue.length);
+const queueTabAriaLabel = computed(
+	() => t("room.tabs.queue") + " " + t("room.tabs.queue-pending", { count: n(queueCount.value) }),
+);
+// The shared store survives navigation. Never start its previous video before
+// this visit receives the room's current source and playback state.
+const hasRoomSync = ref(false);
+const currentSource = computed(() => (hasRoomSync.value ? roomStore.currentSource : null));
+const keepRoomBanner = ref<InstanceType<typeof KeepRoomBanner> | null>(null);
+const keepRoomBusy = ref(false);
+const hasWatchedInSession = ref(false);
+watch(
+	() => roomStore.name,
+	() => {
+		hasWatchedInSession.value = false;
 	},
-	setup() {
-		const settingsStore = useSettingsStore();
-		const roomStore = useRoomStore();
-		const toastStore = useToastStore();
-		const notesStore = useNotesStore();
-		const appStore = useAppStore();
-		const miscStore = useMiscStore();
-		const connection = useConnection();
-		const roomapi = useRoomApi(connection);
-		provide(NoteComposerKey, useNoteComposer());
-		const { t, n } = useI18n();
-		const router = useRouter();
-		const route = useRoute();
-		const goTo = useGoTo();
-		const roomDisplayTitle = computed(() =>
-			roomStore.title !== ""
-				? roomStore.title
-				: roomStore.isTemporary
-					? t("room.title-temp")
-					: roomStore.name,
-		);
-		const queueCount = computed(() => roomStore.queue.length);
-		const queueTabAriaLabel = computed(
-			() =>
-				t("room.tabs.queue") +
-				" " +
-				t("room.tabs.queue-pending", { count: n(queueCount.value) }),
-		);
-		// The shared store survives navigation. Never start its previous video before
-		// this visit receives the room's current source and playback state.
-		const hasRoomSync = ref(false);
-		const currentSource = computed(() => (hasRoomSync.value ? roomStore.currentSource : null));
-		const { mdAndUp } = useDisplay();
-		const videoSideEl = useTemplateRef<HTMLDivElement>("videoSideEl");
-		const {
-			chatSizeStyle,
-			isResizingChat,
-			onChatResizeStart,
-			onChatResizeMove,
-			onChatResizeEnd,
-			onChatResizeKeydown,
-			resetChatSize,
-		} = useFloatingChatResize();
-		const {
-			showNotesTab,
-			notesPanelOpen,
-			showNotesSidebar,
-			showNotesExpandButton,
-			showNotesTabButton,
-			canToggleSidebar,
-			setNotesPanelOpen,
-			sidebarTab,
-			roomUsersList,
-			notesCount,
-			chatDockedInSidebar,
-			isResizingSidebar,
-			activeSidebarWidth,
-			MIN_SIDEBAR_WIDTH,
-			MAX_SIDEBAR_WIDTH,
-			onSidebarResizeStart,
-			onSidebarResizeMove,
-			onSidebarResizeEnd,
-			resetSidebarWidth,
-			onSidebarResizeKeydown,
-			toggleSidebar,
-			switchSidebarTab,
-		} = useRoomSidebar({
-			hasRoomSync,
-			mdAndUp,
-			videoSideEl,
-		});
-		const roomSidebar = ref<InstanceType<typeof RoomSidebar> | null>(null);
-		const roomHeader = ref<InstanceType<typeof RoomHeader> | null>(null);
-		const nowPlaying = computed(() => {
-			const details = nowPlayingDetails(currentSource.value);
-			if (!details.episode) {
-				return details;
-			}
-			return { ...details, title: mediaLabel(currentSource.value)?.title ?? "" };
-		});
-		const episodeLabel = computed(() =>
-			nowPlaying.value.episode
-				? t(
-						nowPlaying.value.season ? "player.season-episode" : "player.episode",
-						nowPlaying.value,
-					)
-				: "",
-		);
-		const player = useMediaPlayer();
-		const volume = useVolume();
-		const playbackRate = usePlaybackRate();
-		const {
-			voiceAvailable,
-			voiceJoined,
-			voiceMuted,
-			voiceToggleLabel,
-			voiceSpeaking,
-			voiceParticipants,
-			voiceRelay,
-			voiceError,
-			voiceStatus,
-			voiceStatusDetail,
-			voiceErrorText,
-			voiceBarCollapsed,
-			joinVoice,
-			leaveVoice,
-			toggleVoiceMute,
-			toggleVoiceBar,
-		} = useRoomVoiceDisplay(t);
-		const granted = useGrants();
-		const canEditCurrentSource = computed(
-			() => !isEdgePreview && !!roomStore.currentSource?.id && granted("manage-queue.edit"),
-		);
-		const { available: danmakuAvailable } = useDanmaku();
-		const chat = ref<InstanceType<typeof Chat> | null>(null);
-		const chatOpen = ref(false);
-		const chatDraft = ref("");
-		const shortcutHelp = ref(false);
-		const inviteCard = ref<InstanceType<typeof ShareInvite> | null>(null);
-		const {
-			showInvite,
-			roomLink,
-			canShare,
-			headerInviteCopied,
-			openInvite,
-			shareRoom,
-			copyRoomInvite,
-		} = useRoomInvite({
-			hasRoomSync,
-			t,
-			inviteCard,
-		});
-		const commandPaletteOpenRef = ref(false);
-		const showCurrentEditDialog = ref(false);
-		const statsOpen = ref(false);
-		const narrowPortrait = useMediaQuery("(max-width: 519px) and (orientation: portrait)");
-		const statsBelow = computed(() => narrowPortrait.value && !appStore.fullscreen);
-		const statsVideoElement = computed(() => player.player.value?.getVideoElement?.());
-		function toggleStats() {
-			statsOpen.value = !statsOpen.value;
+);
+watch(
+	() => currentSource.value?.id,
+	id => {
+		if (id) {
+			hasWatchedInSession.value = true;
 		}
-		function closeStats() {
-			statsOpen.value = false;
+	},
+	{ immediate: true },
+);
+const canKeepRoom = computed(
+	() =>
+		!isEdgePreview &&
+		roomStore.isTemporary &&
+		(!roomStore.hasOwner || usersStore.self?.role === Role.Owner),
+);
+const { mdAndUp } = useDisplay();
+const videoSideEl = useTemplateRef<HTMLDivElement>("videoSideEl");
+const {
+	chatSizeStyle,
+	isResizingChat,
+	onChatResizeStart,
+	onChatResizeMove,
+	onChatResizeEnd,
+	onChatResizeKeydown,
+	resetChatSize,
+} = useFloatingChatResize();
+const {
+	showNotesTab,
+	notesPanelOpen,
+	showNotesSidebar,
+	showNotesExpandButton,
+	showNotesTabButton,
+	canToggleSidebar,
+	setNotesPanelOpen,
+	sidebarTab,
+	roomUsersList,
+	notesCount,
+	chatDockedInSidebar,
+	isResizingSidebar,
+	activeSidebarWidth,
+	MIN_SIDEBAR_WIDTH,
+	MAX_SIDEBAR_WIDTH,
+	onSidebarResizeStart,
+	onSidebarResizeMove,
+	onSidebarResizeEnd,
+	resetSidebarWidth,
+	onSidebarResizeKeydown,
+	toggleSidebar,
+	switchSidebarTab,
+} = useRoomSidebar({
+	hasRoomSync,
+	mdAndUp,
+	videoSideEl,
+});
+const roomSidebar = ref<InstanceType<typeof RoomSidebar> | null>(null);
+const roomHeader = ref<InstanceType<typeof RoomHeader> | null>(null);
+const nowPlaying = computed(() => {
+	const details = nowPlayingDetails(currentSource.value);
+	if (!details.episode) {
+		return details;
+	}
+	return { ...details, title: mediaLabel(currentSource.value)?.title ?? "" };
+});
+const episodeLabel = computed(() =>
+	nowPlaying.value.episode
+		? t(nowPlaying.value.season ? "player.season-episode" : "player.episode", nowPlaying.value)
+		: "",
+);
+const player = useMediaPlayer();
+const volume = useVolume();
+const playbackRate = usePlaybackRate();
+const {
+	voiceAvailable,
+	voiceJoined,
+	voiceMuted,
+	voiceToggleLabel,
+	voiceSpeaking,
+	voiceParticipants,
+	voiceError,
+	voiceStatus,
+	voiceStatusDetail,
+	voiceErrorText,
+	voiceBarCollapsed,
+	joinVoice,
+	leaveVoice,
+	toggleVoiceMute,
+	toggleVoiceBar,
+} = useRoomVoiceDisplay(t);
+const granted = useGrants();
+const canEditCurrentSource = computed(
+	() => !isEdgePreview && !!roomStore.currentSource?.id && granted("manage-queue.edit"),
+);
+const { available: danmakuAvailable } = useDanmaku();
+const chat = ref<InstanceType<typeof Chat> | null>(null);
+const chatOpen = ref(false);
+const chatDraft = ref("");
+const shortcutHelp = ref(false);
+const inviteCard = ref<InstanceType<typeof ShareInvite> | null>(null);
+const {
+	showInvite,
+	roomLink,
+	canShare,
+	headerInviteCopied,
+	openInvite,
+	shareRoom,
+	copyRoomInvite,
+} = useRoomInvite({
+	hasRoomSync,
+	t,
+	inviteCard,
+});
+const commandPaletteOpenRef = ref(false);
+const showCurrentEditDialog = ref(false);
+const statsOpen = ref(false);
+const narrowPortrait = useMediaQuery("(max-width: 519px) and (orientation: portrait)");
+const statsBelow = computed(() => narrowPortrait.value && !appStore.fullscreen);
+const statsVideoElement = computed(() => player.player.value?.getVideoElement?.());
+function toggleStats() {
+	statsOpen.value = !statsOpen.value;
+}
+function closeStats() {
+	statsOpen.value = false;
+}
+function openStats() {
+	statsOpen.value = true;
+}
+const controlsHeight = ref(90);
+
+function rewriteUrlToRoomName() {
+	if (roomStore.name.length === 0) {
+		return;
+	}
+	if (route.params.roomId !== roomStore.name) {
+		console.debug(`room name does not match URL, rewriting to "${roomStore.name}"`);
+		router.replace({
+			name: "room",
+			params: { roomId: roomStore.name },
+		});
+	}
+}
+
+const orientation = useScreenOrientation();
+const shortLandscape = useMediaQuery("(orientation: landscape) and (max-height: 540px)");
+const isPhysicalLandscape = computed(() => {
+	const type = orientation.orientation.value;
+	if (type) {
+		return type.startsWith("landscape");
+	}
+	return shortLandscape.value;
+});
+const portraitChatBelow = computed(
+	() =>
+		!mdAndUp.value &&
+		!appStore.fullscreen &&
+		!(shortLandscape.value && isPhysicalLandscape.value),
+);
+const portraitChatOpen = computed(() => portraitChatBelow.value && chatOpen.value);
+const collapsibleChatOpen = computed(() => chatOpen.value && !chatDockedInSidebar.value);
+const floatingChatOpen = computed(() => collapsibleChatOpen.value && !portraitChatOpen.value);
+const portraitViewport = usePortraitChatViewport(
+	portraitChatOpen,
+	computed(() => appStore.fullscreen),
+	() => chat.value?.enforceStickToBottom?.(),
+);
+watch(
+	portraitChatOpen,
+	open => {
+		miscStore.setPortraitChatOpen(open);
+	},
+	{ immediate: true },
+);
+onBeforeUnmount(() => {
+	miscStore.setPortraitChatOpen(false);
+});
+const portraitKeyboardOpen = portraitViewport.keyboardOpen;
+const roomStyle = computed(() => {
+	const vars: Record<string, string> = {};
+	if (activeSidebarWidth.value !== null) {
+		vars["--side-w"] = `${activeSidebarWidth.value}px`;
+	}
+	if (portraitViewport.style.value) {
+		Object.assign(vars, portraitViewport.style.value);
+	}
+	return Object.keys(vars).length > 0 ? vars : undefined;
+});
+
+// Placeholder ref wired to playback.mediaPlaybackBlocked below so controls can query it.
+const playbackBlockedRef = ref(false);
+const controls = usePlayerControls(
+	() =>
+		!roomStore.isPlaying ||
+		!currentSource.value?.id ||
+		playbackBlockedRef.value ||
+		appStore.playerStatus === PlayerStatus.error ||
+		floatingChatOpen.value ||
+		statsOpen.value ||
+		showInvite.value ||
+		commandPaletteOpenRef.value ||
+		shortcutHelp.value,
+	() => settingsStore.controlsHideSeconds,
+);
+const controlsVisible = controls.visible;
+const videoControlsHideTimeout = controls.timeout;
+provide(PlayerControlsActivityKey, controls);
+const { fullscreen, fullscreenContainer, fullscreenOverlayDefaults, syncFullscreenNoticeHost } =
+	useRoomFullscreen();
+function setVideoControlsVisibility(visible: boolean) {
+	if (visible) {
+		controls.activity();
+	} else {
+		controls.hide();
+	}
+}
+function activateVideoControls() {
+	controls.activity();
+}
+
+const controlsMode = computed(() =>
+	currentSource.value?.service === "youtube" ? "outside-video" : "in-video",
+);
+const chatInside = computed(
+	() => appStore.fullscreen || (controlsMode.value === "in-video" && !portraitChatBelow.value),
+);
+const inVideoChatTarget = useTemplateRef<HTMLDivElement>("inVideoChatTarget");
+const outVideoChatTarget = useTemplateRef<HTMLDivElement>("outVideoChatTarget");
+const sidebarChatTarget = computed(() => roomSidebar.value?.chatTarget ?? null);
+const chatTarget = computed(() => {
+	if (chatDockedInSidebar.value && sidebarChatTarget.value) {
+		return sidebarChatTarget.value;
+	}
+	return chatInside.value ? inVideoChatTarget.value : outVideoChatTarget.value;
+});
+
+const playerHasError = ref(false);
+const playback = useRoomPlaybackController({
+	connection,
+	roomapi,
+	granted,
+	hasRoomSync,
+	currentSource,
+	player,
+	volume,
+	statsVideoElement,
+	setVideoControlsVisibility,
+	activateVideoControls,
+	rewriteUrlToRoomName,
+	playbackErrorActive: playerHasError,
+});
+const {
+	mediaPlaybackBlocked,
+	pendingLocalSeek,
+	playbackPreparationState,
+	waitingForPreparedPlayback,
+	shouldJoinPlayback,
+	needsLocalPlayback,
+	showStartRoundPrompt,
+	truePosition,
+	sliderPosition,
+	wantsPlayback,
+	seekBounds,
+	reconcilePreparedStart,
+	tickPreparation,
+	cancelPreparation,
+	startPreparedRound,
+	onSyncMsg,
+	togglePlayback,
+	seekDelta,
+	requestRoomSeek,
+	onClickUnblockPlayback,
+	onPlayerApiReady,
+	onPlayerReady,
+	onPlaybackChange,
+	onMediaLoadingState,
+	onMediaEnded,
+	onPlayerRetry,
+} = playback;
+watch(
+	mediaPlaybackBlocked,
+	blocked => {
+		playbackBlockedRef.value = blocked;
+	},
+	{ immediate: true, flush: "sync" },
+);
+
+const screeningClock = useScreeningClock();
+const upcomingScreening = computed(() => nextScreening(notesStore.notes, screeningClock.value));
+const upcomingScreeningTitle = computed(() => roomDisplayTitle.value || roomStore.name || "");
+const effectiveDuration = computed(() => seekBounds()?.end ?? 0);
+
+const reactionOverlay = ref<InstanceType<typeof QuietReactionOverlayComponent> | null>(null);
+const REACTION_COOLDOWN_MS = 800;
+let lastSentReactionAt = 0;
+
+function onReactionMsg(message: ServerMessage) {
+	if (message.action !== "reaction" || !settingsStore.quietReactionsEnabled) {
+		return;
+	}
+	const reactionMsg = message as ServerMessageReaction;
+	reactionOverlay.value?.push(reactionMsg.reaction, reactionMsg.from.name);
+}
+
+function sendQuietReaction(reaction: QuietReactionKind) {
+	if (!connection.connected.value || isEdgePreview || !settingsStore.quietReactionsEnabled) {
+		return;
+	}
+	const now = Date.now();
+	if (now - lastSentReactionAt < REACTION_COOLDOWN_MS) {
+		return;
+	}
+	lastSentReactionAt = now;
+	connection.send({ action: "reaction", reaction });
+}
+
+connection.addMessageHandler("reaction", onReactionMsg);
+onUnmounted(() => {
+	connection.removeMessageHandler("reaction", onReactionMsg);
+});
+// Only the visible summary matters. A plain note broadcast must not bump this
+// visit, rewrite localStorage or undo a dismissal in a different tab.
+watch(
+	[
+		() => roomStore.name,
+		() => roomStore.title,
+		() => roomStore.isTemporary,
+		() => roomStore.visibility,
+		() => roomStore.hasPassword,
+		() => latestBookmark(notesStore.notes, roomStore.bookmarkSource)?.position,
+		() => nextScreening(notesStore.notes, screeningClock.value)?.moment?.startsAt,
+		hasRoomSync,
+	] as const,
+	([name, title, isTemporary, visibility, hasPassword, position, startsAt, joined]) => {
+		if (!name || !joined) {
+			return;
 		}
-		function openStats() {
-			statsOpen.value = true;
-		}
-		const controlsHeight = ref(90);
+		rememberRoom({
+			name,
+			title,
+			isTemporary,
+			visibility,
+			hasPassword,
+			position,
+			startsAt,
+		});
+	},
+	{ immediate: true },
+);
 
-		function rewriteUrlToRoomName() {
-			if (roomStore.name.length === 0) {
-				return;
-			}
-			if (route.params.roomId !== roomStore.name) {
-				console.debug(`room name does not match URL, rewriting to "${roomStore.name}"`);
-				router.replace({
-					name: "room",
-					params: { roomId: roomStore.name },
-				});
-			}
-		}
+const joinController = new AbortController();
+let disposed = false;
+let syncActive = false;
+useRoomServerBridge({
+	connection,
+	roomapi,
+	onSync: onSyncMsg,
+	isSyncActive: () => syncActive && !disposed,
+});
+usePlaybackStatusReporter({
+	connection,
+	playbackBlocked: needsLocalPlayback,
+});
 
-		const orientation = useScreenOrientation();
-		const shortLandscape = useMediaQuery("(orientation: landscape) and (max-height: 540px)");
-		const isPhysicalLandscape = computed(() => {
-			const type = orientation.orientation.value;
-			if (type) {
-				return type.startsWith("landscape");
-			}
-			return shortLandscape.value;
-		});
-		const portraitChatBelow = computed(
-			() =>
-				!mdAndUp.value &&
-				!appStore.fullscreen &&
-				!(shortLandscape.value && isPhysicalLandscape.value),
-		);
-		const portraitChatOpen = computed(() => portraitChatBelow.value && chatOpen.value);
-		const collapsibleChatOpen = computed(() => chatOpen.value && !chatDockedInSidebar.value);
-		const floatingChatOpen = computed(
-			() => collapsibleChatOpen.value && !portraitChatOpen.value,
-		);
-		const portraitViewport = usePortraitChatViewport(
-			portraitChatOpen,
-			computed(() => appStore.fullscreen),
-			() => chat.value?.enforceStickToBottom?.(),
-		);
-		const portraitKeyboardOpen = portraitViewport.keyboardOpen;
-		const roomStyle = computed(() => {
-			const vars: Record<string, string> = {};
-			if (activeSidebarWidth.value !== null) {
-				vars["--side-w"] = `${activeSidebarWidth.value}px`;
-			}
-			if (portraitViewport.style.value) {
-				Object.assign(vars, portraitViewport.style.value);
-			}
-			return Object.keys(vars).length > 0 ? vars : undefined;
-		});
+// connection status
+const isConnected = computed(() => connection.connected.value);
+const connectionStatus = computed(() => {
+	if (connection.connected.value) {
+		return t("room.con-status.connected");
+	}
+	if (connection.issue.value === "timeout") {
+		return t("room.con-status.timeout");
+	}
+	if (connection.issue.value === "network") {
+		return t("room.con-status.reconnecting");
+	}
+	return t("room.con-status.connecting");
+});
+const connectionStatusColor = computed(() => (connection.connected.value ? "success" : "warning"));
+const passwordPromptVisible = ref(false);
+const roomNameForPassword = computed(() => {
+	const routeRoomId = (route.params.roomId as string) || "";
+	if (
+		roomStore.name &&
+		routeRoomId &&
+		roomStore.name.toLowerCase() === routeRoomId.toLowerCase()
+	) {
+		return roomStore.name;
+	}
+	return routeRoomId || roomStore.name || "";
+});
+const showDisconnectedOverlay = computed(
+	() => !!connection.kickReason.value && !passwordPromptVisible.value,
+);
+watch(connection.kickReason, reason => {
+	if (reason === OttWebsocketError.ROOM_PASSWORD_REQUIRED) {
+		passwordPromptVisible.value = true;
+	}
+});
+watch(showDisconnectedOverlay, disconnected => {
+	if (disconnected) {
+		void fullscreen.exit();
+	}
+});
 
-		// Placeholder ref wired to playback.mediaPlaybackBlocked below so controls can query it.
-		const playbackBlockedRef = ref(false);
-		const controls = usePlayerControls(
-			() =>
-				!roomStore.isPlaying ||
-				!currentSource.value?.id ||
-				playbackBlockedRef.value ||
-				appStore.playerStatus === PlayerStatus.error ||
-				floatingChatOpen.value ||
-				statsOpen.value ||
-				showInvite.value ||
-				commandPaletteOpenRef.value ||
-				shortcutHelp.value,
-			() => settingsStore.controlsHideSeconds,
-		);
-		const controlsVisible = controls.visible;
-		const videoControlsHideTimeout = controls.timeout;
-		provide(PlayerControlsActivityKey, controls);
-		const {
-			fullscreen,
-			fullscreenContainer,
-			fullscreenOverlayDefaults,
-			syncFullscreenNoticeHost,
-		} = useRoomFullscreen();
-		function setVideoControlsVisibility(visible: boolean) {
-			if (visible) {
-				controls.activity();
-			} else {
-				controls.hide();
-			}
-		}
-		function activateVideoControls() {
-			controls.activity();
-		}
+function onPasswordVerified() {
+	passwordPromptVisible.value = false;
+	connection.connect(route.params.roomId as string);
+}
 
-		const controlsMode = computed(() =>
-			currentSource.value?.service === "youtube" ? "outside-video" : "in-video",
-		);
-		const chatInside = computed(
-			() =>
-				appStore.fullscreen ||
-				(controlsMode.value === "in-video" && !portraitChatBelow.value),
-		);
-		const inVideoChatTarget = useTemplateRef<HTMLDivElement>("inVideoChatTarget");
-		const outVideoChatTarget = useTemplateRef<HTMLDivElement>("outVideoChatTarget");
-		const sidebarChatTarget = computed(() => roomSidebar.value?.chatTarget ?? null);
-		const chatTarget = computed(() => {
-			if (chatDockedInSidebar.value && sidebarChatTarget.value) {
-				return sidebarChatTarget.value;
-			}
-			return chatInside.value ? inVideoChatTarget.value : outVideoChatTarget.value;
-		});
-
-		const playback = useRoomPlaybackController({
-			connection,
-			roomapi,
-			granted,
-			hasRoomSync,
-			currentSource,
-			player,
-			volume,
-			statsVideoElement,
-			setVideoControlsVisibility,
-			activateVideoControls,
-			rewriteUrlToRoomName,
-		});
-		const {
-			mediaPlaybackBlocked,
-			pendingLocalSeek,
-			playbackPreparationState,
-			waitingForPreparedPlayback,
-			shouldJoinPlayback,
-			needsLocalPlayback,
-			showStartRoundPrompt,
-			truePosition,
-			sliderPosition,
-			wantsPlayback,
-			seekBounds,
-			reconcilePreparedStart,
-			tickPreparation,
-			cancelPreparation,
-			startPreparedRound,
-			onSyncMsg,
-			togglePlayback,
-			seekDelta,
-			requestRoomSeek,
-			onClickUnblockPlayback,
-			onPlayerApiReady,
-			onPlayerReady,
-			onPlaybackChange,
-			onMediaLoadingState,
-			onMediaEnded,
-			onPlayerRetry,
-		} = playback;
-		watch(
-			mediaPlaybackBlocked,
-			blocked => {
-				playbackBlockedRef.value = blocked;
-			},
-			{ immediate: true, flush: "sync" },
-		);
-
-		const screeningClock = useScreeningClock();
-		// Only the visible summary matters. A plain note broadcast must not bump this
-		// visit, rewrite localStorage or undo a dismissal in a different tab.
-		watch(
-			[
-				() => roomStore.name,
-				() => roomStore.title,
-				() => roomStore.isTemporary,
-				() => roomStore.visibility,
-				() => roomStore.hasPassword,
-				() => latestBookmark(notesStore.notes, roomStore.bookmarkSource)?.position,
-				() => nextScreening(notesStore.notes, screeningClock.value)?.moment?.startsAt,
-				hasRoomSync,
-			] as const,
-			([name, title, isTemporary, visibility, hasPassword, position, startsAt, joined]) => {
-				if (!name || !joined) {
-					return;
-				}
-				rememberRoom({
-					name,
-					title,
-					isTemporary,
-					visibility,
-					hasPassword,
-					position,
-					startsAt,
-				});
-			},
-			{ immediate: true },
-		);
-
-		const joinController = new AbortController();
-		let disposed = false;
-		let syncActive = false;
-		useRoomServerBridge({
-			connection,
-			roomapi,
-			onSync: onSyncMsg,
-			isSyncActive: () => syncActive && !disposed,
-		});
-		usePlaybackStatusReporter({
-			connection,
-			playbackBlocked: needsLocalPlayback,
-		});
-
-		// connection status
-		const isConnected = computed(() => connection.connected.value);
-		const connectionStatus = computed(() => {
-			if (connection.connected.value) {
-				return t("room.con-status.connected");
-			}
-			if (connection.issue.value === "timeout") {
-				return t("room.con-status.timeout");
-			}
-			if (connection.issue.value === "network") {
-				return t("room.con-status.reconnecting");
-			}
-			return t("room.con-status.connecting");
-		});
-		const connectionStatusColor = computed(() =>
-			connection.connected.value ? "success" : "warning",
-		);
-		const passwordPromptVisible = ref(false);
-		const roomNameForPassword = computed(() => {
-			const routeRoomId = (route.params.roomId as string) || "";
-			if (
-				roomStore.name &&
-				routeRoomId &&
-				roomStore.name.toLowerCase() === routeRoomId.toLowerCase()
-			) {
-				return roomStore.name;
-			}
-			return routeRoomId || roomStore.name || "";
-		});
-		const showDisconnectedOverlay = computed(
-			() => !!connection.kickReason.value && !passwordPromptVisible.value,
-		);
-		watch(connection.kickReason, reason => {
-			if (reason === OttWebsocketError.ROOM_PASSWORD_REQUIRED) {
-				passwordPromptVisible.value = true;
-			}
-		});
-		watch(showDisconnectedOverlay, disconnected => {
-			if (disconnected) {
-				void fullscreen.exit();
-			}
-		});
-
-		function onPasswordVerified() {
-			passwordPromptVisible.value = false;
+let roomCreatedTimer: ReturnType<typeof setTimeout> | null = null;
+function onRoomCreated() {
+	if (disposed) {
+		return;
+	}
+	hasRoomSync.value = false;
+	mediaPlaybackBlocked.value = false;
+	if (connection.active.value) {
+		connection.disconnect();
+	}
+	if (roomCreatedTimer !== null) {
+		clearTimeout(roomCreatedTimer);
+	}
+	roomCreatedTimer = setTimeout(() => {
+		roomCreatedTimer = null;
+		if (!disposed && !connection.active.value) {
 			connection.connect(route.params.roomId as string);
 		}
+	}, 100);
+}
 
-		let roomCreatedTimer: ReturnType<typeof setTimeout> | null = null;
-		function onRoomCreated() {
+let roomCreatedUnsub: (() => void) | null = null;
+let stopServerClockSubscription: (() => void) | null = null;
+let stopRoomAnchorSubscription: (() => void) | null = null;
+onMounted(async () => {
+	syncFullscreenNoticeHost();
+	while (!disposed) {
+		try {
+			await waitForToken(15000, joinController.signal);
+			break;
+		} catch {
 			if (disposed) {
 				return;
 			}
-			hasRoomSync.value = false;
-			mediaPlaybackBlocked.value = false;
-			if (connection.active.value) {
-				connection.disconnect();
-			}
-			if (roomCreatedTimer !== null) {
-				clearTimeout(roomCreatedTimer);
-			}
-			roomCreatedTimer = setTimeout(() => {
-				roomCreatedTimer = null;
-				if (!disposed && !connection.active.value) {
-					connection.connect(route.params.roomId as string);
-				}
-			}, 100);
+			toastStore.addToast({
+				style: ToastStyle.Error,
+				content: t("room.con-status.token-retry"),
+				duration: 6000,
+			});
+			await waitWithin(5000, joinController.signal);
 		}
+	}
+	if (disposed) {
+		return;
+	}
 
-		let roomCreatedUnsub: (() => void) | null = null;
-		let stopServerClockSubscription: (() => void) | null = null;
-		let stopRoomAnchorSubscription: (() => void) | null = null;
-		onMounted(async () => {
-			syncFullscreenNoticeHost();
-			while (!disposed) {
-				try {
-					await waitForToken(15000, joinController.signal);
-					break;
-				} catch {
-					if (disposed) {
-						return;
-					}
-					toastStore.addToast({
-						style: ToastStyle.Error,
-						content: t("room.con-status.token-retry"),
-						duration: 6000,
+	syncActive = true;
+	stopServerClockSubscription = subscribeServerClock(() => reconcilePreparedStart());
+	stopRoomAnchorSubscription = attachServerClock(roomStore);
+	if (!connection.active.value) {
+		connection.connect(route.params.roomId as string);
+	}
+
+	roomCreatedUnsub = miscStore.$onAction(({ name, after }) => {
+		if (name === "roomCreated") {
+			after(() => onRoomCreated());
+		}
+	});
+});
+
+onUnmounted(() => {
+	disposed = true;
+	joinController.abort();
+	syncActive = false;
+	if (roomCreatedTimer !== null) {
+		clearTimeout(roomCreatedTimer);
+		roomCreatedTimer = null;
+	}
+	stopServerClockSubscription?.();
+	stopServerClockSubscription = null;
+	stopRoomAnchorSubscription?.();
+	stopRoomAnchorSubscription = null;
+	connection.disconnect();
+	roomCreatedUnsub?.();
+	roomCreatedUnsub = null;
+});
+
+const captions = useCaptions();
+
+// misc UI stuff
+const isMobile = useMediaQuery(PHONE_MAX_QUERY);
+const queueTab = ref(0);
+watch(showNotesTabButton, visible => {
+	if (!visible && queueTab.value === 3) {
+		queueTab.value = 0;
+		if (showNotesSidebar.value && showNotesTab.value) {
+			sidebarTab.value = "notes";
+		}
+	}
+});
+const settingsTabLoaded = ref(false);
+const pendingOpenVisibility = ref(false);
+let fullscreenHintShown = false;
+const roomSettingsForm = ref<InstanceType<typeof RoomSettingsFormComponent> | null>(null);
+
+onMounted(() => {
+	if (!orientation.isSupported.value) {
+		return;
+	}
+
+	watch(orientation.orientation, async newOrientation => {
+		if (!newOrientation) {
+			return;
+		}
+		if (isMobile.value) {
+			if (newOrientation.startsWith("landscape")) {
+				const native = await fullscreen.enter();
+				if (!native && !fullscreenHintShown) {
+					fullscreenHintShown = true;
+					toast.add({
+						style: ToastStyle.Neutral,
+						level: "content",
+						content: t("room.fullscreen-hint"),
+						duration: 3000,
 					});
-					await waitWithin(5000, joinController.signal);
 				}
-			}
-			if (disposed) {
-				return;
-			}
-
-			syncActive = true;
-			stopServerClockSubscription = subscribeServerClock(() => reconcilePreparedStart());
-			stopRoomAnchorSubscription = attachServerClock(roomStore);
-			if (!connection.active.value) {
-				connection.connect(route.params.roomId as string);
-			}
-
-			roomCreatedUnsub = miscStore.$onAction(({ name, after }) => {
-				if (name === "roomCreated") {
-					after(() => onRoomCreated());
-				}
-			});
-		});
-
-		onUnmounted(() => {
-			disposed = true;
-			joinController.abort();
-			syncActive = false;
-			if (roomCreatedTimer !== null) {
-				clearTimeout(roomCreatedTimer);
-				roomCreatedTimer = null;
-			}
-			stopServerClockSubscription?.();
-			stopServerClockSubscription = null;
-			stopRoomAnchorSubscription?.();
-			stopRoomAnchorSubscription = null;
-			connection.disconnect();
-			roomCreatedUnsub?.();
-			roomCreatedUnsub = null;
-		});
-
-		const captions = useCaptions();
-		function isCaptionsSupported() {
-			return captions.isCaptionsSupported.value;
-		}
-		function getCaptionsTracks() {
-			return captions.captionsTracks.value;
-		}
-
-		// misc UI stuff
-		const isMobile = useMediaQuery(PHONE_MAX_QUERY);
-		const queueTab = ref(0);
-		watch(showNotesTabButton, visible => {
-			if (!visible && queueTab.value === 3) {
-				queueTab.value = 0;
-				if (showNotesSidebar.value && showNotesTab.value) {
-					sidebarTab.value = "notes";
-				}
-			}
-		});
-		const settingsTabLoaded = ref(false);
-		const pendingOpenVisibility = ref(false);
-		let fullscreenHintShown = false;
-		const roomSettingsForm = ref<InstanceType<typeof RoomSettingsFormComponent> | null>(null);
-
-		onMounted(() => {
-			if (!orientation.isSupported.value) {
-				return;
-			}
-
-			watch(orientation.orientation, async newOrientation => {
-				if (!newOrientation) {
-					return;
-				}
-				if (isMobile.value) {
-					if (newOrientation.startsWith("landscape")) {
-						const native = await fullscreen.enter();
-						if (!native && !fullscreenHintShown) {
-							fullscreenHintShown = true;
-							toast.add({
-								style: ToastStyle.Neutral,
-								level: "content",
-								content: t("room.fullscreen-hint"),
-								duration: 3000,
-							});
-						}
-					} else {
-						await fullscreen.exit();
-					}
-				}
-			});
-		});
-
-		watch(queueTab, async newTab => {
-			if (newTab === 2) {
-				settingsTabLoaded.value = true;
-				if (roomSettingsForm.value) {
-					await roomSettingsForm.value.loadRoomSettings();
-				}
-			}
-		});
-		watch(roomSettingsForm, async form => {
-			if (!form || queueTab.value !== 2) {
-				return;
-			}
-			await form.loadRoomSettings();
-			if (pendingOpenVisibility.value) {
-				pendingOpenVisibility.value = false;
-				await nextTick();
-				form.openVisibilityMenu();
-				goTo(form.$el);
-			}
-		});
-
-		function onVideoTap() {
-			if (statsOpen.value) {
-				closeStats();
-				return;
-			}
-			if (floatingChatOpen.value) {
-				chat.value?.setActivated(false);
-				controls.hide();
-			} else if (controlsVisible.value) {
-				controls.hide();
 			} else {
-				activateVideoControls();
+				await fullscreen.exit();
 			}
 		}
+	});
+});
 
-		function onVideoDoubleTap() {
-			activateVideoControls();
-			if (!connection.connected.value) {
-				return;
-			}
-			if ((mediaPlaybackBlocked.value || shouldJoinPlayback.value) && wantsPlayback()) {
-				onClickUnblockPlayback();
-				return;
-			}
-			if (!granted("playback.play-pause")) {
-				showInteractionNotice("play-pause-denied");
-				return;
-			}
-			togglePlayback();
+watch(queueTab, async newTab => {
+	if (newTab === 2) {
+		settingsTabLoaded.value = true;
+		if (roomSettingsForm.value) {
+			await roomSettingsForm.value.loadRoomSettings();
 		}
+	}
+});
+watch(roomSettingsForm, async form => {
+	if (!form || queueTab.value !== 2) {
+		return;
+	}
+	await form.loadRoomSettings();
+	if (pendingOpenVisibility.value) {
+		pendingOpenVisibility.value = false;
+		await nextTick();
+		form.openVisibilityMenu();
+		goTo(form.$el);
+	}
+});
 
-		// Interaction read-outs and the fullscreen swipe levels share one set of timers.
-		const playerBrightness = usePlayerBrightness();
-		const notices = useRoomNotices({
-			t,
-			brightness: playerBrightness,
-			getVolume: () => settingsStore.volume,
-			setVolume: volume => settingsStore.update({ volume }),
-		});
-		const { showInteractionNotice } = notices;
-		const {
-			gestures,
-			gestureHint,
-			dimmerOpacity,
-			onSurfacePointerDown,
-			onSurfaceContextMenu,
-			temporarySpeed,
-		} = useRoomGestures({
-			getPosition: () => truePosition.value,
-			getBounds: seekBounds,
-			granted,
-			connected: connection.connected,
-			requestRoomSeek,
-			toggleFullscreen: () => {
-				void fullscreen.toggle();
-			},
-			onTap: onVideoTap,
-			onDoubleTap: onVideoDoubleTap,
-			isPlaying: () => roomStore.isPlaying && !mediaPlaybackBlocked.value,
-			mediaPlaybackBlocked: () => mediaPlaybackBlocked.value,
-			availablePlaybackRates: () => playbackRate.availablePlaybackRates.value,
-			roomapi,
-			currentSource,
-			brightness: playerBrightness,
-			t,
-			notices,
-			activateControls: activateVideoControls,
-			onContextMenu: toggleStats,
-			onVisibilityChange: tickPreparation,
-		});
+function onVideoTap() {
+	if (statsOpen.value) {
+		closeStats();
+		return;
+	}
+	if (floatingChatOpen.value) {
+		chat.value?.setActivated(false);
+		controls.hide();
+	} else if (controlsVisible.value) {
+		controls.hide();
+	} else {
+		activateVideoControls();
+	}
+}
 
-		watch(
-			() => fullscreen.rotated,
-			() => gestures.cancel(),
-		);
+function onVideoDoubleTap() {
+	activateVideoControls();
+	if (!connection.connected.value) {
+		return;
+	}
+	if ((mediaPlaybackBlocked.value || shouldJoinPlayback.value) && wantsPlayback()) {
+		onClickUnblockPlayback();
+		return;
+	}
+	if (!granted("playback.play-pause")) {
+		showInteractionNotice("play-pause-denied");
+		return;
+	}
+	togglePlayback();
+}
 
-		const addpreview = ref<InstanceType<typeof AddPreviewComponent> | null>(null);
-		// A first quick-add can arrive before the secondary tab has downloaded.
-		const pendingAdd = ref<{ text: string } | { emby: true } | null>(null);
-		watch([addpreview, pendingAdd, queueTab], ([preview, intent, tab]) => {
-			if (tab !== 1) {
-				pendingAdd.value = null;
-			} else if (preview && intent) {
-				pendingAdd.value = null;
-				if ("text" in intent) {
-					preview.setAddPreviewText(intent.text);
-				} else {
-					preview.openEmby();
-				}
-			}
-		});
-		function onVideoAdded() {
-			queueTab.value = 0;
-			const target = fullscreenContainer.value;
-			if (target && typeof target.scrollIntoView === "function") {
-				const reducedMotion =
-					typeof window.matchMedia === "function" &&
-					window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-				target.scrollIntoView({
-					behavior: reducedMotion ? "auto" : "smooth",
-					block: "nearest",
-				});
-			}
-		}
-		function setAddPreviewText(text: string) {
-			queueTab.value = 1;
-			pendingAdd.value = { text };
-		}
-
-		// small helper aliases
-		const production = computed(() => appStore.production);
-
-		// debug mode
-		const debugMode = ref(!unref(production));
-		provide("debugMode", debugMode);
-
-		async function onVisibilityClick() {
-			settingsTabLoaded.value = true;
-			queueTab.value = 2;
-			await nextTick();
-			if (roomSettingsForm.value) {
-				await roomSettingsForm.value.loadRoomSettings();
-				await nextTick();
-				roomSettingsForm.value.openVisibilityMenu();
-				goTo(roomSettingsForm.value.$el);
-			} else {
-				pendingOpenVisibility.value = true;
-			}
-		}
-
-		// ---- Command palette ----
-		function blurPointerActivatedControl(e: PointerEvent) {
-			// A pointer click leaves the button focused, so the next Space press re-activates it
-			// instead of playing/pausing (that is how a click on fullscreen followed by Space used
-			// to drop back out of fullscreen). Keyboard users never go through pointerup.
-			const target = e.target;
-			if (!(target instanceof Element)) {
-				return;
-			}
-			const control = target.closest<HTMLElement>("button, [role='button'], a[href]");
-			if (control && document.activeElement === control) {
-				control.blur();
-			}
-		}
-
-		const {
-			commandPaletteShortcut,
-			commandPaletteOpen,
-			commandPaletteLoaded,
-			openCommandPalette,
-			captionsSupportedForPalette,
-			pipBrowserSupported,
-			openPreferences,
-			openRoomSettingsTab,
-			toggleChatCommand,
-			focusChatCommand,
-			toggleVoiceCommand,
-			toggleVoiceMuteCommand,
-			toggleSidebarCommand,
-			switchSidebarTabCommand,
-			navigateCommand,
-			skipVideo,
-			stepPlaybackRate,
-			setPlaybackRateCommand,
-			setVolumeCommand,
-			adjustVolumeCommand,
-			toggleMuteCommand,
-			toggleCaptionsCommand,
-			toggleDanmakuCommand,
-			togglePipCommand,
-			toggleLayoutCommand,
-			toggleFullscreenCommand,
-			openEmbyFromPalette,
-			playQueueItem,
-		} = useRoomCommands({
-			router,
-			roomapi,
-			granted,
-			currentSource,
-			player,
-			volume,
-			playbackRate,
-			captions,
-			danmakuAvailable,
-			toggleFullscreen: () => fullscreen.toggle(),
-			activateVideoControls,
-			chat,
-			chatOpen,
-			chatDockedInSidebar,
-			voice: {
-				available: voiceAvailable,
-				joined: voiceJoined,
-				join: joinVoice,
-				leave: leaveVoice,
-				toggleMute: toggleVoiceMute,
-			},
-			sidebar: {
-				toggle: toggleSidebar,
-				switchTab: switchSidebarTab,
-			},
-			queueTab,
-			pendingAdd,
-			settingsTabLoaded,
-			roomSettingsForm,
-			goTo,
-			cancelPreparation,
-			openPreferences: () => roomHeader.value?.openPreferences(),
-		});
-		watch(
-			commandPaletteOpen,
-			open => {
-				commandPaletteOpenRef.value = open;
-			},
-			{ immediate: true, flush: "sync" },
-		);
-
-		useRoomShortcuts({
-			roomapi,
-			granted,
-			mediaPlaybackBlocked,
-			togglePlayback,
-			seekDelta,
-			requestRoomSeek,
-			cancelPreparation,
-			temporarySpeed,
-			volume,
-			danmakuAvailable,
-			activateVideoControls,
-			chatOpen: collapsibleChatOpen,
-			setChatActivated: active => chat.value?.setActivated(active),
-			activateAndFocusChat: () => chat.value?.activateAndFocus(),
-			toggleFullscreen: () => fullscreen.toggle(),
-			exitFullscreen: () => fullscreen.exit(),
-			shortcutHelp,
-			debugMode,
-			stepRate: direction => stepPlaybackRate(direction),
-			toggleCaptions: toggleCaptionsCommand,
-			togglePip: togglePipCommand,
-			toggleLayout: toggleLayoutCommand,
-			toggleStats,
-			toggleSidebar: toggleSidebarCommand,
-			toggleVoiceMute: toggleVoiceMuteCommand,
-			openRoomSettings: openRoomSettingsTab,
-		});
-
-		return {
-			appStore,
-			settingsStore,
-			roomStore,
-			toastStore,
-			notesStore,
-			miscStore,
-			roomapi,
-			granted,
-
-			controlsVisible,
-			fullscreen,
-			controlsHeight,
-			controls,
-			gestures,
-			gestureHint,
-			dimmerOpacity,
-			onSurfacePointerDown,
-			onSurfaceContextMenu,
-			onVideoTap,
-			chat,
-			chatOpen,
-			chatDraft,
-			chatInside,
-			chatTarget,
-			chatSizeStyle,
-			isResizingChat,
-			onChatResizeStart,
-			onChatResizeMove,
-			onChatResizeEnd,
-			onChatResizeKeydown,
-			resetChatSize,
-			portraitChatBelow,
-			portraitChatOpen,
-			portraitKeyboardOpen,
-			shortcutHelp,
-			statsOpen,
-			showCurrentEditDialog,
-			canEditCurrentSource,
-			statsBelow,
-			statsVideoElement,
-			toggleStats,
-			closeStats,
-			openStats,
-			fullscreenOverlayDefaults,
-			videoControlsHideTimeout,
-			controlsMode,
-
-			truePosition,
-			sliderPosition,
-
-			isConnected,
-			hasRoomSync,
-			connectionStatus,
-			connectionStatusColor,
-			showDisconnectedOverlay,
-			passwordPromptVisible,
-			roomNameForPassword,
-			onPasswordVerified,
-
-			player,
-			volume,
-			voiceAvailable,
-			voiceJoined,
-			voiceMuted,
-			voiceToggleLabel,
-			voiceSpeaking,
-			voiceParticipants,
-			voiceRelay,
-			voiceError,
-			voiceStatus,
-			voiceStatusDetail,
-			voiceErrorText,
-			voiceBarCollapsed,
-			joinVoice,
-			leaveVoice,
-			toggleVoiceMute,
-			toggleVoiceBar,
-			togglePlayback,
-			onPlayerApiReady,
-			onPlayerReady,
-			onPlaybackChange,
-			onMediaLoadingState,
-			onMediaEnded,
-			onPlayerRetry,
-			playbackPreparationState,
-			waitingForPreparedPlayback,
-			isCaptionsSupported,
-			getCaptionsTracks,
-			captions,
-			playbackRate,
-			danmakuAvailable,
-
-			isMobile,
-			mdAndUp,
-			queueTab,
-			showNotesTab,
-			showNotesSidebar,
-			showNotesExpandButton,
-			showNotesTabButton,
-			notesPanelOpen,
-			setNotesPanelOpen,
-			notesCount,
-			roomUsersList,
-			sidebarTab,
-			headerInviteCopied,
-			isResizingSidebar,
-			activeSidebarWidth,
-			roomStyle,
-			MIN_SIDEBAR_WIDTH,
-			MAX_SIDEBAR_WIDTH,
-			onSidebarResizeStart,
-			onSidebarResizeMove,
-			onSidebarResizeEnd,
-			resetSidebarWidth,
-			onSidebarResizeKeydown,
-			chatDockedInSidebar,
-			commandPaletteOpen,
-			commandPaletteLoaded,
-			openCommandPalette,
-			// The palette emits straight into these handlers, so they must be reachable from the
-			// template; a missing one silently turned every entry into a no-op.
-			seekDelta,
-			requestRoomSeek,
-			stepPlaybackRate,
-			setPlaybackRateCommand,
-			setVolumeCommand,
-			adjustVolumeCommand,
-			toggleMuteCommand,
-			toggleCaptionsCommand,
-			toggleDanmakuCommand,
-			togglePipCommand,
-			toggleLayoutCommand,
-			toggleFullscreenCommand,
-			toggleChatCommand,
-			focusChatCommand,
-			toggleVoiceCommand,
-			toggleVoiceMuteCommand,
-			openPreferences,
-			openRoomSettingsTab,
-			openEmbyFromPalette,
-			toggleSidebarCommand,
-			switchSidebarTabCommand,
-			navigateCommand,
-			blurPointerActivatedControl,
-			captionsSupportedForPalette,
-			pipBrowserSupported,
-			canToggleSidebar,
-			roomHeader,
-			roomSidebar,
-			copyRoomInvite,
-			canShare,
-			shareRoom,
-			showInvite,
-			openInvite,
-			inviteCard,
-			roomLink,
-			playQueueItem,
-			skipVideo,
-			settingsTabLoaded,
-			settings: roomSettingsForm,
-			addpreview,
-			onVideoAdded,
-			setAddPreviewText,
-			roomDisplayTitle,
-			queueCount,
-			queueTabAriaLabel,
-
-			currentSource,
-			nowPlaying,
-			episodeLabel,
-			production,
-			debugMode,
-			orientation: orientation.orientation,
-
-			mediaPlaybackBlocked,
-			pendingLocalSeek,
-			shouldJoinPlayback,
-			showStartRoundPrompt,
-			startPreparedRound,
-			onClickUnblockPlayback,
-			secondsToTimestamp,
-
-			commandPaletteShortcut,
-			onVisibilityClick,
-
-			// MDI Icons
-			mdiCommentOutline,
-			mdiShareVariant,
-			mdiPlay,
-			mdiFormatListBulleted,
-			mdiPlus,
-			mdiTuneVariant,
-			mdiChevronLeft,
-			mdiChevronRight,
-			mdiNoteTextOutline,
-			mdiMicrophone,
-			mdiMicrophoneOff,
-			mdiPhoneHangup,
-			mdiPencil,
-		};
+// Interaction read-outs and the fullscreen swipe levels share one set of timers.
+const playerBrightness = usePlayerBrightness();
+const notices = useRoomNotices({
+	t,
+	brightness: playerBrightness,
+	getVolume: () => settingsStore.volume,
+	setVolume: volume => settingsStore.update({ volume }),
+});
+const { showInteractionNotice } = notices;
+const {
+	gestures,
+	gestureHint,
+	dimmerOpacity,
+	onSurfacePointerDown,
+	onSurfaceContextMenu,
+	temporarySpeed,
+} = useRoomGestures({
+	getPosition: () => truePosition.value,
+	getBounds: seekBounds,
+	granted,
+	connected: connection.connected,
+	requestRoomSeek,
+	toggleFullscreen: () => {
+		void fullscreen.toggle();
 	},
+	onTap: onVideoTap,
+	onDoubleTap: onVideoDoubleTap,
+	isPlaying: () => roomStore.isPlaying && !mediaPlaybackBlocked.value,
+	mediaPlaybackBlocked: () => mediaPlaybackBlocked.value,
+	availablePlaybackRates: () => playbackRate.availablePlaybackRates.value,
+	roomapi,
+	currentSource,
+	brightness: playerBrightness,
+	t,
+	notices,
+	activateControls: activateVideoControls,
+	onContextMenu: toggleStats,
+	onVisibilityChange: tickPreparation,
+});
+
+watch(
+	() => fullscreen.rotated,
+	() => gestures.cancel(),
+);
+
+const addpreview = ref<InstanceType<typeof AddPreviewComponent> | null>(null);
+// A first quick-add can arrive before the secondary tab has downloaded.
+const pendingAdd = ref<{ text: string } | { emby: true } | null>(null);
+watch([addpreview, pendingAdd, queueTab], ([preview, intent, tab]) => {
+	if (tab !== 1) {
+		pendingAdd.value = null;
+	} else if (preview && intent) {
+		pendingAdd.value = null;
+		if ("text" in intent) {
+			preview.setAddPreviewText(intent.text);
+		} else {
+			preview.openEmby();
+		}
+	}
+});
+function onVideoAdded() {
+	queueTab.value = 0;
+	const target = fullscreenContainer.value;
+	if (target && typeof target.scrollIntoView === "function") {
+		const reducedMotion =
+			typeof window.matchMedia === "function" &&
+			window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+		target.scrollIntoView({
+			behavior: reducedMotion ? "auto" : "smooth",
+			block: "nearest",
+		});
+	}
+}
+function setAddPreviewText(text: string) {
+	queueTab.value = 1;
+	pendingAdd.value = { text };
+}
+
+function replayLastVideo(item: QueueItem) {
+	if (!granted("manage-queue.play-now")) {
+		return;
+	}
+	const alreadyInQueue = roomStore.queue.some(
+		queued => queued.service === item.service && queued.id === item.id,
+	);
+	if (alreadyInQueue ? !granted("manage-queue.order") : !granted("manage-queue.add")) {
+		return;
+	}
+	const payload: VideoAdd = {
+		service: item.service,
+		id: item.id,
+		...(item.subtitleUrl ? { subtitleUrl: item.subtitleUrl } : {}),
+	};
+	if (
+		(item.service === "direct" || item.service === "hls" || item.service === "dash") &&
+		item.title?.trim() &&
+		item.mime
+	) {
+		payload.metadata = {
+			title: item.title,
+			mime: item.mime,
+			...(item.description ? { description: item.description } : {}),
+			...(item.length !== undefined ? { length: item.length } : {}),
+			...(item.thumbnail ? { thumbnail: item.thumbnail } : {}),
+			...(item.width !== undefined ? { width: item.width } : {}),
+			...(item.height !== undefined ? { height: item.height } : {}),
+			...(item.isLive !== undefined ? { isLive: item.isLive } : {}),
+			...(item.cors !== undefined ? { cors: item.cors } : {}),
+			...(item.mediaAccess !== undefined ? { mediaAccess: item.mediaAccess } : {}),
+		};
+	}
+	roomapi.playNow(payload);
+}
+
+async function onKeepRoomFromStage() {
+	if (keepRoomBanner.value) {
+		await keepRoomBanner.value.keep();
+		return;
+	}
+	if (keepRoomBusy.value || !canKeepRoom.value) {
+		return;
+	}
+	if (!appStore.user) {
+		miscStore.setLoginForm(true);
+		return;
+	}
+	keepRoomBusy.value = true;
+	try {
+		await promoteRoom(roomStore.name);
+		rememberRoom({
+			name: roomStore.name,
+			title: roomStore.title,
+			isTemporary: false,
+		});
+		toastStore.addToast({
+			style: ToastStyle.Success,
+			content: t("keep-room.done"),
+			duration: 7000,
+		});
+	} catch (err) {
+		console.error(err);
+		toastStore.addToast({
+			style: ToastStyle.Error,
+			content: t("keep-room.failed"),
+			duration: 8000,
+		});
+	} finally {
+		keepRoomBusy.value = false;
+	}
+}
+
+function openPostWatchNotes() {
+	if (canToggleSidebar.value && showNotesTab.value) {
+		setNotesPanelOpen(true);
+		sidebarTab.value = "notes";
+	} else if (showNotesTabButton.value) {
+		queueTab.value = 3;
+	}
+}
+
+// small helper aliases
+const production = computed(() => appStore.production);
+
+// debug mode
+const debugMode = ref(!production.value);
+provide("debugMode", debugMode);
+
+async function onVisibilityClick() {
+	settingsTabLoaded.value = true;
+	queueTab.value = 2;
+	await nextTick();
+	if (roomSettingsForm.value) {
+		await roomSettingsForm.value.loadRoomSettings();
+		await nextTick();
+		roomSettingsForm.value.openVisibilityMenu();
+		goTo(roomSettingsForm.value.$el);
+	} else {
+		pendingOpenVisibility.value = true;
+	}
+}
+
+// ---- Command palette ----
+function blurPointerActivatedControl(e: PointerEvent) {
+	// A pointer click leaves the button focused, so the next Space press re-activates it
+	// instead of playing/pausing (that is how a click on fullscreen followed by Space used
+	// to drop back out of fullscreen). Keyboard users never go through pointerup.
+	const target = e.target;
+	if (!(target instanceof Element)) {
+		return;
+	}
+	const control = target.closest<HTMLElement>("button, [role='button'], a[href]");
+	if (control && document.activeElement === control) {
+		control.blur();
+	}
+}
+
+const {
+	commandPaletteShortcut,
+	commandPaletteOpen,
+	commandPaletteLoaded,
+	openCommandPalette,
+	captionsSupportedForPalette,
+	pipBrowserSupported,
+	openPreferences,
+	openRoomSettingsTab,
+	toggleChatCommand,
+	focusChatCommand,
+	toggleVoiceCommand,
+	toggleVoiceMuteCommand,
+	toggleSidebarCommand,
+	switchSidebarTabCommand,
+	navigateCommand,
+	skipVideo,
+	stepPlaybackRate,
+	setPlaybackRateCommand,
+	setVolumeCommand,
+	adjustVolumeCommand,
+	toggleMuteCommand,
+	toggleCaptionsCommand,
+	toggleDanmakuCommand,
+	togglePipCommand,
+	toggleLayoutCommand,
+	toggleFullscreenCommand,
+	openEmbyFromPalette,
+	playQueueItem,
+} = useRoomCommands({
+	router,
+	roomapi,
+	granted,
+	currentSource,
+	player,
+	volume,
+	playbackRate,
+	captions,
+	danmakuAvailable,
+	toggleFullscreen: () => fullscreen.toggle(),
+	activateVideoControls,
+	chat,
+	chatOpen,
+	chatDockedInSidebar,
+	voice: {
+		available: voiceAvailable,
+		joined: voiceJoined,
+		join: joinVoice,
+		leave: leaveVoice,
+		toggleMute: toggleVoiceMute,
+	},
+	sidebar: {
+		toggle: toggleSidebar,
+		switchTab: switchSidebarTab,
+	},
+	queueTab,
+	pendingAdd,
+	settingsTabLoaded,
+	roomSettingsForm,
+	goTo,
+	cancelPreparation,
+	openPreferences: () => roomHeader.value?.openPreferences(),
+});
+function openMembersFromPresence() {
+	if (showNotesSidebar.value) {
+		setNotesPanelOpen(true);
+		sidebarTab.value = "members";
+		return;
+	}
+	document.querySelector(".user-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+watch(
+	commandPaletteOpen,
+	open => {
+		commandPaletteOpenRef.value = open;
+	},
+	{ immediate: true, flush: "sync" },
+);
+
+useRoomShortcuts({
+	roomapi,
+	granted,
+	mediaPlaybackBlocked,
+	togglePlayback,
+	seekDelta,
+	requestRoomSeek,
+	cancelPreparation,
+	temporarySpeed,
+	volume,
+	danmakuAvailable,
+	activateVideoControls,
+	chatOpen: collapsibleChatOpen,
+	setChatActivated: active => chat.value?.setActivated(active),
+	activateAndFocusChat: () => chat.value?.activateAndFocus(),
+	toggleFullscreen: () => fullscreen.toggle(),
+	exitFullscreen: () => fullscreen.exit(),
+	shortcutHelp,
+	debugMode,
+	stepRate: direction => stepPlaybackRate(direction),
+	toggleCaptions: toggleCaptionsCommand,
+	togglePip: togglePipCommand,
+	toggleLayout: toggleLayoutCommand,
+	toggleStats,
+	toggleSidebar: toggleSidebarCommand,
+	toggleVoiceMute: toggleVoiceMuteCommand,
+	openRoomSettings: openRoomSettingsTab,
+});
+
+defineExpose({
+	player,
+	truePosition,
+	playbackPreparationState,
+	mediaPlaybackBlocked,
+	onClickUnblockPlayback,
+	waitingForPreparedPlayback,
+	debugMode,
+	pendingLocalSeek,
+	chatOpen,
 });
 </script>
 
@@ -2060,6 +1981,13 @@ html.ott-portrait-chat-lock body {
 	}
 }
 
+@media (pointer: coarse) {
+	.now-playing-edit {
+		min-width: 40px;
+		min-height: 40px;
+	}
+}
+
 .user-invite-container {
 	flex: 0 0 340px;
 	max-width: 35%;
@@ -2287,6 +2215,10 @@ html.ott-portrait-chat-lock body {
 	margin: 10px 0;
 }
 
+.room-screening-ticket {
+	margin: 10px 0;
+}
+
 /* In fullscreen the same notices render inside the player, clear of the title bar. */
 .fullscreen-notices {
 	position: absolute;
@@ -2391,6 +2323,33 @@ html.ott-portrait-chat-lock body {
 		flex-basis: auto;
 		width: 100%;
 		max-width: none;
+	}
+}
+
+@media (max-width: 719px), (orientation: landscape) and (max-height: 540px) {
+	.room:not(.is-watching):not(.fullscreen):not(.portrait-chat-open) {
+		.video-container {
+			grid-template-rows: auto;
+		}
+
+		.video-subcontainer {
+			aspect-ratio: auto;
+			height: auto;
+			min-height: 290px;
+		}
+
+		.player-container {
+			flex: 1 0 auto;
+			height: auto;
+		}
+	}
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+	.room:not(.is-watching):not(.fullscreen):not(.portrait-chat-open) {
+		.video-subcontainer {
+			min-height: 220px;
+		}
 	}
 }
 

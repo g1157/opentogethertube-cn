@@ -5,7 +5,19 @@
 		@update:model-value="emit('update:modelValue', $event)"
 	>
 		<v-card data-cy="account-password-dialog">
-			<v-card-title>{{ passwordFormTitle }}</v-card-title>
+			<div class="ott-dialog-header">
+				<v-card-title>{{ passwordFormTitle }}</v-card-title>
+				<v-btn
+					icon
+					variant="text"
+					size="small"
+					:aria-label="$t('common.close')"
+					:disabled="isSavingPassword"
+					@click="emit('update:modelValue', false)"
+				>
+					<v-icon :icon="mdiClose" />
+				</v-btn>
+			</div>
 			<v-form ref="passwordForm" v-model="passwordValid" @submit.prevent="savePassword">
 				<v-card-text class="pt-1 password-fields">
 					<v-text-field
@@ -128,7 +140,7 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
+import { mdiClose, mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
 import { AxiosError } from "axios";
 import type { OttResponseBody } from "ott-common/models/rest-api";
 import type { VForm } from "vuetify/lib/components/VForm/VForm.mjs";

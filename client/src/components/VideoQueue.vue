@@ -203,6 +203,9 @@ const totalTime = computed(() => {
 
 const exportDialog = ref(false);
 const exportedQueue = computed(() => {
+	if (!exportDialog.value) {
+		return "";
+	}
 	const queue = [...roomStore.queue];
 	if (roomStore.currentSource) {
 		queue.unshift(roomStore.currentSource);

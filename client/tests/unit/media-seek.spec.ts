@@ -63,4 +63,70 @@ describe("media seek tolerance", () => {
 		expect(seek.ready()).toBe(true);
 		expect(seek.pending()).toBe(false);
 	});
+
+	it("waits for seeked before accepting a keyframe-snapped position far from target", () => {
+		const listeners = new Map<string, Set<() => void>>();
+		const media = {
+			...mediaWith(10),
+			addEventListener: vi.fn((event: string, cb: () => void) => {
+				let set = listeners.get(event);
+				if (!set) {
+					set = new Set();
+					listeners.set(event, set);
+				}
+				set.add(cb);
+			}),
+			removeEventListener: vi.fn((event: string, cb: () => void) => {
+				listeners.get(event)?.delete(cb);
+			}),
+		};
+		const emitSeeked = () => {
+			for (const cb of [...(listeners.get("seeked") ?? [])]) {
+				listeners.get("seeked")?.delete(cb);
+				cb();
+			}
+		};
+		const seek = createMediaSeek(() => media as unknown as HTMLVideoElement);
+
+		seek.seek(50);
+		// Stale pre-seek canplay while currentTime is still at 10s.
+		media.currentTime = 10;
+		expect(seek.ready()).toBe(false);
+		expect(seek.pending()).toBe(true);
+
+		// Browser finishes seeking to the nearest keyframe 2s earlier than requested.
+		media.currentTime = 48;
+		emitSeeked();
+		expect(seek.ready()).toBe(true);
+		expect(seek.pending()).toBe(false);
+	});
+
+	it("detaches the previous seeked listener on re-seek and reset", () => {
+		const listeners = new Map<string, () => void>();
+		const media = {
+			...mediaWith(10),
+			addEventListener: vi.fn((event: string, cb: () => void) => {
+				listeners.set(event, cb);
+			}),
+			removeEventListener: vi.fn((event: string, cb: () => void) => {
+				if (listeners.get(event) === cb) {
+					listeners.delete(event);
+				}
+			}),
+		};
+		const seek = createMediaSeek(() => media as unknown as HTMLVideoElement);
+
+		seek.seek(50);
+		const first = listeners.get("seeked");
+		expect(first).toBeTypeOf("function");
+
+		seek.seek(90);
+		expect(media.removeEventListener).toHaveBeenCalledWith("seeked", first);
+		const second = listeners.get("seeked");
+		expect(second).not.toBe(first);
+
+		seek.reset();
+		expect(media.removeEventListener).toHaveBeenCalledWith("seeked", second);
+		expect(seek.pending()).toBe(false);
+	});
 });

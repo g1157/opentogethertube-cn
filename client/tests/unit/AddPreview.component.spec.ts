@@ -518,5 +518,71 @@ describe("AddPreview component", () => {
 		const errorText = wrapper.get('[data-cy="add-preview-error"]').text();
 		expect(errorText).toContain(i18n.global.t("add-preview.messages.invalid-url-no-search"));
 		expect(errorText).not.toBe(i18n.global.t("add-preview.placeholder-no-search"));
+		expect(wrapper.find('[data-cy="add-preview-manual-search"]').exists()).toBe(false);
+	});
+
+	it("shows retry-after duration on 429 even when the error payload has a name", async () => {
+		const { AxiosError } = await import("axios");
+		const err = new AxiosError("Too Many Requests", "ERR_BAD_REQUEST", undefined, undefined, {
+			status: 429,
+			statusText: "Too Many Requests",
+			headers: { "retry-after": "15" },
+			config: { headers: {} } as never,
+			data: {
+				success: false,
+				error: { name: "TooManyRequests", message: "slow down" },
+			},
+		});
+		API.get.mockRejectedValueOnce(err);
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
+		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue("cats");
+		await flush();
+		await wrapper.get('[data-cy="add-preview-manual-search"]').trigger("click");
+		await flush();
+
+		expect(wrapper.get('[data-cy="add-preview-error"]').text()).toContain(
+			i18n.global.t("errors.rate-limited", { duration: "15" }),
+		);
+	});
+
+	it("clears stale preview results and re-requests when the adapter changes", async () => {
+		API.get
+			.mockResolvedValueOnce({
+				data: {
+					success: true,
+					result: [{ service: "direct", id: "https://example.com/a.mp4", title: "Old" }],
+				},
+			})
+			.mockResolvedValueOnce({
+				data: {
+					success: true,
+					result: [{ service: "hls", id: "https://example.com/a.mp4", title: "New" }],
+				},
+			});
+		const { wrapper, appStore, settingsStore } = mountComponent(AddPreview);
+		appStore.production = true;
+		settingsStore.enableAdapterSelector = true;
+		await flush();
+
+		await wrapper
+			.get('[data-cy="add-preview-input"] textarea')
+			.setValue("https://example.com/a.mp4");
+		await new Promise(resolve => setTimeout(resolve, 1100));
+		await flush();
+		expect(wrapper.text()).toContain("Old");
+
+		const selector = wrapper.findComponent('[data-cy="adapter-selector"]');
+		(selector as unknown as { vm: { $emit: (e: string, v: string) => void } }).vm.$emit(
+			"update:modelValue",
+			"hls",
+		);
+		await flush();
+		await flush();
+
+		expect(API.get).toHaveBeenCalledTimes(2);
+		expect(API.get.mock.calls[1][0]).toContain("&adapter=hls");
+		expect(wrapper.text()).toContain("New");
+		expect(wrapper.text()).not.toContain("Old");
 	});
 });

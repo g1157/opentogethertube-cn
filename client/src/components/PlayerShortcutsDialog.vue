@@ -6,7 +6,18 @@
 		scrollable
 	>
 		<v-card>
-			<v-card-title>{{ $t("player.shortcuts.title") }}</v-card-title>
+			<div class="ott-dialog-header">
+				<v-card-title>{{ $t("player.shortcuts.title") }}</v-card-title>
+				<v-btn
+					icon
+					variant="text"
+					size="small"
+					:aria-label="$t('common.close')"
+					@click="emit('update:modelValue', false)"
+				>
+					<v-icon :icon="mdiClose" />
+				</v-btn>
+			</div>
 			<v-card-text>
 				<p class="shortcut-intro">{{ $t("player.shortcuts.gestures") }}</p>
 				<p class="shortcut-intro">{{ $t("player.shortcuts.chat-hint") }}</p>
@@ -30,7 +41,9 @@
 	</v-dialog>
 </template>
 
-<script setup lang="ts">
+<script lang="ts" setup>
+import { mdiClose } from "@mdi/js";
+
 defineProps<{ modelValue: boolean }>();
 const emit = defineEmits(["update:modelValue"]);
 const shortcuts = [
@@ -40,6 +53,7 @@ const shortcuts = [
 	["↑ / ↓", "volume"],
 	["M", "mute"],
 	["D", "danmaku"],
+	["Shift+D", "cinema-dimmer"],
 	["F", "fullscreen"],
 	["Esc", "escape"],
 	["T", "chat"],

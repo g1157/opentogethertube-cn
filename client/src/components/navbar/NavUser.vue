@@ -17,9 +17,11 @@
 				variant="text"
 				v-bind="props"
 				:key="appStore.user.username"
+				:aria-label="appStore.user.username"
 				data-cy="user-logged-in"
 			>
-				{{ appStore.user.username }}
+				<UserAvatar :name="appStore.user.username" size="sm" class="nav-user-avatar" />
+				<span class="nav-user-name">{{ appStore.user.username }}</span>
 			</v-btn>
 		</template>
 		<v-list two-line max-width="400">
@@ -45,6 +47,7 @@ import { useRoute } from "vue-router";
 import { goLoginDiscord } from "@/util/discord";
 import { useAppStore } from "@/store";
 import { isEdgePreview } from "@/edge-preview";
+import UserAvatar from "@/components/UserAvatar.vue";
 
 defineEmits(["login", "logout"]);
 const appStore = useAppStore();
@@ -57,17 +60,28 @@ watch([() => appStore.fullscreen, () => appStore.user?.username, () => route.ful
 
 <style scoped>
 .nav-user {
-	max-width: 160px;
+	max-width: 176px;
+	min-height: 40px;
+	padding-inline: 8px;
 }
 .nav-user :deep(.v-btn__content) {
-	display: block;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+.nav-user-name {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-@media (max-width: 959px) {
+@media (max-width: 520px) {
 	.nav-user {
-		max-width: 80px;
+		min-width: 40px;
+		padding-inline: 6px;
+	}
+	.nav-user-name {
+		display: none;
 	}
 }
 </style>

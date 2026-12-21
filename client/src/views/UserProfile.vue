@@ -37,6 +37,18 @@
 		>
 			<v-icon :icon="mdiAccountOutline" :size="36" aria-hidden="true" />
 			<p>{{ isBlockedUser ? $t("profile.blocked") : $t("profile.not-found") }}</p>
+			<v-btn
+				v-if="isBlockedUser"
+				color="primary"
+				variant="tonal"
+				size="small"
+				:loading="isUnblocking"
+				:disabled="isUnblocking"
+				data-cy="profile-unblock"
+				@click="unblockUser"
+			>
+				{{ $t("moderation.unblock") }}
+			</v-btn>
 		</div>
 		<div v-else-if="loadFailed" class="profile-state" role="alert" data-cy="profile-load-error">
 			<v-icon :icon="mdiAlertCircleOutline" :size="36" aria-hidden="true" />
@@ -124,19 +136,22 @@ import RoomCard from "@/components/RoomCard.vue";
 import UserAvatar from "@/components/UserAvatar.vue";
 import UserModerationActions from "@/components/UserModerationActions.vue";
 import ReportDialog from "@/components/ReportDialog.vue";
+import { ToastStyle } from "@/models/toast";
 import { useAppStore, useBlocksStore } from "@/store";
 import { avatarHue } from "@/util/avatar";
+import toast from "@/util/toast";
 
 const route = useRoute();
 const router = useRouter();
 const appStore = useAppStore();
 const blocksStore = useBlocksStore();
-const { locale } = useI18n();
+const { t, locale } = useI18n();
 
 const loading = ref(false);
 const notFound = ref(false);
 const reportOpen = ref(false);
 const loadFailed = ref(false);
+const isUnblocking = ref(false);
 const profile = ref<PublicUserProfile | null>(null);
 let requestId = 0;
 let controller: AbortController | undefined;
@@ -222,6 +237,31 @@ function goBack() {
 		router.back();
 	} else {
 		void router.push("/");
+	}
+}
+
+async function unblockUser() {
+	const name = username.value.trim();
+	if (!name || isUnblocking.value) {
+		return;
+	}
+	isUnblocking.value = true;
+	try {
+		await blocksStore.unblockUser(name);
+		toast.add({
+			style: ToastStyle.Success,
+			content: t("moderation.unblocked"),
+			duration: 3000,
+		});
+		await loadProfile();
+	} catch {
+		toast.add({
+			style: ToastStyle.Error,
+			content: t("moderation.failed"),
+			duration: 4000,
+		});
+	} finally {
+		isUnblocking.value = false;
 	}
 }
 

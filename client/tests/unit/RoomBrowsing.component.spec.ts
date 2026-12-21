@@ -272,6 +272,27 @@ describe("Room browsing", () => {
 		);
 	});
 
+	it("sorts by displayed room title and searches room descriptions", async () => {
+		API.get.mockResolvedValueOnce({
+			data: [
+				room({ name: "aaa-slug", title: "Zebra Club", description: "Late night jazz" }),
+				room({ name: "zzz-slug", title: "Alpha Club", description: "Indie cinema" }),
+			],
+		});
+		const { wrapper } = mountComponent(RoomList);
+		await flushPromises();
+
+		await wrapper.get('[data-cy="rooms-sort"]').setValue("name");
+		expect(wrapper.findAll('[data-cy="room-card"] .room-title').map(el => el.text())).toEqual([
+			"Alpha Club",
+			"Zebra Club",
+		]);
+
+		await wrapper.get('[data-cy="rooms-search"]').setValue("indie");
+		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(1);
+		expect(wrapper.get('[data-cy="room-card"] .room-title').text()).toBe("Alpha Club");
+	});
+
 	it("keeps loaded cards and retries the same offset after a load-more failure", async () => {
 		const firstPage = Array.from({ length: 24 }, (_, index) => room({ name: `page-${index}` }));
 		API.get

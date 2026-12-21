@@ -963,4 +963,21 @@ describe("native player loading-state integration", () => {
 		expect(target.video.currentTime).toBe(125);
 		expect(target.video.play).not.toHaveBeenCalled();
 	});
+
+	it("suppresses DASH ready and buffering events after a fatal error", async () => {
+		const target = mountPlayer(players[2]);
+		const engine = dashMock.instances[0];
+		engine.listeners.get(DashSdk.events.ERROR)?.({ error: "capability" });
+		expect(target.wrapper.emitted("error")).toHaveLength(1);
+		const readyBefore = target.wrapper.emitted("ready")?.length ?? 0;
+		const bufferingBefore = target.wrapper.emitted("buffering")?.length ?? 0;
+
+		engine.listeners.get(DashSdk.events.MANIFEST_LOADED)?.();
+		engine.listeners.get(DashSdk.events.STREAM_INITIALIZED)?.();
+		engine.listeners.get(DashSdk.events.BUFFER_LOADED)?.();
+		engine.listeners.get(DashSdk.events.BUFFER_EMPTY)?.();
+
+		expect(target.wrapper.emitted("ready")?.length ?? 0).toBe(readyBefore);
+		expect(target.wrapper.emitted("buffering")?.length ?? 0).toBe(bufferingBefore);
+	});
 });

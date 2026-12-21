@@ -490,6 +490,34 @@ describe("Chat component", () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it("shows a subtle unread count pill and accessible label on the collapsed desktop button", async () => {
+		const { wrapper, connection } = mountComponent(Chat);
+		expect(wrapper.find('[data-cy="chat-activate-unread"]').exists()).toBe(false);
+
+		connection.mockReceive({
+			action: "chat",
+			from: {
+				id: "1",
+				name: "alice",
+				isLoggedIn: false,
+				status: PlayerStatus.ready,
+				role: Role.UnregisteredUser,
+			},
+			text: "hello",
+		});
+		await nextTick();
+
+		const badge = wrapper.get('[data-cy="chat-activate-unread"]');
+		expect(badge.text()).toBe("1");
+		expect(wrapper.get('[data-cy="chat-activate"]').attributes("aria-label")).toContain("1");
+
+		await wrapper.get('[data-cy="chat-activate"]').trigger("click");
+		await nextTick();
+		await wrapper.get('[data-cy="chat-deactivate"]').trigger("click");
+		await nextTick();
+		expect(wrapper.find('[data-cy="chat-activate-unread"]').exists()).toBe(false);
+	});
 });
 
 describe("chat overlay duration", () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { nextTick } from "vue";
 import type { VueWrapper } from "@vue/test-utils";
 import { Role } from "ott-common";
-import { Grants } from "ott-common/permissions";
+import { Grants, PERMISSIONS } from "ott-common/permissions";
 import PermissionsEditor from "@/components/PermissionsEditor.vue";
 import { flush, mountComponent } from "./component-test-utils";
 
@@ -157,5 +157,17 @@ describe("PermissionsEditor component", () => {
 					.element as HTMLInputElement
 			).checked,
 		).toBe(true);
+	});
+
+	it("does not mutate module-level PERMISSIONS entries when extracting grants", async () => {
+		const snapshot = PERMISSIONS.map(perm => ({ ...perm }));
+		const grants = new Grants();
+		grants.setRoleGrants(Role.UnregisteredUser, (1 << 0) | (1 << 1));
+		const { wrapper } = mountComponent(PermissionsEditor, {
+			props: { modelValue: grants, currentRole: 4 },
+		});
+		await flush();
+		expect(PERMISSIONS).toEqual(snapshot);
+		wrapper.unmount();
 	});
 });

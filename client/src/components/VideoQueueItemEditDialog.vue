@@ -6,7 +6,18 @@
 		@update:model-value="emit('update:modelValue', $event)"
 	>
 		<v-card>
-			<v-card-title>{{ $t("video-queue-item.edit.title") }}</v-card-title>
+			<div class="ott-dialog-header">
+				<v-card-title>{{ $t("video-queue-item.edit.title") }}</v-card-title>
+				<v-btn
+					icon
+					variant="text"
+					size="small"
+					:aria-label="$t('common.close')"
+					@click="emit('update:modelValue', false)"
+				>
+					<v-icon :icon="mdiClose" />
+				</v-btn>
+			</div>
 			<v-card-text>
 				<v-text-field
 					v-if="isUrlEditable"
@@ -81,6 +92,7 @@
 </template>
 
 <script lang="ts" setup>
+import { mdiClose } from "@mdi/js";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import axios from "axios";

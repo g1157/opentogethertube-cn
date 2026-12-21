@@ -121,6 +121,8 @@ export interface SettingsState {
 	theme: Theme;
 	sfxEnabled: boolean;
 	sfxVolume: number;
+	/** Show subtle floating reactions sent by viewers in the room. */
+	quietReactionsEnabled: boolean;
 	defaultRoomSettings?: DefaultRoomSettings;
 	enableAdapterSelector: boolean;
 	/** How far one seek goes, whatever asked for it: a swipe or an arrow key. */
@@ -140,6 +142,8 @@ export interface SettingsState {
 	upscaleAutoDegrade: boolean;
 	/** External danmaku (bullet comments) for the current source; every value applies per device. */
 	danmakuEnabled: boolean;
+	/** Dim non-screen room UI while watching; remembered per device. */
+	cinemaDimmer: boolean;
 	danmakuOpacity: number;
 	danmakuFontSize: (typeof DANMAKU_FONT_SIZE_OPTIONS)[number];
 	danmakuSpeed: (typeof DANMAKU_SPEED_OPTIONS)[number];
@@ -267,6 +271,9 @@ function normalizeSettings(state: SettingsState) {
 	if (!Number.isFinite(state.sfxVolume) || state.sfxVolume < 0 || state.sfxVolume > 1) {
 		state.sfxVolume = 0.8;
 	}
+	if (typeof state.quietReactionsEnabled !== "boolean") {
+		state.quietReactionsEnabled = true;
+	}
 	if (!SEEK_SECONDS_OPTIONS.includes(state.seekSeconds)) {
 		state.seekSeconds = 7;
 	}
@@ -309,6 +316,9 @@ function normalizeSettings(state: SettingsState) {
 	}
 	if (typeof state.danmakuEnabled !== "boolean") {
 		state.danmakuEnabled = false;
+	}
+	if (typeof state.cinemaDimmer !== "boolean") {
+		state.cinemaDimmer = false;
 	}
 	if (!Number.isFinite(state.danmakuOpacity)) {
 		state.danmakuOpacity = DEFAULT_DANMAKU_OPACITY;
@@ -442,6 +452,7 @@ export const useSettingsStore = defineStore("settings", {
 		theme: Theme.obsidian,
 		sfxEnabled: false,
 		sfxVolume: 0.8,
+		quietReactionsEnabled: true,
 		defaultRoomSettings: undefined,
 		enableAdapterSelector: false,
 		seekSeconds: 7,
@@ -457,6 +468,7 @@ export const useSettingsStore = defineStore("settings", {
 		upscaleScale: "auto",
 		upscaleAutoDegrade: true,
 		danmakuEnabled: false,
+		cinemaDimmer: false,
 		danmakuOpacity: DEFAULT_DANMAKU_OPACITY,
 		danmakuFontSize: "medium",
 		danmakuSpeed: 1,

@@ -16,6 +16,21 @@ const PAUSED_SEEK_TOLERANCE_SECONDS = 0.02;
 /** Hold native playback while a new position is being fetched and decoded. */
 export function createMediaSeek(getMedia: () => HTMLVideoElement | undefined) {
 	let target: number | null = null;
+	let seeked = false;
+	let listeningMedia: HTMLVideoElement | null = null;
+	let onSeeked: (() => void) | null = null;
+
+	function detachSeeked() {
+		if (
+			listeningMedia &&
+			onSeeked &&
+			typeof listeningMedia.removeEventListener === "function"
+		) {
+			listeningMedia.removeEventListener("seeked", onSeeked);
+		}
+		listeningMedia = null;
+		onSeeked = null;
+	}
 
 	function seek(position: number) {
 		const media = getMedia();
@@ -31,13 +46,29 @@ export function createMediaSeek(getMedia: () => HTMLVideoElement | undefined) {
 		if (Math.abs(media.currentTime - position) <= tolerance) {
 			return;
 		}
+		detachSeeked();
+		seeked = false;
 		// Set the hold before pause: a parent's pause handler may immediately request play.
 		target = position;
+		if (typeof media.addEventListener === "function") {
+			const handler = () => {
+				if (onSeeked === handler) {
+					seeked = true;
+					onSeeked = null;
+					listeningMedia = null;
+				}
+			};
+			onSeeked = handler;
+			listeningMedia = media;
+			media.addEventListener("seeked", handler, { once: true });
+		}
 		media.pause();
 		try {
 			media.currentTime = position;
 		} catch (error) {
+			detachSeeked();
 			target = null;
+			seeked = false;
 			throw error;
 		}
 	}
@@ -49,10 +80,12 @@ export function createMediaSeek(getMedia: () => HTMLVideoElement | undefined) {
 		if (!media || media.error || media.seeking || media.readyState < 2) {
 			return false;
 		}
-		if (target !== null && Math.abs(media.currentTime - target) > 0.5) {
+		if (target !== null && Math.abs(media.currentTime - target) > 0.5 && !seeked) {
 			return false;
 		}
+		detachSeeked();
 		target = null;
+		seeked = false;
 		return true;
 	}
 
@@ -61,7 +94,9 @@ export function createMediaSeek(getMedia: () => HTMLVideoElement | undefined) {
 		ready,
 		pending: () => target !== null,
 		reset: () => {
+			detachSeeked();
 			target = null;
+			seeked = false;
 		},
 	};
 }

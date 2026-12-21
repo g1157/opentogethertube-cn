@@ -57,6 +57,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 	let phase: "loading" | "ready" | "scheduled" | "recovering" | "failed" | "disposed" = "loading";
 	let desiredPlaying = false;
 	let snapshot: PlaybackSnapshot | undefined = { position: 0, rate: 1 };
+	let restoredSeekPosition: number | null = null;
 	let networkAttempts = 0;
 	let decodeAttempts = 0;
 	let generation = 0;
@@ -85,6 +86,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 			position: Number.isFinite(media?.currentTime) ? Math.max(0, media!.currentTime) : 0,
 			rate: media?.playbackRate ?? 1,
 		};
+		restoredSeekPosition = null;
 	}
 
 	function reset() {
@@ -99,6 +101,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 		decodeAttempts = 0;
 		lastError = { type: "network" };
 		snapshot = { position: 0, rate: options.media()?.playbackRate ?? 1 };
+		restoredSeekPosition = null;
 		phase = "loading";
 	}
 
@@ -112,6 +115,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 	function runRecovery(manual: boolean) {
 		clearTimer();
 		seek.reset();
+		restoredSeekPosition = null;
 		phase = "recovering";
 		const currentGeneration = generation;
 		// Some browsers never send another error after load(). Bound that attempt too.
@@ -294,9 +298,15 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 			}
 			return;
 		}
+		if (stallAttemptsAtAnchor >= 5) {
+			handleError({ type: "decode" });
+			return;
+		}
 		const skipped = stallAttemptsAtAnchor === 2 ? STALL_NUDGE_SECONDS : STALL_SKIP_SECONDS;
 		seek.seek(position + skipped);
-		Promise.resolve(media.play()).catch(() => undefined);
+		if (!seek.pending()) {
+			Promise.resolve(media.play()).catch(() => undefined);
+		}
 		if (stallAttemptsAtAnchor >= 3) {
 			options.onStallSkip?.(STALL_SKIP_SECONDS);
 		}
@@ -320,9 +330,11 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 			// audible as a stutter at the opening. A real recovery position is still restored.
 			if (
 				snapshot.position > 0.1 &&
-				Math.abs(media.currentTime - position) > RESTORE_SEEK_TOLERANCE_SECONDS
+				Math.abs(media.currentTime - position) > RESTORE_SEEK_TOLERANCE_SECONDS &&
+				restoredSeekPosition !== position
 			) {
 				seek.seek(position);
+				restoredSeekPosition = position;
 			}
 			if (media.playbackRate !== snapshot.rate) {
 				media.playbackRate = snapshot.rate;
@@ -348,6 +360,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 			return false;
 		}
 		snapshot = undefined;
+		restoredSeekPosition = null;
 		clearTimer();
 		phase = "ready";
 		startStallWatch();
@@ -391,6 +404,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 		}
 		if (snapshot) {
 			snapshot.position = position;
+			restoredSeekPosition = null;
 			return;
 		}
 		const media = options.media();
@@ -415,6 +429,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 		seek.seek(position);
 		if (snapshot) {
 			snapshot = undefined;
+			restoredSeekPosition = null;
 		}
 	}
 
@@ -431,6 +446,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 	function dispose() {
 		generation++;
 		phase = "disposed";
+		restoredSeekPosition = null;
 		clearTimer();
 		stopStallWatch();
 	}

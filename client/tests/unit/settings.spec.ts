@@ -79,6 +79,20 @@ describe("saved settings and default migrations", () => {
 		expect(settingsStore.danmakuOpacity).toBe(0.5);
 	});
 
+	it("keeps quiet reactions enabled by default, persists changes, and repairs damaged values", async () => {
+		newStore();
+		expect(settingsStore.quietReactionsEnabled).toBe(true);
+
+		saved.set("settings", JSON.stringify({ quietReactionsEnabled: "false" }));
+		await settingsStore.load();
+		expect(settingsStore.quietReactionsEnabled).toBe(true);
+
+		settingsStore.update({ quietReactionsEnabled: false });
+		const nextVisit = newStore();
+		await nextVisit.load();
+		expect(nextVisit.quietReactionsEnabled).toBe(false);
+	});
+
 	it("keeps original subtitles by default and remembers an explicit dialogue preference", async () => {
 		newStore();
 		expect(settingsStore.simpleCaptions).toBe(false);
@@ -225,6 +239,18 @@ describe("saved settings and default migrations", () => {
 		const nextVisit = newStore();
 		await nextVisit.load();
 		expect(nextVisit.danmakuEnabled).toBe(true);
+	});
+
+	it("remembers the cinema dimmer preference and repairs damaged values", async () => {
+		saved.set("settings", JSON.stringify({ cinemaDimmer: "true" }));
+		newStore();
+		await settingsStore.load();
+		expect(settingsStore.cinemaDimmer).toBe(false);
+
+		settingsStore.update({ cinemaDimmer: true });
+		const nextVisit = newStore();
+		await nextVisit.load();
+		expect(nextVisit.cinemaDimmer).toBe(true);
 	});
 
 	it("keeps the rate-bend preference per device across visits", async () => {

@@ -227,6 +227,7 @@
 			<AccountEmailDialog
 				v-model="emailDialogOpen"
 				:current-email="account.email"
+				:has-password="account.hasPassword"
 				@saved="refreshAccount"
 			/>
 

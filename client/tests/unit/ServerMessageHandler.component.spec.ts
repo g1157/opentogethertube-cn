@@ -7,7 +7,8 @@ import {
 } from "ott-common/models/messages";
 import { useRoomServerBridge } from "@/components/composables/room-server-bridge";
 import { useConnection } from "@/plugins/connection";
-import { useRoomStore } from "@/store";
+import { useAppStore, useRoomStore } from "@/store";
+import type { RoomApi } from "@/util/roomapi";
 import { mountComponent } from "./component-test-utils";
 
 const BridgeHost = defineComponent({
@@ -180,5 +181,44 @@ describe("room server bridge ownership", () => {
 		}
 		expect(externalSync).toHaveBeenCalledOnce();
 		expect(externalChat).toHaveBeenCalledOnce();
+	});
+
+	it("only notifies usernameChanged after login/logout commits and while connected", () => {
+		const observedUsers: Array<string | null> = [];
+		let notifyMock = vi.fn();
+		const LoginBridgeHost = defineComponent({
+			setup() {
+				const connection = useConnection();
+				const app = useAppStore();
+				const roomapi = {
+					notify: (msg: string) => {
+						observedUsers.push(app.user?.username ?? null);
+						notifyMock(msg);
+					},
+				} as unknown as RoomApi;
+				useRoomServerBridge({ connection, roomapi });
+				return () => null;
+			},
+		});
+
+		const { connection, appStore } = mountComponent(LoginBridgeHost);
+		connection.connected.value = false;
+		notifyMock = vi.fn(() => {
+			throw new Error("send(): connection is not connected");
+		});
+
+		expect(() => appStore.login({ username: "alice", discordLinked: false })).not.toThrow();
+		expect(appStore.user?.username).toBe("alice");
+		expect(() => appStore.logout()).not.toThrow();
+		expect(appStore.user).toBeNull();
+		expect(notifyMock).not.toHaveBeenCalled();
+
+		connection.connected.value = true;
+		notifyMock = vi.fn();
+		appStore.login({ username: "bob", discordLinked: false });
+		expect(appStore.user?.username).toBe("bob");
+		expect(notifyMock).toHaveBeenCalledOnce();
+		expect(notifyMock).toHaveBeenCalledWith("usernameChanged");
+		expect(observedUsers).toEqual(["bob"]);
 	});
 });
