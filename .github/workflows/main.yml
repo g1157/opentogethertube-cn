@@ -284,7 +284,7 @@ jobs:
             - name: Install dependencies
               run: yarn install --immutable
             - name: Build plugins
-              run: yarn workspaces foreach --include ott-vis-panel --include ott-vis-datasource --parallel --interlaced run build
+              run: yarn workspaces foreach --all --include ott-vis-panel --include ott-vis-datasource --parallel --interlaced run build
             - name: Compatibility check
               run: |
                   npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-panel/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime
