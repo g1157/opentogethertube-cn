@@ -6,6 +6,11 @@ on:
             - "v*"
     workflow_dispatch:
 
+env:
+    CYPRESS_INSTALL_BINARY: "0"
+    YARN_ENABLE_GLOBAL_CACHE: "false"
+    IMAGE: ghcr.io/g1157/opentogethertube-cn
+
 concurrency:
     group: publish-image
     cancel-in-progress: false
@@ -20,12 +25,14 @@ jobs:
     rust-checks:
         uses: ./.github/workflows/rust.yml
 
-    publish:
-        needs: [checks, rust-checks]
+    prepare:
         runs-on: ubuntu-latest
         permissions:
             contents: read
-            packages: write
+        outputs:
+            version: ${{ steps.meta.outputs.version }}
+            promote_latest: ${{ steps.meta.outputs.promote_latest }}
+            commit: ${{ steps.meta.outputs.commit }}
         steps:
             - uses: actions/checkout@v4
               with:
@@ -34,14 +41,25 @@ jobs:
               uses: actions/setup-node@v4
               with:
                   node-version: 24.x
+            - uses: actions/cache@v4
+              with:
+                  path: .yarn/cache
+                  key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+                  restore-keys: |
+                      yarn-cache-${{ runner.os }}-
             - run: node .yarn/releases/yarn-4.1.0.cjs install --immutable
             - name: Build workspaces
               run: |
+                  set -euo pipefail
+                  COMMIT="$(git rev-parse HEAD)"
                   node .yarn/releases/yarn-4.1.0.cjs workspace ott-common build
-                  node .yarn/releases/yarn-4.1.0.cjs workspace ott-server build
-                  GIT_COMMIT=$(git rev-parse HEAD) \
-                    node .yarn/releases/yarn-4.1.0.cjs workspace ott-client build
-                  node scripts/check-client-revision.mjs "$(git rev-parse HEAD)"
+                  node .yarn/releases/yarn-4.1.0.cjs workspace ott-server build &
+                  server_pid=$!
+                  GIT_COMMIT="$COMMIT" node .yarn/releases/yarn-4.1.0.cjs workspace ott-client build &
+                  client_pid=$!
+                  wait "$server_pid"
+                  wait "$client_pid"
+                  node scripts/check-client-revision.mjs "$COMMIT"
                   git archive --format=tar.gz -o client/dist/source-code.tar.gz HEAD
             - name: Normalize timestamps for stable image layers
               run: |
@@ -59,60 +77,133 @@ jobs:
               id: meta
               env:
                   DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-              run: node scripts/image-release-policy.mjs
+              run: |
+                  node scripts/image-release-policy.mjs
+                  echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            - name: Package built workspaces
+              run: tar -cf /tmp/release-dist.tar server/ts-out common/ts-out client/dist
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: release-dist
+                  path: /tmp/release-dist.tar
+                  retention-days: 1
+                  if-no-files-found: error
+
+    build-platform:
+        needs: [checks, rust-checks, prepare]
+        permissions:
+            contents: read
+            packages: write
+        strategy:
+            fail-fast: true
+            matrix:
+                include:
+                    - platform: linux/amd64
+                      arch: amd64
+                      runner: ubuntu-latest
+                    - platform: linux/arm64
+                      arch: arm64
+                      runner: ubuntu-24.04-arm
+        runs-on: ${{ matrix.runner }}
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/download-artifact@v4
+              with:
+                  name: release-dist
+                  path: /tmp
+            - name: Restore built workspaces and normalize timestamps
+              run: |
+                  tar -xf /tmp/release-dist.tar
+                  rm -f /tmp/release-dist.tar
+                  find server common client/dist deploy/import-room-state.mjs \
+                    -path '*/node_modules' -prune -o -exec touch -h -d '2026-01-01T00:00:00Z' {} +
             - uses: docker/login-action@v3
               with:
                   registry: ghcr.io
                   username: ${{ github.actor }}
                   password: ${{ secrets.GITHUB_TOKEN }}
-            # arm64 构建要执行 node/yarn，需要 binfmt 里的 QEMU。
-            - uses: docker/setup-qemu-action@v3
-              with:
-                  platforms: arm64
             - uses: docker/setup-buildx-action@v3
             - name: Build and push
-              env:
-                  IMAGE: ghcr.io/g1157/opentogethertube-cn
-                  VERSION: ${{ steps.meta.outputs.version }}
-              run: |
-                  docker buildx build \
-                    --platform linux/amd64,linux/arm64 \
-                    -f deploy/next.Dockerfile \
-                    --build-arg SOURCE_COMMIT=$(git rev-parse HEAD) \
-                    --build-arg OTT_VERSION="$VERSION" \
-                    -t "$IMAGE:$VERSION" \
-                    --push \
-                    .
-                  docker buildx imagetools inspect "$IMAGE:$VERSION" | grep -q 'linux/arm64' \
-                    || { echo "published image is missing linux/arm64"; exit 1; }
-            # 上面的镜像直接在 registry 里，逐个平台拉回本地再跑依赖校验与生产 ESM 启动冒烟。
+              id: build
+              uses: docker/build-push-action@v6
+              with:
+                  context: .
+                  file: deploy/next.Dockerfile
+                  platforms: ${{ matrix.platform }}
+                  build-args: |
+                      SOURCE_COMMIT=${{ needs.prepare.outputs.commit }}
+                      OTT_VERSION=${{ needs.prepare.outputs.version }}
+                  cache-from: type=gha,scope=ott-${{ matrix.arch }}
+                  cache-to: type=gha,mode=max,scope=ott-${{ matrix.arch }}
+                  outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+            # 镜像先按 digest 推送，在对应原生架构上跑依赖校验与生产 ESM 启动冒烟，全部通过后再打发布标签。
             - name: Verify runtime dependencies and startup in the published image
               env:
-                  IMAGE: ghcr.io/g1157/opentogethertube-cn
-                  VERSION: ${{ steps.meta.outputs.version }}
+                  DIGEST: ${{ steps.build.outputs.digest }}
                   SESSION_SECRET: smoke-test-session-secret-0123456789abcdef0123456789abcdef0123456789abcdef0123456789
                   OPENTOGETHERTUBE_API_KEY: smoke-test-api-key-0123456789abcdef0123456789
               run: |
-                  for platform in linux/amd64 linux/arm64; do
-                    echo "::group::check-runtime-dependencies $platform"
-                    docker pull --platform "$platform" "$IMAGE:$VERSION"
-                    docker run --rm --platform "$platform" \
-                      --network none --read-only --entrypoint node \
-                      "$IMAGE:$VERSION" /app/scripts/check-runtime-dependencies.mjs --image
-                    echo "::endgroup::"
-                    echo "::group::validate-production-entrypoint $platform"
-                    docker run --rm --platform "$platform" \
-                      --network none --read-only --entrypoint node \
-                      -e NODE_ENV=production \
-                      -e SESSION_SECRET="$SESSION_SECRET" \
-                      -e OPENTOGETHERTUBE_API_KEY="$OPENTOGETHERTUBE_API_KEY" \
-                      "$IMAGE:$VERSION" --conditions=lean ts-out/server/app.js --validate
-                    echo "::endgroup::"
-                  done
-            - name: Promote eligible stable release
-              if: steps.meta.outputs.promote_latest == 'true'
+                  test -n "$DIGEST"
+                  echo "::group::check-runtime-dependencies ${{ matrix.platform }}"
+                  docker pull --platform "${{ matrix.platform }}" "$IMAGE@$DIGEST"
+                  docker run --rm --platform "${{ matrix.platform }}" \
+                    --network none --read-only --entrypoint node \
+                    "$IMAGE@$DIGEST" /app/scripts/check-runtime-dependencies.mjs --image
+                  echo "::endgroup::"
+                  echo "::group::validate-production-entrypoint ${{ matrix.platform }}"
+                  docker run --rm --platform "${{ matrix.platform }}" \
+                    --network none --read-only --entrypoint node \
+                    -e NODE_ENV=production \
+                    -e SESSION_SECRET="$SESSION_SECRET" \
+                    -e OPENTOGETHERTUBE_API_KEY="$OPENTOGETHERTUBE_API_KEY" \
+                    "$IMAGE@$DIGEST" --conditions=lean ts-out/server/app.js --validate
+                  echo "::endgroup::"
+                  mkdir -p /tmp/digests
+                  printf '%s\n' "$DIGEST" > "/tmp/digests/${{ matrix.arch }}"
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: digest-${{ matrix.arch }}
+                  path: /tmp/digests/${{ matrix.arch }}
+                  retention-days: 1
+                  if-no-files-found: error
+
+    publish:
+        needs: [prepare, build-platform]
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: write
+        steps:
+            - uses: docker/login-action@v3
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+            - uses: docker/setup-buildx-action@v3
+            - uses: actions/download-artifact@v4
+              with:
+                  pattern: digest-*
+                  merge-multiple: true
+                  path: /tmp/digests
+            - name: Create multi-arch manifest
               env:
-                  IMAGE: ghcr.io/g1157/opentogethertube-cn
-                  VERSION: ${{ steps.meta.outputs.version }}
+                  VERSION: ${{ needs.prepare.outputs.version }}
+              run: |
+                  amd64_digest="$(cat /tmp/digests/amd64)"
+                  arm64_digest="$(cat /tmp/digests/arm64)"
+                  docker buildx imagetools create \
+                    -t "$IMAGE:$VERSION" \
+                    "$IMAGE@$amd64_digest" \
+                    "$IMAGE@$arm64_digest"
+                  inspect_out="$(docker buildx imagetools inspect "$IMAGE:$VERSION")"
+                  echo "$inspect_out"
+                  echo "$inspect_out" | grep -q 'linux/amd64' \
+                    || { echo "published image is missing linux/amd64"; exit 1; }
+                  echo "$inspect_out" | grep -q 'linux/arm64' \
+                    || { echo "published image is missing linux/arm64"; exit 1; }
+            - name: Promote eligible stable release
+              if: needs.prepare.outputs.promote_latest == 'true'
+              env:
+                  VERSION: ${{ needs.prepare.outputs.version }}
               run: |
                   docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE:$VERSION"

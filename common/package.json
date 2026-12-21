@@ -21,7 +21,8 @@
 		"build": "tsc",
 		"lint": "tsc --noEmit && eslint --cache --ext .js,.ts --fix .",
 		"lint-ci": "tsc --noEmit && eslint --cache .",
-		"test": "vitest run --coverage"
+		"test": "vitest run",
+		"test:coverage": "vitest run --coverage"
 	},
 	"dependencies": {
 		"dayjs": "^1.10.4",

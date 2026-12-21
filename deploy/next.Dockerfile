@@ -8,8 +8,10 @@ COPY .yarn/releases/yarn-4.1.0.cjs .yarn/releases/yarn-4.1.0.cjs
 COPY .yarn/patches .yarn/patches
 COPY server/package.json server/
 COPY common/package.json common/
+ARG TARGETARCH
 ENV YARN_ENABLE_IMMUTABLE_INSTALLS=true
-RUN node .yarn/releases/yarn-4.1.0.cjs workspaces focus ott-server --production \
+RUN --mount=type=cache,id=ott-yarn-cache-${TARGETARCH},target=/tmp/yarn-cache \
+    YARN_CACHE_FOLDER=/tmp/yarn-cache node .yarn/releases/yarn-4.1.0.cjs workspaces focus ott-server --production \
     && mkdir -p server/node_modules common/node_modules
 COPY scripts/check-runtime-dependencies.mjs scripts/check-runtime-dependencies.mjs
 RUN node scripts/check-runtime-dependencies.mjs
@@ -30,12 +32,6 @@ RUN test -f server/ts-out/server/app.js \
 
 FROM ${NODE_IMAGE} AS runtime
 
-ARG SOURCE_COMMIT=unknown
-ARG OTT_VERSION=dev
-LABEL org.opencontainers.image.version=$OTT_VERSION
-LABEL org.opencontainers.image.source="https://github.com/g1157/opentogethertube-cn"
-LABEL org.opencontainers.image.revision=$SOURCE_COMMIT
-
 WORKDIR /app
 ARG DEBIAN_MIRROR=http://deb.debian.org
 # Bootstrap the system CA store through Debian's signed package indexes.
@@ -46,6 +42,11 @@ RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR}|g" /etc/apt/sources.list.d/
 COPY --from=application --chown=node:node /app /app
 USER node
 WORKDIR /app/server
+ARG SOURCE_COMMIT=unknown
+ARG OTT_VERSION=dev
+LABEL org.opencontainers.image.version=$OTT_VERSION
+LABEL org.opencontainers.image.source="https://github.com/g1157/opentogethertube-cn"
+LABEL org.opencontainers.image.revision=$SOURCE_COMMIT
 ENV NODE_ENV=production
 ENV FFPROBE_STRATEGY=run
 ENV FFPROBE_PATH=/usr/bin/ffprobe

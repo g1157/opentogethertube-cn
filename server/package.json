@@ -11,7 +11,8 @@
 		"build": "tsc",
 		"lint": "tsc --noEmit --noErrorTruncation && eslint --cache --fix .",
 		"lint-ci": "tsc --noEmit && eslint --cache .",
-		"test": "vitest run --coverage"
+		"test": "vitest run",
+		"test:coverage": "vitest run --coverage"
 	},
 	"dependencies": {
 		"@divine/synchronization": "^1.2.1",

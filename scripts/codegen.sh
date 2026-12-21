@@ -10,4 +10,5 @@ sed -i 's/interface B2MClientMsg<T>/interface B2MClientMsg<T = unknown>/g' serve
 sed -i 's/currentSource: Value/currentSource: unknown/g' server/generated.ts
 sed -i 's/type MsgM2B<T>/type MsgM2B<T = unknown>/g' server/generated.ts
 cp server/generated.ts packages/ott-vis/generated.ts
-yarn run lint
+yarn workspace ott-server exec eslint --fix generated.ts
+yarn workspace ott-vis exec eslint --fix generated.ts

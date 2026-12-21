@@ -19,6 +19,12 @@ on:
             - "env/**"
             - "**/*.md"
 
+env:
+    # CI never runs Cypress; skip downloading/unpacking Cypress Electron binaries in every job.
+    CYPRESS_INSTALL_BINARY: "0"
+    # Keep Yarn's download cache inside the checkout so actions/cache can share it across jobs.
+    YARN_ENABLE_GLOBAL_CACHE: "false"
+
 concurrency:
     group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
     cancel-in-progress: true
@@ -35,32 +41,26 @@ jobs:
               uses: actions/setup-node@v4
               with:
                   node-version: ${{ matrix.node-version }}
-                  check-latest: true
             - uses: actions/cache@v4
               with:
-                  # Yarn 4 defaults to a global cache, so this path was never populated.
-                  # YARN_ENABLE_GLOBAL_CACHE (below) moves it into the checkout.
                   path: .yarn/cache
-                  key: yarn-cache-${{ runner.os }}-node-${{ matrix.node-version }}-${{
-                      hashFiles('yarn.lock') }}
+                  key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
                   restore-keys: |
-                      yarn-cache-${{ runner.os }}-node-${{ matrix.node-version }}-
+                      yarn-cache-${{ runner.os }}-
             - run: command -v corepack || npm install --global corepack@latest
             - run: corepack enable
             - run: yarn install --immutable
-              env:
-                  # Keep Yarn's download cache inside the checkout so actions/cache sees it.
-                  YARN_ENABLE_GLOBAL_CACHE: "false"
             - run: yarn run lint-ci
               env:
                   NODE_ENV: production
-
             - name: cargo-install
+              if: matrix.node-version == '24.x'
               uses: baptiste0928/cargo-install@v3
               with:
                   crate: typeshare-cli
                   version: "1.11.0"
             - name: Ensure generated code is up to date
+              if: matrix.node-version == '24.x'
               run: ./scripts/codegen.sh && git diff --exit-code
 
     audit:
@@ -71,12 +71,15 @@ jobs:
               uses: actions/setup-node@v4
               with:
                   node-version: 24.x
-                  check-latest: true
+            - uses: actions/cache@v4
+              with:
+                  path: .yarn/cache
+                  key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+                  restore-keys: |
+                      yarn-cache-${{ runner.os }}-
             - run: command -v corepack || npm install --global corepack@latest
             - run: corepack enable
             - run: yarn install --immutable
-              env:
-                  YARN_ENABLE_GLOBAL_CACHE: "false"
             # The dependency tree was cleaned of high/critical advisories by hand; without this
             # gate the next `yarn add` could quietly bring one back.
             - name: Reject high and critical advisories
@@ -89,7 +92,32 @@ jobs:
             - name: typos-action
               uses: crate-ci/typos@v1.19.0
 
-    test:
+    test-client:
+        runs-on: ubuntu-latest
+        strategy:
+            matrix:
+                node-version: [22.x, 24.x, 26.x]
+            fail-fast: true
+        steps:
+            - uses: actions/checkout@v4
+            - name: Use Node.js ${{ matrix.node-version }}
+              uses: actions/setup-node@v4
+              with:
+                  node-version: ${{ matrix.node-version }}
+            - uses: actions/cache@v4
+              with:
+                  path: .yarn/cache
+                  key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+                  restore-keys: |
+                      yarn-cache-${{ runner.os }}-
+            - run: command -v corepack || npm install --global corepack@latest
+            - run: corepack enable
+            - run: yarn install --immutable
+            - run: yarn workspace ott-client run test
+              env:
+                  NODE_ENV: test
+
+    test-server:
         runs-on: ubuntu-latest
         strategy:
             matrix:
@@ -103,57 +131,69 @@ jobs:
                     5s --health-retries 5
                 ports:
                     - 6379:6379
-
         steps:
             - uses: actions/checkout@v4
             - name: Use Node.js ${{ matrix.node-version }}
               uses: actions/setup-node@v4
               with:
                   node-version: ${{ matrix.node-version }}
-                  check-latest: true
             - uses: actions/cache@v4
               with:
-                  # Yarn 4 defaults to a global cache, so this path was never populated.
-                  # YARN_ENABLE_GLOBAL_CACHE (below) moves it into the checkout.
                   path: .yarn/cache
-                  key: yarn-cache-${{ runner.os }}-node-${{ matrix.node-version }}-${{
-                      hashFiles('yarn.lock') }}
+                  key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
                   restore-keys: |
-                      yarn-cache-${{ runner.os }}-node-${{ matrix.node-version }}-
+                      yarn-cache-${{ runner.os }}-
             - run: command -v corepack || npm install --global corepack@latest
             - run: corepack enable
             - run: yarn install --immutable
-              env:
-                  # Keep Yarn's download cache inside the checkout so actions/cache sees it.
-                  YARN_ENABLE_GLOBAL_CACHE: "false"
             - run: yarn workspace ott-server run sequelize db:migrate
               env:
                   NODE_ENV: test
             - run: yarn run build
-            - run: yarn run test
+            - run: yarn test:tooling && yarn workspaces foreach --all --exclude ott-client run test
               env:
                   NODE_ENV: test
                   REDIS_HOST: localhost
                   REDIS_PORT: 6379
-    test-windows:
+
+    test-windows-client:
         runs-on: windows-latest
         timeout-minutes: 20
-        env:
-            DB_MODE: sqlite
-            VITEST_MAX_THREADS: "2"
-            VITEST_MIN_THREADS: "1"
-            VITEST_MAX_FORKS: "2"
-            VITEST_MIN_FORKS: "1"
-            # This job never runs Cypress. Downloading the 9.5.1 app for the Grafana
-            # dev dependency is flaky on windows-latest and has failed the release
-            # gate while unpacking; the JS package still installs.
-            CYPRESS_INSTALL_BINARY: "0"
         steps:
             - uses: actions/checkout@v4
             - name: Use Node.js 22
               uses: actions/setup-node@v4
               with:
                   node-version: 22.x
+            - uses: actions/cache@v4
+              with:
+                  path: .yarn/cache
+                  key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+                  restore-keys: |
+                      yarn-cache-${{ runner.os }}-
+            - run: node .yarn/releases/yarn-4.1.0.cjs install --immutable
+            - name: Run client unit and component tests on Windows
+              run: node .yarn/releases/yarn-4.1.0.cjs workspace ott-client run test
+              env:
+                  NODE_ENV: test
+
+    test-windows-runtime:
+        runs-on: windows-latest
+        timeout-minutes: 20
+        env:
+            DB_MODE: sqlite
+        steps:
+            - uses: actions/checkout@v4
+            - name: Use Node.js 22
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 22.x
+            - uses: actions/cache@v4
+              with:
+                  path: .yarn/cache
+                  key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+                  restore-keys: |
+                      yarn-cache-${{ runner.os }}-
             - run: node .yarn/releases/yarn-4.1.0.cjs install --immutable
             - name: Migrate a fresh SQLite test database
               run: node .yarn/releases/yarn-4.1.0.cjs db:migrate
@@ -161,8 +201,8 @@ jobs:
                   NODE_ENV: test
             - name: Build every workspace on Windows
               run: node .yarn/releases/yarn-4.1.0.cjs build
-            - name: Run unit and local runtime tests
-              run: node .yarn/releases/yarn-4.1.0.cjs test
+            - name: Run tooling, server, and package tests on Windows
+              run: node .yarn/releases/yarn-4.1.0.cjs test:tooling && node .yarn/releases/yarn-4.1.0.cjs workspaces foreach --all --exclude ott-client run test
               env:
                   NODE_ENV: test
 
@@ -204,27 +244,19 @@ jobs:
               uses: actions/setup-node@v4
               with:
                   node-version: ${{ matrix.node-version }}
-                  check-latest: true
             - uses: actions/cache@v4
               with:
-                  # Yarn 4 defaults to a global cache, so this path was never populated.
-                  # YARN_ENABLE_GLOBAL_CACHE (below) moves it into the checkout.
                   path: .yarn/cache
-                  key: yarn-cache-${{ runner.os }}-node-${{ matrix.node-version }}-${{
-                      hashFiles('yarn.lock') }}
+                  key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
                   restore-keys: |
-                      yarn-cache-${{ runner.os }}-node-${{ matrix.node-version }}-
+                      yarn-cache-${{ runner.os }}-
             - run: command -v corepack || npm install --global corepack@latest
             - run: corepack enable
             - run: yarn install --immutable
-              env:
-                  # Keep Yarn's download cache inside the checkout so actions/cache sees it.
-                  YARN_ENABLE_GLOBAL_CACHE: "false"
             - run: yarn workspace ott-server run sequelize db:migrate
               env:
                   NODE_ENV: test
-            - run: yarn run build
-            - run: yarn run test
+            - run: yarn workspace ott-server run test
               env:
                   NODE_ENV: test
                   REDIS_HOST: localhost
@@ -235,20 +267,25 @@ jobs:
         strategy:
             matrix:
                 node-version: [22.x, 24.x, 26.x]
-                package: [ott-vis-panel, ott-vis-datasource]
         steps:
             - uses: actions/checkout@v4
             - name: Setup Node.js environment
               uses: actions/setup-node@v4
               with:
                   node-version: ${{ matrix.node-version }}
+            - uses: actions/cache@v4
+              with:
+                  path: .yarn/cache
+                  key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+                  restore-keys: |
+                      yarn-cache-${{ runner.os }}-
             - run: command -v corepack || npm install --global corepack@latest
             - run: corepack enable
             - name: Install dependencies
               run: yarn install --immutable
-            - name: Build plugin
-              run: yarn workspace ${{ matrix.package }} build
+            - name: Build plugins
+              run: yarn workspaces foreach --include ott-vis-panel --include ott-vis-datasource --parallel --interlaced run build
             - name: Compatibility check
-              run: npx @grafana/levitate@latest is-compatible --path packages/${{
-                  matrix.package }}/src/module.ts --target
-                  @grafana/data,@grafana/ui,@grafana/runtime
+              run: |
+                  npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-panel/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime
+                  npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-datasource/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime

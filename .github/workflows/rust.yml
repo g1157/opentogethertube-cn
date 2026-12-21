@@ -28,6 +28,7 @@ jobs:
                   components: rustfmt, clippy
                   toolchain: 1.84.0
                   rustflags: -D warnings --cfg tokio_unstable
+            - uses: Swatinem/rust-cache@v2
             - name: Check format
               run: cargo fmt --all -- --check
             - name: Check
@@ -53,6 +54,7 @@ jobs:
                   # cfg that .cargo/config.toml sets, and `tokio::task::Builder` — used by the
                   # harness discovery — failed to resolve on MSVC only.
                   rustflags: -D warnings --cfg tokio_unstable
+            - uses: Swatinem/rust-cache@v2
             - name: Check format
               run: cargo fmt --all -- --check
             - name: Compile all targets and features on MSVC
