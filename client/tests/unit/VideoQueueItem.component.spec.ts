@@ -451,7 +451,9 @@ describe("VideoQueueItem component", () => {
 
 		await openMenu(wrapper);
 		(document.querySelector('[data-cy="menu-btn-edit-preview"]') as HTMLElement).click();
-		await flush();
+		await vi.waitFor(() => {
+			expect(document.querySelector('[data-cy="edit-subtitle-url"] input')).not.toBeNull();
+		});
 		const input = document.querySelector(
 			'[data-cy="edit-subtitle-url"] input',
 		) as HTMLInputElement;
@@ -482,7 +484,9 @@ describe("VideoQueueItem component", () => {
 
 		await openMenu(wrapper);
 		(document.querySelector('[data-cy="menu-btn-edit-preview"]') as HTMLElement).click();
-		await flush();
+		await vi.waitFor(() => {
+			expect(document.querySelector('[data-cy="edit-subtitle-url"] input')).not.toBeNull();
+		});
 		const input = document.querySelector(
 			'[data-cy="edit-subtitle-url"] input',
 		) as HTMLInputElement;
@@ -523,7 +527,9 @@ describe("VideoQueueItem component", () => {
 
 		await openMenu(wrapper);
 		(document.querySelector('[data-cy="menu-btn-edit-preview"]') as HTMLElement).click();
-		await flush();
+		await vi.waitFor(() => {
+			expect(document.querySelector('[data-cy="edit-video-url"] input')).not.toBeNull();
+		});
 		const input = document.querySelector(
 			'[data-cy="edit-video-url"] input',
 		) as HTMLInputElement;
