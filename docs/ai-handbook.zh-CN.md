@@ -26,7 +26,7 @@
 给在本仓库工作的 AI 代理的速查手册：**改哪里、怎么跑、有哪些坑**。目标是让新会话不必重新
 调查代码结构。人类可读的完整架构说明见 [architecture.zh-CN.md](./architecture.zh-CN.md)。
 
-**历史版本快照**：`v1.4.20` 的实现，审查基线为 `e3c6e832`（`v1.4.19`）。发布身份以 Git 标签与
+**历史版本快照**：`v1.5.17` 的实现（其他并行修复与审查持续合并）。发布身份以 Git 标签与
 镜像 revision 为准。[本轮审查](archive/project-review-2026-11-17.zh-CN.md)记录已修、剩余事项和实际验证范围。
 **维护规则**：发版或大改后更新本文件（§9 有核查命令）；过期信息比没有信息更糟。
 
@@ -46,7 +46,7 @@
   `git status -sb`、`git rev-parse HEAD origin/main` 和 `git worktree list`，不要把某个 worktree 的情况当成全局事实。
 - **语言**：文档、审查记录、版本记录以中文为主；UI 文案 `en.ts` 与 `zh-CN.ts` 必须成对更新。
 - **版本号注意**：`package.json`/`Cargo.toml` 里写的是 `0.14.1`（上游遗留），**发布身份是 git 标签与镜像标签**
-  （本文实现 `v1.4.20`），不要去"修正"这些版本号。
+  （当前最新标签 `v1.5.17`），不要去"修正"这些版本号。
 
 ---
 
@@ -95,7 +95,7 @@ client/src/
                   room-sidebar,room-invite,room-commands,portrait-chat-viewport,player-state-writer,
                   native-video-player,jassub-subtitles,media-player}.ts
   locales/        en.ts zh-CN.ts de/es/fr/pirate/pt-br/ru（按需加载，非中英普遍缺键）
-client/tests/unit/  121 个 *.spec.ts（含组件用例）+ 3 个旧 .spec.js（当前 skip）
+client/tests/unit/  155 个 *.spec.ts（含组件用例）+ 3 个旧 .spec.js（当前 skip）
 
 server/
   app.ts          入口（无 index.ts）：启动顺序/优雅停机见架构文档 §4.1
@@ -106,9 +106,9 @@ server/
   queue-admission.ts public-video-source.ts roommanager.ts   房间状态机、投影/权限/准入协作者与规范注册表
   usermanager.ts rate-limit.ts admin.ts   用户/限流/API key
   infoextractor.ts serviceadapter.ts services/* ffprobe.ts sponsorblock.ts   媒体管线
-  storage.ts storage/*  models/*  migrations/（27 个）   持久化（PG/SQLite）
+  storage.ts storage/*  models/*  migrations/（44 个）   持久化（PG/SQLite）
   redisclient.ts ott-config.ts metrics.ts logger.ts exceptions.ts voice*.ts balancer.ts
-  tests/unit/     85 个 *.spec.ts + 1 个 *.spec-d.ts（fixtures/、redis mock）
+  tests/unit/     104 个 *.spec.ts + 1 个 *.spec-d.ts（fixtures/、redis mock）
   config/config.mjs + .sequelizerc    Sequelize CLI 配置
 
 common/           共享 TS：models/messages.ts（协议）、permissions.ts（28 权限位）、
@@ -345,10 +345,10 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 ```bash
 git describe --tags --always HEAD          # 版本快照
 git rev-parse HEAD origin/main             # 主干是否同点
-rg --files server/migrations | rg '\.js$' | wc -l   # 27 migrations
-rg --files server/tests | rg '\.spec\.ts$' | wc -l   # 65 runtime specs, plus 1 type spec
-rg --files client/tests | rg '\.spec\.ts$' | wc -l   # 100 runtime specs, plus 3 legacy JS specs
-rg --files common/tests | rg '\.spec\.ts$' | wc -l   # 8 runtime specs, plus 1 type spec
+rg --files server/migrations | rg '\.js$' | wc -l   # 44 migrations
+rg --files server/tests | rg '\.spec\.ts$' | wc -l   # 104 runtime specs, plus 1 type spec
+rg --files client/tests | rg '\.spec\.ts$' | wc -l   # 155 runtime specs, plus 3 legacy JS specs
+rg --files common/tests | rg '\.spec\.ts$' | wc -l   # 12 runtime specs, plus 1 type spec
 rg --files tests/e2e/integration | rg '\.spec\.ts$' | wc -l   # 9
 rg -n "debounce" server/room.ts
 rg -n "MAX_BEND|HARD_SEEK_DRIFT|CATCHUP_FULL" client/src/util/playback-sync.ts

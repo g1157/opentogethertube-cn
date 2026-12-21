@@ -1,5 +1,11 @@
 # 版本记录（简体中文分支）
 
+-   **v1.5.18（2026-12-21）**
+    -   **视觉与中文字体升级（Cinema Obsidian）** 重构默认 `obsidian` 主题为中性影院黑曜石配色（底色 `#0c0d10` / 象牙白主按钮 `#ebedf2` / 克制矿青点缀 `#82c4c4`，11 套主题 / 143 组对比度全过），为 `zh-CN` 单独配置无衬线中文字体栈（优先 `PingFang SC`、`HarmonyOS Sans SC`、`MiSans`、`Noto Sans SC`）并收紧字重与层级；去除 `PageHeader` 左侧竖条与 `MyRooms` 虚线空态框，统一 `CreateRoomForm`、`ForgotPassword` 描边输入框、筛选药丸及 `RoomCard` 程序化胶片海报细节。
+    -   **阶段 A–C 交互修复与小组件** 修复非 HTTPS 下 `GET`/`HEAD` 请求未携带 Bearer 鉴权、`LogInForm` 未失焦锁死提交、`CreateRoomForm` 短中文房名短链隐藏、Toast 合并误伤普通提示、`D`/`Shift+D` 快捷键分离，以及房间直链刷新时 `room-server-bridge.ts` 同步抛错丢失登录态并误报网络错误的根因缺陷；新增在房状态胶囊与侧栏成员去重（空闲且侧栏展开时隐藏冗余胶囊，播放中保留同步状态并支持一键跳至成员）、全站浮层与弹窗统一补齐 `×` 关闭入口、约片放映票 `ScreeningTicket`（支持 `.ics` 日历导出、房内导出自动收起与 `×` 记忆关闭）、片尾下一集倒计时胶囊 `UpNextPill`、无声轻互动 `QuietReactions`（纯内存非持久化广播、800ms 节流与设置开关）、`Shift+D` 影院关灯与片尾落幕卡；按需异步拆包 `ScreeningTicket`、`UpNextPill`、`QuietReactionOverlay`、`VideoQueueItemEditDialog`。
+    -   **安全与架构收敛** 统一 `common/public-video-source.ts` 脱敏实现并收敛 SSRF 与转码网关校验（`ffprobe`、解析器、`deploy/transcoder/server.mjs`），抽离 `RoomPersistenceCoordinator` 统一房间持久化写入，`/api/playback/quality` 改为按令牌限流，`/api/status` 返回 `discordEnabled` 供登录页按需展示 Discord 入口；同步更新 Cloudflare 预览版 (`packages/ott-edge`) 与设计/实施文档（[UI 设计与多端审查](ui-design-and-client-audit.zh-CN.md)、[UI 实施蓝图](ui-implementation-blueprint.zh-CN.md)）。
+    -   **升级** 相对 v1.5.17 **无新增数据库迁移**；备份数据库与 `.env` 后拉取 `v1.5.18` 镜像原地重建即可（`deploy/transcoder/server.mjs` 如有独立部署请按需同步重建）。
+
 -   **v1.5.17（2026-12-17）**
     -   **核心热修（限流、保留房间与推送）** 下调通知收件箱、推送配置、关注状态、公开主页与共看接口的高频只读限流扣点（`GET /api/notifications` 由 60 点降至 1 点，其余只读降至 2–5 点），客户端收件箱新增 30 秒前台切回刷新节流与 `Retry-After` 429 退避，避免登录后持续观看触发全 IP 限流；修正 `KeepRoomBanner` 对已登录用户的判断，恢复「保留房间」入口；修复 `installServiceWorker()` 错失 `window.load` 导致首次访问无法注册 Service Worker 的问题，并在开启浏览器推送前先确认或按需注册 SW。
     -   **屏蔽、举报与社区闭环** 客户端新增 `blocks` store，登录后同步 `GET /api/user/blocks`，在账户页提供「已屏蔽用户」管理与解除入口，并在同房聊天、房间便签（按已登录作者精准区分，不误伤同名游客）与 WebRTC 语音中即时屏蔽；将 `<ReportDialog>` 移出悬浮 `v-menu` 防止桌面端悬停失焦闪退；服务端在 WebSocket `reauthenticate`、REST `getRoomChecked` 与关注房间接口补齐屏蔽校验，并在拉黑时实时移出房主在线房间内的被屏蔽者。

@@ -33,6 +33,8 @@
 
 ## 研究、对照与版本
 
+- [UI 设计升级与五端操作审查](ui-design-and-client-audit.zh-CN.md) — Quiet Cinema 2.0 规范、6 项小组件蓝图与五端实测 11 项缺陷修复规格
+- [UI 落地代码蓝图](ui-implementation-blueprint.zh-CN.md) — 11 项实机缺陷代码补丁、Quiet Cinema 2.0 样式与 6 项小组件 Vue 3 参考实现
 - [平台 QoE 策略调研](platform-qoe-research.zh-CN.md)
 - [开源 Web 播放器策略清单](player-strategy-research.zh-CN.md)
 - [版本记录](version-notes.zh-CN.md)
