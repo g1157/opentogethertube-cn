@@ -90,7 +90,10 @@ jobs:
                   if-no-files-found: error
 
     build-platform:
-        needs: [checks, rust-checks, prepare]
+        # Start building both native-arch images as soon as the release artifact is ready.
+        # The untagged digests are pushed by digest only; tags (and :latest) are still gated
+        # in `publish` on every CI and Rust check passing for this exact revision.
+        needs: [prepare]
         permissions:
             contents: read
             packages: write
@@ -168,7 +171,7 @@ jobs:
                   if-no-files-found: error
 
     publish:
-        needs: [prepare, build-platform]
+        needs: [checks, rust-checks, prepare, build-platform]
         runs-on: ubuntu-latest
         permissions:
             contents: read

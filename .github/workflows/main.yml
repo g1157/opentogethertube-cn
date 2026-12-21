@@ -149,7 +149,6 @@ jobs:
             - run: yarn workspace ott-server run sequelize db:migrate
               env:
                   NODE_ENV: test
-            - run: yarn run build
             - run: yarn test:tooling && yarn workspaces foreach --all --exclude opentogethertube --exclude ott-client run test
               env:
                   NODE_ENV: test
@@ -181,7 +180,7 @@ jobs:
               env:
                   NODE_ENV: test
 
-    test-windows-runtime:
+    test-windows-runtime-server:
         runs-on: windows-latest
         timeout-minutes: 20
         env:
@@ -203,10 +202,33 @@ jobs:
               run: node .yarn/releases/yarn-4.1.0.cjs db:migrate
               env:
                   NODE_ENV: test
+            - name: Run server tests on Windows
+              run: node .yarn/releases/yarn-4.1.0.cjs workspace ott-server run test
+              env:
+                  NODE_ENV: test
+
+    test-windows-runtime-other:
+        runs-on: windows-latest
+        timeout-minutes: 20
+        env:
+            DB_MODE: sqlite
+        steps:
+            - uses: actions/checkout@v4
+            - name: Use Node.js 22
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 22.x
+            - uses: actions/cache@v4
+              with:
+                  path: .yarn/cache
+                  key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+                  restore-keys: |
+                      yarn-cache-${{ runner.os }}-
+            - run: node .yarn/releases/yarn-4.1.0.cjs install --immutable
             - name: Build every workspace on Windows
               run: node .yarn/releases/yarn-4.1.0.cjs build
-            - name: Run tooling, server, and package tests on Windows
-              run: node .yarn/releases/yarn-4.1.0.cjs test:tooling && node .yarn/releases/yarn-4.1.0.cjs workspaces foreach --all --exclude opentogethertube --exclude ott-client run test
+            - name: Run tooling and package tests on Windows
+              run: node .yarn/releases/yarn-4.1.0.cjs test:tooling && node .yarn/releases/yarn-4.1.0.cjs workspaces foreach --all --exclude opentogethertube --exclude ott-client --exclude ott-server run test
               env:
                   NODE_ENV: test
 
@@ -266,17 +288,34 @@ jobs:
                   REDIS_HOST: localhost
                   REDIS_PORT: 6379
 
+    build:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - name: Use Node.js 24.x
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 24.x
+            - uses: actions/cache@v4
+              with:
+                  path: .yarn/cache
+                  key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+                  restore-keys: |
+                      yarn-cache-${{ runner.os }}-
+            - run: command -v corepack || npm install --global corepack@latest
+            - run: corepack enable
+            - run: yarn install --immutable
+            - name: Build every workspace
+              run: yarn run build
+
     grafana-compatibilitycheck:
         runs-on: ubuntu-latest
-        strategy:
-            matrix:
-                node-version: [22.x, 24.x, 26.x]
         steps:
             - uses: actions/checkout@v4
             - name: Setup Node.js environment
               uses: actions/setup-node@v4
               with:
-                  node-version: ${{ matrix.node-version }}
+                  node-version: 24.x
             - uses: actions/cache@v4
               with:
                   path: .yarn/cache
@@ -289,7 +328,27 @@ jobs:
               run: yarn install --immutable
             - name: Build plugins
               run: yarn workspaces foreach --all --include ott-vis-panel --include ott-vis-datasource --parallel --interlaced run build
-            - name: Compatibility check
+            - name: Use Node.js 22.x
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 22.x
+            - name: Compatibility check (Node 22.x)
+              run: |
+                  npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-panel/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime
+                  npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-datasource/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime
+            - name: Use Node.js 24.x
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 24.x
+            - name: Compatibility check (Node 24.x)
+              run: |
+                  npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-panel/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime
+                  npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-datasource/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime
+            - name: Use Node.js 26.x
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 26.x
+            - name: Compatibility check (Node 26.x)
               run: |
                   npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-panel/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime
                   npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-datasource/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime
