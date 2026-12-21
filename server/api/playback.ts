@@ -1,7 +1,9 @@
-import express from "express";
+import { createHash } from "node:crypto";
+import express, { type Request } from "express";
 import { z } from "zod";
 import { Counter, Histogram } from "prom-client";
 import { getLogger } from "../logger.js";
+import { conf } from "../ott-config.js";
 import { ALL_VIDEO_SERVICES, PLAYBACK_DRIFT_BUCKET_SECONDS } from "ott-common/constants.js";
 
 // biome-ignore lint/correctness/noUnusedVariables: biome migration
@@ -144,7 +146,94 @@ const counterDroppedFrames = new Counter({
 });
 
 const lastReportAt = new Map<string, number>();
+const ipReportWindows = new Map<string, { windowStart: number; count: number }>();
 const MAX_TRACKED_REPORTERS = 1024;
+const MAX_REPORTS_PER_IP_WINDOW = 8;
+
+function getAuthCookieName(): string {
+	try {
+		return conf.get("auth_cookie_name") || "token";
+	} catch {
+		return "token";
+	}
+}
+
+function extractClientToken(req: Request): string | null {
+	const authHeader = req.headers.authorization;
+	if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
+		const token = authHeader.slice(7).trim();
+		if (token) {
+			return token;
+		}
+	}
+	const cookieName = getAuthCookieName();
+	const parsedCookie = (req.cookies as Record<string, unknown> | undefined)?.[cookieName];
+	if (typeof parsedCookie === "string" && parsedCookie.length > 0) {
+		return parsedCookie;
+	}
+	const cookieHeader = req.headers.cookie;
+	if (typeof cookieHeader === "string" && cookieHeader.length > 0) {
+		for (const part of cookieHeader.split(";")) {
+			const eqIdx = part.indexOf("=");
+			if (eqIdx === -1) {
+				continue;
+			}
+			const name = part.slice(0, eqIdx).trim();
+			if (name !== cookieName) {
+				continue;
+			}
+			const rawValue = part.slice(eqIdx + 1).trim();
+			if (!rawValue) {
+				continue;
+			}
+			try {
+				return decodeURIComponent(rawValue);
+			} catch {
+				return rawValue;
+			}
+		}
+	}
+	return null;
+}
+
+function isIpBurstLimited(ip: string, now: number): boolean {
+	const entry = ipReportWindows.get(ip);
+	if (!entry || now - entry.windowStart >= REPORT_INTERVAL_MS) {
+		// Refresh insertion order so the oldest windows stay at the front for O(1) eviction.
+		ipReportWindows.delete(ip);
+		ipReportWindows.set(ip, { windowStart: now, count: 1 });
+		if (ipReportWindows.size > MAX_TRACKED_REPORTERS) {
+			for (const [address, window] of ipReportWindows) {
+				if (
+					now - window.windowStart > 60_000 ||
+					ipReportWindows.size > MAX_TRACKED_REPORTERS
+				) {
+					ipReportWindows.delete(address);
+				} else {
+					break;
+				}
+			}
+		}
+		return false;
+	}
+	if (entry.count >= MAX_REPORTS_PER_IP_WINDOW) {
+		return true;
+	}
+	entry.count += 1;
+	return false;
+}
+
+function isRequestRateLimited(req: Request, ip: string, now: number): boolean {
+	const rawToken = extractClientToken(req);
+	if (!rawToken) {
+		return isRateLimited(ip, now);
+	}
+	const tokenHash = createHash("sha256").update(rawToken).digest("base64url").slice(0, 16);
+	if (isRateLimited(`${ip}:${tokenHash}`, now)) {
+		return true;
+	}
+	return isIpBurstLimited(ip, now);
+}
 
 /**
  * One report per client per interval. Reports are cumulative counters, so a burst adds
@@ -180,7 +269,7 @@ const router = express.Router();
 router.post("/quality", (req, res) => {
 	const now = Date.now();
 	const source = req.ip ?? req.socket.remoteAddress ?? "unknown";
-	if (isRateLimited(source, now)) {
+	if (isRequestRateLimited(req, source, now)) {
 		res.sendStatus(429);
 		return;
 	}

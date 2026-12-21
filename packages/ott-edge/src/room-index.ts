@@ -1,5 +1,6 @@
 import type { RoomListItem } from "ott-common/models/rest-api.js";
 import { RoomNameSchema } from "ott-common/models/zod-schemas.js";
+import { sanitizePublicVideoSource } from "ott-common/public-video-source.js";
 import type { Snapshot } from "./room-state";
 import { ApiError, type Env } from "./types";
 
@@ -58,7 +59,9 @@ export function listItem(row: RoomRecord): RoomListItem {
 		isTemporary: Boolean(row.is_temporary),
 		visibility: row.visibility,
 		queueMode: row.queue_mode,
-		currentSource: row.current_source ? JSON.parse(row.current_source) : null,
+		currentSource: row.current_source
+			? sanitizePublicVideoSource(JSON.parse(row.current_source))
+			: null,
 		users: row.user_count,
 	};
 }
@@ -69,7 +72,9 @@ export function indexValues(snapshot: Snapshot, users: number, idleMs: number) {
 		snapshot.description,
 		snapshot.visibility,
 		snapshot.queueMode,
-		snapshot.currentSource ? JSON.stringify(snapshot.currentSource) : null,
+		snapshot.currentSource
+			? JSON.stringify(sanitizePublicVideoSource(snapshot.currentSource))
+			: null,
 		users,
 		snapshot.isTemporary && snapshot.emptySince !== null ? snapshot.emptySince + idleMs : null,
 	];

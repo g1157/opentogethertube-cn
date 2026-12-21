@@ -301,7 +301,7 @@ describe("User API", () => {
 				.patch("/api/user/account")
 				.set("Authorization", `Bearer ${token}`)
 				.set("Cookie", cookies)
-				.send({ email: "forced-updated@example.com" })
+				.send({ email: "forced-updated@example.com", currentPassword: "test1234" })
 				.expect("Content-Type", JSON_CONTENT_TYPE_REGEX)
 				.expect(200)
 				.then(resp => {
@@ -323,7 +323,7 @@ describe("User API", () => {
 				.patch("/api/user/account")
 				.set("Authorization", `Bearer ${token}`)
 				.set("Cookie", cookies)
-				.send({ email: "forced-changed@example.com" })
+				.send({ email: "forced-changed@example.com", currentPassword: "test1234" })
 				.expect("Content-Type", JSON_CONTENT_TYPE_REGEX)
 				.expect(200);
 
@@ -370,7 +370,7 @@ describe("User API", () => {
 				.patch("/api/user/account")
 				.set("Authorization", `Bearer ${token}`)
 				.set("Cookie", cookies)
-				.send({ email: "test@example.com" })
+				.send({ email: "test@example.com", currentPassword: "test1234" })
 				.expect("Content-Type", JSON_CONTENT_TYPE_REGEX)
 				.expect(400)
 				.then(resp => {

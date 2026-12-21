@@ -18,6 +18,7 @@ const NON_MEDIA_CONTENT_TYPE = /^(?:image|text)\/|^application\/(?:json|xml|java
 const ACCESS_DENIED = new Set([401, 403, 410, 451]);
 const SUPPORTED = new Set(["direct", "hls", "dash"]);
 const HTTP_PROTOCOL = /^https?:$/;
+const TRAILING_DOTS = /\.+$/;
 const NUMERIC_HOST = /^[\d.]+$/;
 const LOCAL_HOST = /(^|\.)(localhost|local|internal|test|invalid)$/;
 const CONTENT_RANGE = /^bytes (\d+)-(\d+)\/(\d+)$/;
@@ -37,7 +38,7 @@ export function mediaUrl(value: string): URL {
 	} catch {
 		throw new ApiError(400, "请输入完整的视频链接。", "UnsupportedServiceException");
 	}
-	const host = url.hostname.toLowerCase();
+	const host = url.hostname.toLowerCase().replace(TRAILING_DOTS, "");
 	if (
 		!HTTP_PROTOCOL.test(url.protocol) ||
 		url.username ||

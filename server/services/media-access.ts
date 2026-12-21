@@ -1,6 +1,6 @@
 import axios from "axios";
 import type { MediaAccess } from "ott-common/models/video.js";
-import { assertPublicMediaUrl } from "../ffprobe.js";
+import { assertPublicMediaUrl, createPublicMediaAgents } from "../ffprobe.js";
 import { corsFromHeaders } from "./cors-probe.js";
 
 const PROBE_TIMEOUT_MS = 5000;
@@ -63,6 +63,7 @@ async function probeHeaders(
 	requestOrigin: string,
 	referer?: string,
 ): Promise<ProbeResponse | null> {
+	const { httpAgent, httpsAgent } = createPublicMediaAgents();
 	try {
 		await assertPublicMediaUrl(link);
 		const response = await axios.get(link, {
@@ -73,6 +74,8 @@ async function probeHeaders(
 				Origin: requestOrigin,
 				...(referer ? { Referer: referer } : {}),
 			},
+			httpAgent,
+			httpsAgent,
 			validateStatus: () => true,
 			// A redirect can turn a public URL into an intranet one; never follow it here.
 			maxRedirects: 0,
@@ -81,6 +84,9 @@ async function probeHeaders(
 		return { status: response.status, headers: response.headers as Record<string, unknown> };
 	} catch {
 		return null;
+	} finally {
+		httpAgent.destroy();
+		httpsAgent.destroy();
 	}
 }
 
@@ -132,10 +138,13 @@ export async function probeMediaAccess(link: string, appOrigin: string): Promise
  * callers that must not report a file that is not there ask for the status.
  */
 export async function mediaFileStatus(link: string): Promise<number | null> {
+	const { httpAgent, httpsAgent } = createPublicMediaAgents();
 	try {
 		await assertPublicMediaUrl(link);
 		let response = await axios.head(link, {
 			timeout: PROBE_TIMEOUT_MS,
+			httpAgent,
+			httpsAgent,
 			validateStatus: () => true,
 			// A redirect can turn a public URL into an intranet one; do not follow it.
 			maxRedirects: 0,
@@ -145,6 +154,8 @@ export async function mediaFileStatus(link: string): Promise<number | null> {
 				timeout: PROBE_TIMEOUT_MS,
 				responseType: "stream",
 				headers: { Range: "bytes=0-0" },
+				httpAgent,
+				httpsAgent,
 				validateStatus: () => true,
 				maxRedirects: 0,
 			});
@@ -153,5 +164,8 @@ export async function mediaFileStatus(link: string): Promise<number | null> {
 		return response.status;
 	} catch {
 		return null;
+	} finally {
+		httpAgent.destroy();
+		httpsAgent.destroy();
 	}
 }

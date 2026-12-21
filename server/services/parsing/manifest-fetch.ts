@@ -1,5 +1,6 @@
 import axios, { type AxiosInstance } from "axios";
 import { BadApiArgumentException } from "../../exceptions.js";
+import { assertPublicMediaUrl, createPublicMediaAgents } from "../../ffprobe.js";
 
 export const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
 export const MANIFEST_REQUEST_TIMEOUT_MS = 5000;
@@ -17,10 +18,12 @@ export interface ManifestFetchOptions {
 
 /** A total deadline complements Axios' socket inactivity timeout. */
 export async function fetchManifestText(url: string, options: ManifestFetchOptions = {}) {
+	await assertPublicMediaUrl(url);
 	const http = options.http ?? axios;
 	const accept = options.accept ?? "application/dash+xml,text/plain;q=0.9,*/*;q=0.8";
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), MANIFEST_REQUEST_TIMEOUT_MS);
+	const { httpAgent, httpsAgent } = createPublicMediaAgents();
 	try {
 		const response = await http.get<string>(url, {
 			headers: {
@@ -31,6 +34,8 @@ export async function fetchManifestText(url: string, options: ManifestFetchOptio
 			transformResponse: [(data: unknown) => data],
 			maxRedirects: 0,
 			maxContentLength: MAX_MANIFEST_BYTES,
+			httpAgent,
+			httpsAgent,
 			timeout: MANIFEST_REQUEST_TIMEOUT_MS,
 			signal: controller.signal,
 		});
@@ -43,5 +48,7 @@ export async function fetchManifestText(url: string, options: ManifestFetchOptio
 		return response;
 	} finally {
 		clearTimeout(timer);
+		httpAgent.destroy();
+		httpsAgent.destroy();
 	}
 }

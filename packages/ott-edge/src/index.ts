@@ -192,7 +192,7 @@ async function roomRequest(
 	} else {
 		throw new ApiError(404, "接口不存在。");
 	}
-	return room.command(commandSchema.parse(command), session);
+	return room.command(commandSchema.parse(command), session, new URL(request.url).origin);
 }
 
 async function api(request: Request, env: Env): Promise<Response> {

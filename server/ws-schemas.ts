@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PlayerStatus } from "ott-common/models/types.js";
-import { RoomRequestType } from "ott-common/models/messages.js";
+import { QUIET_REACTIONS, RoomRequestType } from "ott-common/models/messages.js";
 import { ALL_VIDEO_SERVICES } from "ott-common/constants.js";
 
 // Auth tokens are base64 of 512 random bytes (684 characters). A cap below that kicks
@@ -142,6 +142,10 @@ export const clientMessageSchema = z.discriminatedUnion("action", [
 				}),
 			}),
 		]),
+	}),
+	z.object({
+		action: z.literal("reaction"),
+		reaction: z.enum(QUIET_REACTIONS),
 	}),
 	z.object({
 		action: z.literal("voice"),

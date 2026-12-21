@@ -1099,6 +1099,9 @@ const setRoomPasswordHandler: RequestHandler<{ name: string }> = async (req, res
 const verifyRoomPasswordHandler: RequestHandler<{ name: string }> = async (req, res) => {
 	const body = RoomPasswordVerifySchema.parse(req.body);
 	const room = (await roommanager.getRoom(req.params.name)).unwrap();
+	if (room.owner && req.user && (await storage.hasBlocked(room.owner.id, req.user.id))) {
+		throw new RoomNotFoundException(req.params.name);
+	}
 	if (!room.passwordHash) {
 		res.json({ success: true });
 		return;

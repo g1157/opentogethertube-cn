@@ -11,6 +11,7 @@ import {
 	RoomRequestType,
 	type ServerMessage,
 	type ServerMessageError,
+	type ServerMessageReaction,
 	type ServerMessageSync,
 	type ServerMessageUser,
 	type ServerMessageYou,
@@ -97,6 +98,10 @@ const connections: Client[] = [];
 const roomJoins: Map<string, Client[]> = new Map();
 const pendingRoomJoins = new Map<Client, Promise<void>>();
 const pendingIdentityUpdates = new WeakMap<Client, Promise<boolean>>();
+const lastUsernameChangedNotifyAt = new WeakMap<Client, number>();
+const USERNAME_NOTIFY_COOLDOWN_MS = 2000;
+const lastReactionAt = new WeakMap<Client, number>();
+const REACTION_COOLDOWN_MS = 800;
 const voiceParticipants: Map<string, Set<ClientId>> = new Map();
 // Cache entries are shared across rooms; delivery deadlines belong to each audience.
 const voiceRefreshDeadlines = new WeakMap<Set<ClientId>, number>();
@@ -437,10 +442,6 @@ async function onClientReauth(client: Client, token: AuthToken, session: Session
 		throw new InvalidTokenException();
 	}
 	const room = result.value;
-	if (!(await hasRoomAccess(room, token, session))) {
-		client.kick(OttWebsocketError.ROOM_PASSWORD_REQUIRED);
-		throw new InvalidTokenException();
-	}
 	if (
 		room.owner &&
 		session.isLoggedIn &&
@@ -449,6 +450,10 @@ async function onClientReauth(client: Client, token: AuthToken, session: Session
 	) {
 		// Re-authenticating into a blocked identity must not keep the seat in the room.
 		client.kick(OttWebsocketError.ROOM_NOT_FOUND);
+		throw new InvalidTokenException();
+	}
+	if (!(await hasRoomAccess(room, token, session))) {
+		client.kick(OttWebsocketError.ROOM_PASSWORD_REQUIRED);
 		throw new InvalidTokenException();
 	}
 	const user = room.getUser(client.id);
@@ -507,10 +512,6 @@ async function joinAuthenticatedClient(client: Client, token: AuthToken, session
 		return;
 	}
 	const room = result.value;
-	if (!(await hasRoomAccess(room, token, session))) {
-		client.kick(OttWebsocketError.ROOM_PASSWORD_REQUIRED);
-		return;
-	}
 	if (
 		room.owner &&
 		session.isLoggedIn &&
@@ -519,6 +520,10 @@ async function joinAuthenticatedClient(client: Client, token: AuthToken, session
 	) {
 		// Do not reveal that the room exists but is blocked.
 		client.kick(OttWebsocketError.ROOM_NOT_FOUND);
+		return;
+	}
+	if (!(await hasRoomAccess(room, token, session))) {
+		client.kick(OttWebsocketError.ROOM_PASSWORD_REQUIRED);
 		return;
 	}
 	if (!connections.includes(client)) {
@@ -797,13 +802,54 @@ async function onClientMessage(client: Client, msg: ClientMessage) {
 				}
 			}
 			await makeRoomRequest(client, msg.request);
+		} else if (msg.action === "reaction") {
+			const lastAt = lastReactionAt.get(client);
+			if (lastAt !== undefined && Date.now() - lastAt < REACTION_COOLDOWN_MS) {
+				return;
+			}
+			const result = await roommanager.getRoom(client.room, { mustAlreadyBeLoaded: true });
+			if (!connections.includes(client) || !result.ok) {
+				return;
+			}
+			const room = result.value;
+			if (!room.getUser(client.id)) {
+				return;
+			}
+			const now = Date.now();
+			const prevAt = lastReactionAt.get(client);
+			if (prevAt !== undefined && now - prevAt < REACTION_COOLDOWN_MS) {
+				return;
+			}
+			lastReactionAt.set(client, now);
+			const senderName = room.users.find(user => user.id === client.id)?.name || "Viewer";
+			const reactionMsg: ServerMessageReaction = {
+				action: "reaction",
+				from: { id: client.id, name: senderName },
+				reaction: msg.reaction,
+				timestamp: now,
+			};
+			await broadcast(room.name, reactionMsg);
 		} else if (msg.action === "voice") {
 			await setVoicePresence(client, msg.joined);
 		} else if (msg.action === "signal") {
 			relayVoiceSignal(client, msg);
 		} else if (msg.action === "notify") {
 			if (msg.message === "usernameChanged") {
-				onUserModified(client.token!);
+				const now = Date.now();
+				const lastAt = lastUsernameChangedNotifyAt.get(client) ?? 0;
+				if (now - lastAt < USERNAME_NOTIFY_COOLDOWN_MS) {
+					return;
+				}
+				lastUsernameChangedNotifyAt.set(client, now);
+				void (async () => {
+					try {
+						await onUserModified(client.token!);
+					} catch (err) {
+						log.warn(
+							`Failed to process usernameChanged notify for client ${client.id}: ${String(err)}`,
+						);
+					}
+				})();
 			} else {
 				log.warn(`Unknown notify message: ${msg.message}`);
 			}
@@ -1122,7 +1168,11 @@ async function onUserModified(token: AuthToken): Promise<void> {
 	let modifiedUserId: number | undefined;
 	for (const client of [...connections]) {
 		if (client.token === token) {
-			client.session = await tokens.getSessionInfo(token);
+			const session = await tokens.getSessionInfo(token);
+			if (!connections.includes(client) || client.token !== token) {
+				continue;
+			}
+			client.session = session;
 			tokenClients.push(client);
 			if (client.session?.isLoggedIn) {
 				modifiedUserId = client.session.user_id;
@@ -1130,6 +1180,9 @@ async function onUserModified(token: AuthToken): Promise<void> {
 		}
 	}
 	for (const client of tokenClients) {
+		if (!connections.includes(client) || client.token !== token) {
+			continue;
+		}
 		await makeRoomRequest(client, {
 			type: RoomRequestType.UpdateUser,
 			info: client.getClientInfo(),

@@ -127,13 +127,8 @@ export async function sweepScreeningReminders(now = Date.now()): Promise<Screeni
 					// Re-check blocks and access at delivery time: a follower may have been
 					// blocked or the room may have become private/password-protected since
 					// they subscribed.
-					const allowed = await mapConcurrent(recipients, 4, async userId => {
-						if (await storage.hasBlocked(ownerId, userId)) {
-							return false;
-						}
-						return true;
-					});
-					recipients = recipients.filter((_, index) => allowed[index]);
+					const blockedIds = new Set(await storage.listBlockedUserIds(ownerId));
+					recipients = recipients.filter(userId => !blockedIds.has(userId));
 				}
 				if (room.visibility === Visibility.Private || room.passwordHash) {
 					recipients =

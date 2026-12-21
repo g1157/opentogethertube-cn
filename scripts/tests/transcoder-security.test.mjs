@@ -6,7 +6,9 @@ import {
 	isAuthorized,
 	isPrivateIp,
 	resolvePublicBase,
+	resolvePublicRedirectChain,
 	selectAudioStream,
+	UrlValidationError,
 	validateDurationSeconds,
 } from "../../deploy/transcoder/server.mjs";
 
@@ -117,4 +119,60 @@ it("resolvePublicBase sanitizes X-Forwarded-Proto and X-Forwarded-Host", () => {
 		},
 	});
 	assert.equal(hostile, "http://127.0.0.1:8095");
+});
+
+it("resolvePublicRedirectChain fails closed on malformed, disallowed, or unresolvable redirects", async () => {
+	const publicLookup = async () => [{ address: "93.184.216.34", family: 4 }];
+	const redirectTo = location => async () =>
+		new Response(null, { status: 302, headers: { location } });
+
+	await assert.rejects(
+		() =>
+			resolvePublicRedirectChain("https://example.com/start.mp4", 1000, {
+				fetchFn: redirectTo("http://[::invalid]"),
+				lookupFn: publicLookup,
+			}),
+		err => err instanceof UrlValidationError && err.message === "Malformed media URL",
+	);
+
+	await assert.rejects(
+		() =>
+			resolvePublicRedirectChain("https://example.com/start.mp4", 1000, {
+				fetchFn: redirectTo("file:///etc/passwd"),
+				lookupFn: publicLookup,
+			}),
+		err =>
+			err instanceof UrlValidationError &&
+			err.message === "Only http and https URLs are allowed",
+	);
+
+	await assert.rejects(
+		() =>
+			resolvePublicRedirectChain("https://example.com/start.mp4", 1000, {
+				fetchFn: redirectTo("https://missing.example.invalid/video.mp4"),
+				lookupFn: async hostname => {
+					if (hostname === "example.com") {
+						return [{ address: "93.184.216.34", family: 4 }];
+					}
+					return [];
+				},
+			}),
+		err =>
+			err instanceof UrlValidationError && err.message === "Could not resolve media hostname",
+	);
+
+	await assert.rejects(
+		() =>
+			resolvePublicRedirectChain("https://example.com/start.mp4", 1000, {
+				fetchFn: redirectTo("https://dnsfail.example/video.mp4"),
+				lookupFn: async hostname => {
+					if (hostname === "example.com") {
+						return [{ address: "93.184.216.34", family: 4 }];
+					}
+					throw Object.assign(new Error("ENOTFOUND"), { code: "ENOTFOUND" });
+				},
+			}),
+		err =>
+			err instanceof UrlValidationError && err.message === "Could not resolve media hostname",
+	);
 });

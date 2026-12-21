@@ -8,11 +8,45 @@ import type { RedisClient } from "@types/redis";
 import { promisify } from "node:util";
 const client = redis.createClient() as unknown as RedisClient;
 const setEx = promisify(client.setex).bind(client);
+const get = promisify(client.get).bind(client);
+const del = promisify(client.del).bind(client);
+const getDelLocks = new Map<string, Promise<void>>();
+
+/**
+ * Serialize read-and-delete per key so concurrent callers observe Redis GETDEL semantics.
+ */
+async function getDel(key: string): Promise<string | null> {
+	const prev = getDelLocks.get(key) ?? Promise.resolve();
+	let release!: () => void;
+	const current = new Promise<void>(resolve => {
+		release = resolve;
+	});
+	const tail = (async () => {
+		await prev;
+		await current;
+	})();
+	getDelLocks.set(key, tail);
+	await prev;
+	try {
+		const value = (await get(key)) as string | null;
+		if (value !== null) {
+			await del(key);
+		}
+		return value;
+	} finally {
+		release();
+		if (getDelLocks.get(key) === tail) {
+			getDelLocks.delete(key);
+		}
+	}
+}
+
 const v4Client = {
 	connect: () => undefined,
-	get: promisify(client.get).bind(client),
+	get,
+	getDel,
 	set: setFixed,
-	del: promisify(client.del).bind(client),
+	del,
 	incr: promisify(client.incr).bind(client),
 	incrby: promisify(client.incrby).bind(client),
 	incrBy: promisify(client.incrby).bind(client),

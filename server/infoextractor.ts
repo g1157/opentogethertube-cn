@@ -273,7 +273,15 @@ export default {
 				if (fetchedVideo.service === cachedVideo.service) {
 					const video = mergeVideo(cachedVideo, fetchedVideo);
 					if (adapter.isCacheSafe) {
-						this.updateCache(video);
+						void (async () => {
+							try {
+								await this.updateCache(video);
+							} catch (err) {
+								log.warn(
+									`Failed to update video cache for ${video.service}:${video.id}: ${String(err)}`,
+								);
+							}
+						})();
 					}
 					return video;
 				} else {
@@ -281,7 +289,15 @@ export default {
 					const video = fetchedVideo;
 					const newadapter = this.getServiceAdapter(video.service);
 					if (newadapter.isCacheSafe) {
-						this.updateCache(video);
+						void (async () => {
+							try {
+								await this.updateCache(video);
+							} catch (err) {
+								log.warn(
+									`Failed to update video cache for ${video.service}:${video.id}: ${String(err)}`,
+								);
+							}
+						})();
 					}
 					return video;
 				}
@@ -419,7 +435,13 @@ export default {
 			}
 		}
 		if (videosToCache.length > 0) {
-			this.updateCache(videosToCache);
+			void (async () => {
+				try {
+					await this.updateCache(videosToCache);
+				} catch (err) {
+					log.warn(`Failed to update batch video cache: ${String(err)}`);
+				}
+			})();
 		}
 		return result;
 	},

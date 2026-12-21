@@ -11,6 +11,10 @@ vi.mock("axios");
 // The SSRF guard resolves DNS; the adapter must not depend on real hosts in tests.
 vi.mock("../../../ffprobe.js", () => ({
 	assertPublicMediaUrl: vi.fn().mockResolvedValue(undefined),
+	createPublicMediaAgents: vi.fn(() => ({
+		httpAgent: { destroy: vi.fn() },
+		httpsAgent: { destroy: vi.fn() },
+	})),
 }));
 
 const PLAYLIST_URL = "https://example.com/master.m3u8";

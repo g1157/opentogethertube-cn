@@ -1,4 +1,4 @@
-import { Op, Sequelize } from "sequelize";
+import { Op, Sequelize, UniqueConstraintError } from "sequelize";
 import {
 	Report as DbReportModel,
 	RoomVisit as DbRoomVisitModel,
@@ -80,6 +80,14 @@ export async function listBlockedUserIds(blockerId: number): Promise<number[]> {
 	return rows.map(row => row.blockedId);
 }
 
+export async function listBlockerIds(blockedId: number): Promise<number[]> {
+	const rows = await DbUserBlockModel.findAll({
+		where: { blockedId },
+		attributes: ["blockerId"],
+	});
+	return rows.map(row => row.blockerId);
+}
+
 export async function listBlockedUsernames(blockerId: number): Promise<string[]> {
 	const blockedIds = await listBlockedUserIds(blockerId);
 	if (blockedIds.length === 0) {
@@ -138,12 +146,30 @@ export async function updateReportStatus(
 
 export async function recordRoomVisit(userId: number, roomName: string): Promise<void> {
 	const now = new Date();
-	const existing = await DbRoomVisitModel.findOne({ where: { userId, roomName } });
+	const where = {
+		userId,
+		[Op.and]: Sequelize.where(
+			Sequelize.fn("lower", Sequelize.col("roomName")),
+			roomName.toLowerCase(),
+		),
+	};
+	const existing = await DbRoomVisitModel.findOne({ where });
 	if (existing) {
 		await existing.update({ lastJoinedAt: now });
 		return;
 	}
-	await DbRoomVisitModel.create({ userId, roomName, lastJoinedAt: now });
+	try {
+		await DbRoomVisitModel.create({ userId, roomName, lastJoinedAt: now });
+	} catch (err) {
+		if (err instanceof UniqueConstraintError) {
+			const raced = await DbRoomVisitModel.findOne({ where });
+			if (raced) {
+				await raced.update({ lastJoinedAt: now });
+				return;
+			}
+		}
+		throw err;
+	}
 }
 
 export async function clearRoomVisits(userId: number): Promise<number> {

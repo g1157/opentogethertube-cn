@@ -10,6 +10,7 @@ import { Parser as M3U8Parser } from "m3u8-parser";
 import type { Manifest } from "m3u8-parser";
 import { getMimeType } from "../mime.js";
 import { assertPublicMediaUrl } from "../ffprobe.js";
+import { fetchManifestText } from "./parsing/manifest-fetch.js";
 
 const log = getLogger("odysee");
 
@@ -486,13 +487,9 @@ async function pickBestHlsVariant(masterUrl: string): Promise<string> {
 			return masterUrl;
 		}
 		const targetMaster = v.finalUrl ?? masterUrl;
-		await assertPublicMediaUrl(targetMaster);
-		const r = await httpc.get(targetMaster, {
-			responseType: "text",
-			headers: {
-				Accept: "application/vnd.apple.mpegurl,application/x-mpegurl,*/*",
-			},
-			validateStatus: s => s >= 200 && s < 400,
+		const r = await fetchManifestText(targetMaster, {
+			http: httpc,
+			accept: "application/vnd.apple.mpegurl,application/x-mpegurl,*/*",
 		});
 
 		const parser = new M3U8Parser();

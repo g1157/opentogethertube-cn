@@ -169,6 +169,68 @@ describe("playback quality reports", () => {
 			.send(report)
 			.expect(429);
 	});
+
+	it("allows co-watching viewers on the same IP with distinct Bearer tokens while throttling repeats", async () => {
+		const address = "10.3.0.1";
+		await request(app)
+			.post("/api/playback/quality")
+			.set("X-Forwarded-For", address)
+			.set("Authorization", "Bearer viewer-token-alpha")
+			.send(report)
+			.expect(204);
+		await request(app)
+			.post("/api/playback/quality")
+			.set("X-Forwarded-For", address)
+			.set("Authorization", "Bearer viewer-token-beta")
+			.send(report)
+			.expect(204);
+		await request(app)
+			.post("/api/playback/quality")
+			.set("X-Forwarded-For", address)
+			.set("Authorization", "Bearer viewer-token-alpha")
+			.send(report)
+			.expect(429);
+	});
+
+	it("scopes cookie-authenticated viewers on the same IP independently", async () => {
+		const address = "10.3.0.2";
+		await request(app)
+			.post("/api/playback/quality")
+			.set("X-Forwarded-For", address)
+			.set("Cookie", "other=1; token=cookie-viewer-one")
+			.send(report)
+			.expect(204);
+		await request(app)
+			.post("/api/playback/quality")
+			.set("X-Forwarded-For", address)
+			.set("Cookie", "token=cookie-viewer-two")
+			.send(report)
+			.expect(204);
+		await request(app)
+			.post("/api/playback/quality")
+			.set("X-Forwarded-For", address)
+			.set("Cookie", "token=cookie-viewer-one")
+			.send(report)
+			.expect(429);
+	});
+
+	it("enforces the per-IP burst cap when rotating distinct tokens within the window", async () => {
+		const address = "10.3.0.3";
+		for (let i = 0; i < 8; i++) {
+			await request(app)
+				.post("/api/playback/quality")
+				.set("X-Forwarded-For", address)
+				.set("Authorization", `Bearer burst-token-${i}`)
+				.send(report)
+				.expect(204);
+		}
+		await request(app)
+			.post("/api/playback/quality")
+			.set("X-Forwarded-For", address)
+			.set("Authorization", "Bearer burst-token-overflow")
+			.send(report)
+			.expect(429);
+	});
 });
 
 describe("playback report rate limiter", () => {

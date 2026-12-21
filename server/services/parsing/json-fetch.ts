@@ -1,5 +1,5 @@
 import axios, { type AxiosInstance, type AxiosResponse } from "axios";
-import { assertPublicMediaUrl } from "../../ffprobe.js";
+import { assertPublicMediaUrl, createPublicMediaAgents } from "../../ffprobe.js";
 
 export const MAX_METADATA_BYTES = 2 * 1024 * 1024;
 export const METADATA_REQUEST_TIMEOUT_MS = 5000;
@@ -12,16 +12,21 @@ export async function fetchPublicJson<T>(
 	await assertPublicMediaUrl(url);
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), METADATA_REQUEST_TIMEOUT_MS);
+	const { httpAgent, httpsAgent } = createPublicMediaAgents();
 	try {
 		return await http.get<T>(url, {
 			headers: { Accept: "application/json" },
 			responseType: "json",
 			maxRedirects: 0,
 			maxContentLength: MAX_METADATA_BYTES,
+			httpAgent,
+			httpsAgent,
 			timeout: METADATA_REQUEST_TIMEOUT_MS,
 			signal: controller.signal,
 		});
 	} finally {
 		clearTimeout(timer);
+		httpAgent.destroy();
+		httpsAgent.destroy();
 	}
 }

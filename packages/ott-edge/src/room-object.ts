@@ -18,6 +18,7 @@ interface Attachment {
 	window: number;
 	count: number;
 	ipHash?: string;
+	appOrigin?: string;
 	closed?: boolean;
 }
 interface StoredRoom {
@@ -257,8 +258,12 @@ export class RoomObject extends DurableObject<Env> {
 		);
 	}
 
-	private async resolve(command: Command, identityId: string): Promise<QueueItem[]> {
-		const probe = new Probe();
+	private async resolve(
+		command: Command,
+		identityId: string,
+		appOrigin?: string,
+	): Promise<QueueItem[]> {
+		const probe = new Probe(appOrigin);
 		const known = [
 			...(this.room?.snapshot.queue ?? []),
 			this.room?.snapshot.currentSource ?? null,
@@ -289,7 +294,7 @@ export class RoomObject extends DurableObject<Env> {
 			}
 			if (command.url) {
 				await ensureProbeQuota();
-				return [await resolveMedia(this.env, command.url)];
+				return [await resolveMedia(this.env, command.url, probe)];
 			}
 			const result: QueueItem[] = [];
 			for (const video of command.videos ?? (command.video ? [command.video] : [])) {
@@ -312,7 +317,7 @@ export class RoomObject extends DurableObject<Env> {
 		return [];
 	}
 
-	async command(input: unknown, session: GuestSession): Promise<Response> {
+	async command(input: unknown, session: GuestSession, appOrigin?: string): Promise<Response> {
 		try {
 			const command = commandSchema.parse(input);
 			await this.serial(async () => {
@@ -320,7 +325,7 @@ export class RoomObject extends DurableObject<Env> {
 				room.checkCommand(command, this.member(session));
 			});
 			// External metadata I/O must not block pause/seek or another viewer's departure.
-			const resolved = await this.resolve(command, session.identity_id);
+			const resolved = await this.resolve(command, session.identity_id, appOrigin);
 			return await this.serial(async () => {
 				const room = await this.live();
 				const member = this.member(session);
@@ -357,6 +362,7 @@ export class RoomObject extends DurableObject<Env> {
 				) {
 					throw new ApiError(429, "房间连接较多，请稍后再试。");
 				}
+				const appOrigin = new URL(request.url).origin;
 				const pair = new WebSocketPair();
 				const attachment: Attachment = {
 					id: crypto.randomUUID(),
@@ -366,6 +372,7 @@ export class RoomObject extends DurableObject<Env> {
 					window: Date.now(),
 					count: 0,
 					...(ipHash ? { ipHash } : {}),
+					...(appOrigin && appOrigin !== "null" ? { appOrigin } : {}),
 				};
 				this.ctx.acceptWebSocket(pair[1]);
 				pair[1].serializeAttachment(attachment);
@@ -497,6 +504,7 @@ export class RoomObject extends DurableObject<Env> {
 						command: message.request,
 						id: member.id,
 						identityId: member.session.identity_id,
+						appOrigin: attachment.appOrigin,
 					};
 				}
 				if (message.action === "kickme") {
@@ -543,7 +551,11 @@ export class RoomObject extends DurableObject<Env> {
 				await this.commit();
 			});
 			if (intent) {
-				const resolved = await this.resolve(intent.command, intent.identityId);
+				const resolved = await this.resolve(
+					intent.command,
+					intent.identityId,
+					intent.appOrigin,
+				);
 				await this.serial(async () => {
 					const room = await this.live();
 					const member = room.members.get(intent.id);

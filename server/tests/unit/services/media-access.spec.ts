@@ -10,6 +10,10 @@ vi.mock("axios");
 // The SSRF guard resolves DNS; the probes must not depend on real hosts in tests.
 vi.mock("../../../ffprobe.js", () => ({
 	assertPublicMediaUrl: vi.fn().mockResolvedValue(undefined),
+	createPublicMediaAgents: vi.fn(() => ({
+		httpAgent: { destroy: vi.fn() },
+		httpsAgent: { destroy: vi.fn() },
+	})),
 }));
 
 const APP_ORIGIN = "https://ott.example.org";

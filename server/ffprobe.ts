@@ -215,6 +215,83 @@ export async function assertPublicMediaUrl(uri: string): Promise<void> {
 	}
 }
 
+export interface PublicMediaAgentOptions {
+	enforceInTest?: boolean;
+}
+
+/**
+ * Build short-lived HTTP(S) agents whose DNS lookup validates every resolved IP before
+ * returning it to Node's socket, closing DNS-rebinding TOCTOU between pre-check and connect.
+ */
+export function createPublicMediaAgents(opts: PublicMediaAgentOptions = {}): {
+	httpAgent: http.Agent;
+	httpsAgent: https.Agent;
+} {
+	const shouldEnforce = process.env.NODE_ENV !== "test" || Boolean(opts.enforceInTest);
+	const lookup: net.LookupFunction | undefined = shouldEnforce
+		? (hostname, options, callback) => {
+				const bare = hostname.trim().replace(IPV6_HOST_BRACKETS, "");
+				if (net.isIP(bare)) {
+					if (isPrivateAddress(bare)) {
+						callback(new Error("Media URL resolves to a private or local address"), "");
+						return;
+					}
+					const family = net.isIPv6(bare) ? 6 : 4;
+					if (options?.all) {
+						callback(null, [{ address: bare, family }]);
+					} else {
+						callback(null, bare, family);
+					}
+					return;
+				}
+				void (async () => {
+					try {
+						const resolved = await dns.lookup(bare, { all: true, verbatim: true });
+						if (resolved.length === 0) {
+							callback(new Error("Media URL host did not resolve"), "");
+							return;
+						}
+						for (const entry of resolved) {
+							if (isPrivateAddress(entry.address)) {
+								callback(
+									new Error("Media URL resolves to a private or local address"),
+									"",
+								);
+								return;
+							}
+						}
+						const rawFamily = options?.family;
+						const requestedFamily =
+							rawFamily === 4 || rawFamily === "IPv4"
+								? 4
+								: rawFamily === 6 || rawFamily === "IPv6"
+									? 6
+									: 0;
+						const filtered = requestedFamily
+							? resolved.filter(entry => entry.family === requestedFamily)
+							: resolved;
+						if (filtered.length === 0) {
+							callback(new Error("Media URL host did not resolve"), "");
+							return;
+						}
+						if (options?.all) {
+							callback(null, filtered);
+						} else {
+							callback(null, filtered[0].address, filtered[0].family);
+						}
+					} catch (err) {
+						callback(err instanceof Error ? err : new Error(String(err)), "");
+					}
+				})();
+			}
+		: undefined;
+
+	return {
+		httpAgent: new http.Agent({ keepAlive: false, ...(lookup ? { lookup } : {}) }),
+		httpsAgent: new https.Agent({ keepAlive: false, ...(lookup ? { lookup } : {}) }),
+	};
+}
+
 /** How many redirect hops a media download may take before we give up. */
 const MAX_MEDIA_REDIRECTS = 5;
 
@@ -232,31 +309,39 @@ interface MediaDownloadOptions {
 export async function resolvePublicMediaUrl(uri: string): Promise<string> {
 	let current = uri;
 	const signal = AbortSignal.timeout(MEDIA_RESOLVE_TIMEOUT_MS);
-	for (let hop = 0; ; hop++) {
-		await assertPublicMediaUrl(current);
-		const response = await axios.get<Stream>(current, {
-			responseType: "stream",
-			maxRedirects: 0,
-			validateStatus: () => true,
-			headers: { Range: "bytes=0-0" },
-			timeout: MEDIA_RESOLVE_TIMEOUT_MS,
-			signal,
-		});
-		(response.data as Readable | undefined)?.destroy?.();
-		if (response.status >= 300 && response.status < 400) {
-			const location = response.headers?.location;
-			if (typeof location !== "string" || !location) {
-				throw new Error(
-					`Media URL redirected without a location (HTTP ${response.status})`,
-				);
+	const { httpAgent, httpsAgent } = createPublicMediaAgents();
+	try {
+		for (let hop = 0; ; hop++) {
+			await assertPublicMediaUrl(current);
+			const response = await axios.get<Stream>(current, {
+				responseType: "stream",
+				maxRedirects: 0,
+				validateStatus: () => true,
+				headers: { Range: "bytes=0-0" },
+				httpAgent,
+				httpsAgent,
+				timeout: MEDIA_RESOLVE_TIMEOUT_MS,
+				signal,
+			});
+			(response.data as Readable | undefined)?.destroy?.();
+			if (response.status >= 300 && response.status < 400) {
+				const location = response.headers?.location;
+				if (typeof location !== "string" || !location) {
+					throw new Error(
+						`Media URL redirected without a location (HTTP ${response.status})`,
+					);
+				}
+				if (hop >= MAX_MEDIA_REDIRECTS) {
+					throw new Error("Too many redirects while resolving media");
+				}
+				current = new URL(location, current).href;
+				continue;
 			}
-			if (hop >= MAX_MEDIA_REDIRECTS) {
-				throw new Error("Too many redirects while resolving media");
-			}
-			current = new URL(location, current).href;
-			continue;
+			return current;
 		}
-		return current;
+	} finally {
+		httpAgent.destroy();
+		httpsAgent.destroy();
 	}
 }
 
@@ -743,8 +828,7 @@ export class OnDiskPreviewFfprobe extends FfprobeStrategy {
 		const tmpfile = path.join(tmpdir, "./preview");
 		log.debug(`saving preview to ${tmpfile}`);
 		try {
-			const httpAgent = new http.Agent({ keepAlive: false });
-			const httpsAgent = new https.Agent({ keepAlive: false });
+			const { httpAgent, httpsAgent } = createPublicMediaAgents();
 			const controller = new AbortController();
 			const downloadDeadline = setTimeout(() => controller.abort(), FFPROBE_TIMEOUT_MS);
 			downloadDeadline.unref();

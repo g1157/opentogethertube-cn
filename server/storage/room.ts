@@ -230,6 +230,7 @@ async function readRoomPage(
 	});
 	const result = rooms.map(room => {
 		const source = firstSource ? room.get("listCurrentSource") : room.prevQueue?.[0];
+		const hasPassword = !!room.passwordHash;
 		return {
 			name: room.name,
 			title: room.title,
@@ -237,10 +238,10 @@ async function readRoomPage(
 			visibility: room.visibility,
 			queueMode: room.queueMode,
 			isTemporary: false,
-			currentSource: parseListCurrentSource(source),
+			currentSource: publicListCurrentSource(source, hasPassword),
 			users: 0,
 			// Only the boolean leaves storage; the hash itself stays in the row.
-			hasPassword: !!room.passwordHash,
+			hasPassword,
 			owner: ownerSummary(room.owner),
 		} satisfies RoomListItem;
 	});
@@ -313,6 +314,24 @@ export async function getRoomListByNames(
 			owner: ownerSummary(room.owner),
 		} satisfies RoomListItem;
 	});
+}
+
+export async function getRoomOwnerIdsByNames(names: string[]): Promise<Map<string, number | null>> {
+	const result = new Map<string, number | null>();
+	if (names.length === 0) {
+		return result;
+	}
+	const lowerNames = names.map(name => name.toLowerCase());
+	const rooms = await DbRoomModel.findAll({
+		where: Sequelize.where(Sequelize.fn("lower", Sequelize.col("name")), {
+			[Sequelize.Op.in]: lowerNames,
+		}),
+		attributes: ["name", "ownerId"],
+	});
+	for (const room of rooms) {
+		result.set(room.name.toLowerCase(), room.ownerId ?? null);
+	}
+	return result;
 }
 
 /** Public permanent rooms owned by a user, for their public profile page. */

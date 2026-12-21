@@ -468,6 +468,8 @@ async function unloadRoomUnlocked(
 	log.info(`Unloading room: ${roomName}`);
 	if (reason !== UnloadReason.Commanded) {
 		await room.onBeforeUnload();
+	} else {
+		room.dispose();
 	}
 	if (reason === UnloadReason.Keepalive && room.realusers.length > 0) {
 		log.warn(

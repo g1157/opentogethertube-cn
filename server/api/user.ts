@@ -17,11 +17,19 @@ import {
 	detectAvatarContentType,
 	isAvatarContentType,
 } from "../avatar.js";
-import { Op, Sequelize } from "sequelize";
+import { Op, Sequelize, UniqueConstraintError } from "sequelize";
+import {
+	RateLimiterMemory,
+	type RateLimiterAbstract,
+	type RateLimiterRes,
+} from "rate-limiter-flexible";
 import { Room as DbRoomModel, User as DbUserModel } from "../models/index.js";
 import { USERNAME_LENGTH_MAX } from "ott-common/constants.js";
-import { consumeRateLimitPoints } from "../rate-limit.js";
+import { RateLimiterRedisv4, consumeRateLimitPoints } from "../rate-limit.js";
+import { conf } from "../ott-config.js";
+import { redisClient } from "../redisclient.js";
 import storage from "../storage.js";
+import { getRoomOwnerIdsByNames } from "../storage/room.js";
 import usermanager from "../usermanager.js";
 import roommanager from "../roommanager.js";
 import { disconnectBlockedUser } from "../clientmanager.js";
@@ -33,6 +41,59 @@ const ACCOUNT_READ_RATE_LIMIT_POINTS = 1;
 const ACCOUNT_WRITE_RATE_LIMIT_POINTS = 10;
 const PROFILE_READ_RATE_LIMIT_POINTS = 5;
 const CO_WATCHERS_READ_RATE_LIMIT_POINTS = 5;
+const BLOCKS_READ_RATE_LIMIT_POINTS = 5;
+const BLOCKS_DELETE_RATE_LIMIT_POINTS = 10;
+const CO_WATCHERS_DELETE_RATE_LIMIT_POINTS = 10;
+const MAX_ACCOUNT_PASSWORD_ATTEMPTS = 10;
+
+let accountPasswordLimiter: RateLimiterAbstract | null = null;
+
+function getAccountPasswordLimiter(): RateLimiterAbstract {
+	if (accountPasswordLimiter) {
+		return accountPasswordLimiter;
+	}
+	const opts = {
+		storeClient: redisClient,
+		keyPrefix: "account_password_fail",
+		points: MAX_ACCOUNT_PASSWORD_ATTEMPTS,
+		duration: 60 * 15,
+		blockDuration: 60 * 15,
+	};
+	accountPasswordLimiter =
+		conf.get("env") === "test" ? new RateLimiterMemory(opts) : new RateLimiterRedisv4(opts);
+	return accountPasswordLimiter;
+}
+
+function accountPasswordLimiterKey(userId: number, ip: string): string {
+	return `${userId}_${ip}`;
+}
+
+async function consumeAccountPasswordAttempt(userId: number, ip: string): Promise<number> {
+	if (!conf.get("rate_limit.enabled")) {
+		return 0;
+	}
+	try {
+		await getAccountPasswordLimiter().consume(accountPasswordLimiterKey(userId, ip));
+		return 0;
+	} catch (e) {
+		if (e instanceof Error) {
+			throw e;
+		}
+		const blocked = e as RateLimiterRes;
+		return Math.max(1, Math.ceil(blocked.msBeforeNext / 1000));
+	}
+}
+
+async function clearAccountPasswordFailures(userId: number, ip: string): Promise<void> {
+	if (!conf.get("rate_limit.enabled")) {
+		return;
+	}
+	try {
+		await getAccountPasswordLimiter().delete(accountPasswordLimiterKey(userId, ip));
+	} catch {
+		// Best effort reset after a verified password.
+	}
+}
 
 type AccountUpdateError = OttApiError & {
 	fields?: string[];
@@ -108,6 +169,50 @@ const patchAccount: RequestHandler<
 	const { email, newPassword, bio, profileHidden } = parsed.data;
 	const { currentPassword } = parsed.data;
 	let profileChanged = false;
+	const emailChanged = email !== undefined && req.user.email !== email;
+	const needsPasswordReauth =
+		(emailChanged || newPassword !== undefined) && !!(req.user.hash || req.user.salt);
+
+	if (needsPasswordReauth) {
+		if (!currentPassword) {
+			res.status(400).json({
+				success: false,
+				error: {
+					name: "CurrentPasswordRequired",
+					message: "Current password is required.",
+				},
+			});
+			return;
+		}
+		const retrySeconds = await consumeAccountPasswordAttempt(req.user.id, req.ip);
+		if (retrySeconds > 0) {
+			res.set("Retry-After", String(retrySeconds));
+			res.status(429).json({
+				success: false,
+				error: {
+					name: "TooManyRequests",
+					message: "Too many attempts.",
+				},
+			});
+			return;
+		}
+
+		const isCurrentPasswordValid = await usermanager.verifyUserPassword(
+			req.user,
+			currentPassword,
+		);
+		if (!isCurrentPasswordValid) {
+			res.status(400).json({
+				success: false,
+				error: {
+					name: "InvalidPassword",
+					message: "Current password is incorrect.",
+				},
+			});
+			return;
+		}
+		await clearAccountPasswordFailures(req.user.id, req.ip);
+	}
 
 	if (bio !== undefined) {
 		const nextBio = bio.trim() || null;
@@ -122,8 +227,8 @@ const patchAccount: RequestHandler<
 		profileChanged = true;
 	}
 
-	if (email !== undefined) {
-		if (req.user.email !== email && (await usermanager.isEmailTaken(email))) {
+	if (emailChanged) {
+		if (await usermanager.isEmailTaken(email)) {
 			res.status(400).json({
 				success: false,
 				error: {
@@ -139,37 +244,20 @@ const patchAccount: RequestHandler<
 	}
 
 	if (newPassword !== undefined) {
-		if (req.user.hash || req.user.salt) {
-			if (!currentPassword) {
-				res.status(400).json({
-					success: false,
-					error: {
-						name: "CurrentPasswordRequired",
-						message: "Current password is required.",
-					},
-				});
-				return;
-			}
-
-			const isCurrentPasswordValid = await usermanager.verifyUserPassword(
-				req.user,
-				currentPassword,
-			);
-			if (!isCurrentPasswordValid) {
-				res.status(400).json({
-					success: false,
-					error: {
-						name: "InvalidPassword",
-						message: "Current password is incorrect.",
-					},
-				});
-				return;
-			}
-		}
-
 		try {
 			await usermanager.changeUserPassword(req.user, newPassword);
 		} catch (err) {
+			if (err instanceof UniqueConstraintError) {
+				res.status(400).json({
+					success: false,
+					error: {
+						name: "AlreadyInUse",
+						fields: ["email"],
+						message: "Email is already associated with an account.",
+					},
+				});
+				return;
+			}
 			res.status(400).json({
 				success: false,
 				error: {
@@ -179,12 +267,27 @@ const patchAccount: RequestHandler<
 			});
 			return;
 		}
-	} else if (email !== undefined || profileChanged) {
-		await req.user.save();
+	} else if (emailChanged || profileChanged) {
+		try {
+			await req.user.save();
+		} catch (err) {
+			if (err instanceof UniqueConstraintError) {
+				res.status(400).json({
+					success: false,
+					error: {
+						name: "AlreadyInUse",
+						fields: ["email"],
+						message: "Email is already associated with an account.",
+					},
+				});
+				return;
+			}
+			throw err;
+		}
 	}
 
 	if (profileChanged && req.token) {
-		usermanager.notifyUserModified(req.token);
+		usermanager.notifyUserModified(req.token, req.user.id);
 	}
 
 	res.json({
@@ -239,7 +342,7 @@ const putAvatar: RequestHandler = async (req, res) => {
 	await storage.saveAvatar(req.user.id, contentType, body, version);
 	req.user.avatarVersion = version;
 	if (req.token) {
-		usermanager.notifyUserModified(req.token);
+		usermanager.notifyUserModified(req.token, req.user.id);
 	}
 	res.json({
 		success: true,
@@ -260,7 +363,7 @@ const deleteAvatar: RequestHandler = async (req, res) => {
 	await storage.deleteAvatar(req.user.id);
 	req.user.avatarVersion = null;
 	if (req.token) {
-		usermanager.notifyUserModified(req.token);
+		usermanager.notifyUserModified(req.token, req.user.id);
 	}
 	res.json({
 		success: true,
@@ -392,19 +495,35 @@ const getFollowedRooms: RequestHandler<never, OttResponseBody<{ data: RoomListIt
 	if (!(await consumeRateLimitPoints(res, req.ip, 5))) {
 		return;
 	}
-	const names = await storage.listFollowedRoomNames(req.user.id);
+	const [names, blockerIds] = await Promise.all([
+		storage.listFollowedRoomNames(req.user.id),
+		storage.listBlockerIds(req.user.id),
+	]);
 	if (names.length === 0) {
 		res.json({ success: true, data: [] });
 		return;
 	}
+	const blockers = new Set(blockerIds);
 	const liveByName = new Map(roommanager.rooms.map(room => [room.name.toLowerCase(), room]));
 	const offline = names.filter(name => !liveByName.has(name.toLowerCase()));
-	const saved = offline.length ? await storage.getRoomListByNames(offline, true) : [];
+	const [saved, savedOwnerIds] = offline.length
+		? await Promise.all([
+				storage.getRoomListByNames(offline, true),
+				getRoomOwnerIdsByNames(offline),
+			])
+		: [[], new Map<string, number | null>()];
 	const savedByName = new Map(saved.map(room => [room.name.toLowerCase(), room]));
 	const data: RoomListItem[] = [];
 	for (const name of names) {
 		const live = liveByName.get(name.toLowerCase());
 		if (live) {
+			const ownerId = live.owner?.id ?? null;
+			if (ownerId !== null && blockers.has(ownerId)) {
+				continue;
+			}
+			if (live.visibility === Visibility.Private && ownerId !== req.user.id) {
+				continue;
+			}
 			data.push({
 				name: live.name,
 				title: live.title,
@@ -429,6 +548,13 @@ const getFollowedRooms: RequestHandler<never, OttResponseBody<{ data: RoomListIt
 		}
 		const row = savedByName.get(name.toLowerCase());
 		if (row) {
+			const ownerId = savedOwnerIds.get(name.toLowerCase()) ?? null;
+			if (ownerId !== null && blockers.has(ownerId)) {
+				continue;
+			}
+			if (row.visibility === Visibility.Private && ownerId !== req.user.id) {
+				continue;
+			}
 			data.push(row);
 		}
 	}
@@ -498,6 +624,9 @@ const getBlocks: RequestHandler<never, OttResponseBody<{ data: string[] }>> = as
 		unauthorized(res);
 		return;
 	}
+	if (!(await consumeRateLimitPoints(res, req.ip, BLOCKS_READ_RATE_LIMIT_POINTS))) {
+		return;
+	}
 	const usernames = await storage.listBlockedUsernames(req.user.id);
 	res.json({ success: true, data: usernames });
 };
@@ -541,6 +670,9 @@ const unblockByUsername: RequestHandler<{ username: string }, OttResponseBody<un
 		unauthorized(res);
 		return;
 	}
+	if (!(await consumeRateLimitPoints(res, req.ip, BLOCKS_DELETE_RATE_LIMIT_POINTS))) {
+		return;
+	}
 	const target = await findUserByUsername(req.params.username ?? "");
 	if (target) {
 		await storage.unblockUser(req.user.id, target.id);
@@ -566,6 +698,9 @@ const getCoWatchers: RequestHandler<
 const clearCoWatchers: RequestHandler<never, OttResponseBody<unknown>> = async (req, res) => {
 	if (!req.user) {
 		unauthorized(res);
+		return;
+	}
+	if (!(await consumeRateLimitPoints(res, req.ip, CO_WATCHERS_DELETE_RATE_LIMIT_POINTS))) {
 		return;
 	}
 	await storage.clearRoomVisits(req.user.id);

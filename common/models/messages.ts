@@ -18,10 +18,14 @@ import type {
 } from "./types.js";
 import type { QueueItem, QueueItemExtras, VideoId, VideoAdd, VideoSourceAdd } from "./video.js";
 
+export const QUIET_REACTIONS = ["heart", "laugh", "wow", "clap", "popcorn"] as const;
+export type QuietReactionKind = (typeof QUIET_REACTIONS)[number];
+
 export type ServerMessage =
 	| ServerMessageSync
 	| ServerMessageUnload
 	| ServerMessageChat
+	| ServerMessageReaction
 	| ServerMessageEvent
 	| ServerMessageEventCustom
 	| ServerMessageAnnouncement
@@ -94,6 +98,14 @@ export interface ServerMessageChat extends ServerMessageBase {
 	from: RoomUserInfo;
 	text: string;
 	timestamp?: number;
+}
+
+/** Ephemeral ambient reaction broadcast to the room; never persisted to chat history. */
+export interface ServerMessageReaction extends ServerMessageBase {
+	action: "reaction";
+	from: Pick<RoomUserInfo, "id" | "name">;
+	reaction: QuietReactionKind;
+	timestamp: number;
 }
 
 export interface ServerMessageEvent extends ServerMessageBase {
@@ -266,6 +278,7 @@ export type ClientMessage =
 	| ClientMessageReauthenticate
 	| ClientMessageNotify
 	| ClientMessageRoomRequest
+	| ClientMessageReaction
 	| ClientMessageVoice
 	| ClientMessageSignal
 	| ClientMessagePing;
@@ -376,6 +389,12 @@ export interface ClientMessageNotify extends ClientMessageBase {
 export interface ClientMessageRoomRequest extends ClientMessageBase {
 	action: "req";
 	request: RoomRequest;
+}
+
+/** Send an ephemeral quiet reaction to everyone in the current room. */
+export interface ClientMessageReaction extends ClientMessageBase {
+	action: "reaction";
+	reaction: QuietReactionKind;
 }
 
 /** Ask the server to add or remove this client from the room's voice participants. */

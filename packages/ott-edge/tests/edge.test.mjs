@@ -173,6 +173,15 @@ async function outbound(request) {
 			}),
 		);
 	}
+	if (url.pathname === "/origin-check/master.m3u8") {
+		return new Response("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000\nchild/vod.m3u8\n");
+	}
+	if (url.pathname === "/origin-check/child/vod.m3u8") {
+		return new Response("#EXTM3U\n#EXTINF:6.0,\nseg-1.ts\n#EXT-X-ENDLIST\n");
+	}
+	if (url.pathname === "/origin-check/child/seg-1.ts") {
+		return new Response("segment", { headers: { "Content-Type": "video/mp2t" } });
+	}
 	if (url.pathname === "/protected/master.m3u8") {
 		return new Response("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000\nchild/vod.m3u8\n");
 	}
@@ -823,6 +832,9 @@ it("invalid range responses, failed media and redirects to private addresses are
 		"http://127.0.0.1/video.mp4",
 		"http://[::1]/video.mp4",
 		"https://localhost/video.mp4",
+		"http://localhost./video.mp4",
+		"http://foo.local./video.mp4",
+		"http://metadata.google.internal./video.mp4",
 		"https://user:password@media.example.org/one.mp4",
 		"javascript:alert(1)",
 	]) {
@@ -1518,4 +1530,59 @@ it("keeps generated room titles empty so the client displays Temporary Room, and
 	// Joining a third viewer must assign the newcomer, not re-assign the failed earlier member.
 	const c = await connect(t, name, third);
 	assert.equal(c.state.playbackPreparation?.clientId, c.id);
+});
+
+it("strips credential query params from public room listings while preserving playback state", async t => {
+	const owner = await identity();
+	const stranger = await identity();
+	const name = await create(t, owner, { visibility: "public" });
+	const rawSource =
+		"http://192.168.1.20:8096/videos/42/original.mp4?api_key=topsecret&X-Emby-Token=embytok&Static=true";
+	const rawThumb =
+		"http://192.168.1.20:8096/Items/42/Images/Primary?api_key=topsecret&maxWidth=320";
+	const queued = await request(`/room/${name}/queue`, owner, "POST", {
+		service: "direct",
+		id: rawSource,
+		metadata: {
+			title: "Public Safe Title",
+			thumbnail: rawThumb,
+			mime: "video/mp4",
+			length: 60,
+		},
+	});
+	assert.equal(queued.status, 200, JSON.stringify(await queued.json()));
+
+	const list = await (await request("/room/list", stranger)).json();
+	const entry = list.find(room => room.name === name);
+	assert.ok(entry, "public room must appear in /api/room/list");
+	assert.equal(
+		entry.currentSource.id,
+		"http://192.168.1.20:8096/videos/42/original.mp4?Static=true",
+	);
+	assert.equal(
+		entry.currentSource.thumbnail,
+		"http://192.168.1.20:8096/Items/42/Images/Primary?maxWidth=320",
+	);
+	assert.equal(entry.currentSource.id.includes("topsecret"), false);
+	assert.equal(entry.currentSource.id.includes("embytok"), false);
+
+	// The room itself keeps the exact playable URL over WebSocket sync.
+	const peer = await connect(t, name, owner);
+	assert.equal(peer.state.currentSource.id, rawSource);
+	assert.equal(peer.state.currentSource.thumbnail, rawThumb);
+});
+
+it("propagates the real Worker origin as Referer when probing direct queue URLs", async t => {
+	const owner = await identity();
+	const name = await create(t, owner);
+	const before = outboundCalls.length;
+	const response = await request(`/room/${name}/queue`, owner, "POST", {
+		url: `${mediaOrigin}/origin-check/master.m3u8`,
+	});
+	assert.equal(response.status, 200, JSON.stringify(await response.json()));
+	const segProbes = outboundCalls
+		.slice(before)
+		.filter(call => call.url === `${mediaOrigin}/origin-check/child/seg-1.ts`);
+	assert.ok(segProbes.length >= 1, "expected at least one segment access probe");
+	assert.equal(segProbes[0].referer, `${origin}/`);
 });

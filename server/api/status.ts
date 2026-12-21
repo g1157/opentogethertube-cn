@@ -5,6 +5,7 @@ import InfoExtractor from "../infoextractor.js";
 import { setNoStoreHeaders } from "../client-assets.js";
 import { getVoiceUsageSnapshot } from "../voice-budget.js";
 import { safeCompareApiKey } from "../admin.js";
+import { conf } from "../ott-config.js";
 import { asyncHandler } from "../util/async-handler.js";
 
 const router = express.Router();
@@ -15,6 +16,7 @@ router.get("/", (req, res) => {
 	res.json({
 		status: "ok",
 		searchEnabled: InfoExtractor.isSearchAvailable(),
+		discordEnabled: Boolean(conf.get("discord.client_id") && conf.get("discord.client_secret")),
 	});
 });
 

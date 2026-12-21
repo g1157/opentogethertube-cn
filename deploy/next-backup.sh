@@ -13,6 +13,11 @@ cleanup_partial() {
 trap cleanup_partial EXIT HUP INT TERM
 sudo -n docker compose --project-directory "$deployment_dir" -f "$deployment_dir/compose.yml" \
   exec -T postgres pg_dump -U ott -d ott --format=custom > "$backup_path.partial"
+if [ ! -s "$backup_path.partial" ]; then
+  printf 'Backup failed: dump file is empty: %s\n' "$backup_path.partial" >&2
+  rm -f -- "$backup_path.partial"
+  exit 1
+fi
 mv "$backup_path.partial" "$backup_path"
 trap - EXIT HUP INT TERM
 printf 'Backup saved: %s\n' "$backup_path"

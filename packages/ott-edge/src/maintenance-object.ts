@@ -19,6 +19,7 @@ export class MaintenanceObject extends DurableObject<Env> {
 	async alarm(): Promise<void> {
 		// Keep the next run durable even if this invocation is interrupted during cleanup.
 		await this.ctx.storage.setAlarm(Date.now() + INTERVAL_MS);
+		let hadError = false;
 		try {
 			const now = Date.now();
 			await this.env.DB.batch([
@@ -32,16 +33,24 @@ export class MaintenanceObject extends DurableObject<Env> {
 				.bind(now, ROOM_BATCH_SIZE)
 				.all<{ instance_id: string }>();
 			for (const row of expired.results) {
-				if (await roomStub(this.env, row.instance_id).expire()) {
-					// Also release expired reservations whose room initialization never completed.
-					await this.env.DB.prepare(
-						"DELETE FROM rooms WHERE instance_id = ? AND expires_at <= ?",
-					)
-						.bind(row.instance_id, now)
-						.run();
+				try {
+					if (await roomStub(this.env, row.instance_id).expire()) {
+						// Also release expired reservations whose room initialization never completed.
+						await this.env.DB.prepare(
+							"DELETE FROM rooms WHERE instance_id = ? AND expires_at <= ?",
+						)
+							.bind(row.instance_id, now)
+							.run();
+					}
+				} catch (error) {
+					hadError = true;
+					console.error(
+						"edge room expiry failed",
+						error instanceof Error ? error.name : "Unknown",
+					);
 				}
 			}
-			if (expired.results.length === ROOM_BATCH_SIZE) {
+			if (hadError || expired.results.length === ROOM_BATCH_SIZE) {
 				await this.ctx.storage.setAlarm(Date.now() + RETRY_MS);
 			}
 		} catch (error) {

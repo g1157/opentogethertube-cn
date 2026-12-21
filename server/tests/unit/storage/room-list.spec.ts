@@ -88,7 +88,7 @@ describe("permanent room list projection, pagination and cache", () => {
 		const query = vi.spyOn(sequelize, "query");
 		const rows = await getPermanentRoomList();
 		expect(rows).toHaveLength(1);
-		expect(rows[0].currentSource).toEqual(source);
+		expect(rows[0].currentSource).toBeNull();
 		expect(rows[0].hasPassword).toBe(true);
 		expect(JSON.stringify(rows)).not.toContain("never-expose-this");
 		expect(JSON.stringify(rows)).not.toContain("tail-");
@@ -126,7 +126,7 @@ describe("permanent room list projection, pagination and cache", () => {
 		expect(
 			management.body.find((room: { name: string }) => room.name === "api-locked-room")
 				.currentSource,
-		).toEqual(source);
+		).toBeNull();
 		expect(JSON.stringify(management.body)).not.toContain("tail-");
 		expect(JSON.stringify(management.body)).not.toContain("secret-hash");
 	});

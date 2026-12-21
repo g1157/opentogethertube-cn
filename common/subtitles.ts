@@ -15,6 +15,7 @@ const SUBTITLE_EXTENSIONS: Record<string, SubtitleFormat> = {
 export const MAX_SUBTITLE_URL_LENGTH = 2048;
 
 const HTTP_PROTOCOL = /^https?:$/;
+const TRAILING_DOTS = /\.+$/;
 const NUMERIC_HOST = /^[\d.]+$/;
 const LOCAL_HOST = /(^|\.)(localhost|local|internal|test|invalid)$/;
 const UPLOADED_SUBTITLE_PATH =
@@ -62,7 +63,7 @@ export function isPublicSubtitleUrl(value: string): boolean {
 	} catch {
 		return false;
 	}
-	const host = url.hostname.toLowerCase();
+	const host = url.hostname.toLowerCase().replace(TRAILING_DOTS, "");
 	return (
 		HTTP_PROTOCOL.test(url.protocol) &&
 		!url.username &&

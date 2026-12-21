@@ -339,21 +339,28 @@ export function isPrivateIp(address) {
 	return true;
 }
 
+export class UrlValidationError extends Error {
+	constructor(message) {
+		super(message);
+		this.name = "UrlValidationError";
+	}
+}
+
 export async function assertPublicUrl(raw, lookupFn = dns.lookup) {
 	if (typeof raw !== "string" || raw.trim() === "" || raw.length > 4096) {
-		throw new Error("Invalid media URL");
+		throw new UrlValidationError("Invalid media URL");
 	}
 	let parsed;
 	try {
 		parsed = new URL(raw.trim());
 	} catch {
-		throw new Error("Malformed media URL");
+		throw new UrlValidationError("Malformed media URL");
 	}
 	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-		throw new Error("Only http and https URLs are allowed");
+		throw new UrlValidationError("Only http and https URLs are allowed");
 	}
 	if (parsed.username || parsed.password) {
-		throw new Error("URLs with embedded credentials are not allowed");
+		throw new UrlValidationError("URLs with embedded credentials are not allowed");
 	}
 	const bareHost = parsed.hostname.replace(IPV6_BRACKETS_RE, "").toLowerCase();
 	if (
@@ -362,33 +369,42 @@ export async function assertPublicUrl(raw, lookupFn = dns.lookup) {
 		bareHost.endsWith(".local") ||
 		bareHost.endsWith(".internal")
 	) {
-		throw new Error("Local or private hostnames are not allowed");
+		throw new UrlValidationError("Local or private hostnames are not allowed");
 	}
 	if (net.isIP(bareHost)) {
 		if (isPrivateIp(bareHost)) {
-			throw new Error("Private IP addresses are not allowed");
+			throw new UrlValidationError("Private IP addresses are not allowed");
 		}
 		return parsed;
 	}
-	const records = await lookupFn(bareHost, { all: true });
+	let records;
+	try {
+		records = await lookupFn(bareHost, { all: true });
+	} catch {
+		throw new UrlValidationError("Could not resolve media hostname");
+	}
 	if (!records.length) {
-		throw new Error("Could not resolve media hostname");
+		throw new UrlValidationError("Could not resolve media hostname");
 	}
 	for (const rec of records) {
 		if (isPrivateIp(rec.address)) {
-			throw new Error("Media hostname resolved to a private address");
+			throw new UrlValidationError("Media hostname resolved to a private address");
 		}
 	}
 	return parsed;
 }
 
-async function resolvePublicRedirectChain(rawUrl, timeoutMs = 10_000) {
-	let current = await assertPublicUrl(rawUrl);
+export async function resolvePublicRedirectChain(
+	rawUrl,
+	timeoutMs = 10_000,
+	{ fetchFn = fetch, lookupFn = dns.lookup } = {},
+) {
+	let current = await assertPublicUrl(rawUrl, lookupFn);
 	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), timeoutMs);
 		try {
-			const resp = await fetch(current.href, {
+			const resp = await fetchFn(current.href, {
 				method: "HEAD",
 				redirect: "manual",
 				signal: controller.signal,
@@ -397,20 +413,20 @@ async function resolvePublicRedirectChain(rawUrl, timeoutMs = 10_000) {
 			const location = resp.headers.get("location");
 			if (resp.status >= 300 && resp.status < 400 && location) {
 				if (hop === MAX_REDIRECTS) {
-					throw new Error("Too many media URL redirects");
+					throw new UrlValidationError("Too many media URL redirects");
 				}
-				const nextUrl = new URL(location, current).href;
-				current = await assertPublicUrl(nextUrl);
+				let nextUrl;
+				try {
+					nextUrl = new URL(location, current).href;
+				} catch {
+					throw new UrlValidationError("Malformed media URL");
+				}
+				current = await assertPublicUrl(nextUrl, lookupFn);
 				continue;
 			}
 			return current;
 		} catch (err) {
-			if (
-				err instanceof Error &&
-				(err.message.includes("not allowed") ||
-					err.message.includes("private address") ||
-					err.message.includes("Too many"))
-			) {
+			if (err instanceof UrlValidationError) {
 				throw err;
 			}
 			// If HEAD fails due to upstream quirks, fall back to the already-validated URL.
@@ -747,7 +763,7 @@ function stopWorker(session) {
 	});
 }
 
-function enforceMaxWorkers(excludeId) {
+async function enforceMaxWorkers(excludeId) {
 	const active = [];
 	for (const s of sessions.values()) {
 		if (s.id !== excludeId && s.worker && !s.worker.exited) {
@@ -764,7 +780,7 @@ function enforceMaxWorkers(excludeId) {
 			log("info", "Evicting idle FFmpeg worker to honor MAX_WORKERS", {
 				sessionId: victim.id,
 			});
-			stopWorker(victim);
+			await stopWorker(victim);
 		}
 	}
 }
@@ -788,9 +804,9 @@ function highestProducedSegment(session) {
 	return max;
 }
 
-function startWorker(session, startSeg) {
-	stopWorker(session);
-	enforceMaxWorkers(session.id);
+async function startWorker(session, startSeg) {
+	await stopWorker(session);
+	await enforceMaxWorkers(session.id);
 
 	const startSec = startSeg * SEG_SECONDS;
 	const { pipeline } = session;
@@ -1200,8 +1216,17 @@ async function cleanupIdleSessions() {
 	await enforceCacheBudget();
 }
 
-function streamFile(req, res, filePath, contentType, cacheControl) {
-	const stat = fs.statSync(filePath);
+async function streamFile(req, res, filePath, contentType, cacheControl) {
+	let stat;
+	try {
+		stat = await fsp.stat(filePath);
+	} catch (err) {
+		if (err && typeof err === "object" && err.code === "ENOENT") {
+			sendError(res, 404, "File not found", "NOT_FOUND");
+			return;
+		}
+		throw err;
+	}
 	const headers = {
 		...corsHeaders(),
 		"Content-Type": contentType,
@@ -1215,6 +1240,11 @@ function streamFile(req, res, filePath, contentType, cacheControl) {
 	}
 	res.writeHead(200, headers);
 	const stream = fs.createReadStream(filePath);
+	res.on("close", () => {
+		if (!stream.destroyed) {
+			stream.destroy();
+		}
+	});
 	stream.on("error", () => {
 		if (!res.headersSent) {
 			res.writeHead(500, corsHeaders());
@@ -1360,7 +1390,7 @@ async function handleCreateSession(req, res) {
 	sessions.set(id, session);
 
 	// Pre-warm segment 0 immediately so OTT probe + first viewer starts fast.
-	startWorker(session, 0);
+	await startWorker(session, 0);
 
 	// Optionally cache subtitle so viewers without direct Emby access can still load ASS/VTT.
 	let proxiedSubtitleUrl;
@@ -1454,7 +1484,7 @@ async function handleRequest(req, res) {
 			session.lastAccess = Date.now();
 			try {
 				const filePath = await ensureInitReady(session);
-				streamFile(req, res, filePath, "video/mp4", "private, max-age=3600");
+				await streamFile(req, res, filePath, "video/mp4", "private, max-age=3600");
 			} catch (err) {
 				sendError(res, 502, err instanceof Error ? err.message : "Init generation failed");
 			}
@@ -1480,7 +1510,7 @@ async function handleRequest(req, res) {
 			try {
 				const filePath = await ensureSegmentReady(session, segIndex);
 				const contentType = ext === "m4s" ? "video/iso.segment" : "video/mp2t";
-				streamFile(req, res, filePath, contentType, "private, max-age=3600");
+				await streamFile(req, res, filePath, contentType, "private, max-age=3600");
 			} catch (err) {
 				log("error", "Segment generation failed", {
 					sessionId: id,
@@ -1503,7 +1533,7 @@ async function handleRequest(req, res) {
 			session.lastAccess = Date.now();
 			const contentType =
 				ext === "vtt" ? "text/vtt; charset=utf-8" : "text/plain; charset=utf-8";
-			streamFile(req, res, session.subtitle.path, contentType, "private, max-age=3600");
+			await streamFile(req, res, session.subtitle.path, contentType, "private, max-age=3600");
 			return;
 		}
 	}
@@ -1561,13 +1591,19 @@ if (isMain) {
 		});
 	});
 
+	let shuttingDown = false;
 	for (const sig of ["SIGINT", "SIGTERM"]) {
 		process.on(sig, () => {
-			for (const session of sessions.values()) {
-				stopWorker(session);
+			if (shuttingDown) {
+				return;
 			}
-			server.close(() => process.exit(0));
-			server.closeIdleConnections?.();
+			shuttingDown = true;
+			void Promise.allSettled(
+				[...sessions.values()].map(session => stopWorker(session)),
+			).then(() => {
+				server.close(() => process.exit(0));
+				server.closeIdleConnections?.();
+			});
 		});
 	}
 }

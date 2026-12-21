@@ -4,6 +4,7 @@ import { getLogger } from "./logger.js";
 import type winston from "winston";
 import { temporaryPasswordKey } from "./room-password.js";
 import { RoomBufferGate } from "./room-buffer-gate.js";
+import { RoomPersistenceCoordinator } from "./room-persistence.js";
 import { RoomPreparationManager } from "./room-preparation.js";
 import { RoomSponsorBlockTracker } from "./room-sponsorblock.js";
 import type {
@@ -142,7 +143,6 @@ import {
 	MAX_CHAT_MESSAGE_LENGTH,
 	MAX_QUEUE_ITEMS,
 	MAX_SEEK_SECONDS,
-	POSITION_CHECKPOINT_MS,
 } from "ott-common/constants.js";
 import { Mutex } from "@divine/synchronization";
 
@@ -220,9 +220,6 @@ export type {
 	RoomStateSyncable,
 };
 
-const PREV_QUEUE_SAVE_DELAY_MS = 30_000;
-const REDIS_SAVE_DELAY_MS = 5000;
-
 /** Only managed rooms deliver events. Detached snapshots never talk to the live registry. */
 export interface RoomOutput {
 	publish(roomName: string, message: ServerMessage): void;
@@ -283,12 +280,6 @@ export class Room implements RoomState {
 	_playbackSpeed = 1;
 	private temporarySpeed: (TemporaryPlaybackSpeed & { previousSpeed: number }) | null = null;
 	private temporarySpeedTimer: ReturnType<typeof setTimeout> | null = null;
-	/**
-	 * When the Redis snapshot last captured the playback position. A room that just plays
-	 * never dirties a storable field, so without this checkpoint the only snapshot was the
-	 * one from the last pause or seek and a crash lost everything since.
-	 */
-	private lastPositionCheckpoint = 0;
 	playbackPreparation: PlaybackPreparation | null = null;
 	resumeOnNextJoin = false;
 	realusers: RoomUser[] = [];
@@ -308,8 +299,9 @@ export class Room implements RoomState {
 	// Keep note snapshots and count/insert atomic per room without blocking the playback clock.
 	private readonly notesLock = new Mutex();
 	private syncScheduled = false;
-	private retryRedisSave = false;
-	private playbackSavePending = false;
+	private readonly persistence: RoomPersistenceCoordinator;
+	readonly saveStateToRedisDebounced: RoomPersistenceCoordinator["saveStateToRedisDebounced"];
+	readonly savePrevQueueToStorageDebounced: RoomPersistenceCoordinator["savePrevQueueToStorageDebounced"];
 	private readonly bufferGateManager: RoomBufferGate;
 	private readonly preparationManager: RoomPreparationManager;
 	private readonly sponsorBlock: RoomSponsorBlockTracker;
@@ -323,6 +315,24 @@ export class Room implements RoomState {
 		private readonly output?: RoomOutput,
 	) {
 		this.log = getLogger(`room/${options.name}`);
+		const room = this;
+		this.persistence = new RoomPersistenceCoordinator({
+			get name() {
+				return room.name;
+			},
+			get isTemporary() {
+				return room.isTemporary;
+			},
+			get passwordHash() {
+				return room.passwordHash;
+			},
+			syncLock: this.syncLock,
+			log: this.log,
+			serializeState: () => this.serializeState(),
+			queueSnapshot: () => this.queueSnapshot(),
+		});
+		this.saveStateToRedisDebounced = this.persistence.saveStateToRedisDebounced;
+		this.savePrevQueueToStorageDebounced = this.persistence.savePrevQueueToStorageDebounced;
 		this.bufferGateManager = new RoomBufferGate({
 			getUsers: () => this.realusers,
 			canControlPlayback: user =>
@@ -504,6 +514,17 @@ export class Room implements RoomState {
 			this.markDirty("queue");
 			this.queueOrderDirty = true;
 		});
+		if (!this.isTemporary && Array.isArray(options.prevQueue) && this.restoredFromStorage) {
+			this.persistence.recordPersistedQueue(this.queueSnapshot());
+		}
+	}
+
+	public get playbackSavePending(): boolean {
+		return this.persistence.playbackSavePending;
+	}
+
+	public set playbackSavePending(value: boolean) {
+		this.persistence.playbackSavePending = value;
 	}
 
 	public get name(): string {
@@ -995,14 +1016,7 @@ export class Room implements RoomState {
 		// A room that simply plays never dirties a storable field, so the snapshot would still
 		// describe the last pause. Check pointing on a schedule bounds what a crash can lose.
 		// Not every tick: the debounce is 5 s and the payload is the whole storable state.
-		if (
-			this.retryRedisSave ||
-			(this.isPlaying && Date.now() - this.lastPositionCheckpoint >= POSITION_CHECKPOINT_MS)
-		) {
-			this.retryRedisSave = false;
-			this.lastPositionCheckpoint = Date.now();
-			this.saveStateToRedisDebounced();
-		}
+		this.persistence.checkpointIfDue(this.isPlaying);
 		await this.preparationManager.tick();
 		if (this.temporarySpeed) {
 			const owner = this.getUser(this.temporarySpeed.clientId);
@@ -1120,29 +1134,6 @@ export class Room implements RoomState {
 		return JSON.stringify(state, replacer);
 	}
 
-	saveStateToRedisDebounced = _.debounce(
-		async () => {
-			try {
-				this.log.debug("saving full state in redis");
-				const expireAfter = conf.get("room.expire_after");
-				await redisClient.set(`room:${this.name.toLowerCase()}`, this.serializeState(), {
-					EX: expireAfter,
-				});
-				if (this.isTemporary && this.passwordHash) {
-					await redisClient.set(temporaryPasswordKey(this.name), this.passwordHash, {
-						EX: expireAfter,
-					});
-				}
-				this.retryRedisSave = false;
-			} catch (error) {
-				this.retryRedisSave = true;
-				this.log.error(`Background room state save failed: ${error}`);
-			}
-		},
-		REDIS_SAVE_DELAY_MS,
-		{ maxWait: REDIS_SAVE_DELAY_MS },
-	);
-
 	/** Save the current item with its position, followed by the remaining queue. */
 	public queueSnapshot(): QueueItem[] | null {
 		return buildQueueSnapshot(this);
@@ -1186,6 +1177,9 @@ export class Room implements RoomState {
 			this.prevQueue = previousQueue;
 			throw new Error(`Failed to save room ${this.name} to storage`);
 		}
+		if (snapshot) {
+			this.persistence.recordPersistedQueue(snapshot);
+		}
 		this.markDirty("isTemporary");
 		await this.sync();
 		// Both stores have to agree before this returns: a room kept now and reloaded a second
@@ -1200,42 +1194,8 @@ export class Room implements RoomState {
 		return buildPersistentChanges(this as unknown as RoomProjectionSource, dirty);
 	}
 
-	/**
-	 * Debounced Postgres checkpoint for playback-only updates (play/pause/seek) so hot
-	 * playback controls do not hit Postgres on every request. Queue/source mutations and
-	 * room unload still persist synchronously.
-	 */
-	savePrevQueueToStorageDebounced = _.debounce(
-		async (): Promise<void> => {
-			// Take the snapshot inside the same lock as queue edits and the final unload save.
-			await this.syncLock.protect(async () => {
-				if (!this.playbackSavePending || this.isTemporary) {
-					return;
-				}
-				try {
-					const saved = await storage.updateRoom({
-						name: this.name,
-						prevQueue: this.queueSnapshot(),
-					});
-					if (!saved) {
-						throw new Error("Failed to persist playback position");
-					}
-					this.playbackSavePending = false;
-				} catch (error) {
-					this.log.error(`Background prevQueue checkpoint failed: ${error}`);
-					if (this.playbackSavePending) {
-						this.savePrevQueueToStorageDebounced();
-					}
-				}
-			});
-		},
-		PREV_QUEUE_SAVE_DELAY_MS,
-		{ maxWait: PREV_QUEUE_SAVE_DELAY_MS },
-	);
-
 	private cancelPlaybackSave(): void {
-		this.playbackSavePending = false;
-		this.savePrevQueueToStorageDebounced.cancel();
+		this.persistence.cancelPlaybackSave();
 	}
 
 	private syncChanges(
@@ -1258,7 +1218,7 @@ export class Room implements RoomState {
 		this.cleanDirty();
 		try {
 			if (Array.from(dirty).some(prop => redisProps.has(prop))) {
-				this.saveStateToRedisDebounced();
+				this.persistence.scheduleRedisSave();
 			}
 			// Persist durable permanent-room state before broadcasting so a transient Postgres
 			// outage does not repeatedly broadcast `seekId` to clients while retrying the write.
@@ -1268,6 +1228,7 @@ export class Room implements RoomState {
 					throw new Error("Failed to persist permanent room state");
 				}
 				if ("prevQueue" in settings) {
+					this.persistence.recordPersistedQueue(settings.prevQueue ?? null);
 					this.cancelPlaybackSave();
 				}
 			}
@@ -1276,8 +1237,7 @@ export class Room implements RoomState {
 				!("prevQueue" in settings) &&
 				playbackCheckpointProps.some(prop => dirty.has(prop))
 			) {
-				this.playbackSavePending = true;
-				this.savePrevQueueToStorageDebounced();
+				this.persistence.schedulePlaybackSave();
 			}
 			if (msg) {
 				this.log.debug("sending sync message");
@@ -1294,8 +1254,7 @@ export class Room implements RoomState {
 	public cancelPendingPersistence(): void {
 		this.syncScheduled = false;
 		this.throttledSync.cancel();
-		this.saveStateToRedisDebounced.cancel();
-		this.cancelPlaybackSave();
+		this.persistence.cancelPendingPersistence();
 	}
 
 	public async syncUser(info: RoomUserInfo): Promise<void> {
@@ -1307,6 +1266,21 @@ export class Room implements RoomState {
 				value: info,
 			},
 		});
+	}
+
+	public dispose(): void {
+		this.sponsorBlock.cancelPending();
+		this.preparationManager.clearTimer();
+		if (this.temporarySpeedTimer) {
+			clearTimeout(this.temporarySpeedTimer);
+			this.temporarySpeedTimer = null;
+		}
+		// A room that goes away must not publish a leave event afterwards.
+		for (const timer of this.pendingLeaveEvents.values()) {
+			clearTimeout(timer);
+		}
+		this.pendingLeaveEvents.clear();
+		this.cancelPendingPersistence();
 	}
 
 	public async onBeforeUnload(): Promise<void> {
@@ -1328,12 +1302,9 @@ export class Room implements RoomState {
 		this.cancelPlaybackSave();
 		try {
 			await this.sync();
-			if (this.retryRedisSave) {
-				this.saveStateToRedisDebounced();
-			}
-			await this.saveStateToRedisDebounced.flush();
+			await this.persistence.flushRedisSave();
 		} finally {
-			this.cancelPendingPersistence();
+			this.dispose();
 		}
 	}
 
@@ -1527,6 +1498,9 @@ export class Room implements RoomState {
 	/** Marks a room rebuilt from storage: no playback intent survives outside Redis. */
 	public restoreFromStorage(): void {
 		this.restoredFromStorage = true;
+		if (!this.isTemporary && this.restoreQueueBehavior !== BehaviorOption.Never) {
+			this.persistence.recordPersistedQueue(this.queueSnapshot());
+		}
 	}
 
 	/**
@@ -1705,6 +1679,7 @@ export class Room implements RoomState {
 			}
 
 			await this.queue.enqueue(...uniqueVideos);
+			this.prevQueue = null;
 			this.log.info(`added ${uniqueVideos.length} videos`);
 			await this.publishRoomEvent(request, context, { videos: uniqueVideos });
 			for (const vid of uniqueVideos) {
@@ -1829,6 +1804,12 @@ export class Room implements RoomState {
 			throw new VideoAlreadyQueuedException();
 		}
 		const replacementVideo = await this.resolveReplacementVideo(sourceUpdate);
+		const matchesTarget =
+			replacementVideo.service === request.video.service &&
+			replacementVideo.id === request.video.id;
+		if (!matchesTarget && this.isVideoInQueue(replacementVideo)) {
+			throw new VideoAlreadyQueuedException();
+		}
 
 		const queueIndex = this.queue.findIndex(request.video);
 		if (queueIndex >= 0) {
@@ -2316,9 +2297,10 @@ export class Room implements RoomState {
 				if (event.additional.video && event.additional.prevPosition !== undefined) {
 					this.currentSource = event.additional.video;
 					this.playbackPosition = event.additional.prevPosition;
-					// Reset the anchor: keeping the old anchor made the restored position
-					// keep drifting forward by everything that elapsed since the skip.
-					this._playbackStart = dayjs();
+					this.videoSegments = [];
+					this.wantSponsorBlock = this.autoSkipSegmentCategories.length > 0;
+					// Reset the anchor only when actively playing: a paused room must not advance.
+					this._playbackStart = this.isPlaying ? dayjs() : null;
 				}
 				break;
 			case RoomRequestType.AddRequest: {
@@ -2333,6 +2315,10 @@ export class Room implements RoomState {
 							video.service === this.currentSource?.service &&
 							video.id === this.currentSource?.id,
 					);
+				// Check skip permission before mutating any queued items.
+				if (matchesCurrent) {
+					this.grants.check(context.role, "playback.skip");
+				}
 				if (queuedToRemove.length > 0) {
 					for (const video of queuedToRemove) {
 						const removeReq: RemoveRequest = {
@@ -2343,8 +2329,12 @@ export class Room implements RoomState {
 					}
 				}
 				if (matchesCurrent) {
-					this.grants.check(context.role, "playback.skip");
 					this.currentSource = null;
+					this.isPlaying = false;
+					this.playbackPosition = 0;
+					this._playbackStart = null;
+					this.videoSegments = [];
+					this.preparationManager.cancel();
 				}
 				break;
 			}
@@ -2514,6 +2504,9 @@ export class Room implements RoomState {
 			videoToPlay =
 				suppliedVideo ??
 				(await InfoExtract.getVideoInfo(request.video.service, request.video.id));
+			if (this.isVideoInQueue(videoToPlay)) {
+				throw new VideoAlreadyQueuedException();
+			}
 		}
 		if (request.video.subtitleUrl) {
 			videoToPlay.subtitleUrl = request.video.subtitleUrl;

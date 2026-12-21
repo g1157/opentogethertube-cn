@@ -221,7 +221,7 @@ router.post(
 			});
 		}
 		log.info(`${oldUsername} changed username to ${req.body.username}`);
-		onUserModified(req.token!);
+		onUserModified(req.token!, req.user ? req.user.id : null);
 	}),
 );
 
@@ -240,7 +240,7 @@ async function clearSuccessfulLoginPoints(usernameIPkey: string, ipAddr: string)
 	}
 }
 
-function loginAsync(req: express.Request, user: User): Promise<void> {
+function loginAsync(req: Pick<express.Request, "login">, user: User): Promise<void> {
 	return new Promise((resolve, reject) => {
 		req.login(user, err => (err ? reject(err) : resolve()));
 	});
@@ -883,24 +883,28 @@ export async function getUserCachedById(id: number): Promise<User> {
 
 function onUserLogIn(user: User, token: AuthToken) {
 	log.info(`${user.username} (id: ${user.id}) has logged in.`);
-	onUserModified(token);
+	onUserModified(token, user.id);
 	bus.emit("login", user, token);
 }
 
 function onUserLogOut(user: User, token: AuthToken) {
 	log.info(`${user.username} (id: ${user.id}) has logged out.`);
-	onUserModified(token);
+	onUserModified(token, user.id);
 	bus.emit("logout", user, token);
 }
 
-function onUserModified(token: AuthToken) {
-	userByIdCache.clear();
+function onUserModified(token: AuthToken, userId?: number | null) {
+	if (typeof userId === "number") {
+		userByIdCache.delete(userId);
+	} else if (userId === undefined) {
+		userByIdCache.clear();
+	}
 	bus.emit("userModified", token);
 }
 
 /** Clear cached profile data and tell connected rooms to refresh this account. */
-export function notifyUserModified(token: AuthToken): void {
-	onUserModified(token);
+export function notifyUserModified(token: AuthToken, userId?: number | null): void {
+	onUserModified(token, userId);
 }
 
 async function isUsernameTaken(username: string): Promise<boolean> {
@@ -968,7 +972,17 @@ const accountRecoveryVerify: RequestHandler<
 		throw new BadPasswordError();
 	}
 
-	const accountEmail = await redisClient.get(`accountrecovery:${body.verifyKey}`);
+	const recoveryKey = `accountrecovery:${body.verifyKey}`;
+	const accountEmail =
+		typeof redisClient.getDel === "function"
+			? await redisClient.getDel(recoveryKey)
+			: await (async () => {
+					const value = await redisClient.get(recoveryKey);
+					if (value) {
+						await redisClient.del(recoveryKey);
+					}
+					return value;
+				})();
 	if (!accountEmail) {
 		throw new InvalidVerifyKey();
 	}
@@ -982,8 +996,6 @@ const accountRecoveryVerify: RequestHandler<
 		// we already validated the password above
 		validatePassword: false,
 	});
-
-	await redisClient.del(`accountrecovery:${body.verifyKey}`);
 
 	let rotatedToken: AuthToken | undefined;
 	if (req.token) {
@@ -1000,7 +1012,37 @@ const accountRecoveryVerify: RequestHandler<
 		});
 	}
 
+	if (typeof req.login === "function") {
+		await loginAsync(req, user);
+	}
+
+	if (rotatedToken) {
+		try {
+			onUserLogIn(user, rotatedToken);
+		} catch (err) {
+			log.error(
+				`An unknown error occurred when running onUserLogIn: ${err} ${(err as Error)?.message}`,
+			);
+		}
+	}
+
 	if (conf.get("rate_limit.enabled")) {
+		if (limiterConsecutiveFailsByUsernameAndIP) {
+			const keys = new Set<string>();
+			if (user.username) {
+				keys.add(`${user.username.toLowerCase()}_${req.ip}`);
+			}
+			if (user.email) {
+				keys.add(`${user.email.toLowerCase()}_${req.ip}`);
+			}
+			await Promise.all(
+				[...keys].map(key =>
+					limiterConsecutiveFailsByUsernameAndIP.delete(key).catch(e => {
+						log.warn(`Failed to clear login failures after recovery: ${String(e)}`);
+					}),
+				),
+			);
+		}
 		// give the points back we took when they started the recovery process
 		await rateLimiter.reward(req.ip, 100);
 	}
