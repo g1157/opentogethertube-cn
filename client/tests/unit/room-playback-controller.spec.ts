@@ -12,6 +12,7 @@ import type { RoomApi } from "@/util/roomapi";
 
 describe("useRoomPlaybackController onSyncMsg race guard", () => {
 	afterEach(() => {
+		vi.useRealTimers();
 		vi.restoreAllMocks();
 	});
 
@@ -141,6 +142,8 @@ describe("useRoomPlaybackController onSyncMsg race guard", () => {
 	});
 
 	it("exits cleanly when superseded while awaiting pauseFirst applyIsPlaying()", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
 		const { wrapper, roomStore, currentSource, play, pause, setPosition, controller } = setup();
 		const srcA: QueueItem = {
 			service: "direct",

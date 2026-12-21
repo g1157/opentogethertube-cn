@@ -22,7 +22,7 @@
 		"lint-ci": "biome ci && prettier --check \"**/*.vue\" && yarn workspaces foreach --all --parallel --interlaced run lint-ci",
 		"test": "yarn test:tooling && yarn workspaces foreach --all run test",
 		"test:tooling": "node --test scripts/tests/module-boundaries.test.mjs scripts/tests/image-release-policy.test.mjs scripts/tests/transcoder-security.test.mjs",
-		"test:coverage": "yarn workspaces foreach --all --exclude ott-edge run test:coverage",
+		"test:coverage": "yarn workspaces foreach --all --exclude opentogethertube --exclude ott-edge run test:coverage",
 		"cy:run": "cypress run --headless",
 		"cy:run:component": "yarn workspace ott-client run test:component",
 		"cy:open": "cypress open",

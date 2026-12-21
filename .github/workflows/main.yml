@@ -150,7 +150,7 @@ jobs:
               env:
                   NODE_ENV: test
             - run: yarn run build
-            - run: yarn test:tooling && yarn workspaces foreach --all --exclude ott-client run test
+            - run: yarn test:tooling && yarn workspaces foreach --all --exclude opentogethertube --exclude ott-client run test
               env:
                   NODE_ENV: test
                   REDIS_HOST: localhost
@@ -159,6 +159,10 @@ jobs:
     test-windows-client:
         runs-on: windows-latest
         timeout-minutes: 20
+        strategy:
+            fail-fast: true
+            matrix:
+                shard: [1, 2]
         steps:
             - uses: actions/checkout@v4
             - name: Use Node.js 22
@@ -172,8 +176,8 @@ jobs:
                   restore-keys: |
                       yarn-cache-${{ runner.os }}-
             - run: node .yarn/releases/yarn-4.1.0.cjs install --immutable
-            - name: Run client unit and component tests on Windows
-              run: node .yarn/releases/yarn-4.1.0.cjs workspace ott-client run test
+            - name: Run client unit and component tests on Windows (shard ${{ matrix.shard }}/2)
+              run: node .yarn/releases/yarn-4.1.0.cjs workspace ott-client exec vitest run --shard=${{ matrix.shard }}/2
               env:
                   NODE_ENV: test
 
@@ -202,7 +206,7 @@ jobs:
             - name: Build every workspace on Windows
               run: node .yarn/releases/yarn-4.1.0.cjs build
             - name: Run tooling, server, and package tests on Windows
-              run: node .yarn/releases/yarn-4.1.0.cjs test:tooling && node .yarn/releases/yarn-4.1.0.cjs workspaces foreach --all --exclude ott-client run test
+              run: node .yarn/releases/yarn-4.1.0.cjs test:tooling && node .yarn/releases/yarn-4.1.0.cjs workspaces foreach --all --exclude opentogethertube --exclude ott-client run test
               env:
                   NODE_ENV: test
 
