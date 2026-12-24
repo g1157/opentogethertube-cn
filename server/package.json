@@ -43,7 +43,7 @@
 		"saxes": "6.0.0",
 		"sequelize": "^6.37.8",
 		"sequelize-cli": "^6.6.0",
-		"sharp": "0.35.2",
+		"sharp": "0.35.6",
 		"smol-toml": "^1.9.1",
 		"sponsorblock-api": "^0.2.2",
 		"ts-essentials": "^9.3.0",
