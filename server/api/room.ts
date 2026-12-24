@@ -90,7 +90,6 @@ import { fromZodError } from "zod-validation-error";
 import { UnloadReason } from "../generated.js";
 import { generateClaimSecret, hashClaimSecret, verifyClaimSecret } from "../room-claim.js";
 import { assertQueueBatchSize } from "../queue-limits.js";
-import { getRoomShareCardPng, getRoomShareCardSvg } from "../share-card.js";
 
 const router = express.Router();
 const log = getLogger("api/room");
@@ -1078,37 +1077,6 @@ router.post("/create", async (req, res, next) => {
 		await createRoom(req, res, next);
 	} catch (e) {
 		errorHandler(e, req, res, next);
-	}
-});
-
-const SHARE_IMAGE_CACHE_CONTROL = "public, max-age=60, stale-while-revalidate=300";
-
-router.get("/:name/og-image.png", async (req, res, next) => {
-	try {
-		if (!(await consumeRateLimitPoints(res, `share-card:${req.ip}`, 5))) {
-			return;
-		}
-		const png = await getRoomShareCardPng(req.params.name);
-		res.set("Cache-Control", SHARE_IMAGE_CACHE_CONTROL);
-		res.set("Content-Type", "image/png");
-		res.send(png);
-	} catch (e) {
-		next(e);
-	}
-});
-
-router.get("/:name/og-image.svg", async (req, res, next) => {
-	try {
-		if (!(await consumeRateLimitPoints(res, `share-card:${req.ip}`, 5))) {
-			return;
-		}
-		const svg = await getRoomShareCardSvg(req.params.name);
-		res.set("Cache-Control", SHARE_IMAGE_CACHE_CONTROL);
-		res.set("Content-Type", "image/svg+xml; charset=utf-8");
-		res.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'");
-		res.send(svg);
-	} catch (e) {
-		next(e);
 	}
 });
 

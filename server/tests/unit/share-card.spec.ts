@@ -4,7 +4,8 @@ import express from "express";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Visibility } from "ott-common/models/types.js";
-import router from "../../api/room.js";
+import router from "../../api/room-share-card.js";
+import { buildApiRouter } from "../../api.js";
 import { conf } from "../../ott-config.js";
 import * as rateLimit from "../../rate-limit.js";
 import { Room } from "../../room.js";
@@ -383,6 +384,18 @@ describe("dynamic share card images", () => {
 			.expect(200);
 		const defaultPng = await getDefaultSharePng();
 		expect(Buffer.from(privateResponse.body).equals(defaultPng)).toBe(true);
+	});
+
+	it("serves share cards without an auth token through the full API router", async () => {
+		roommanager.rooms = [makeRoom("cinema")];
+		const fullApp = express();
+		fullApp.use("/api", buildApiRouter());
+
+		const response = await request(fullApp).get("/api/room/cinema/og-image.svg").expect(200);
+		expect(response.headers["content-type"]).toContain("image/svg+xml");
+		expect(response.headers["cache-control"]).toBe(
+			"public, max-age=60, stale-while-revalidate=300",
+		);
 	});
 
 	it("stops serving images when the rate limit is exhausted", async () => {

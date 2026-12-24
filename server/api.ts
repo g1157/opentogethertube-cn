@@ -1,6 +1,7 @@
 import express from "express";
 import { getLogger } from "./logger.js";
 import roomapi from "./api/room.js";
+import roomShareCardapi from "./api/room-share-card.js";
 import userapi from "./api/user.js";
 import auth from "./auth/index.js";
 import usermanager from "./usermanager.js";
@@ -33,6 +34,8 @@ export function buildApiRouter(): express.Router {
 	});
 
 	router.use("/status", statusapi);
+	// Link preview crawlers fetch share cards without an auth token.
+	router.use("/room", roomShareCardapi);
 	// Anonymous quality counters; guests watch too, so this stays outside auth.
 	router.use("/playback", playbackapi);
 	router.use("/auth", auth.router);
