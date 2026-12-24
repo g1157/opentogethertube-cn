@@ -14,8 +14,17 @@ const log = getLogger("api/error");
  * all). The error names room.ts has always mapped to specific statuses keep their meaning.
  */
 const NOT_FOUND = new Set(["RoomNotFoundException"]);
-const UNAUTHORIZED = new Set(["RoomPasswordRequired", "InvalidRoomPassword"]);
-const FORBIDDEN = new Set(["FeatureDisabledException"]);
+const UNAUTHORIZED = new Set([
+	"RoomPasswordRequired",
+	"InvalidRoomPassword",
+	"MissingToken",
+	"InvalidTokenException",
+]);
+const FORBIDDEN = new Set([
+	"FeatureDisabledException",
+	"PermissionDeniedException",
+	"RoomAccessDeniedException",
+]);
 
 function errorName(error: unknown): string {
 	return error instanceof Error && error.name ? error.name : "Unknown";

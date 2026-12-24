@@ -160,6 +160,8 @@ export interface RoomOptions extends RoomSettings {
 	permissionsRevision?: number;
 	/** Argon2 hash of the room password; null when unset. Never synced or stored in Redis. */
 	passwordHash?: string | null;
+	/** SHA-256 hash of the one-time claim secret for an unowned permanent room. Never synced. */
+	claimSecretHash?: string | null;
 }
 
 export type RoomUserInfo = {
@@ -177,6 +179,8 @@ export type RoomUserInfo = {
 	joinedAt?: number | null;
 	/** Registered users can hide their public profile page. */
 	profileHidden?: boolean;
+	/** When this viewer is muted from chat/reactions, in epoch milliseconds. */
+	mutedUntil?: number | null;
 };
 
 export enum Role {
@@ -199,6 +203,7 @@ export interface RoomEventContext {
 }
 
 export interface ChatMessage {
+	id?: string;
 	from: RoomUserInfo;
 	text: string;
 	/** Server clock when the message was broadcast; absent on older servers. */

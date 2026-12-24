@@ -49,8 +49,8 @@ checkBudget("zh-CN home", ".js", 810_000, 285_000);
 checkBudget("zh-CN home", ".css", 160_000, 25_000);
 includeChunk("src/views/Room.vue");
 checkBudget("zh-CN home + room", ".js", 1_250_000, 420_000);
-// 265 KB raw / 48 KB gzip leaves room for the member profile cards, queue/subtitle controls, Cinema Glass presence/dimmer UI, and shared dialog header polish.
-checkBudget("zh-CN home + room", ".css", 265_000, 48_000);
+// 265 KB raw / 49 KB gzip leaves room for the member profile cards, queue/subtitle controls, Cinema Glass presence/dimmer UI, chat mute and voice cap states, ownership transfer dialog, and shared dialog header polish.
+checkBudget("zh-CN home + room", ".css", 265_000, 49_000);
 
 for (const [player, maxScript] of Object.entries({
 	Room: 410000,
@@ -66,7 +66,7 @@ for (const [player, maxScript] of Object.entries({
 		includeChunk("src/components/players/" + player + "Player.vue");
 	}
 	checkBudget("cold zh-CN " + player, ".js", maxScript * 4, maxScript);
-	checkBudget("cold zh-CN " + player, ".css", 260000, 47000);
+	checkBudget("cold zh-CN " + player, ".css", 260000, 48000);
 }
 
 const assets = new URL("assets/", dist);

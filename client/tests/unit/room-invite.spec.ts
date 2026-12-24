@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { canShareInvite, inviteLink, parseStartLink } from "@/util/room-invite";
+import {
+	canShareInvite,
+	canShareInviteData,
+	inviteLink,
+	parseStartLink,
+	shareInviteLink,
+} from "@/util/room-invite";
 
 const origin = "https://cinema.example";
 const short = "watch.example";
@@ -84,5 +90,42 @@ describe("system sharing support", () => {
 		vi.stubGlobal("navigator", {});
 		expect(canShareInvite(url)).toBe(false);
 		expect(share).not.toHaveBeenCalled();
+	});
+
+	it("shares title, text and URL together and falls back to a URL-only payload", async () => {
+		const data = { title: "Join Friday", text: "Watch together", url };
+		const share = vi.fn().mockResolvedValue(undefined);
+		const canShare = vi.fn((payload: ShareData) => "title" in payload);
+		vi.stubGlobal("navigator", { share, canShare });
+		expect(canShareInviteData(data)).toBe(true);
+		await expect(shareInviteLink(data)).resolves.toBe("shared");
+		expect(share).toHaveBeenLastCalledWith(data);
+		expect(canShare).toHaveBeenNthCalledWith(1, data);
+		expect(canShare).toHaveBeenNthCalledWith(2, data);
+
+		canShare.mockImplementation((payload: ShareData) => !("title" in payload));
+		expect(canShareInviteData(data)).toBe(true);
+		await expect(shareInviteLink(data)).resolves.toBe("shared");
+		expect(share).toHaveBeenLastCalledWith({ url });
+	});
+
+	it("reports cancelled, failed and unsupported system shares", async () => {
+		const data = { title: "Join Friday", text: "Watch together", url };
+		const share = vi
+			.fn()
+			.mockRejectedValueOnce(new DOMException("cancelled", "AbortError"))
+			.mockRejectedValueOnce(new Error("denied"));
+		vi.stubGlobal("navigator", { share });
+		await expect(shareInviteLink(data)).resolves.toBe("aborted");
+		await expect(shareInviteLink(data)).resolves.toBe("failed");
+
+		vi.stubGlobal("navigator", { share, canShare: () => false });
+		expect(canShareInviteData(data)).toBe(false);
+		await expect(shareInviteLink(data)).resolves.toBe("unsupported");
+		expect(share).toHaveBeenCalledTimes(2);
+
+		vi.stubGlobal("navigator", {});
+		expect(canShareInviteData(data)).toBe(false);
+		await expect(shareInviteLink(data)).resolves.toBe("unsupported");
 	});
 });

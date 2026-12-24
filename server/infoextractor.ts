@@ -27,7 +27,7 @@ import { OttException } from "ott-common/exceptions.js";
 import { parseQueueImportInput } from "ott-common/queueexport.js";
 import TubiAdapter from "./services/tubi.js";
 import { Counter } from "prom-client";
-import { conf } from "./ott-config.js";
+import { conf, getRoomQueueLimits } from "./ott-config.js";
 import PeertubeAdapter from "./services/peertube.js";
 import PlutoAdapter from "./services/pluto.js";
 import DashVideoAdapter from "./services/dash.js";
@@ -491,10 +491,14 @@ export default {
 
 		const parsedImport = parseQueueImportInput(query);
 		if (query.includes("\n") && parsedImport.urls.length > 0) {
-			if (parsedImport.urls.length > MAX_PREVIEW_LINES) {
+			const maxPreviewLinks = Math.min(
+				MAX_PREVIEW_LINES,
+				getRoomQueueLimits().maxQueueImportLines,
+			);
+			if (parsedImport.urls.length > maxPreviewLinks) {
 				throw new BadApiArgumentException(
 					"input",
-					`At most ${MAX_PREVIEW_LINES} links can be resolved at once`,
+					`At most ${maxPreviewLinks} links can be resolved at once`,
 				);
 			}
 

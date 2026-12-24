@@ -13,7 +13,7 @@
 			</v-btn>
 		</PageHeader>
 
-		<div v-if="rooms.length > 0" class="room-controls">
+		<div v-if="rooms.length > 0 || hasActiveFilters" class="room-controls">
 			<label class="room-search">
 				<span class="room-search-label">{{ $t("room-list.search") }}</span>
 				<span class="room-search-field">
@@ -62,6 +62,9 @@
 			<span role="status">{{
 				$t("room-list.results", { count: displayRooms.length, loaded: rooms.length })
 			}}</span>
+			<span v-if="playingOnly" class="filter-hint" data-cy="playing-filter-hint">{{
+				$t("room-list.playing-local-hint")
+			}}</span>
 			<button
 				v-if="playingOnly || openOnly || search"
 				type="button"
@@ -87,7 +90,11 @@
 				{{ $t("common.retry") }}
 			</v-btn>
 		</div>
-		<div v-else-if="rooms.length === 0" class="list-state" data-cy="rooms-empty">
+		<div
+			v-else-if="rooms.length === 0 && !hasActiveFilters"
+			class="list-state"
+			data-cy="rooms-empty"
+		>
 			<span class="state-eyebrow">{{ $t("room-list.empty-eyebrow") }}</span>
 			<h2>{{ $t("room-list.no-rooms") }}</h2>
 			<v-btn
@@ -108,6 +115,14 @@
 			data-cy="rooms-no-match"
 		>
 			<p>{{ $t("room-list.no-match") }}</p>
+			<v-btn
+				v-if="hasActiveFilters"
+				variant="outlined"
+				data-cy="rooms-clear-filters"
+				@click="resetFilters"
+			>
+				{{ $t("room-list.reset") }}
+			</v-btn>
 		</div>
 		<ul v-else class="room-grid">
 			<li v-for="room in displayRooms" :key="room.name">
@@ -143,16 +158,23 @@ import {
 	mdiRefresh,
 } from "@mdi/js";
 import type { RoomListItem } from "ott-common/models/rest-api";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { API } from "@/common-http";
 import PageHeader from "@/components/PageHeader.vue";
 import RoomCardSkeleton from "@/components/RoomCardSkeleton.vue";
 import RoomCard from "@/components/RoomCard.vue";
+import { i18n } from "@/i18n";
+import { ToastStyle } from "@/models/toast";
+import { useToastStore } from "@/store";
 
 import { nowPlayingDetails } from "@/util/now-playing";
 import { createRoomHelper } from "@/util/roomcreator";
 
+const SEARCH_DEBOUNCE_MS = 250;
+const PAGE_SIZE = 24;
+
+const toastStore = useToastStore();
 const isLoading = ref(false);
 const isCreating = ref(false);
 const loadFailed = ref(false);
@@ -164,28 +186,27 @@ const search = ref("");
 const playingOnly = ref(false);
 const openOnly = ref(false);
 
+const hasActiveFilters = computed(
+	() => search.value.trim() !== "" || playingOnly.value || openOnly.value,
+);
+
 function resetFilters() {
+	const changesServerQuery = search.value.trim() !== "" || openOnly.value;
 	search.value = "";
 	playingOnly.value = false;
 	openOnly.value = false;
+	if (changesServerQuery) {
+		pendingResetReload = true;
+	}
 }
 
 const { locale } = useI18n();
 const sortOrder = ref("default");
-const PAGE_SIZE = 24;
 const rooms = ref<RoomListItem[]>([]);
 const roomCards = computed(() => rooms.value.map(toRoomCard));
 const displayRooms = computed(() => {
-	const query = search.value.trim().toLocaleLowerCase();
 	const filtered = roomCards.value.filter(
-		room =>
-			(!playingOnly.value || room.isPlaying) &&
-			(!openOnly.value || !room.hasPassword) &&
-			(!query ||
-				room.name.toLocaleLowerCase().includes(query) ||
-				room.title?.toLocaleLowerCase().includes(query) ||
-				room.description?.toLocaleLowerCase().includes(query) ||
-				room.videoTitle.toLocaleLowerCase().includes(query)),
+		room => (!playingOnly.value || room.isPlaying) && (!openOnly.value || !room.hasPassword),
 	);
 	if (sortOrder.value !== "default") {
 		filtered.sort((left, right) => {
@@ -202,48 +223,125 @@ function toRoomCard(room: RoomListItem) {
 	return { ...room, videoTitle: nowPlayingDetails(room.currentSource).title };
 }
 
-const requests = new AbortController();
-onBeforeUnmount(() => requests.abort());
-onMounted(loadRooms);
+let activeController: AbortController | null = null;
+let requestSeq = 0;
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingResetReload = false;
+let disposed = false;
+
+function cancelSearchTimer() {
+	if (searchTimer !== null) {
+		clearTimeout(searchTimer);
+		searchTimer = null;
+	}
+}
+
+function queryParams(offset: number) {
+	const params: { limit: number; offset: number; q?: string; open?: number } = {
+		limit: PAGE_SIZE,
+		offset,
+	};
+	const q = search.value.trim();
+	if (q) {
+		params.q = q;
+	}
+	if (openOnly.value) {
+		params.open = 1;
+	}
+	return params;
+}
+
+watch([search, openOnly], ([newSearch, newOpen], [oldSearch, oldOpen]) => {
+	const immediate = pendingResetReload || newOpen !== oldOpen;
+	pendingResetReload = false;
+	cancelSearchTimer();
+	if (immediate) {
+		void loadRooms();
+	} else if (newSearch !== oldSearch) {
+		searchTimer = setTimeout(() => {
+			searchTimer = null;
+			void loadRooms();
+		}, SEARCH_DEBOUNCE_MS);
+	}
+});
+
+onBeforeUnmount(() => {
+	disposed = true;
+	requestSeq++;
+	cancelSearchTimer();
+	activeController?.abort();
+	activeController = null;
+});
+onMounted(() => {
+	void loadRooms();
+});
 
 async function loadRooms() {
-	if (isLoading.value) {
+	if (disposed) {
 		return;
 	}
+	cancelSearchTimer();
+	activeController?.abort();
+	const controller = new AbortController();
+	activeController = controller;
+	const seq = ++requestSeq;
 	isLoading.value = true;
 	loadFailed.value = false;
+	isLoadingMore.value = false;
+	loadMoreFailed.value = false;
 	try {
 		const result = await API.get<RoomListItem[]>("/room/list", {
-			signal: requests.signal,
+			signal: controller.signal,
 			timeout: 10000,
-			params: { limit: PAGE_SIZE, offset: 0 },
+			params: queryParams(0),
 		});
+		if (seq !== requestSeq) {
+			return;
+		}
 		if (!Array.isArray(result.data)) {
 			throw new Error("Invalid room list response");
 		}
 		rooms.value = result.data;
 		nextOffset.value = result.data.length;
 		hasMore.value = result.data.length >= PAGE_SIZE;
-		loadMoreFailed.value = false;
 	} catch {
+		if (seq !== requestSeq || controller.signal.aborted) {
+			return;
+		}
 		loadFailed.value = true;
+		toastStore.addToast({
+			style: ToastStyle.Error,
+			content: i18n.global.t("room-list.load-failed"),
+			duration: 6000,
+		});
 	} finally {
-		isLoading.value = false;
+		if (seq === requestSeq) {
+			isLoading.value = false;
+			if (activeController === controller) {
+				activeController = null;
+			}
+		}
 	}
 }
 
 async function loadMoreRooms() {
-	if (isLoading.value || isLoadingMore.value || !hasMore.value) {
+	if (disposed || isLoading.value || isLoadingMore.value || !hasMore.value) {
 		return;
 	}
+	const controller = new AbortController();
+	activeController = controller;
+	const seq = requestSeq;
 	isLoadingMore.value = true;
 	loadMoreFailed.value = false;
 	try {
 		const result = await API.get<RoomListItem[]>("/room/list", {
-			signal: requests.signal,
+			signal: controller.signal,
 			timeout: 10000,
-			params: { limit: PAGE_SIZE, offset: nextOffset.value },
+			params: queryParams(nextOffset.value),
 		});
+		if (seq !== requestSeq) {
+			return;
+		}
 		if (!Array.isArray(result.data)) {
 			throw new Error("Invalid room list response");
 		}
@@ -255,9 +353,17 @@ async function loadMoreRooms() {
 		nextOffset.value += result.data.length;
 		hasMore.value = result.data.length >= PAGE_SIZE;
 	} catch {
+		if (seq !== requestSeq || controller.signal.aborted) {
+			return;
+		}
 		loadMoreFailed.value = true;
 	} finally {
-		isLoadingMore.value = false;
+		if (seq === requestSeq) {
+			isLoadingMore.value = false;
+			if (activeController === controller) {
+				activeController = null;
+			}
+		}
 	}
 }
 
@@ -333,8 +439,12 @@ async function createRoom() {
 	background: color-mix(in srgb, var(--foreground) 6%, transparent);
 	border-color: transparent;
 }
-.room-filters span {
+.room-filters [role="status"] {
 	margin-inline-start: auto;
+}
+.filter-hint {
+	color: var(--muted-foreground);
+	font-size: 0.78rem;
 }
 .room-controls {
 	display: flex;

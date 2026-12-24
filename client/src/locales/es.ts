@@ -425,6 +425,7 @@ export default {
 			"promote-trusted-user": "Ascender a usuario de confianza",
 			"demote-trusted-user": "Quitar usuario de confianza",
 			kick: "Expulsar usuarios",
+			mute: "Silenciar usuarios en el chat",
 		},
 	},
 };

@@ -4,7 +4,7 @@ import {
 	MAX_CLIENT_METADATA_LENGTH_SECONDS,
 	MAX_CLIENT_METADATA_THUMBNAIL_LENGTH,
 	MAX_CLIENT_METADATA_TITLE_LENGTH,
-	MAX_QUEUE_ITEMS,
+	HARD_MAX_QUEUE_ITEMS,
 	MAX_VIDEO_ID_LENGTH,
 	ROOM_NAME_REGEX,
 } from "ott-common/constants.js";
@@ -131,7 +131,7 @@ export const OttApiRequestVoteSchema = z.object({
 
 export const OttApiRequestAddToQueueSchema = z.union([
 	z.object({
-		videos: z.array(VideoAddSchema).max(MAX_QUEUE_ITEMS),
+		videos: z.array(VideoAddSchema).max(HARD_MAX_QUEUE_ITEMS),
 	}),
 	VideoAddSchema,
 	z.object({
@@ -273,6 +273,7 @@ export const RoomSettingsSchema = z
 
 export const ClaimSchema = z.object({
 	claim: z.boolean(),
+	claimSecret: z.string().min(1).max(256).optional(),
 });
 
 export const OttApiRequestPatchRoomSchema = z.union([RoomSettingsSchema, ClaimSchema]);

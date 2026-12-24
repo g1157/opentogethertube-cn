@@ -206,6 +206,7 @@ describe("room voice button names", () => {
 		});
 		connection.mockReceive({
 			action: "voice",
+			maxParticipants: 0,
 			participants: [],
 			iceServers: [],
 			relay: true,

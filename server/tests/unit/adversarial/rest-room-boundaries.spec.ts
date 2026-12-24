@@ -4,6 +4,7 @@ import { main } from "../../../app.js";
 import roommanager from "../../../roommanager.js";
 import { UnloadReason } from "../../../generated.js";
 import { Visibility } from "ott-common/models/types.js";
+import InfoExtract from "../../../infoextractor.js";
 
 describe("REST room and auth boundaries", () => {
 	let app: any;
@@ -137,6 +138,74 @@ describe("REST room and auth boundaries", () => {
 		expect(response.status).toBe(400);
 	});
 
+	it("rejects queue adds without a token or with an invalid token as 401", async () => {
+		const missing = await request(app)
+			.post("/api/room/whatever/queue")
+			.set("X-Forwarded-For", nextIp())
+			.send({ service: "direct", id: "https://example.com/a.mp4" });
+		expect(missing.status).toBe(401);
+		expect(missing.body.error.name).toBe("MissingToken");
+
+		const invalid = await request(app)
+			.post("/api/room/whatever/queue")
+			.set("X-Forwarded-For", nextIp())
+			.set("Authorization", "Bearer definitely-not-a-valid-token")
+			.send({ service: "direct", id: "https://example.com/a.mp4" });
+		expect(invalid.status).toBe(401);
+		expect(["MissingToken", "InvalidTokenException"]).toContain(invalid.body.error.name);
+	});
+
+	it("returns 403 for an authenticated viewer without room management permission", async () => {
+		const name = `adv-permission-${Date.now()}`;
+		await createRoom(name);
+		const token = await tokenFor();
+
+		const response = await request(app)
+			.patch(`/api/room/${name}`)
+			.set("X-Forwarded-For", nextIp())
+			.set("Authorization", `Bearer ${token}`)
+			.send({ title: "hijacked title" });
+
+		expect(response.status).toBe(403);
+		expect(response.body.error.name).toBe("PermissionDeniedException");
+	});
+
+	it("enforces the 50-item batch bound for REST queue adds", async () => {
+		const token = await tokenFor();
+		const videos = Array.from({ length: 50 }, (_, index) => ({
+			service: "direct" as const,
+			id: `https://example.com/batch-${index}.mp4`,
+		}));
+
+		const tooMany = await request(app)
+			.post("/api/room/whatever/queue")
+			.set("X-Forwarded-For", nextIp())
+			.set("Authorization", `Bearer ${token}`)
+			.send({ videos: [...videos, { service: "direct", id: "https://example.com/51.mp4" }] });
+		expect(tooMany.status).toBe(400);
+		expect(tooMany.body.error.name).toBe("BadApiArgumentException");
+		expect(tooMany.body.error.arg).toBe("videos");
+		expect(tooMany.body.error.message).toContain("50");
+
+		const name = `adv-batch-${Date.now()}`;
+		await createRoom(name);
+		vi.spyOn(InfoExtract, "getManyVideoInfo").mockImplementation(async ids =>
+			ids.map(item => ({
+				service: item.service,
+				id: item.id,
+				title: item.id,
+				length: 10,
+			})),
+		);
+		const accepted = await request(app)
+			.post(`/api/room/${name}/queue`)
+			.set("X-Forwarded-For", nextIp())
+			.set("Authorization", `Bearer ${token}`)
+			.send({ videos });
+		expect(accepted.status).toBe(200);
+		expect((await roommanager.getRoom(name)).unwrap().queue.length).toBe(50);
+	});
+
 	it("does not expose process metrics to a spoofed client address", async () => {
 		for (const path of ["/api/status/metrics", "/api/status/voice"]) {
 			const response = await request(app).get(path).set("X-Forwarded-For", "10.0.0.1");
@@ -145,9 +214,11 @@ describe("REST room and auth boundaries", () => {
 	});
 
 	it("requires the admin key for announcements", async () => {
+		const token = await tokenFor();
 		const missing = await request(app)
 			.post("/api/announce")
 			.set("X-Forwarded-For", nextIp())
+			.set("Authorization", `Bearer ${token}`)
 			.send({ text: "hello" });
 		expect(missing.status).toBe(400);
 

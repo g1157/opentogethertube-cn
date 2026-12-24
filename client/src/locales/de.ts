@@ -463,6 +463,7 @@ export default {
 			"promote-trusted-user": "Zum vertrauensvollen Nutzer befördern",
 			"demote-trusted-user": "Vertrauensstatus entziehen",
 			kick: "Benutzer rauswerfen",
+			mute: "Benutzer im Chat stummschalten",
 		},
 	},
 };

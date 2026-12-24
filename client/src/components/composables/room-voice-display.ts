@@ -13,10 +13,12 @@ export type VoiceStatusDisplay = {
 export function useRoomVoiceDisplay(t: ComposerTranslation) {
 	const {
 		available: voiceAvailable,
+		supported: voiceSupported,
 		joined: voiceJoined,
 		muted: voiceMuted,
 		speaking: voiceSpeaking,
 		participants: voiceParticipants,
+		maxParticipants: voiceMaxParticipants,
 		relay: voiceRelay,
 		error: voiceError,
 		summary: voiceSummary,
@@ -117,6 +119,12 @@ export function useRoomVoiceDisplay(t: ComposerTranslation) {
 		voiceError.value ? t(`room.voice-error-${voiceError.value}`) : "",
 	);
 
+	const voiceFull = computed(
+		() =>
+			voiceMaxParticipants.value > 0 &&
+			voiceParticipants.value.length >= voiceMaxParticipants.value,
+	);
+
 	watch(voiceError, value => {
 		// A denied join or a microphone problem needs to be readable, not hidden behind the pill.
 		if (value) {
@@ -126,11 +134,14 @@ export function useRoomVoiceDisplay(t: ComposerTranslation) {
 
 	return {
 		voiceAvailable,
+		voiceSupported,
 		voiceJoined,
 		voiceMuted,
 		voiceToggleLabel,
 		voiceSpeaking,
 		voiceParticipants,
+		voiceMaxParticipants,
+		voiceFull,
 		voiceRelay,
 		voiceError,
 		voiceStatus,

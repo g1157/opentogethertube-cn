@@ -1,4 +1,8 @@
-import { MAX_QUEUE_ITEMS, MAX_VIDEO_ID_LENGTH } from "ott-common/constants.js";
+import {
+	DEFAULT_MAX_QUEUE_ITEMS,
+	MAX_QUEUE_ADD_BATCH,
+	MAX_VIDEO_ID_LENGTH,
+} from "ott-common/constants.js";
 import type { AddRequest } from "ott-common/models/messages.js";
 import type { Video, VideoAdd, VideoId } from "ott-common/models/video.js";
 import {
@@ -14,6 +18,7 @@ import {
 } from "./exceptions.js";
 import { assertPublicMediaUrl } from "./ffprobe.js";
 import InfoExtract from "./infoextractor.js";
+import { assertQueueBatchSize, assertQueueCapacity } from "./queue-limits.js";
 
 /**
  * Reject subtitle URLs that the viewers' browsers should not be told to load: the
@@ -82,7 +87,11 @@ export async function resolveAddedVideos(videos: VideoAdd[]): Promise<Video[]> {
 }
 
 /** Normalize URL adds in place so the room event and undo keep the resolved identity. */
-export function prepareQueueRequest(request: AddRequest, queued: number): void {
+export function prepareQueueRequest(
+	request: AddRequest,
+	queued: number,
+	maxItems = DEFAULT_MAX_QUEUE_ITEMS,
+): void {
 	if (
 		request.url !== undefined &&
 		(typeof request.url !== "string" || request.url.length > MAX_VIDEO_ID_LENGTH)
@@ -96,6 +105,9 @@ export function prepareQueueRequest(request: AddRequest, queued: number): void {
 		if (!Array.isArray(request.videos)) {
 			throw new BadApiArgumentException("videos", "Expected an array");
 		}
+		if (request.videos.length > MAX_QUEUE_ADD_BATCH) {
+			assertQueueBatchSize(request.videos.length);
+		}
 		for (const video of request.videos) {
 			assertUsableVideoId(video);
 		}
@@ -105,12 +117,7 @@ export function prepareQueueRequest(request: AddRequest, queued: number): void {
 		: request.video || request.url
 			? 1
 			: 0;
-	if (requestedItems > 0 && queued + requestedItems > MAX_QUEUE_ITEMS) {
-		throw new BadApiArgumentException(
-			"queue",
-			`The queue cannot hold more than ${MAX_QUEUE_ITEMS} items`,
-		);
-	}
+	assertQueueCapacity(maxItems, queued, requestedItems);
 
 	if (request.url) {
 		const adapter = InfoExtract.getServiceAdapterForURL(request.url);

@@ -104,6 +104,7 @@ describe("voice admission lifecycle", () => {
 		);
 		expect(all.some(message => message.denied === "room-full")).toBe(true);
 		expect(all.every(message => message.participants.length <= 1)).toBe(true);
+		expect(all.every(message => message.maxParticipants === 1)).toBe(true);
 	});
 
 	it("shares one relay selection while two admitted participants await credentials", async () => {

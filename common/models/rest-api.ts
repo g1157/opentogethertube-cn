@@ -52,7 +52,10 @@ export interface OttApiResponseRoomGenerate {
 export type OttApiRequestRoomCreate = z.infer<typeof OttApiRequestRoomCreateSchema>;
 
 /** Endpoint: `/api/room/create` */
-export type OttApiResponseRoomCreate = {};
+export type OttApiResponseRoomCreate = {
+	/** One-time claim secret for a new permanent room; shown only in this response. */
+	claimSecret?: string;
+};
 
 /** Endpoint: `GET /api/room/:name` */
 export interface OttApiResponseGetRoom extends RoomSettings {

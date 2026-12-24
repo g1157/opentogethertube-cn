@@ -2,6 +2,7 @@ import { z } from "zod";
 import { RoomRequestType as R } from "ott-common/models/messages.js";
 import { QueueMode, Visibility } from "ott-common/models/types.js";
 import { OttApiRequestRoomCreateSchema } from "ott-common/models/zod-schemas.js";
+import { DEFAULT_MAX_QUEUE_IMPORT_LINES, MAX_QUEUE_ITEMS } from "ott-common/constants.js";
 import { commandSchema, videoAdd, videoId } from "./commands";
 import { resolveMedia, Probe } from "./media";
 import { findRoom, idleMilliseconds, listItem, roomStub, type RoomRecord } from "./room-index";
@@ -206,6 +207,8 @@ async function api(request: Request, env: Env): Promise<Response> {
 			backend: "cloudflare",
 			instance: env.OTT_INSTANCE_ID,
 			searchEnabled: false,
+			maxQueueItems: MAX_QUEUE_ITEMS,
+			maxQueueImportLines: DEFAULT_MAX_QUEUE_IMPORT_LINES,
 		});
 	}
 	if (path === "/api/status/version" && request.method === "GET") {

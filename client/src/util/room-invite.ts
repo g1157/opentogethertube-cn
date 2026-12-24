@@ -28,6 +28,51 @@ export function canShareInvite(url: string): boolean {
 	}
 }
 
+export interface InviteShareData {
+	title: string;
+	text: string;
+	url: string;
+}
+
+export type ShareInviteOutcome = "shared" | "aborted" | "unsupported" | "failed";
+
+function resolveSharePayload(data: InviteShareData): InviteShareData | { url: string } | null {
+	if (!data.url || typeof navigator === "undefined" || typeof navigator.share !== "function") {
+		return null;
+	}
+	if (typeof navigator.canShare === "function") {
+		try {
+			if (navigator.canShare(data)) {
+				return data;
+			}
+			return navigator.canShare({ url: data.url }) ? { url: data.url } : null;
+		} catch {
+			return null;
+		}
+	}
+	return data;
+}
+
+export function canShareInviteData(data: InviteShareData): boolean {
+	return resolveSharePayload(data) !== null;
+}
+
+export async function shareInviteLink(data: InviteShareData): Promise<ShareInviteOutcome> {
+	const payload = resolveSharePayload(data);
+	if (!payload) {
+		return "unsupported";
+	}
+	try {
+		await navigator.share(payload);
+		return "shared";
+	} catch (error) {
+		if (error && typeof error === "object" && "name" in error && error.name === "AbortError") {
+			return "aborted";
+		}
+		return "failed";
+	}
+}
+
 export type StartLink = { room: string } | { video: string } | null;
 
 /** Only locally routable invites are room links. Never send their query parameters to the queue. */

@@ -112,6 +112,9 @@
 								/>
 								{{ $t(`room.users.player-status.${user.status}`) }}
 							</span>
+							<span v-if="isUserMuted(user)" class="muted-label">
+								{{ $t("room.users.muted") }}
+							</span>
 						</div>
 					</div>
 				</template>
@@ -158,6 +161,9 @@
 							<v-tooltip activator="parent" location="top">
 								<span>{{ $t(`room.users.player-status.${user.status}`) }}</span>
 							</v-tooltip>
+						</span>
+						<span v-if="isUserMuted(user)" class="muted-label">
+							{{ $t("room.users.muted") }}
 						</span>
 					</div>
 				</template>
@@ -206,6 +212,38 @@
 									</v-list-item>
 								</div>
 							</div>
+							<template v-if="canSelfMuteUser(user)">
+								<v-list-item
+									v-if="isUserMuted(user)"
+									@click="unmuteUser(user.id)"
+									data-cy="user-unmute"
+								>
+									<v-list-item-title>
+										{{ $t("room.users.unmute") }}
+									</v-list-item-title>
+								</v-list-item>
+								<template v-else>
+									<v-list-item
+										v-for="duration in MUTE_DURATIONS"
+										:key="duration.seconds"
+										@click="muteUser(user.id, duration.seconds)"
+										:data-cy="`user-mute-${duration.seconds}`"
+									>
+										<v-list-item-title>
+											{{ $t(duration.labelKey) }}
+										</v-list-item-title>
+									</v-list-item>
+								</template>
+							</template>
+							<v-list-item
+								v-if="canTransferOwnership(user)"
+								@click="requestOwnershipTransfer(user)"
+								data-cy="user-transfer-ownership"
+							>
+								<v-list-item-title>
+									{{ $t("room.users.transfer-ownership") }}
+								</v-list-item-title>
+							</v-list-item>
 							<v-list-item @click="kickUser(user.id)" v-if="canSelfKickUser(user)">
 								<v-list-item-title>
 									{{ $t("room.users.kick") }}
@@ -255,13 +293,23 @@ import { ROLE_NAMES } from "ott-common/permissions";
 import { useUsersStore, useAppStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
-import { canKickUser } from "ott-common/userutils";
+import { canKickUser, canMuteUser } from "ott-common/userutils";
 import { useGrants } from "./composables/grants";
 import { serverErrorMessage } from "@/util/server-error";
 
 const props = defineProps<{
 	users: RoomUserInfo[];
 }>();
+
+const emit = defineEmits<{
+	"transfer-ownership": [user: RoomUserInfo];
+}>();
+
+const MUTE_DURATIONS = [
+	{ seconds: 300 as const, labelKey: "room.users.mute-5m" },
+	{ seconds: 900 as const, labelKey: "room.users.mute-15m" },
+	{ seconds: 3600 as const, labelKey: "room.users.mute-1h" },
+];
 
 const { t } = useI18n();
 const router = useRouter();
@@ -404,8 +452,25 @@ function canSelfKickUser(user: RoomUserInfo): boolean {
 	return granted("manage-users.kick") && canKickUser(you.role, user.role);
 }
 
+function isUserMuted(user: RoomUserInfo): boolean {
+	return user.mutedUntil !== undefined && user.mutedUntil !== null && user.mutedUntil > now.value;
+}
+
+function canSelfMuteUser(user: RoomUserInfo): boolean {
+	const you = usersStore.users.get(usersStore.you.id);
+	if (!you) {
+		return false;
+	}
+	return granted("manage-users.mute") && canMuteUser(you.role, user.role);
+}
+
+function canTransferOwnership(user: RoomUserInfo): boolean {
+	const you = usersStore.users.get(usersStore.you.id);
+	return you?.role === Role.Owner && user.isLoggedIn && !isSelf(user);
+}
+
 function hasUserActions(user: RoomUserInfo): boolean {
-	if (canSelfKickUser(user)) {
+	if (canSelfKickUser(user) || canSelfMuteUser(user) || canTransferOwnership(user)) {
 		return true;
 	}
 	for (let role = 1; role <= 4; role++) {
@@ -439,6 +504,19 @@ function promoteUser(clientId: ClientId, role: Role) {
 
 function kickUser(clientId: ClientId) {
 	roomapi.kickUser(clientId);
+}
+
+function muteUser(clientId: ClientId, durationSeconds: 300 | 900 | 3600) {
+	roomapi.muteUser(clientId, "mute", durationSeconds);
+}
+
+function unmuteUser(clientId: ClientId) {
+	roomapi.muteUser(clientId, "unmute");
+}
+
+function requestOwnershipTransfer(user: RoomUserInfo) {
+	menuUserId.value = null;
+	emit("transfer-ownership", user);
 }
 </script>
 
@@ -506,6 +584,11 @@ function kickUser(clientId: ClientId) {
 	.role,
 	.player-status {
 		flex: 0 0 auto;
+	}
+
+	.muted-label {
+		color: var(--warning, #f59e0b);
+		font-weight: 600;
 	}
 
 	&.registered {

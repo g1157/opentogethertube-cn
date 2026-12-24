@@ -1,5 +1,14 @@
 # 版本记录（简体中文分支）
 
+-   **v1.5.20（2026-12-24）**
+    -   **房间协作与治理** 新增聊天历史补发（`room.chat_history_size`，默认 50、上限 200，仅内存保留，加入时补发最近消息）、按身份临时禁言（5/15/60 分钟，登录用户按账号、游客按 token 哈希，重连后仍生效，到期自动解除）与房主转移（目标须已登录且在房、60 秒过期、可拒绝/取消，接受后旧房主降级为 `RegisteredUser`，永久房同步持久化 owner 与角色）。新增 `manage-users.mute` 权限与 `ROOM_PERMISSIONS_REVISION = 2`，旧房间装载时自动补齐该权限位。永久房创建支持登录用户直接成为房主，匿名创建返回一次性 `claimSecret`，服务端仅保存 SHA-256 哈希；`room.allow_anonymous_permanent_rooms` 默认 `true`（启动告警），公开部署建议设为 `false`。
+    -   **搜索、队列与导入** 房间列表支持服务端关键词搜索 `q`（名称/标题/描述，大小写不敏感，最长 64 字符）与 `open=1` 无密码筛选，在线房与永久房合并分页；队列上限可配置 `room.max_queue_items`（默认 200，1–1000）、导入行数上限 `room.max_queue_import_lines`（默认 200，不超过队列上限），REST/WS 单请求批量上限统一为 50；队列添加与导入按批计费，补齐缺失/无效 token 的 401 与权限拒绝 403；客户端显示队列容量、批量导入进度、取消与部分失败汇总。
+    -   **语音、移动端与 PWA** 语音消息下发 `maxParticipants`，界面显示当前/上限、满员禁用加入并保留服务端最终裁决；加入前预检浏览器采集能力、安全上下文、设备与麦克风权限，分类提示 `mic-permission`/`mic-no-device`/`mic-busy`/`insecure`/`unsupported`；补齐移动端语音控制条、竖屏聊天与窄屏交互；新增 PWA 安装引导（帮助页安装按钮、iOS/Android/桌面说明、安装事件捕获与 standalone 检测）。
+    -   **分享卡片与系统分享** 公开房页面注入 OG/Twitter 元数据，提供 `GET /api/room/:name/og-image.png` 与 `og-image.svg` 动态分享图（1200×630，`sharp@0.35.2` 栅格化，CJK 字体探测与静态默认图回退，60 秒缓存与限流）；私密、未列出、有密码或不存在房间返回默认卡片并 `noindex`，不泄露标题、内容、密码或媒体地址。`ShareInvite.vue` 增加系统分享按钮（title/text/url，不支持完整内容时退回只分享链接），失败时提示复制链接。`robots.txt` 允许抓取房间页、仅禁止 `/api/`。
+    -   **可观测性与安全边界** `/api/status` 增加 `maxQueueItems`、`maxQueueImportLines` 与数据库/Redis 依赖探测（缓存、超时、失败返回 503），新增 `TRUST_PROXY=0` 收到转发头时的一次性告警；同步更新 Cloudflare 预览版队列上限字段与部署文档（运行镜像安装 `fontconfig`、`fonts-wqy-microhei`）。
+    -   **验证** 本地 `yarn lint-ci`、`yarn build`、`NODE_ENV=test yarn test` 全部通过（client/common/server 共 3,692 项测试通过，另有跳过项）；新增分享卡片、聊天历史/禁言/房主转移、永久房认领、队列上限、房间搜索、PWA、移动端等回归测试。未执行 Cypress 移动端 e2e、公网平台 OG 抓取与真机语音验收。
+    -   **升级** 相对 v1.5.19 新增 1 个数据库迁移 `20261224100000-add-room-claim-secret-hash.js`（`Rooms` 增加可空 `claimSecretHash` 列）；新增服务端依赖 `sharp@0.35.2`，运行镜像已包含中文字体，自行构建镜像或裸机部署需安装 `fontconfig` 与中文字体。按部署指南备份数据库与 `.env` 后拉取 `v1.5.20` 镜像并 `docker compose up -d`（自动执行迁移）；回退应用可保留该新增列。
+
 -   **v1.5.19（2026-12-21）**
     -   v1.5.18 因异步拆包 `VideoQueueItemEditDialog` 后单元测试未等待弹窗挂载完成，CI 未发布镜像；v1.5.19 补齐等待后正式发布。
     -   **视觉与中文字体升级（Cinema Obsidian）** 重构默认 `obsidian` 主题为中性影院黑曜石配色（底色 `#0c0d10` / 象牙白主按钮 `#ebedf2` / 克制矿青点缀 `#82c4c4`，11 套主题 / 143 组对比度全过），为 `zh-CN` 单独配置无衬线中文字体栈（优先 `PingFang SC`、`HarmonyOS Sans SC`、`MiSans`、`Noto Sans SC`）并收紧字重与层级；去除 `PageHeader` 左侧竖条与 `MyRooms` 虚线空态框，统一 `CreateRoomForm`、`ForgotPassword` 描边输入框、筛选药丸及 `RoomCard` 程序化胶片海报细节。

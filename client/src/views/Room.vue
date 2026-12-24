@@ -86,6 +86,9 @@
 								:voice-muted="voiceMuted"
 								:voice-toggle-label="voiceToggleLabel"
 								:voice-participants="voiceParticipants"
+								:voice-max-participants="voiceMaxParticipants"
+								:voice-full="voiceFull"
+								:voice-supported="voiceSupported"
 								:voice-status="voiceStatus"
 								:voice-status-detail="voiceStatusDetail"
 								:voice-error="voiceError"
@@ -291,14 +294,6 @@
 						>
 							<ShareInvite ref="inviteCard" autofocus>
 								<v-card-actions>
-									<v-btn
-										v-if="canShare"
-										:prepend-icon="mdiShareVariant"
-										data-cy="invite-system-share"
-										@click="shareRoom"
-									>
-										{{ $t("share-invite.share") }}
-									</v-btn>
 									<v-spacer />
 									<v-btn data-cy="invite-close" @click="showInvite = false">{{
 										$t("common.close")
@@ -508,10 +503,15 @@
 						:kick-me="kickMe"
 					/>
 					<ShareInvite v-if="!showNotesSidebar && roomLink" />
-					<UserList v-if="!showNotesSidebar" :users="roomUsersList" />
+					<UserList
+						v-if="!showNotesSidebar"
+						:users="roomUsersList"
+						@transfer-ownership="onTransferOwnership"
+					/>
 				</div>
 			</div>
 		</v-container>
+		<OwnershipTransferDialog ref="ownershipTransferDialog" />
 		<AppFooter class="room-footer" v-show="!appStore.fullscreen && !showDisconnectedOverlay" />
 		<v-overlay
 			class="overlay-disconnected"
@@ -581,7 +581,6 @@
 <script lang="ts" setup>
 import {
 	mdiCommentOutline,
-	mdiShareVariant,
 	mdiPlay,
 	mdiFormatListBulleted,
 	mdiPlus,
@@ -610,6 +609,7 @@ import VideoQueue from "@/components/VideoQueue.vue";
 import { useDisplay, useGoTo } from "vuetify";
 
 import ShareInvite from "@/components/ShareInvite.vue";
+import OwnershipTransferDialog from "@/components/OwnershipTransferDialog.vue";
 import RoomHeader from "@/components/RoomHeader.vue";
 import RoomVoiceBar from "@/components/RoomVoiceBar.vue";
 import RoomSidebar from "@/components/RoomSidebar.vue";
@@ -696,7 +696,7 @@ import {
 } from "@/components/composables/room-server-bridge";
 import { useRoomShortcuts } from "@/components/composables/room-shortcuts";
 import { useRoomVoiceDisplay } from "@/components/composables/room-voice-display";
-import { PlayerStatus, OttWebsocketError, Role } from "ott-common/models/types";
+import { PlayerStatus, OttWebsocketError, Role, type RoomUserInfo } from "ott-common/models/types";
 import type { QueueItem, VideoAdd } from "ott-common/models/video";
 import toast from "@/util/toast";
 import { ToastStyle } from "@/models/toast";
@@ -823,11 +823,14 @@ const volume = useVolume();
 const playbackRate = usePlaybackRate();
 const {
 	voiceAvailable,
+	voiceSupported,
 	voiceJoined,
 	voiceMuted,
 	voiceToggleLabel,
 	voiceSpeaking,
 	voiceParticipants,
+	voiceMaxParticipants,
+	voiceFull,
 	voiceError,
 	voiceStatus,
 	voiceStatusDetail,
@@ -848,6 +851,7 @@ const chatOpen = ref(false);
 const chatDraft = ref("");
 const shortcutHelp = ref(false);
 const inviteCard = ref<InstanceType<typeof ShareInvite> | null>(null);
+const ownershipTransferDialog = ref<InstanceType<typeof OwnershipTransferDialog> | null>(null);
 const {
 	showInvite,
 	roomLink,
@@ -1051,8 +1055,16 @@ function onReactionMsg(message: ServerMessage) {
 	reactionOverlay.value?.push(reactionMsg.reaction, reactionMsg.from.name);
 }
 
+function onTransferOwnership(user: RoomUserInfo) {
+	ownershipTransferDialog.value?.offer(user);
+}
+
 function sendQuietReaction(reaction: QuietReactionKind) {
 	if (!connection.connected.value || isEdgePreview || !settingsStore.quietReactionsEnabled) {
+		return;
+	}
+	const mutedUntil = usersStore.self?.mutedUntil;
+	if (mutedUntil !== undefined && mutedUntil !== null && mutedUntil > Date.now()) {
 		return;
 	}
 	const now = Date.now();

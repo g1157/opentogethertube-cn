@@ -21,6 +21,8 @@ import type {
 	RoomRequest,
 	SeekRequest,
 	ServerMessage,
+	ServerMessageChat,
+	ServerMessageChatHistory,
 	ServerMessageSync,
 	SkipRequest,
 	UndoRequest,
@@ -40,6 +42,9 @@ import type {
 	RoomMoment,
 	ServerMessageNotes,
 	ServerMessageEvent,
+	MuteUserRequest,
+	TransferOwnershipRequest,
+	ServerMessageOwnershipTransfer,
 } from "ott-common/models/messages.js";
 import { RoomRequestType } from "ott-common/models/messages.js";
 import _ from "lodash";
@@ -77,6 +82,8 @@ import dayjs, { type Dayjs } from "dayjs";
 import { roomRequests } from "./room-requests.js";
 import { replacer } from "ott-common/serialize.js";
 import {
+	BadApiArgumentException,
+	ChatMutedException,
 	ClientNotFoundInRoomException,
 	FeatureDisabledException,
 	NoteNotFoundException,
@@ -84,21 +91,26 @@ import {
 	TooManyNotesException,
 	VideoAlreadyQueuedException,
 	VideoNotFoundException,
-	BadApiArgumentException,
 	UndoEventUnavailable,
 } from "./exceptions.js";
 import storage from "./storage.js";
 import tokens, { type SessionInfo } from "./auth/tokens.js";
-import { OttException } from "ott-common/exceptions.js";
+import {
+	InvalidTokenException,
+	OttException,
+	PermissionDeniedException,
+} from "ott-common/exceptions.js";
 import type { Segment, Category } from "sponsorblock-api";
 import { VideoQueue } from "./videoqueue.js";
+import { queueCapacityError } from "./queue-limits.js";
 import { Counter } from "prom-client";
 import { calculateCurrentPosition } from "ott-common/timestamp.js";
 import type { RestoreQueueRequest } from "ott-common/models/messages.js";
 import { roomMomentSchema, undoEventSchema } from "./ws-schemas.js";
 import { type Result, countEligibleVoters, err, ok, voteSkipThreshold } from "ott-common";
 import type { ClientManagerCommand } from "./clientmanager.js";
-import { canKickUser } from "ott-common/userutils.js";
+import { canKickUser, canMuteUser } from "ott-common/userutils.js";
+import { createHash } from "node:crypto";
 import {
 	assertUsableSubtitleUrl,
 	assertUsableVideoId,
@@ -133,7 +145,7 @@ import {
 	type RoomStateSyncable,
 } from "./room-projection.js";
 import { findMatchingRecentEvent } from "./room-undo.js";
-import { conf } from "./ott-config.js";
+import { conf, getRoomQueueLimits } from "./ott-config.js";
 import {
 	ALL_SKIP_CATEGORIES,
 	TEMPORARY_PLAYBACK_SPEED,
@@ -141,7 +153,7 @@ import {
 	MAX_NOTES_PER_ROOM,
 	MAX_NOTE_LENGTH,
 	MAX_CHAT_MESSAGE_LENGTH,
-	MAX_QUEUE_ITEMS,
+	MAX_CHAT_HISTORY,
 	MAX_SEEK_SECONDS,
 } from "ott-common/constants.js";
 import { Mutex } from "@divine/synchronization";
@@ -156,6 +168,26 @@ const RECENT_EVENTS_LIMIT = 20;
  * should not announce that they left and returned.
  */
 const LEAVE_EVENT_GRACE_MS = 5000;
+
+/** How long an ownership transfer offer stays valid before it expires. */
+export const OWNERSHIP_TRANSFER_TTL_MS = 60_000;
+
+interface PendingOwnershipTransfer {
+	fromUserId: number;
+	fromClientId: ClientId;
+	toUserId: number;
+	toClientId: ClientId;
+	expiresAt: number;
+	fromInfo: RoomUserInfo;
+	toInfo: RoomUserInfo;
+	timer: ReturnType<typeof setTimeout>;
+}
+
+interface MutedUserEntry {
+	until: number;
+	username: string;
+	timer: ReturnType<typeof setTimeout>;
+}
 
 /**
  * Represents a User from the Room's perspective.
@@ -250,8 +282,17 @@ export class Room implements RoomState {
 	 * it right away and the event is only the notification.
 	 */
 	private pendingLeaveEvents = new Map<AuthToken, ReturnType<typeof setTimeout>>();
+	/** Recent chat messages kept in memory for viewers who join later. Never synced or persisted. */
+	private chatHistory: ServerMessageChatHistory["messages"] = [];
+	private nextChatMessageSeq = 0;
+	/** In-memory mutes keyed by a stable identity; they do not survive a room reload. */
+	private mutedUsers = new Map<string, MutedUserEntry>();
+	/** At most one ownership transfer offer may be waiting for acceptance at a time. */
+	private pendingOwnershipTransfer: PendingOwnershipTransfer | null = null;
 	/** Argon2 hash of the room password; null when the room has no password. Never synced. */
 	passwordHash: string | null = null;
+	/** SHA-256 hash of the one-time claim secret; never synced or stored in Redis. */
+	claimSecretHash: string | null = null;
 
 	public get hasPassword(): boolean {
 		return !!this.passwordHash;
@@ -271,6 +312,8 @@ export class Room implements RoomState {
 	private restoredFromStorage = false;
 
 	_currentSource: QueueItem | null = null;
+	/** Maximum queue length configured for this room; also passed to the VideoQueue. */
+	readonly maxQueueItems: number;
 	queue: VideoQueue;
 	_prevQueue: QueueItem[] | null = null;
 	_isPlaying = false;
@@ -404,7 +447,8 @@ export class Room implements RoomState {
 				}),
 			log: this.log,
 		});
-		this.queue = new VideoQueue();
+		this.maxQueueItems = getRoomQueueLimits().maxQueueItems;
+		this.queue = new VideoQueue(undefined, this.maxQueueItems);
 		this.userRoles = new Map([
 			[Role.TrustedUser, new Set()],
 			[Role.Moderator, new Set()],
@@ -436,15 +480,17 @@ export class Room implements RoomState {
 				"bufferGateMode",
 				"danmakuSource",
 				"passwordHash",
+				"claimSecretHash",
 				"votesToSkip",
 			),
 		);
+		this.claimSecretHash = this.claimSecretHash ?? null;
 		this.resumeOnNextJoin = options.resumeOnNextJoin === true;
 		if (this.restoreQueueBehavior === BehaviorOption.Never) {
 			this.prevQueue = null;
 		}
 		if (Array.isArray(this.queue)) {
-			this.queue = new VideoQueue(this.queue);
+			this.queue = new VideoQueue(this.queue, this.maxQueueItems);
 		}
 		if (
 			this.currentSource === null &&
@@ -719,25 +765,25 @@ export class Room implements RoomState {
 		await this.bufferGateManager.evaluate();
 	}
 
+	private buildUserInfo(user: RoomUser): RoomUserInfo {
+		return {
+			id: user.id,
+			name: user.username,
+			isLoggedIn: user.isLoggedIn,
+			status: user.playerStatus,
+			role: this.getRole(user),
+			avatarUrl: user.isLoggedIn && user.user ? avatarUrlForUser(user.user) : null,
+			bio: user.isLoggedIn && user.user ? (user.user.bio ?? null) : null,
+			memberSince:
+				user.isLoggedIn && user.user?.createdAt ? user.user.createdAt.getTime() : null,
+			profileHidden: user.isLoggedIn && user.user ? !!user.user.profileHidden : undefined,
+			joinedAt: user.joinedAt,
+			mutedUntil: this.getMutedUntilForUser(user),
+		};
+	}
+
 	get users(): RoomUserInfo[] {
-		const infos: RoomUserInfo[] = [];
-		for (const user of this.realusers) {
-			const info: RoomUserInfo = {
-				id: user.id,
-				name: user.username,
-				isLoggedIn: user.isLoggedIn,
-				status: user.playerStatus,
-				role: this.getRole(user),
-				avatarUrl: user.isLoggedIn && user.user ? avatarUrlForUser(user.user) : null,
-				bio: user.isLoggedIn && user.user ? (user.user.bio ?? null) : null,
-				memberSince:
-					user.isLoggedIn && user.user?.createdAt ? user.user.createdAt.getTime() : null,
-				profileHidden: user.isLoggedIn && user.user ? !!user.user.profileHidden : undefined,
-				joinedAt: user.joinedAt,
-			};
-			infos.push(info);
-		}
-		return infos;
+		return this.realusers.map(user => this.buildUserInfo(user));
 	}
 
 	private markDirty(prop: RoomDirtyProp): void {
@@ -934,13 +980,20 @@ export class Room implements RoomState {
 		}
 	}
 
-	getUserInfo(client: ClientId): RoomUserInfo {
-		for (const user of this.users) {
+	private findUserInfo(client: ClientId): RoomUserInfo | undefined {
+		for (const user of this.realusers) {
 			if (user.id === client) {
-				return user;
+				return this.buildUserInfo(user);
 			}
 		}
-		throw new Error("Client not found");
+	}
+
+	getUserInfo(client: ClientId): RoomUserInfo {
+		const info = this.findUserInfo(client);
+		if (!info) {
+			throw new Error("Client not found");
+		}
+		return info;
 	}
 
 	async getUserInfoFromToken(
@@ -1280,6 +1333,8 @@ export class Room implements RoomState {
 			clearTimeout(timer);
 		}
 		this.pendingLeaveEvents.clear();
+		this.clearPendingOwnershipTransfer();
+		this.clearMutedUsers();
 		this.cancelPendingPersistence();
 	}
 
@@ -1292,6 +1347,8 @@ export class Room implements RoomState {
 			clearTimeout(timer);
 		}
 		this.pendingLeaveEvents.clear();
+		this.clearPendingOwnershipTransfer();
+		this.clearMutedUsers();
 		if (!this.isTemporary) {
 			// A preparation belongs to a connection, but its paused resume intent may survive in Redis.
 			this.pausePlaybackClock();
@@ -1350,10 +1407,20 @@ export class Room implements RoomState {
 	public async deriveRequestContext(
 		authorization: RoomRequestAuthorization,
 	): Promise<RoomRequestContext> {
-		// A cached member is an identity, not proof that its session still exists.
-		const session = await tokens.getSessionInfo(authorization.token);
+		if (!authorization?.token) {
+			throw new InvalidTokenException();
+		}
+		// A cached member is an identity, not proof that its session still exists. Missing
+		// and expired sessions (getSessionInfo throws when Redis has no entry) are an auth
+		// failure, not an unhandled 500.
+		let session: SessionInfo;
+		try {
+			session = await tokens.getSessionInfo(authorization.token);
+		} catch {
+			throw new InvalidTokenException();
+		}
 		if (!session) {
-			throw new Error("Invalid token, unauthorized request");
+			throw new InvalidTokenException();
 		}
 		if (authorization.clientId) {
 			const user = this.getUser(authorization.clientId);
@@ -1620,7 +1687,7 @@ export class Room implements RoomState {
 	 * @param request
 	 */
 	public async addToQueue(request: AddRequest, context: RoomRequestContext): Promise<void> {
-		prepareQueueRequest(request, this.queue.length);
+		prepareQueueRequest(request, this.queue.length, this.maxQueueItems);
 
 		if (request.video) {
 			if (this.isVideoInQueue(request.video)) {
@@ -2006,6 +2073,7 @@ export class Room implements RoomState {
 		if (context.clientId === undefined) {
 			throw new Error("context.clientId was undefined");
 		}
+		this.cancelOwnershipTransferOnLeave(context.clientId);
 		if (this.temporarySpeed?.clientId === context.clientId) {
 			this.endTemporaryPlaybackSpeed();
 		}
@@ -2089,6 +2157,170 @@ export class Room implements RoomState {
 		await this.evaluateBufferGate();
 	}
 
+	private getMuteIdentityKey(user: RoomUser): string | null {
+		if (user.isLoggedIn && user.user_id !== undefined) {
+			return `user:${user.user_id}`;
+		}
+		if (user.token) {
+			return `guest:${createHash("sha256").update(user.token, "utf8").digest("hex").slice(0, 32)}`;
+		}
+		return null;
+	}
+
+	private clearMutedUser(key: string): void {
+		const entry = this.mutedUsers.get(key);
+		if (!entry) {
+			return;
+		}
+		clearTimeout(entry.timer);
+		this.mutedUsers.delete(key);
+	}
+
+	private getMutedUntilForUser(user: RoomUser): number | null {
+		const key = this.getMuteIdentityKey(user);
+		if (!key) {
+			return null;
+		}
+		const entry = this.mutedUsers.get(key);
+		if (!entry) {
+			return null;
+		}
+		if (entry.until <= Date.now()) {
+			this.clearMutedUser(key);
+			return null;
+		}
+		return entry.until;
+	}
+
+	private clearMutedUsers(): void {
+		for (const entry of this.mutedUsers.values()) {
+			clearTimeout(entry.timer);
+		}
+		this.mutedUsers.clear();
+	}
+
+	public getMutedUntil(clientId: ClientId): number | null {
+		const user = this.getUser(clientId);
+		if (!user) {
+			return null;
+		}
+		return this.getMutedUntilForUser(user);
+	}
+
+	private async broadcastMuteState(key: string): Promise<void> {
+		for (const user of [...this.realusers]) {
+			if (this.getMuteIdentityKey(user) !== key) {
+				continue;
+			}
+			try {
+				await this.syncUser(this.getUserInfo(user.id));
+			} catch (error) {
+				this.log.warn(`Failed to broadcast mute state: ${error}`);
+			}
+		}
+	}
+
+	public async muteUser(request: MuteUserRequest, context: RoomRequestContext): Promise<void> {
+		if (typeof request.clientId !== "string" || request.clientId.length === 0) {
+			throw new BadApiArgumentException("clientId", "Expected a client id");
+		}
+		const target = this.getUser(request.clientId);
+		if (!target) {
+			throw new ClientNotFoundInRoomException(this.name);
+		}
+		const targetRole = this.getRole(target);
+		if (
+			context.clientId === target.id ||
+			targetRole === Role.Owner ||
+			!canMuteUser(context.role, targetRole)
+		) {
+			this.log.warn(
+				`${context.username} tried to ${request.action} ${target.username} but failed the role check`,
+			);
+			throw new PermissionDeniedException("manage-users.mute");
+		}
+		const key = this.getMuteIdentityKey(target);
+		if (!key) {
+			throw new BadApiArgumentException("clientId", "Cannot mute this user");
+		}
+		if (request.action === "mute") {
+			const durationSeconds = request.durationSeconds;
+			if (durationSeconds !== 300 && durationSeconds !== 900 && durationSeconds !== 3600) {
+				throw new BadApiArgumentException(
+					"durationSeconds",
+					"Expected 300, 900, or 3600 seconds",
+				);
+			}
+			const durationMs = durationSeconds * 1000;
+			const until = Date.now() + durationMs;
+			this.clearMutedUser(key);
+			const timer = setTimeout(() => {
+				const current = this.mutedUsers.get(key);
+				if (!current || current.timer !== timer) {
+					return;
+				}
+				this.mutedUsers.delete(key);
+				void this.broadcastMuteState(key);
+			}, durationMs);
+			timer.unref?.();
+			this.mutedUsers.set(key, { until, username: target.username, timer });
+			this.log.info(
+				`${context.username} muted ${target.username} for ${durationSeconds} seconds`,
+			);
+		} else if (request.action === "unmute") {
+			if (request.durationSeconds !== undefined) {
+				throw new BadApiArgumentException(
+					"durationSeconds",
+					"An unmute request must not include a duration",
+				);
+			}
+			this.clearMutedUser(key);
+			this.log.info(`${context.username} unmuted ${target.username}`);
+		} else {
+			throw new BadApiArgumentException("action", "Expected mute or unmute");
+		}
+		await this.broadcastMuteState(key);
+	}
+
+	private getChatHistoryLimit(): number {
+		const configured = Number(conf.get("room.chat_history_size"));
+		if (!Number.isFinite(configured)) {
+			return 50;
+		}
+		return Math.max(0, Math.min(MAX_CHAT_HISTORY, Math.floor(configured)));
+	}
+
+	private recordChatMessage(message: ServerMessageChat): void {
+		const limit = this.getChatHistoryLimit();
+		if (limit === 0 || !message.id || message.timestamp === undefined) {
+			return;
+		}
+		this.chatHistory.push({
+			id: message.id,
+			from: { ...message.from },
+			text: message.text,
+			timestamp: message.timestamp,
+		});
+		if (this.chatHistory.length > limit) {
+			this.chatHistory.splice(0, this.chatHistory.length - limit);
+		}
+	}
+
+	/** A copy of the recent chat history, bounded by `room.chat_history_size`. */
+	public chatHistorySnapshot(): ServerMessageChatHistory {
+		const limit = this.getChatHistoryLimit();
+		if (limit === 0) {
+			return { action: "chat-history", messages: [] };
+		}
+		return {
+			action: "chat-history",
+			messages: this.chatHistory.slice(-limit).map(message => ({
+				...message,
+				from: { ...message.from },
+			})),
+		};
+	}
+
 	public async chat(request: ChatRequest, context: RoomRequestContext): Promise<void> {
 		if (context.clientId === undefined) {
 			throw new Error("context.clientId was undefined");
@@ -2102,13 +2334,21 @@ export class Room implements RoomState {
 				`Expected at most ${MAX_CHAT_MESSAGE_LENGTH} characters`,
 			);
 		}
+		const mutedUntil = this.getMutedUntil(context.clientId);
+		if (mutedUntil !== null) {
+			throw new ChatMutedException(mutedUntil);
+		}
 		const user = this.getUserInfo(context.clientId);
-		await this.publish({
+		const timestamp = Date.now();
+		const message: ServerMessageChat = {
 			action: "chat",
+			id: `${timestamp}-${++this.nextChatMessageSeq}`,
 			from: user,
 			text: request.text,
-			timestamp: Date.now(),
-		});
+			timestamp,
+		};
+		this.recordChatMessage(message);
+		await this.publish(message);
 	}
 
 	/** The full note list: sent on join and after every change instead of riding in `sync`. */
@@ -2421,6 +2661,221 @@ export class Room implements RoomState {
 		}
 	}
 
+	private clearPendingOwnershipTransfer(): void {
+		if (!this.pendingOwnershipTransfer) {
+			return;
+		}
+		clearTimeout(this.pendingOwnershipTransfer.timer);
+		this.pendingOwnershipTransfer = null;
+	}
+
+	private sendOwnershipTransferState(
+		state: ServerMessageOwnershipTransfer["state"],
+		pending: PendingOwnershipTransfer,
+		from: RoomUserInfo = pending.fromInfo,
+		to: RoomUserInfo = pending.toInfo,
+		expiresAt?: number,
+	): void {
+		const message: ServerMessageOwnershipTransfer = {
+			action: "ownership-transfer",
+			state,
+			from,
+			to,
+			...(expiresAt !== undefined ? { expiresAt } : {}),
+		};
+		void this.command({ type: "send", clientId: pending.fromClientId, message });
+		void this.command({ type: "send", clientId: pending.toClientId, message });
+	}
+
+	private cancelPendingOwnershipTransfer(): void {
+		const pending = this.pendingOwnershipTransfer;
+		if (!pending) {
+			return;
+		}
+		clearTimeout(pending.timer);
+		this.pendingOwnershipTransfer = null;
+		const from = this.findUserInfo(pending.fromClientId) ?? pending.fromInfo;
+		const to = this.findUserInfo(pending.toClientId) ?? pending.toInfo;
+		this.sendOwnershipTransferState("cancelled", pending, from, to);
+	}
+
+	private cancelOwnershipTransferOnLeave(clientId: ClientId): void {
+		const pending = this.pendingOwnershipTransfer;
+		if (!pending) {
+			return;
+		}
+		if (pending.fromClientId !== clientId && pending.toClientId !== clientId) {
+			return;
+		}
+		this.cancelPendingOwnershipTransfer();
+	}
+
+	private expireOwnershipTransfer(pending: PendingOwnershipTransfer): void {
+		if (this.pendingOwnershipTransfer !== pending) {
+			return;
+		}
+		clearTimeout(pending.timer);
+		this.pendingOwnershipTransfer = null;
+		const from = this.findUserInfo(pending.fromClientId) ?? pending.fromInfo;
+		const to = this.findUserInfo(pending.toClientId) ?? pending.toInfo;
+		this.sendOwnershipTransferState("expired", pending, from, to, pending.expiresAt);
+	}
+
+	public async transferOwnership(
+		request: TransferOwnershipRequest,
+		context: RoomRequestContext,
+	): Promise<void> {
+		if (request.action === "offer") {
+			await this.offerOwnershipTransfer(request, context);
+		} else if (request.action === "cancel") {
+			this.cancelOwnershipTransfer(context);
+		} else if (request.action === "decline") {
+			this.declineOwnershipTransfer(context);
+		} else if (request.action === "accept") {
+			await this.acceptOwnershipTransfer(context);
+		} else {
+			throw new BadApiArgumentException("action", "Unknown ownership transfer action");
+		}
+	}
+
+	private async offerOwnershipTransfer(
+		request: TransferOwnershipRequest,
+		context: RoomRequestContext,
+	): Promise<void> {
+		if (context.role !== Role.Owner || context.clientId === undefined) {
+			throw new PermissionDeniedException("room ownership");
+		}
+		const initiator = this.getUser(context.clientId);
+		if (!initiator || !this.owner || !this.isOwner(initiator)) {
+			throw new PermissionDeniedException("room ownership");
+		}
+		if (typeof request.targetClientId !== "string" || request.targetClientId.length === 0) {
+			throw new BadApiArgumentException("targetClientId", "Expected a target client id");
+		}
+		const target = this.getUser(request.targetClientId);
+		if (!target) {
+			throw new ClientNotFoundInRoomException(this.name);
+		}
+		if (target.id === initiator.id || target.user_id === this.owner.id) {
+			throw new BadApiArgumentException(
+				"targetClientId",
+				"Cannot transfer ownership to yourself",
+			);
+		}
+		if (!target.user || target.user_id === undefined) {
+			throw new BadApiArgumentException("targetClientId", "Target must be a logged-in user");
+		}
+		if (this.pendingOwnershipTransfer) {
+			this.cancelPendingOwnershipTransfer();
+		}
+		const fromInfo = this.getUserInfo(initiator.id);
+		const toInfo = this.getUserInfo(target.id);
+		const expiresAt = Date.now() + OWNERSHIP_TRANSFER_TTL_MS;
+		let pending!: PendingOwnershipTransfer;
+		pending = {
+			fromUserId: this.owner.id,
+			fromClientId: initiator.id,
+			toUserId: target.user_id,
+			toClientId: target.id,
+			expiresAt,
+			fromInfo,
+			toInfo,
+			timer: setTimeout(
+				() => this.expireOwnershipTransfer(pending),
+				OWNERSHIP_TRANSFER_TTL_MS,
+			),
+		};
+		pending.timer.unref?.();
+		this.pendingOwnershipTransfer = pending;
+		this.sendOwnershipTransferState("offered", pending, fromInfo, toInfo, expiresAt);
+		this.log.info(
+			`Ownership transfer offered for room ${this.name} from user ${this.owner.id} to user ${target.user_id}`,
+		);
+	}
+
+	private cancelOwnershipTransfer(context: RoomRequestContext): void {
+		const pending = this.pendingOwnershipTransfer;
+		if (!pending) {
+			throw new BadApiArgumentException("action", "No pending ownership transfer");
+		}
+		if (context.role !== Role.Owner) {
+			throw new PermissionDeniedException("room ownership");
+		}
+		clearTimeout(pending.timer);
+		this.pendingOwnershipTransfer = null;
+		const from = this.findUserInfo(pending.fromClientId) ?? pending.fromInfo;
+		const to = this.findUserInfo(pending.toClientId) ?? pending.toInfo;
+		this.sendOwnershipTransferState("cancelled", pending, from, to);
+		this.log.info(`Ownership transfer cancelled for room ${this.name}`);
+	}
+
+	private declineOwnershipTransfer(context: RoomRequestContext): void {
+		const pending = this.pendingOwnershipTransfer;
+		if (!pending) {
+			throw new BadApiArgumentException("action", "No pending ownership transfer");
+		}
+		const target = context.clientId !== undefined ? this.getUser(context.clientId) : undefined;
+		if (!target || target.id !== pending.toClientId || target.user_id !== pending.toUserId) {
+			throw new PermissionDeniedException("room ownership");
+		}
+		clearTimeout(pending.timer);
+		this.pendingOwnershipTransfer = null;
+		const from = this.findUserInfo(pending.fromClientId) ?? pending.fromInfo;
+		const to = this.findUserInfo(pending.toClientId) ?? pending.toInfo;
+		this.sendOwnershipTransferState("declined", pending, from, to);
+		this.log.info(`Ownership transfer declined for room ${this.name}`);
+	}
+
+	private async acceptOwnershipTransfer(context: RoomRequestContext): Promise<void> {
+		const pending = this.pendingOwnershipTransfer;
+		if (!pending) {
+			throw new BadApiArgumentException("action", "No pending ownership transfer");
+		}
+		if (Date.now() >= pending.expiresAt) {
+			this.expireOwnershipTransfer(pending);
+			throw new BadApiArgumentException("action", "Ownership transfer expired");
+		}
+		const target = context.clientId !== undefined ? this.getUser(context.clientId) : undefined;
+		if (!target || target.id !== pending.toClientId || target.user_id !== pending.toUserId) {
+			throw new PermissionDeniedException("room ownership");
+		}
+		if (!this.owner || this.owner.id !== pending.fromUserId) {
+			this.cancelPendingOwnershipTransfer();
+			throw new BadApiArgumentException("action", "Ownership transfer is no longer valid");
+		}
+		const oldOwner = this.owner;
+		const newOwner = target.user;
+		if (!newOwner) {
+			this.cancelPendingOwnershipTransfer();
+			throw new BadApiArgumentException(
+				"action",
+				"Ownership transfer target is not logged in",
+			);
+		}
+		const oldOwnerClientId = pending.fromClientId;
+		clearTimeout(pending.timer);
+		this.pendingOwnershipTransfer = null;
+		this.owner = newOwner;
+		if (oldOwner.id !== newOwner.id) {
+			reassignUserRole(this.userRoles, oldOwner.id, Role.RegisteredUser);
+		}
+		reassignUserRole(this.userRoles, newOwner.id, Role.RegisteredUser);
+		this.markDirty("userRoles");
+		this.log.info(
+			`Ownership transferred for room ${this.name} from user ${oldOwner.id} to user ${newOwner.id}`,
+		);
+		const oldInfo = this.findUserInfo(oldOwnerClientId) ?? pending.fromInfo;
+		const newInfo = this.findUserInfo(target.id) ?? pending.toInfo;
+		await this.syncUser(oldInfo);
+		await this.syncUser(newInfo);
+		try {
+			await this.sync();
+		} catch (error) {
+			this.log.error(`Failed to persist ownership transfer for room ${this.name}: ${error}`);
+		}
+		this.sendOwnershipTransferState("accepted", pending, oldInfo, newInfo);
+	}
+
 	public async applySettings(
 		request: ApplySettingsRequest,
 		context: RoomRequestContext,
@@ -2480,11 +2935,8 @@ export class Room implements RoomState {
 			this.grants.check(context.role, "manage-queue.order");
 		} else {
 			this.grants.check(context.role, "manage-queue.add");
-			if (this.queue.length >= MAX_QUEUE_ITEMS) {
-				throw new BadApiArgumentException(
-					"queue",
-					`The queue cannot hold more than ${MAX_QUEUE_ITEMS} items`,
-				);
+			if (this.queue.length >= this.maxQueueItems) {
+				throw queueCapacityError(this.maxQueueItems, this.queue.length);
 			}
 		}
 		// Validate before evicting the target from the queue: a rejected playNow must not
@@ -2667,11 +3119,8 @@ export class Room implements RoomState {
 			this.prevQueue = null;
 			return;
 		} else {
-			if (this.queue.length + this.prevQueue.length > MAX_QUEUE_ITEMS) {
-				throw new BadApiArgumentException(
-					"queue",
-					`The queue cannot hold more than ${MAX_QUEUE_ITEMS} items`,
-				);
+			if (this.queue.length + this.prevQueue.length > this.maxQueueItems) {
+				throw queueCapacityError(this.maxQueueItems, this.queue.length);
 			}
 			await this.queue.enqueue(...this.prevQueue);
 			this.prevQueue = null;

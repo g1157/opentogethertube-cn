@@ -1,6 +1,11 @@
 import { computed, onUnmounted, ref, watch, type Ref } from "vue";
 import { useAppStore, useRoomStore, useToastStore } from "@/store";
-import { canShareInvite, inviteLink } from "@/util/room-invite";
+import {
+	canShareInviteData,
+	inviteLink,
+	shareInviteLink,
+	type InviteShareData,
+} from "@/util/room-invite";
 import { ToastStyle } from "@/models/toast";
 
 export interface InviteCardHandle {
@@ -9,7 +14,7 @@ export interface InviteCardHandle {
 
 export interface UseRoomInviteOptions {
 	hasRoomSync: Ref<boolean>;
-	t: (key: string) => string;
+	t: (key: string, params?: Record<string, unknown>) => string;
 	inviteCard: Ref<InviteCardHandle | null>;
 }
 
@@ -25,7 +30,19 @@ export function useRoomInvite(options: UseRoomInviteOptions) {
 			? inviteLink(window.location.href, roomStore.name, appStore.shortUrl)
 			: "",
 	);
-	const canShare = computed(() => canShareInvite(roomLink.value));
+	const shareData = computed<InviteShareData>(() => {
+		const roomTitle = roomStore.title.trim();
+		return {
+			title: roomTitle
+				? t("share-invite.share-title", { title: roomTitle })
+				: t("share-invite.share-title-generic"),
+			text: roomTitle
+				? t("share-invite.share-text", { title: roomTitle })
+				: t("share-invite.share-text-generic"),
+			url: roomLink.value,
+		};
+	});
+	const canShare = computed(() => canShareInviteData(shareData.value));
 	const headerInviteCopied = ref(false);
 	let headerInviteTimer: ReturnType<typeof setTimeout> | undefined;
 	let inviteAttempt = 0;
@@ -53,20 +70,12 @@ export function useRoomInvite(options: UseRoomInviteOptions) {
 			return;
 		}
 		const attempt = ++inviteAttempt;
-		try {
-			await navigator.share({ url: roomLink.value });
-		} catch (error) {
-			if (
-				error &&
-				typeof error === "object" &&
-				"name" in error &&
-				error.name === "AbortError"
-			) {
-				return;
-			}
-			if (attempt === inviteAttempt) {
-				openInvite();
-			}
+		const outcome = await shareInviteLink(shareData.value);
+		if (outcome === "shared" || outcome === "aborted") {
+			return;
+		}
+		if (attempt === inviteAttempt) {
+			openInvite();
 		}
 	}
 

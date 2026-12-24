@@ -8,6 +8,7 @@ import { sanitizePublicVideoSource } from "../public-video-source.js";
 import { avatarUrlForUser } from "../avatar.js";
 import type { User as UserRow } from "../models/user.js";
 import Sequelize from "sequelize";
+import type { WhereOptions } from "sequelize";
 import permissions from "ott-common/permissions.js";
 import type { RoomStatePersistable } from "../room.js";
 import _ from "lodash";
@@ -22,6 +23,43 @@ export const ROOM_LIST_DEFAULT_LIMIT = 200;
 export const ROOM_LIST_MAX_LIMIT = 200;
 const ROOM_LIST_CACHE_TTL = 5000;
 const ROOM_LIST_CACHE_MAX_ENTRIES = 128;
+
+export interface RoomListFilter {
+	/** Case-insensitive substring matched against name, title and description. */
+	q?: string;
+	/** Only public rooms that do not require a password. */
+	open?: boolean;
+}
+
+/** Minimal room projection for link previews; never includes password hashes or raw source URLs. */
+export interface RoomShareCardRecord {
+	name: string;
+	title: string;
+	description: string;
+	visibility: Visibility;
+	hasPassword: boolean;
+	currentSource: Video | null;
+}
+
+function normalizeRoomListQuery(filter?: RoomListFilter): string {
+	return (filter?.q ?? "").trim().toLowerCase();
+}
+
+/** Escape LIKE wildcards so user input is always matched literally. */
+function escapeRoomListQuery(value: string): string {
+	return value.replace(/[!%_]/g, match => `!${match}`);
+}
+
+/** Parameterized search condition; the query never enters the SQL string itself. */
+function roomListSearchCondition(query: string) {
+	return Sequelize.literal(
+		"(LOWER(name) LIKE :roomListQuery ESCAPE '!' OR LOWER(title) LIKE :roomListQuery ESCAPE '!' OR LOWER(description) LIKE :roomListQuery ESCAPE '!')",
+	);
+}
+
+function roomListSearchReplacements(query: string) {
+	return { roomListQuery: `%${escapeRoomListQuery(query)}%` };
+}
 
 type RoomListCache = {
 	generation: number;
@@ -97,14 +135,22 @@ function ownerSummary(owner: UserRow | null | undefined): RoomListItem["owner"] 
 }
 
 /** Only public permanent names, never the caller's local visit history. */
-export async function getOpenRoomNames(limit: number, offset: number) {
+export async function getOpenRoomNames(limit: number, offset: number, filter?: RoomListFilter) {
 	// Only coalesce overlapping queries. Do not retain a visibility decision after the read.
 	const pending = getRoomListCache().pendingNames;
-	const key = limit + ":" + offset;
+	const query = normalizeRoomListQuery(filter);
+	const key = `${limit}:${offset}:${filter?.open ? 1 : 0}:${query}`;
 	let read = pending.get(key);
 	if (!read) {
+		const conditions: WhereOptions[] = [{ visibility: Visibility.Public, passwordHash: null }];
+		if (query) {
+			conditions.push(roomListSearchCondition(query));
+		}
+		const where: WhereOptions =
+			conditions.length === 1 ? conditions[0] : Sequelize.and(...conditions);
 		read = DbRoomModel.findAll({
-			where: { visibility: Visibility.Public, passwordHash: null },
+			where,
+			...(query ? { replacements: roomListSearchReplacements(query) } : {}),
 			attributes: ["name"],
 			order: [["id", "ASC"]],
 			limit: limit + 1,
@@ -130,13 +176,17 @@ export async function getPermanentRoomList(
 	limit = ROOM_LIST_DEFAULT_LIMIT,
 	offset = 0,
 	excludedNames: readonly string[] = [],
+	filter?: RoomListFilter,
 ): Promise<RoomListItem[]> {
 	({ limit, offset } = normalizeRoomListPagination(limit, offset));
 	const cache = getRoomListCache();
-	const key = `${!!includeUnlisted}:${limit}:${offset}`;
+	const query = normalizeRoomListQuery(filter);
+	const open = !!filter?.open;
+	const key = `${!!includeUnlisted}:${limit}:${offset}:${open ? 1 : 0}:${query}`;
 	const now = Date.now();
 	// A live-room exclusion set is specific to this request, not a reusable saved page.
-	const cacheable = excludedNames.length === 0;
+	// Searches are not cached so arbitrary queries cannot evict the directory pages.
+	const cacheable = excludedNames.length === 0 && query === "";
 	const cached = cacheable && cache.entries.get(key);
 	if (cached && cached.expiresAt > now) {
 		// Callers merge live rooms into this array; never let them mutate the cache.
@@ -148,14 +198,14 @@ export async function getPermanentRoomList(
 		}
 	}
 	if (!cacheable) {
-		return readRoomPage(includeUnlisted, limit, offset, excludedNames);
+		return readRoomPage(includeUnlisted, limit, offset, excludedNames, filter);
 	}
 	const pending = cache.pending.get(key);
 	if (pending) {
 		return structuredClone(await pending);
 	}
 	const generation = cache.generation;
-	const read = readRoomPage(includeUnlisted, limit, offset, excludedNames);
+	const read = readRoomPage(includeUnlisted, limit, offset, excludedNames, filter);
 	cache.pending.set(key, read);
 	try {
 		const result = await read;
@@ -178,7 +228,9 @@ async function readRoomPage(
 	limit: number,
 	offset: number,
 	excludedNames: readonly string[],
+	filter?: RoomListFilter,
 ): Promise<RoomListItem[]> {
+	const query = normalizeRoomListQuery(filter);
 	const dialect = DbRoomModel.sequelize!.getDialect();
 	const firstSource =
 		dialect === "postgres"
@@ -198,18 +250,32 @@ async function readRoomPage(
 			: dialect === "mysql" || dialect === "mariadb"
 				? Sequelize.literal("BINARY `name`")
 				: "name";
+	const conditions: WhereOptions[] = [];
+	if (!includeUnlisted) {
+		conditions.push({ visibility: Visibility.Public });
+	}
+	if (filter?.open) {
+		conditions.push({ passwordHash: null });
+	}
+	if (excludedNames.length > 0) {
+		conditions.push(
+			Sequelize.where(Sequelize.fn("lower", Sequelize.col("name")), {
+				[Sequelize.Op.notIn]: [...excludedNames],
+			}),
+		);
+	}
+	if (query) {
+		conditions.push(roomListSearchCondition(query));
+	}
+	const where: WhereOptions =
+		conditions.length === 0
+			? {}
+			: conditions.length === 1
+				? conditions[0]
+				: Sequelize.and(...conditions);
 	const rooms = await DbRoomModel.findAll({
-		where: {
-			...(includeUnlisted ? {} : { visibility: Visibility.Public }),
-			...(excludedNames.length
-				? {
-						[Sequelize.Op.and]: Sequelize.where(
-							Sequelize.fn("lower", Sequelize.col("name")),
-							{ [Sequelize.Op.notIn]: [...excludedNames] },
-						),
-					}
-				: {}),
-		},
+		where,
+		...(query ? { replacements: roomListSearchReplacements(query) } : {}),
 		attributes: [
 			"name",
 			"title",
@@ -511,6 +577,7 @@ function dbToRoomArgs(db: DbRoom): RoomOptions {
 		bufferGateMode: db.bufferGateMode,
 		danmakuSource: db.danmakuSource,
 		passwordHash: db.passwordHash,
+		claimSecretHash: db.claimSecretHash ?? null,
 		// A row saved before the revision column existed carries null: treat it like the
 		// old snapshots (revision 0) so the additions are applied exactly once.
 		permissionsRevision: db.permissionsRevision ?? undefined,
@@ -519,6 +586,32 @@ function dbToRoomArgs(db: DbRoom): RoomOptions {
 		room.userRoles.set(i, new Set(db[`role-${permissions.ROLE_NAMES[i]}`]));
 	}
 	return room;
+}
+
+export async function getRoomShareCardByName(
+	roomName: string,
+): Promise<RoomShareCardRecord | null> {
+	try {
+		const room = await DbRoomModel.findOne({
+			where: buildFindRoomWhere(roomName),
+			attributes: ["name", "title", "description", "visibility", "passwordHash", "prevQueue"],
+		});
+		if (!room) {
+			return null;
+		}
+		const hasPassword = !!room.passwordHash;
+		return {
+			name: room.name,
+			title: room.title,
+			description: room.description,
+			visibility: room.visibility,
+			hasPassword,
+			currentSource: publicListCurrentSource(room.prevQueue?.[0], hasPassword),
+		};
+	} catch (err) {
+		log.error(`Failed to read share card metadata for room ${roomName}: ${err}`);
+		throw err;
+	}
 }
 
 export async function getRoomPasswordHash(roomName: string): Promise<string | null> {
@@ -532,6 +625,19 @@ export async function getRoomPasswordHash(roomName: string): Promise<string | nu
 		// Fail closed: a lookup error must not load a locked room as if it had no password.
 		// The room simply fails to load until the database answers again.
 		log.error(`Failed to read the password hash for room ${roomName}: ${err}`);
+		throw err;
+	}
+}
+
+export async function getRoomClaimSecretHash(roomName: string): Promise<string | null> {
+	try {
+		const room = await DbRoomModel.findOne({
+			where: buildFindRoomWhere(roomName),
+			attributes: ["claimSecretHash"],
+		});
+		return room?.claimSecretHash ?? null;
+	} catch (err) {
+		log.error(`Failed to read the claim secret hash for room ${roomName}: ${err}`);
 		throw err;
 	}
 }
@@ -579,6 +685,7 @@ export function roomToDb(room: RoomStatePersistable): Omit<RoomAttributes, "id">
 		bufferGateMode: room.bufferGateMode,
 		danmakuSource: room.danmakuSource ?? null,
 		passwordHash: room.passwordHash ?? null,
+		claimSecretHash: room.claimSecretHash ?? null,
 		permissionsRevision: room.permissionsRevision ?? null,
 	};
 	if (room.owner) {
@@ -612,6 +719,7 @@ export function roomToDbPartial(
 			bufferGateMode: room.bufferGateMode,
 			danmakuSource: room.danmakuSource,
 			passwordHash: room.passwordHash,
+			claimSecretHash: room.claimSecretHash,
 			permissionsRevision: room.permissionsRevision,
 		},
 		v => v !== undefined,

@@ -165,6 +165,13 @@ export const PERMISSIONS = [
 		mask: 1 << 28,
 		minRole: Role.UnregisteredUser,
 	}),
+	// Temporarily block a viewer from chat and reactions. Assignable to trusted users and
+	// above; moderators receive it by default.
+	new Permission({
+		name: "manage-users.mute",
+		mask: 1 << 29,
+		minRole: Role.TrustedUser,
+	}),
 ];
 
 const permMaskMap = new Map(PERMISSIONS.map(p => [p.name, p.mask]));
@@ -199,6 +206,7 @@ function defaultPermissions(): Grants {
 			"manage-users.promote-trusted-user",
 			"manage-users.demote-trusted-user",
 			"manage-users.kick",
+			"manage-users.mute",
 		]),
 		[Role.Administrator]: parseIntoGrantMask(["*"]),
 		[Role.Owner]: parseIntoGrantMask(["*"]),
@@ -433,11 +441,12 @@ export class Grants {
  * exactly the bits added since the snapshot was taken, once; tightening them afterwards
  * sticks, because the room then carries the current revision.
  */
-export const ROOM_PERMISSIONS_REVISION = 1;
+export const ROOM_PERMISSIONS_REVISION = 2;
 
 /** Permission bits introduced at each revision; earlier revisions are implied. */
-const PERMISSION_ADDITIONS: Record<number, PermissionName[]> = {
-	1: ["configure-room.set-danmaku-source"],
+const PERMISSION_ADDITIONS: Record<number, { name: PermissionName; roles: Role[] }[]> = {
+	1: [{ name: "configure-room.set-danmaku-source", roles: [Role.UnregisteredUser] }],
+	2: [{ name: "manage-users.mute", roles: [Role.Moderator] }],
 };
 
 /** Grants the additions between `fromRevision` (exclusive) and the current revision. */
@@ -447,10 +456,12 @@ export function applyPermissionAdditions(grants: Grants, fromRevision: number): 
 		if (!added || added.length === 0) {
 			continue;
 		}
-		// Only the baseline role needs the bits: the higher roles inherit from it, and
-		// owner/administrator are always forced to hold everything.
-		const baseline = grants.getMask(Role.UnregisteredUser) | parseIntoGrantMask(added);
-		grants.setRoleGrants(Role.UnregisteredUser, baseline);
+		for (const { name, roles } of added) {
+			const bit = parseIntoGrantMask([name]);
+			for (const role of roles) {
+				grants.setRoleGrants(role, grants.getMask(role) | bit);
+			}
+		}
 	}
 }
 

@@ -42,6 +42,27 @@
 		</section>
 
 		<section class="help-card">
+			<h2>{{ $t("help.install.title") }}</h2>
+			<p>{{ $t("help.install.text") }}</p>
+			<ul>
+				<li v-for="key in installItems" :key="key">
+					{{ $t(`help.install.${key}`) }}
+				</li>
+			</ul>
+			<p class="note">{{ $t("help.install.limits") }}</p>
+			<v-btn
+				v-if="pwaInstallAvailable && !standalone"
+				variant="tonal"
+				color="primary"
+				:prepend-icon="mdiDownload"
+				data-cy="pwa-install"
+				@click="installPwa"
+			>
+				{{ $t("help.install.action") }}
+			</v-btn>
+		</section>
+
+		<section class="help-card">
 			<h2>{{ $t("help.contact.title") }}</h2>
 			<p>{{ $t("help.contact.text") }}</p>
 			<ul>
@@ -69,10 +90,18 @@
 </template>
 
 <script setup lang="ts">
+import { mdiDownload } from "@mdi/js";
 import PageHeader from "@/components/PageHeader.vue";
+import { isStandalonePwa, promptPwaInstall, pwaInstallAvailable } from "@/util/pwa-install";
 
 const addItems = ["youtube", "vimeo", "direct", "hls", "dash", "manifest", "bilibili"] as const;
 const bufferingItems = ["cors", "unreachable", "retry", "gate", "source"] as const;
+const installItems = ["ios", "android", "desktop"] as const;
+const standalone = isStandalonePwa();
+
+function installPwa() {
+	void promptPwaInstall();
+}
 </script>
 
 <style lang="scss" scoped>

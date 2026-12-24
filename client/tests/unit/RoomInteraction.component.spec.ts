@@ -158,6 +158,7 @@ describe("room player interactions", () => {
 		);
 		page.connection.mockReceive({
 			action: "voice",
+			maxParticipants: 0,
 			participants: [],
 			iceServers: [],
 			relay: true,
@@ -213,6 +214,7 @@ describe("room player interactions", () => {
 		);
 		page.connection.mockReceive({
 			action: "voice",
+			maxParticipants: 0,
 			participants: [],
 			iceServers: [],
 			relay: true,
@@ -265,6 +267,7 @@ describe("room player interactions", () => {
 		);
 		page.connection.mockReceive({
 			action: "voice",
+			maxParticipants: 0,
 			participants: [],
 			iceServers: [],
 			relay: true,
@@ -318,6 +321,7 @@ describe("room player interactions", () => {
 		);
 		page.connection.mockReceive({
 			action: "voice",
+			maxParticipants: 0,
 			participants: [],
 			iceServers: [],
 			relay: true,
@@ -327,6 +331,8 @@ describe("room player interactions", () => {
 		const joinButton = page.wrapper.get('[data-cy="voice-join"]');
 		const firstClick = joinButton.trigger("click");
 		const secondClick = joinButton.trigger("click");
+		await Promise.resolve();
+		await Promise.resolve();
 		resolveStream({ getTracks: () => [track], getAudioTracks: () => [track] });
 		await Promise.all([firstClick, secondClick]);
 		await flush();
@@ -374,6 +380,7 @@ describe("room player interactions", () => {
 		);
 		page.connection.mockReceive({
 			action: "voice",
+			maxParticipants: 0,
 			participants: [],
 			iceServers: [],
 			relay: true,
@@ -384,6 +391,7 @@ describe("room player interactions", () => {
 		await nextTick();
 		page.connection.mockReceive({
 			action: "voice",
+			maxParticipants: 0,
 			participants: [page.usersStore.you.id],
 			iceServers: [],
 			relay: true,
@@ -401,6 +409,70 @@ describe("room player interactions", () => {
 		await nextTick();
 		expect(page.wrapper.find('[data-cy="voice-collapse"]').exists()).toBe(true);
 		expect(page.wrapper.find('[data-cy="voice-expand"]').exists()).toBe(false);
+	});
+
+	it("shows voice capacity and disables joining a full room", async () => {
+		page.connection.mockReceive({
+			action: "voice",
+			participants: ["alice", "bob"],
+			iceServers: [],
+			relay: true,
+			maxParticipants: 2,
+		});
+		await nextTick();
+
+		expect(page.wrapper.get('[data-cy="voice-count"]').text()).toContain("2/2 人在语音");
+		expect(page.wrapper.get('[data-cy="voice-full"]').text()).toContain(
+			"语音已满（最多 2 人）",
+		);
+		expect(
+			page.wrapper.get('[data-cy="voice-join"]').attributes("disabled"),
+		).not.toBeUndefined();
+	});
+
+	it("shows a fallback hint when the browser cannot capture voice", async () => {
+		vi.stubGlobal("navigator", { ...navigator, mediaDevices: undefined });
+		page.connection.mockReceive({
+			action: "voice",
+			participants: [],
+			iceServers: [],
+			relay: true,
+			maxParticipants: 6,
+		});
+		await nextTick();
+
+		expect(page.wrapper.get('[data-cy="voice-unsupported"]').text()).toContain(
+			"当前浏览器不支持语音",
+		);
+		expect(
+			page.wrapper.get('[data-cy="voice-join"]').attributes("disabled"),
+		).not.toBeUndefined();
+	});
+
+	it("shows an actionable message when microphone permission is denied", async () => {
+		vi.stubGlobal("navigator", {
+			...navigator,
+			mediaDevices: {
+				getUserMedia: vi
+					.fn()
+					.mockRejectedValue(
+						Object.assign(new Error("denied"), { name: "NotAllowedError" }),
+					),
+			},
+		});
+		page.connection.mockReceive({
+			action: "voice",
+			participants: [],
+			iceServers: [],
+			relay: true,
+			maxParticipants: 6,
+		});
+		await nextTick();
+		await page.wrapper.get('[data-cy="voice-join"]').trigger("click");
+		await flush();
+
+		expect(page.wrapper.get('[data-cy="voice-error"]').text()).toContain("麦克风权限被拒绝");
+		expect(page.connection.sent).not.toContainEqual({ action: "voice", joined: true });
 	});
 
 	it("bends the actual player without changing the speed displayed in the controls", async () => {

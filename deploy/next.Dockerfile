@@ -37,7 +37,7 @@ ARG DEBIAN_MIRROR=http://deb.debian.org
 # Bootstrap the system CA store through Debian's signed package indexes.
 RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
     && apt-get -o APT::Update::Error-Mode=any update \
-    && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg \
+    && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg fontconfig fonts-wqy-microhei \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=application --chown=node:node /app /app
 USER node

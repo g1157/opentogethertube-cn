@@ -1,8 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { flushPromises } from "@vue/test-utils";
 import ShareInvite from "@/components/ShareInvite.vue";
 import { mountComponent } from "./component-test-utils";
 
 describe("ShareInvite component", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
 	it("renders full url without query params if there is no short url present", () => {
 		const { wrapper, roomStore } = mountComponent(ShareInvite);
 		roomStore.name = "foobar";
@@ -98,5 +103,59 @@ describe("ShareInvite component", () => {
 
 		expect(wrapper.text()).toContain("自动复制失败");
 		consoleError.mockRestore();
+	});
+
+	it("hides the system share button when the browser cannot share", () => {
+		vi.stubGlobal("navigator", {});
+		const { wrapper } = mountComponent(ShareInvite);
+		expect(wrapper.find('[data-cy="share-invite-system"]').exists()).toBe(false);
+	});
+
+	it("shares the room title and link through the system share sheet", async () => {
+		const share = vi.fn().mockResolvedValue(undefined);
+		const canShare = vi.fn().mockReturnValue(true);
+		vi.stubGlobal("navigator", { share, canShare });
+		const { wrapper, appStore, roomStore } = mountComponent(ShareInvite);
+		roomStore.name = "Friday";
+		roomStore.title = "周五电影夜";
+		appStore.shortUrl = "ottr.cc";
+		await wrapper.vm.$nextTick();
+
+		await wrapper.get('[data-cy="share-invite-system"]').trigger("click");
+		await flushPromises();
+
+		expect(share).toHaveBeenCalledExactlyOnceWith({
+			title: expect.stringContaining("周五电影夜"),
+			text: expect.stringContaining("周五电影夜"),
+			url: "https://ottr.cc/Friday",
+		});
+	});
+
+	it("shows visible feedback when system sharing fails", async () => {
+		const share = vi.fn().mockRejectedValue(new Error("unavailable"));
+		vi.stubGlobal("navigator", { share });
+		const { wrapper, appStore, roomStore } = mountComponent(ShareInvite);
+		roomStore.name = "foobar";
+		appStore.shortUrl = "ottr.cc";
+		await wrapper.vm.$nextTick();
+
+		await wrapper.get('[data-cy="share-invite-system"]').trigger("click");
+		await flushPromises();
+
+		expect(wrapper.text()).toContain("无法打开系统分享");
+	});
+
+	it("keeps the copy action available alongside system sharing", async () => {
+		const share = vi.fn().mockResolvedValue(undefined);
+		const writeText = vi.fn();
+		vi.stubGlobal("navigator", { share, clipboard: { writeText } });
+		const { wrapper, appStore, roomStore } = mountComponent(ShareInvite);
+		roomStore.name = "foobar";
+		appStore.shortUrl = "ottr.cc";
+		await wrapper.vm.$nextTick();
+
+		await wrapper.get('[data-cy="share-invite-link"] [role="button"]').trigger("click");
+
+		expect(writeText).toHaveBeenCalledWith("https://ottr.cc/foobar");
 	});
 });

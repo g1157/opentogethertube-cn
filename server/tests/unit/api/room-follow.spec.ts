@@ -112,7 +112,7 @@ describe("Room follow API", () => {
 
 	it("rejects following an unlisted room the user cannot access, but allows the owner", async () => {
 		const name = await createSavedRoom(Visibility.Unlisted, owner);
-		const denied = await auth(request(app).put(`/api/room/${name}/follow`)).expect(400);
+		const denied = await auth(request(app).put(`/api/room/${name}/follow`)).expect(403);
 		expect(denied.body.error.name).toBe("PermissionDeniedException");
 		expect(await storage.isFollowingRoom(follower.id, name)).toBe(false);
 

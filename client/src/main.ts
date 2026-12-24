@@ -10,10 +10,12 @@ import { OttRoomConnectionPlugin } from "./plugins/connection";
 import { OttSfxPlugin } from "./plugins/sfx";
 import { installClientUpdateCheck } from "./util/client-update";
 import { installServiceWorker } from "./util/service-worker";
+import { installPwaInstallPrompt } from "./util/pwa-install";
 import { setSessionExpiredHandler } from "./common-http";
 import { ToastStyle } from "./models/toast";
 
 async function start() {
+	installPwaInstallPrompt();
 	const settingsStore = useSettingsStore();
 	const toastStore = useToastStore();
 	const usersStore = useUsersStore();

@@ -22,6 +22,7 @@ import {
 } from "ott-common/models/messages.js";
 import {
 	BadApiArgumentException,
+	ChatMutedException,
 	ClientNotFoundInRoomException,
 	LengthOutOfRangeException,
 	MissingToken,
@@ -48,7 +49,9 @@ import {
 	MAX_CHAT_MESSAGE_LENGTH,
 	ROOM_NAME_REGEX,
 } from "ott-common/constants.js";
+import { assertQueueBatchSize } from "./queue-limits.js";
 import { RoomSettingsSchema } from "ott-common/models/zod-schemas.js";
+import { muteUserRequestSchema, transferOwnershipRequestSchema } from "./ws-schemas.js";
 import { Grants } from "ott-common/permissions.js";
 import { fromZodError } from "zod-validation-error";
 import tokens, { type SessionInfo } from "./auth/tokens.js";
@@ -92,6 +95,8 @@ const CLIENT_ROOM_REQUEST_TYPES = new Set<RoomRequestType>([
 	RoomRequestType.TemporaryPlaybackSpeedRequest,
 	RoomRequestType.AddNoteRequest,
 	RoomRequestType.DeleteNoteRequest,
+	RoomRequestType.MuteUserRequest,
+	RoomRequestType.TransferOwnershipRequest,
 ]);
 
 const connections: Client[] = [];
@@ -126,6 +131,7 @@ async function buildVoiceMessage(
 		action: "voice",
 		participants: [...(voiceParticipants.get(roomName) ?? [])],
 		iceServers,
+		maxParticipants: conf.get("voice.max_participants_per_room"),
 		relay: selection !== null && iceServers.some(hasTurnUrl),
 	};
 }
@@ -579,6 +585,13 @@ async function joinAuthenticatedClient(client: Client, token: AuthToken, session
 	// gets the full list once and receives every later change as a broadcast.
 	client.send(await room.notesSnapshot());
 
+	// Recent chat is also replayed once to the joining client. It stays in memory only and
+	// never rides along in `sync`.
+	const chatHistory = room.chatHistorySnapshot();
+	if (chatHistory.messages.length > 0) {
+		client.send(chatHistory);
+	}
+
 	// initialize client info
 	const clientsInit: ServerMessageUser = {
 		action: "user",
@@ -794,12 +807,27 @@ async function onClientMessage(client: Client, msg: ClientMessage) {
 				}
 			} else if (msg.request.type === RoomRequestType.AddRequest) {
 				const videos = (msg.request as { videos?: unknown }).videos;
-				if (Array.isArray(videos) && videos.length > 50) {
+				if (Array.isArray(videos)) {
+					assertQueueBatchSize(videos.length);
+				}
+			} else if (msg.request.type === RoomRequestType.MuteUserRequest) {
+				const parsed = muteUserRequestSchema.safeParse(msg.request);
+				if (!parsed.success) {
 					throw new BadApiArgumentException(
-						"videos",
-						"WebSocket batch add is limited to 50 items per request",
+						"request",
+						fromZodError(parsed.error).message,
 					);
 				}
+				msg.request = parsed.data;
+			} else if (msg.request.type === RoomRequestType.TransferOwnershipRequest) {
+				const parsed = transferOwnershipRequestSchema.safeParse(msg.request);
+				if (!parsed.success) {
+					throw new BadApiArgumentException(
+						"request",
+						fromZodError(parsed.error).message,
+					);
+				}
+				msg.request = parsed.data;
 			}
 			await makeRoomRequest(client, msg.request);
 		} else if (msg.action === "reaction") {
@@ -814,6 +842,10 @@ async function onClientMessage(client: Client, msg: ClientMessage) {
 			const room = result.value;
 			if (!room.getUser(client.id)) {
 				return;
+			}
+			const mutedUntil = room.getMutedUntil(client.id);
+			if (mutedUntil !== null) {
+				throw new ChatMutedException(mutedUntil);
 			}
 			const now = Date.now();
 			const prevAt = lastReactionAt.get(client);
@@ -875,6 +907,9 @@ async function onClientMessage(client: Client, msg: ClientMessage) {
 			name: err instanceof Error ? err.name : "UnknownError",
 			message: err instanceof Error ? err.message : String(err),
 		};
+		if (err instanceof ChatMutedException) {
+			errorMsg.until = err.until;
+		}
 		sendClientError(client, errorMsg);
 	}
 }
@@ -1121,6 +1156,16 @@ async function handleCommand(roomName: string, command: ClientManagerCommand) {
 	if (command.type === "kick") {
 		const client = getClient(command.clientId);
 		client?.kick(OttWebsocketError.KICKED);
+	} else if (command.type === "send") {
+		const client = getClient(command.clientId);
+		if (!client || client.room.toLowerCase() !== roomName.toLowerCase()) {
+			return;
+		}
+		try {
+			client.send(command.message);
+		} catch (error) {
+			log.error(`Failed to send message to client ${client.id}: ${error}`);
+		}
 	}
 }
 
@@ -1340,7 +1385,7 @@ export function refreshDueVoiceRooms() {
 }
 setInterval(refreshDueVoiceRooms, VOICE_REFRESH_CHECK_MS).unref();
 
-export type ClientManagerCommand = CmdKick;
+export type ClientManagerCommand = CmdKick | CmdSend;
 
 interface CmdBase {
 	type: string;
@@ -1349,6 +1394,12 @@ interface CmdBase {
 export interface CmdKick extends CmdBase {
 	type: "kick";
 	clientId: ClientId;
+}
+
+export interface CmdSend extends CmdBase {
+	type: "send";
+	clientId: ClientId;
+	message: ServerMessage;
 }
 
 // biome-ignore lint/correctness/noUnusedVariables: biome migration

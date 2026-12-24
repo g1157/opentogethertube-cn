@@ -51,6 +51,18 @@ function isRoomLoaded(room: Room): boolean {
 	return roomsByKey.get(roomKey(room.name)) === room || rooms.includes(room);
 }
 
+/** Read-only lookup for link previews; never loads a room from Redis or the database. */
+export function getLoadedRoom(roomName: string): Room | undefined {
+	const key = roomKey(roomName);
+	const indexed = roomsByKey.get(key);
+	if (indexed) {
+		return indexed;
+	}
+	// Tests and callers may replace the default export's `rooms` property directly.
+	const list = roommanager.rooms;
+	return (Array.isArray(list) ? list : rooms).find(room => roomKey(room.name) === key);
+}
+
 /** Serialize admission by canonical name without retaining locks for arbitrary room names. */
 async function withRoomOperation<T>(name: string, operation: () => Promise<T>): Promise<T> {
 	const key = name.toLowerCase();

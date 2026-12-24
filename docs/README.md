@@ -20,6 +20,7 @@
 - [通知与预约提醒](notifications.zh-CN.md) — Web Push、站内通知、关注房间与提醒调度
 - [小圈子社区功能](community.zh-CN.md) — 个人主页、关注房间、一起看过的人、举报与屏蔽、聚合指标
 - [房间密码](room-password.zh-CN.md)
+- [聊天历史、禁言与房主转移](room-chat-and-ownership.zh-CN.md)
 - [自定义媒体格式](custom-media-format.md)
 - [同步机制简述（上游）](synchronization.md)
 

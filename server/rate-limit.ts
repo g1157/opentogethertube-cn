@@ -11,6 +11,38 @@ import { conf } from "./ott-config.js";
 import type { RedisClientType } from "redis";
 
 const log = getLogger("api/rate-limit");
+const LINE_BREAK_RE = /\r?\n/;
+
+/**
+ * Preview requests are billed per batch rather than per link: a 50-link import should not
+ * cost as much as 50 separate previews. Single-URL previews stay at 5 points, keyword
+ * searches at 75, and multi-line previews at 5 plus one point per ten non-empty lines
+ * (capped at 50).
+ */
+export function previewAddRateLimitPoints(input: string): number {
+	const trimmed = input.trim();
+	if (!trimmed.includes("\n")) {
+		try {
+			return new URL(trimmed).host ? 5 : 75;
+		} catch {
+			return 75;
+		}
+	}
+	const lineCount = trimmed.split(LINE_BREAK_RE).filter(line => line.trim().length > 0).length;
+	return Math.min(50, 5 + Math.ceil(Math.max(1, lineCount) / 10));
+}
+
+/**
+ * Queue adds are also billed per batch. A single item costs 5 points; larger batches cost
+ * 5 plus one point per five items, capped at 60. The REST and WebSocket batch limit (50)
+ * keeps any single request at 15 points.
+ */
+export function queueAddRateLimitPoints(itemCount: number): number {
+	if (!Number.isFinite(itemCount) || itemCount <= 1) {
+		return 5;
+	}
+	return Math.min(60, 5 + Math.ceil(Math.ceil(itemCount) / 5));
+}
 
 export let rateLimiter: RateLimiterAbstract;
 export function buildRateLimiter() {

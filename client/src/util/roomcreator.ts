@@ -9,6 +9,7 @@ import type {
 	OttApiRequestRoomGenerate,
 } from "ott-common/models/rest-api";
 import { useMiscStore, useSettingsStore, useToastStore } from "@/store";
+import { saveRoomClaimSecret } from "@/util/room-claim-secret";
 
 /** Generate a temporary room. */
 export async function generateRoom(
@@ -94,7 +95,10 @@ export async function createRoomHelper(
 		let name: string;
 		if (options) {
 			name = options.name;
-			await createRoom({ ...options, ...defaults });
+			const created = await createRoom({ ...options, ...defaults });
+			if (created.claimSecret) {
+				saveRoomClaimSecret(name, created.claimSecret);
+			}
 		} else {
 			name = (await generateRoom(defaults)).room;
 		}

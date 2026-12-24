@@ -16,7 +16,7 @@
 
 **共看分支预览八** 全屏容器的 class 由 Vue 重绘，`player-fullscreen.ts` 的 `rotated` 要绑定到 `Room.vue`。网页内旋转时，进度条、滑动和亮度音量共用 `player-coordinates.ts`。Vuetify 的弹窗和菜单会重置默认值，内部选择列表用 `usePlayerMenuProps()`。要实点到二级选项，并在退出全屏后复查。只检查 DOM 存在会漏掉画面背后和视口外的菜单。
 
-**共看分支预览三** 首页入口与邀请生成共同使用 `client/src/util/room-invite.ts`。同源媒体按文件后缀识别，邀请以首次完整同步后的房间名为准。调整房间路由或短链接时同步检查 `router.ts`、`ShareInvite.vue` 和 `Home.vue`。首屏插画分两种尺寸，横屏测试包含 568 × 320 与 844 × 390。公开房间列表的搜索、排序和筛选只处理已加载的分页结果。
+**共看分支预览三** 首页入口与邀请生成共同使用 `client/src/util/room-invite.ts`。同源媒体按文件后缀识别，邀请以首次完整同步后的房间名为准。调整房间路由或短链接时同步检查 `router.ts`、`ShareInvite.vue` 和 `Home.vue`。首屏插画分两种尺寸，横屏测试包含 568 × 320 与 844 × 390。公开房间列表的搜索与「无需密码」筛选走 `/api/room/list` 的 `q`/`open=1` 参数，服务端合并在线房与永久房后分页；`q` 按名称、标题和描述大小写不敏感匹配，最长 64 字符。`RoomList.vue` 负责 250 毫秒防抖、重置分页和丢弃过期响应；「正在播放」与排序仍只作用于已加载结果。
 
 **共看分支预览二** 先跑 `yarn db:migrate` 更新 `RoomNotes.moment`。共同进度和下次时间沿用便签权限及广播。服务端按房间、服务与视频 ID 派生 `bookmarkSource`，换片和保留房间时随 `sync` 更新。队列快照会改写 `startAt`，不能用它标识片源。客户端 `SharedPlayback.vue` 收到便签广播再清空提交内容，`room-moments.ts` 选择同片最新标记与最近的未来约定。回归用例见 `notes.spec.ts`、`room-sync.spec.ts`、`SharedPlayback.component.spec.ts`、`RoomNotes.component.spec.ts`、`recent-rooms.spec.ts`。使用与隐私边界见[播放器说明](player-interactions.zh-CN.md)。
 
@@ -111,7 +111,7 @@ server/
   tests/unit/     104 个 *.spec.ts + 1 个 *.spec-d.ts（fixtures/、redis mock）
   config/config.mjs + .sequelizerc    Sequelize CLI 配置
 
-common/           共享 TS：models/messages.ts（协议）、permissions.ts（28 权限位）、
+common/           共享 TS：models/messages.ts（协议）、permissions.ts（30 权限位）、
                   exceptions.ts、timestamp.ts、constants.ts、nicknames.ts、result.ts…
 crates/           7 个 crate：ott-balancer(-bin/-protocol)、ott-collector、ott-common、harness(-tests)
 packages/         ott-edge（Cloudflare 预览版）、ott-vis / ott-vis-panel / ott-vis-datasource（Grafana）
@@ -140,12 +140,13 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
       房间 `unload_after`=300s；8 项永久挂起仍会耗尽槽位。指标 duration 是单房执行时间，skipped 是繁忙房间跳过数。
     - WS：`maxPayload` 256KB；auth 超时 10s；心跳扫描 10s；令牌桶 40 突发/10 每秒（聊天 5/0.5）。
     - 延迟探测 pong 服务端限 1 次/秒/连接。
-    - 全局限流 1000 点/小时/IP（封 120s）；各端点扣点见架构文档 §6.4。
+    - 全局限流 1000 点/小时/IP（封 120s）；各端点扣点见架构文档 §6.4。队列上限 `room.max_queue_items`（默认 200，1–1000）与导入行数 `room.max_queue_import_lines`（默认 200，≤队列上限）由 `/api/status` 公开；REST/WS 单请求批量上限 50。
     - token：512 字节随机 base64（约 684 字符），游客 14 天 / 登录 240 天，登录类操作轮换。
 - **四种状态投影**（`RoomState` / `Syncable` / `Storable` / `Persistable`）与 `*Props` 列表在 `server/room-projection.ts`（`server/room.ts` 重导出类型）：
   **加字段必须同步加到对应列表**，否则不广播/不落盘（架构文档 §5.2）。
 - **房间请求**：`RoomRequestType` → 权限名映射在 `server/room-requests.ts`；角色与设置写权限策略在 `server/room-permissions.ts`；客户端可发起的类型白名单在
   `clientmanager.ts`。
+- **聊天历史、禁言与房主转移**：见 [聊天历史、禁言与房主转移](room-chat-and-ownership.zh-CN.md)。聊天历史只存内存并按 `room.chat_history_size` 截断；禁言按登录身份或游客 token 哈希在内存生效；房主转移 60 秒过期，接受后旧房主降级为 `RegisteredUser`。
 - **房间密码**（可选，房主设定）：`server/room-password.ts`（argon2 哈希 + Redis 通行证，24h）。
   校验点：WS join（踢 `ROOM_PASSWORD_REQUIRED=4006`，在 full sync 之前）与 REST `getRoomChecked()`（401）；
   `PATCH/POST /api/room/:name/password` 负责设置/校验；hash 只存 Postgres `Rooms.passwordHash`，
@@ -199,9 +200,9 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 
 ### 4.3 共享层（`common/`）
 
-- 协议唯一来源 `models/messages.ts`（服务端→客户端 13 种、客户端→服务端 10 种、房间请求 23 种）；
+- 协议唯一来源 `models/messages.ts`（服务端→客户端 16 种、客户端→服务端 11 种、房间请求 25 种）；
   客户端消息另有 Zod 校验（`server/ws-schemas.ts`）。
-- 权限 `permissions.ts`：28 个权限位、角色继承；`Grants` 始终强制 Owner/Administrator 全权限（两处 `HACK`）。
+- 权限 `permissions.ts`：30 个权限位、角色继承；`Grants` 始终强制 Owner/Administrator 全权限（两处 `HACK`）。
   默认值里 `manage-queue.remove` 与 5 个 `configure-room` 设置位只给 RegisteredUser 及以上（游客不能改房间/删队列）；
   收紧既有权限靠抬高 `minRole`（装载时 validation 自动剥离），不是回填迁移。
 - `timestamp.ts:calculateCurrentPosition` 是全系统唯一的位置外推公式，改同步逻辑从这里对表。

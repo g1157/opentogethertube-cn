@@ -11,6 +11,7 @@
 			density="comfortable"
 			:aria-label="voiceToggleLabel"
 			:aria-pressed="voiceJoined ? voiceMuted : undefined"
+			:disabled="!voiceJoined && (!voiceSupported || voiceFull)"
 			:data-cy="voiceJoined ? 'voice-mute' : 'voice-join'"
 			@click="voiceJoined ? emit('toggle-mute') : emit('join')"
 		>
@@ -34,12 +35,20 @@
 					{{ $t("room.voice-leave") }}
 				</v-tooltip>
 			</v-btn>
-			<span class="voice-count" v-if="voiceParticipants.length > 0">
+			<span class="voice-count" v-if="voiceParticipants.length > 0" data-cy="voice-count">
 				{{
-					$t("room.voice-participants", {
-						count: voiceParticipants.length,
-					})
+					voiceMaxParticipants > 0
+						? $t("room.voice-participants-cap", {
+								count: voiceParticipants.length,
+								max: voiceMaxParticipants,
+							})
+						: $t("room.voice-participants", {
+								count: voiceParticipants.length,
+							})
 				}}
+			</span>
+			<span class="voice-full" v-if="voiceFull && !voiceJoined" data-cy="voice-full">
+				{{ $t("room.voice-full-hint", { max: voiceMaxParticipants }) }}
 			</span>
 			<span
 				v-if="voiceStatus"
@@ -50,7 +59,10 @@
 			>
 				{{ voiceStatus.text }}
 			</span>
-			<span class="voice-error" v-if="voiceError">
+			<span class="voice-error" v-if="!voiceSupported" data-cy="voice-unsupported">
+				{{ $t("room.voice-error-unsupported") }}
+			</span>
+			<span class="voice-error" v-else-if="voiceError" data-cy="voice-error">
 				{{ voiceErrorText }}
 			</span>
 		</template>
@@ -95,6 +107,9 @@ withDefaults(
 		voiceMuted: boolean;
 		voiceToggleLabel: string;
 		voiceParticipants: string[];
+		voiceMaxParticipants: number;
+		voiceFull: boolean;
+		voiceSupported: boolean;
 		voiceStatus: VoiceStatusDisplay | null;
 		voiceStatusDetail: string;
 		voiceError: unknown;
@@ -143,11 +158,16 @@ const emit = defineEmits<{
 	}
 
 	.voice-count,
+	.voice-full,
 	.voice-status,
 	.voice-error {
 		padding-right: 8px;
 		font-size: 12px;
 		white-space: nowrap;
+	}
+
+	.voice-full {
+		color: #ffd54f;
 	}
 
 	.voice-status {
@@ -191,6 +211,7 @@ const emit = defineEmits<{
 		}
 
 		.voice-count,
+		.voice-full,
 		.voice-status,
 		.voice-error {
 			padding-right: 4px;

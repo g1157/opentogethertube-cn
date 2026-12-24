@@ -49,4 +49,12 @@ export const roomRequests = {
 		handler: "deleteNote",
 		permission: "configure-room.set-notes",
 	},
+	[RoomRequestType.MuteUserRequest]: {
+		handler: "muteUser",
+		permission: "manage-users.mute",
+	},
+	[RoomRequestType.TransferOwnershipRequest]: {
+		handler: "transferOwnership",
+		permission: null,
+	},
 } as const satisfies RequestRoutes;

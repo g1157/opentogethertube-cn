@@ -3,7 +3,7 @@ import { getLogger } from "../logger.js";
 import roommanager from "../roommanager.js";
 import { Visibility, type RoomSettings } from "ott-common/models/types.js";
 import type { VideoAdd } from "ott-common/models/video.js";
-import { MAX_SUBTITLE_UPLOAD_BYTES } from "ott-common/constants.js";
+import { MAX_ROOM_LIST_QUERY_LENGTH, MAX_SUBTITLE_UPLOAD_BYTES } from "ott-common/constants.js";
 import {
 	getUploadedSubtitleId,
 	normalizeVtt,
@@ -12,7 +12,7 @@ import {
 } from "ott-common/subtitles.js";
 import { MAX_SUBTITLE_UPLOADS_PER_ROOM } from "../storage/subtitle.js";
 import { sanitizePublicVideoSource } from "../public-video-source.js";
-import { consumeRateLimitPoints } from "../rate-limit.js";
+import { consumeRateLimitPoints, queueAddRateLimitPoints } from "../rate-limit.js";
 import {
 	BadApiArgumentException,
 	FeatureDisabledException,
@@ -21,7 +21,11 @@ import {
 	RoomNotFoundException,
 	RoomPasswordRequired,
 } from "../exceptions.js";
-import { OttException, PermissionDeniedException } from "ott-common/exceptions.js";
+import {
+	InvalidTokenException,
+	OttException,
+	PermissionDeniedException,
+} from "ott-common/exceptions.js";
 import express, { type RequestHandler, type ErrorRequestHandler } from "express";
 import clientmanager from "../clientmanager.js";
 import {
@@ -84,6 +88,9 @@ import type { Room } from "../room.js";
 import { ZodError } from "zod";
 import { fromZodError } from "zod-validation-error";
 import { UnloadReason } from "../generated.js";
+import { generateClaimSecret, hashClaimSecret, verifyClaimSecret } from "../room-claim.js";
+import { assertQueueBatchSize } from "../queue-limits.js";
+import { getRoomShareCardPng, getRoomShareCardSvg } from "../share-card.js";
 
 const router = express.Router();
 const log = getLogger("api/room");
@@ -122,9 +129,42 @@ router.get("/list", async (req, res, next) => {
 		return;
 	}
 	const { limit, offset } = normalizeRoomListPagination(requestedLimit, requestedOffset);
+	let rawQuery = "";
+	if (req.query.q !== undefined) {
+		if (typeof req.query.q !== "string") {
+			res.status(400).json({ success: false, error: "q must be a string" });
+			return;
+		}
+		rawQuery = req.query.q.trim();
+		if (rawQuery.length > MAX_ROOM_LIST_QUERY_LENGTH) {
+			res.status(400).json({
+				success: false,
+				error: `q must be at most ${MAX_ROOM_LIST_QUERY_LENGTH} characters`,
+			});
+			return;
+		}
+	}
+	let openOnly = false;
+	if (req.query.open !== undefined) {
+		if (req.query.open === "1") {
+			openOnly = true;
+		} else if (req.query.open !== "0") {
+			res.status(400).json({ success: false, error: "open must be 0 or 1" });
+			return;
+		}
+	}
+	const searchQuery = rawQuery.toLowerCase();
+	const matchesSearch = (room: Room): boolean =>
+		searchQuery === "" ||
+		room.name.toLowerCase().includes(searchQuery) ||
+		room.title.toLowerCase().includes(searchQuery) ||
+		room.description.toLowerCase().includes(searchQuery);
 	if (req.query.view === "open-names") {
 		try {
-			const page = await getOpenRoomNames(limit, offset);
+			const page = await getOpenRoomNames(limit, offset, {
+				q: searchQuery,
+				open: openOnly,
+			});
 			const live = new Map(roommanager.rooms.map(room => [room.name.toLowerCase(), room]));
 			page.names = page.names.filter(name => {
 				const room = live.get(name.toLowerCase());
@@ -132,7 +172,8 @@ router.get("/list", async (req, res, next) => {
 					!room ||
 					(room.visibility === Visibility.Public &&
 						!room.hasPassword &&
-						!room.isTemporary)
+						!room.isTemporary &&
+						matchesSearch(room))
 				);
 			});
 			res.set("Cache-Control", "no-store").json(page);
@@ -144,7 +185,14 @@ router.get("/list", async (req, res, next) => {
 	let rooms: RoomListItem[] = [];
 	const loadedNames = new Set(roommanager.rooms.map(room => room.name.toLowerCase()));
 	for (const room of roommanager.rooms) {
-		if (room.visibility !== Visibility.Public && !isAuthorized) {
+		if (openOnly) {
+			if (room.visibility !== Visibility.Public || room.hasPassword) {
+				continue;
+			}
+		} else if (room.visibility !== Visibility.Public && !isAuthorized) {
+			continue;
+		}
+		if (!matchesSearch(room)) {
 			continue;
 		}
 		const obj: RoomListItem = {
@@ -172,32 +220,67 @@ router.get("/list", async (req, res, next) => {
 	// rows guaranteed to precede this page; exclude live duplicates *before* SQL OFFSET.
 	const savedStart = Math.max(0, offset - rooms.length);
 	const pageStart = offset - savedStart;
-	const activeCount = rooms.filter(room => room.users > 0).length;
-	const excluded = savedStart > 0 && loadedNames.size > 0 ? [...loadedNames] : undefined;
-	try {
-		let savedOffset = savedStart;
-		let remaining = pageStart + limit - activeCount;
-		while (remaining > 0) {
-			const batchLimit = Math.min(ROOM_LIST_MAX_LIMIT, remaining);
-			const batch = excluded
-				? await storage.getPermanentRoomList(
-						isAuthorized,
-						batchLimit,
-						savedOffset,
-						excluded,
-					)
-				: await storage.getPermanentRoomList(isAuthorized, batchLimit, savedOffset);
-			const saved = batch.filter(room => !loadedNames.has(room.name.toLowerCase()));
-			rooms.push(...saved);
-			remaining -= saved.length;
-			if (batch.length < batchLimit) {
-				break;
+	let resultStart = pageStart;
+	const includeUnlisted = isAuthorized && !openOnly;
+	const hasFilter = searchQuery !== "" || openOnly;
+	if (hasFilter) {
+		// Filtered directories merge live rooms with matching saved rows before paging.
+		// Fetching offset + limit candidates bounds work and keeps pages duplicate-free.
+		const ROOM_LIST_FILTERED_CANDIDATE_LIMIT = 500;
+		const targetCount = Math.min(ROOM_LIST_FILTERED_CANDIDATE_LIMIT, offset + limit);
+		resultStart = offset;
+		const excluded = loadedNames.size > 0 ? [...loadedNames] : [];
+		try {
+			let savedOffset = 0;
+			let savedCount = 0;
+			while (savedCount < targetCount) {
+				const batchLimit = Math.min(ROOM_LIST_MAX_LIMIT, targetCount - savedCount);
+				const batch = await storage.getPermanentRoomList(
+					includeUnlisted,
+					batchLimit,
+					savedOffset,
+					excluded,
+					{ q: searchQuery, open: openOnly },
+				);
+				rooms.push(...batch.filter(room => !loadedNames.has(room.name.toLowerCase())));
+				savedCount += batch.length;
+				if (batch.length < batchLimit) {
+					break;
+				}
+				savedOffset += batch.length;
 			}
-			savedOffset += batch.length;
+		} catch (error) {
+			next(error);
+			return;
 		}
-	} catch (error) {
-		next(error);
-		return;
+	} else {
+		const activeCount = rooms.filter(room => room.users > 0).length;
+		const excluded = savedStart > 0 && loadedNames.size > 0 ? [...loadedNames] : undefined;
+		try {
+			let savedOffset = savedStart;
+			let remaining = pageStart + limit - activeCount;
+			while (remaining > 0) {
+				const batchLimit = Math.min(ROOM_LIST_MAX_LIMIT, remaining);
+				const batch = excluded
+					? await storage.getPermanentRoomList(
+							isAuthorized,
+							batchLimit,
+							savedOffset,
+							excluded,
+						)
+					: await storage.getPermanentRoomList(isAuthorized, batchLimit, savedOffset);
+				const saved = batch.filter(room => !loadedNames.has(room.name.toLowerCase()));
+				rooms.push(...saved);
+				remaining -= saved.length;
+				if (batch.length < batchLimit) {
+					break;
+				}
+				savedOffset += batch.length;
+			}
+		} catch (error) {
+			next(error);
+			return;
+		}
 	}
 	// A public directory does not grant access to a password-protected media source,
 	// and must never leak embedded credentials (like Emby api_key) in public room metadata.
@@ -208,7 +291,7 @@ router.get("/list", async (req, res, next) => {
 		}));
 	}
 	rooms = _.orderBy(rooms, ["users", "name"], ["desc", "asc"]);
-	res.json(rooms.slice(pageStart, pageStart + limit));
+	res.json(rooms.slice(resultStart, resultStart + limit));
 });
 
 const generateRoom: RequestHandler<unknown, OttResponseBody<OttApiResponseRoomGenerate>> = async (
@@ -258,6 +341,17 @@ const createRoom: RequestHandler<
 		throw new BadApiArgumentException("visibility", "Private rooms require a password");
 	}
 
+	if (!body.isTemporary && !req.user && !conf.get("room.allow_anonymous_permanent_rooms")) {
+		res.status(401).json({
+			success: false,
+			error: {
+				name: "Unauthorized",
+				message: "Must be logged in to create a permanent room.",
+			},
+		});
+		return;
+	}
+
 	let points = 50;
 
 	if (!body.isTemporary) {
@@ -267,10 +361,18 @@ const createRoom: RequestHandler<
 		return;
 	}
 
+	let claimSecret: string | undefined;
+	let claimSecretHash: string | null | undefined;
+	// Only unowned permanent rooms need a claim secret. A logged-in creator is the owner
+	// immediately, so there is nothing to claim later.
+	if (!body.isTemporary && !req.user) {
+		claimSecret = generateClaimSecret();
+		claimSecretHash = hashClaimSecret(claimSecret);
+	}
 	if (req.user) {
-		await roommanager.createRoom({ ...body, owner: req.user });
+		await roommanager.createRoom({ ...body, owner: req.user, claimSecretHash });
 	} else {
-		await roommanager.createRoom(body);
+		await roommanager.createRoom({ ...body, claimSecretHash });
 	}
 	log.info(
 		`${body.isTemporary ? "Temporary" : "Permanent"} room created: name=${body.name} ip=${
@@ -279,6 +381,7 @@ const createRoom: RequestHandler<
 	);
 	res.status(201).json({
 		success: true,
+		...(claimSecret ? { claimSecret } : {}),
 	});
 };
 
@@ -329,8 +432,9 @@ const patchRoom: RequestHandler<{ name: string }, unknown, OttApiRequestPatchRoo
 		return;
 	}
 
-	if (!req.token) {
-		throw new OttException("Missing token");
+	const token = req.token;
+	if (!token) {
+		throw new InvalidTokenException();
 	}
 
 	const room = await getRoomChecked(req);
@@ -342,8 +446,38 @@ const patchRoom: RequestHandler<{ name: string }, unknown, OttApiRequestPatchRoo
 			}
 
 			if (req.user) {
+				// New permanent rooms always carry a one-time claim secret. Legacy unowned rows
+				// have no hash and stay claimable by any logged-in user as a transition path.
+				let storedClaimHash = room.claimSecretHash;
+				if (!room.isTemporary && !storedClaimHash) {
+					storedClaimHash = await storage.getRoomClaimSecretHash(room.name);
+				}
+				if (storedClaimHash) {
+					if (
+						!body.claimSecret ||
+						!verifyClaimSecret(body.claimSecret, storedClaimHash)
+					) {
+						throw new RoomAccessDeniedException("Invalid or missing claim secret.");
+					}
+				}
 				log.info(`Room ${room.name} claimed by ${req.user.username} (${req.user.id})`);
 				room.owner = req.user;
+				// Persist the owner before answering: a claim that is lost on the next reload
+				// would let the room look unowned again while the caller already saw success.
+				await room.sync();
+				if (storedClaimHash) {
+					// The secret is single-use: clear it as soon as the claim succeeds.
+					room.claimSecretHash = null;
+					if (!room.isTemporary) {
+						const cleared = await storage.updateRoom({
+							name: room.name,
+							claimSecretHash: null,
+						});
+						if (!cleared) {
+							log.warn(`Failed to clear claim secret for room ${room.name}`);
+						}
+					}
+				}
 				// HACK: force the room to send the updated user info to the client
 				for (const user of room.realusers) {
 					if (user.user_id === room.owner?.id) {
@@ -375,7 +509,7 @@ const patchRoom: RequestHandler<{ name: string }, unknown, OttApiRequestPatchRoo
 			settings: newBody,
 		};
 
-		await room.processUnauthorizedRequest(roomRequest, { token: req.token });
+		await room.processUnauthorizedRequest(roomRequest, { token });
 	}
 
 	if (!room.isTemporary) {
@@ -518,7 +652,7 @@ const undoEvent: RequestHandler<{ name: string }> = async (req, res) => {
 		return;
 	}
 	if (!req.token) {
-		throw new OttException("Missing token");
+		throw new InvalidTokenException();
 	}
 	const data = req.body?.data;
 	const event =
@@ -547,7 +681,7 @@ const addVote: RequestHandler<{ name: string }, unknown, OttApiRequestVote> = as
 	const body = OttApiRequestVoteSchema.parse(req.body);
 
 	if (!req.token) {
-		throw new OttException("Missing token");
+		throw new InvalidTokenException();
 	}
 
 	const client = clientmanager.getClientByToken(req.token, req.params.name);
@@ -571,7 +705,7 @@ const removeVote: RequestHandler<{ name: string }, unknown, OttApiRequestVote> =
 	const body = OttApiRequestVoteSchema.parse(req.body);
 
 	if (!req.token) {
-		throw new OttException("Missing token");
+		throw new InvalidTokenException();
 	}
 
 	const client = clientmanager.getClientByToken(req.token, req.params.name);
@@ -591,10 +725,15 @@ const addToQueue: RequestHandler<
 	OttApiRequestAddToQueue
 > = async (req, res) => {
 	const body = OttApiRequestAddToQueueSchema.parse(req.body);
-	let points = 5;
-	if ("videos" in body) {
-		points = 3 * body.videos.length;
+	const token = req.token;
+	if (!token) {
+		throw new InvalidTokenException();
 	}
+	if ("videos" in body) {
+		assertQueueBatchSize(body.videos.length);
+	}
+	const itemCount = "videos" in body ? body.videos.length : 1;
+	const points = queueAddRateLimitPoints(itemCount);
 	if (!(await consumeRateLimitPoints(res, req.ip, points))) {
 		return;
 	}
@@ -635,7 +774,7 @@ const addToQueue: RequestHandler<
 		};
 	}
 
-	await room.processUnauthorizedRequest(roomRequest, { token: req.token! });
+	await room.processUnauthorizedRequest(roomRequest, { token });
 	res.json({
 		success: true,
 	});
@@ -647,6 +786,10 @@ const removeFromQueue: RequestHandler<
 	OttApiRequestRemoveFromQueue
 > = async (req, res) => {
 	const body = OttApiRequestRemoveFromQueueSchema.parse(req.body);
+	const token = req.token;
+	if (!token) {
+		throw new InvalidTokenException();
+	}
 	const points = 5;
 	if (!(await consumeRateLimitPoints(res, req.ip, points))) {
 		return;
@@ -658,7 +801,7 @@ const removeFromQueue: RequestHandler<
 			type: RoomRequestType.RemoveRequest,
 			video: { service: body.service, id: body.id },
 		},
-		{ token: req.token! },
+		{ token },
 	);
 	res.json({
 		success: true,
@@ -671,6 +814,10 @@ const updateQueueItem: RequestHandler<
 	OttApiRequestUpdateQueueItem
 > = async (req, res) => {
 	const body = OttApiRequestUpdateQueueItemSchema.parse(req.body);
+	const token = req.token;
+	if (!token) {
+		throw new InvalidTokenException();
+	}
 	const points = 5;
 	if (!(await consumeRateLimitPoints(res, req.ip, points))) {
 		return;
@@ -690,7 +837,7 @@ const updateQueueItem: RequestHandler<
 		video: { service: body.service, id: body.id },
 		update,
 	};
-	await room.processUnauthorizedRequest(roomRequest, { token: req.token! });
+	await room.processUnauthorizedRequest(roomRequest, { token });
 	res.json({
 		success: true,
 	});
@@ -760,11 +907,12 @@ const uploadSubtitle: RequestHandler<{ name: string }, OttResponseBody<{ url: st
 	if (!(await consumeRateLimitPoints(res, req.ip, 10))) {
 		return;
 	}
-	const room = await getRoomChecked(req);
-	if (!req.token) {
-		throw new OttException("Missing token");
+	const token = req.token;
+	if (!token) {
+		throw new InvalidTokenException();
 	}
-	const context = await room.deriveRequestContext({ token: req.token });
+	const room = await getRoomChecked(req);
+	const context = await room.deriveRequestContext({ token });
 	room.grants.check(context.role, "manage-queue.edit");
 
 	const filename =
@@ -827,7 +975,12 @@ const errorHandler: ErrorRequestHandler = (err: Error, req, res) => {
 					message: "Room not found",
 				},
 			});
-		} else if (err.name === "RoomPasswordRequired" || err.name === "InvalidRoomPassword") {
+		} else if (
+			err.name === "RoomPasswordRequired" ||
+			err.name === "InvalidRoomPassword" ||
+			err.name === "MissingToken" ||
+			err.name === "InvalidTokenException"
+		) {
 			res.status(401).json({
 				success: false,
 				error: {
@@ -837,7 +990,6 @@ const errorHandler: ErrorRequestHandler = (err: Error, req, res) => {
 			});
 		} else if (
 			err.name === "VideoAlreadyQueuedException" ||
-			err.name === "PermissionDeniedException" ||
 			err.name === "ClientNotFoundInRoomException" ||
 			err.name === "UndoEventUnavailable"
 		) {
@@ -860,7 +1012,10 @@ const errorHandler: ErrorRequestHandler = (err: Error, req, res) => {
 					reason: e.reason,
 				},
 			});
-		} else if (err.name === "RoomAccessDeniedException") {
+		} else if (
+			err.name === "RoomAccessDeniedException" ||
+			err.name === "PermissionDeniedException"
+		) {
 			res.status(403).json({
 				success: false,
 				error: {
@@ -923,6 +1078,37 @@ router.post("/create", async (req, res, next) => {
 		await createRoom(req, res, next);
 	} catch (e) {
 		errorHandler(e, req, res, next);
+	}
+});
+
+const SHARE_IMAGE_CACHE_CONTROL = "public, max-age=60, stale-while-revalidate=300";
+
+router.get("/:name/og-image.png", async (req, res, next) => {
+	try {
+		if (!(await consumeRateLimitPoints(res, `share-card:${req.ip}`, 5))) {
+			return;
+		}
+		const png = await getRoomShareCardPng(req.params.name);
+		res.set("Cache-Control", SHARE_IMAGE_CACHE_CONTROL);
+		res.set("Content-Type", "image/png");
+		res.send(png);
+	} catch (e) {
+		next(e);
+	}
+});
+
+router.get("/:name/og-image.svg", async (req, res, next) => {
+	try {
+		if (!(await consumeRateLimitPoints(res, `share-card:${req.ip}`, 5))) {
+			return;
+		}
+		const svg = await getRoomShareCardSvg(req.params.name);
+		res.set("Cache-Control", SHARE_IMAGE_CACHE_CONTROL);
+		res.set("Content-Type", "image/svg+xml; charset=utf-8");
+		res.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'");
+		res.send(svg);
+	} catch (e) {
+		next(e);
 	}
 });
 

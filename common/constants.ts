@@ -90,8 +90,22 @@ export const MAX_NOTES_PER_ROOM = 200;
 export const MAX_NOTE_LENGTH = 1000;
 /** Chat is a line at a time; the client input already caps at this length. */
 export const MAX_CHAT_MESSAGE_LENGTH = 300;
-/** A room queue is a session playlist, not a library. Aligned with the edge limit. */
-export const MAX_QUEUE_ITEMS = 200;
+/** Hard upper bound for the in-memory chat history replayed to joining viewers. */
+export const MAX_CHAT_HISTORY = 200;
+/** Longest room-list search query accepted by the API, after trimming. */
+export const MAX_ROOM_LIST_QUERY_LENGTH = 64;
+/** A room queue is a session playlist, not a library. This is the default room cap. */
+export const DEFAULT_MAX_QUEUE_ITEMS = 200;
+/** Hard upper bound accepted by configuration and request validation. */
+export const HARD_MAX_QUEUE_ITEMS = 1000;
+/** Kept as an alias for callers that assume the default cap (including the edge preview). */
+export const MAX_QUEUE_ITEMS = DEFAULT_MAX_QUEUE_ITEMS;
+/** REST and WebSocket queue adds share one per-request batch bound. */
+export const MAX_QUEUE_ADD_BATCH = 50;
+/** Default cap on non-empty lines accepted by one multi-line import. */
+export const DEFAULT_MAX_QUEUE_IMPORT_LINES = 200;
+/** Hard upper bound for the import line configuration. */
+export const HARD_MAX_QUEUE_IMPORT_LINES = 1000;
 /** Multi-line adds are a convenience for a series; they must not become a probe fan-out. */
 export const MAX_PREVIEW_LINES = 50;
 /**

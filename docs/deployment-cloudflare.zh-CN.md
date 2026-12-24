@@ -126,6 +126,10 @@ node .yarn/releases/yarn-4.1.0.cjs workspace ott-edge deploy:preview
 `CHECKPOINT_SECONDS`（默认 30 秒，范围 15–600）控制播放中房间的检查点间隔，
 调大可以减少 Durable Object 写入与 alarm 次数，代价是崩溃后恢复的播放进度粒度更粗。
 
+Cloudflare 预览版固定每个房间队列上限 200 项、单次导入最多 200 行（与自托管版默认值相同），
+不支持 `ROOM_MAX_QUEUE_ITEMS` / `ROOM_MAX_QUEUE_IMPORT_LINES` 配置；`/api/status` 会返回这两个
+固定值，前端据此显示容量与校验输入。自托管版可配置范围与差异见 [配置文档](config.md)。
+
 ## 回退
 
 在 Cloudflare 控制台 → Workers & Pages → `ott-edge-preview` → Deployments，选择上一个

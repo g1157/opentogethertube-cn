@@ -248,7 +248,7 @@ YouTube / Vimeo / PeerTube 依平台 API seek；Bilibili 无控制 API，只能�
 - `server/room.ts` 不再反向 import `roommanager.ts`，广播消息通过构造注入的 `RoomMessageTransport` 接口发送；
   客户端 `common-http.ts` 与 `toast`、`server/api/room.ts` 与 `balancer.ts` 亦已消除静态循环依赖，由
   `scripts/tests/module-boundaries.test.mjs`（`yarn test:tooling`）持续防回归。
-- 权限：`common/permissions.ts` 28 个权限位 + 角色继承（Owner/Administrator/Moderator/TrustedUser/
+- 权限：`common/permissions.ts` 30 个权限位 + 角色继承（Owner/Administrator/Moderator/TrustedUser/
   RegisteredUser/UnregisteredUser）；投票跳过阈值 = `ceil(人数 × 0.5)`（仅计有 `playback.skip` 的用户）。
 - 生命周期：内存 → Redis 快照（崩溃恢复播放进度）→ Postgres（永久房间设置）；房间懒加载，重启不恢复风暴。
 - 永久房间每次设置变更落库，且只有永久房间允许便签；临时房间不碰 Postgres。
@@ -263,7 +263,11 @@ YouTube / Vimeo / PeerTube 依平台 API seek；Bilibili 无控制 API，只能�
   游客 14 天、登录 240 天；登录/注册/Discord 回调/密码重置都会**轮换 token**（防会话固定）。
   httpOnly cookie 与 Bearer 双通道；游客昵称由中文昵称生成器生成。
 - **全局限流**：`rate-limiter-flexible`，1000 点/小时/IP，超限封 120s；按端点扣点（建房 50/200、
-  队列 5（批量 ×3/视频）、搜索 5/75、`auth/grant` 20、注册 100、密码找回 100/10、账号 10、CSP 25）。
+  队列添加按批计费 `5 + ceil(项数/5)`（≤1 项 5 点，封顶 60）、`previewAdd` 单 URL 5 / 关键词 75 /
+  多行 `5 + ceil(行数/10)`（封顶 50）、搜索 5/75、`auth/grant` 20、注册 100、密码找回 100/10、
+  账号 10、CSP 25）。队列上限由 `room.max_queue_items` 配置（默认 200，1–1000），导入行数上限
+  `room.max_queue_import_lines` 默认 200 且不超过队列上限；REST 与 WebSocket 单请求批量上限统一为
+  50 项。缺失或无效 token 返回 401，权限或房间访问被拒返回 403。
 - **登录爆破**：IP 维度 100 次失败/24h（封 24h）+ 用户名×IP 维度 10 次连续失败（封 1h，成功清零）。
 - API key 校验用 `timingSafeEqual`（`server/admin.ts`）。房间请求先验证 token 会话，再使用 token 匹配的缓存成员。
   语音加入的预算判断与座位保留同步执行；relay 选择单飞并绑定当前参与者 Set，旧会话结果不能落入新会话。
@@ -479,9 +483,9 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 
 ## 8. 共享层 `common/`
 
-- `models/messages.ts`：全部 WS 消息类型（服务端→客户端 13 种、客户端→服务端 10 种、房间请求 23 种），
+- `models/messages.ts`：全部 WS 消息类型（服务端→客户端 16 种、客户端→服务端 11 种、房间请求 25 种），
   是前后端协议的唯一定义；服务端另有 Zod 校验 `server/ws-schemas.ts`。
-- `permissions.ts`：28 个权限位、角色继承、`Grants` 序列化（始终强制 Owner/Administrator 全权限）。
+- `permissions.ts`：30 个权限位、角色继承、`Grants` 序列化（始终强制 Owner/Administrator 全权限）。
 - `exceptions.ts`：`OttException` + 权限/角色/token 三个基础异常；服务端子类在 `server/exceptions.ts`。
 - `timestamp.ts`：`calculateCurrentPosition(start, now, offset, speed)`——全系统位置外推的唯一公式。
 - `result.ts`：`Ok/Err` 风格 `Result<T,E>` 与 `intoResult/intoResultAsync`。

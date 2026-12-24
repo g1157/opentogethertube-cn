@@ -34,7 +34,7 @@ export interface RoomState extends RoomOptions, RoomStateComputed {
 	videoSegments: Segment[];
 }
 
-export type RoomStateFromRedis = Omit<RoomState, "userRoles" | "grants"> & {
+export type RoomStateFromRedis = Omit<RoomState, "userRoles" | "grants" | "claimSecretHash"> & {
 	grants: [Role, GrantMask][];
 	userRoles: [Role, number[]][];
 };
@@ -50,6 +50,7 @@ export type RoomStateSyncable = Omit<
 	RoomState,
 	| "owner"
 	| "passwordHash"
+	| "claimSecretHash"
 	| "votes"
 	| "userRoles"
 	| "users"
@@ -61,6 +62,7 @@ export type RoomStateSyncable = Omit<
 export type RoomStateStorable = Omit<
 	RoomState,
 	| "hasOwner"
+	| "claimSecretHash"
 	| "votes"
 	| "voteCounts"
 	| "users"

@@ -36,18 +36,67 @@ paths:
             tags:
                 - room
             summary: List open public rooms.
-            description: List open public rooms. If a valid api key is provided, it will
-                list all rooms, including unlisted or private rooms.
+            description: |
+                List public rooms, merging live rooms with saved permanent rooms, sorted by
+                number of users in descending order and then by room name. If a valid api key
+                is provided, unlisted and private rooms are included as well.
+
+                The `q` parameter matches room name, title, and description with a
+                case-insensitive substring search; leading/trailing whitespace is trimmed and
+                queries longer than 64 characters are rejected with HTTP 400. When `q` or
+                `open=1` is present, the server filters both live and saved rooms before
+                applying pagination. `open=1` limits results to public rooms without a
+                password, even for authorized requests. `open=0` is equivalent to omitting it.
+
+                With `view=open-names`, returns `{ "names": string[], "nextOffset": number | null }`
+                containing only public permanent room names without a password, honoring `q`
+                and `open` as well.
+            parameters:
+                - name: limit
+                  in: query
+                  description: Maximum number of entries to return (1–200, defaults to 200).
+                  schema:
+                      type: integer
+                      minimum: 1
+                      maximum: 200
+                      default: 200
+                - name: offset
+                  in: query
+                  description: Number of entries to skip (defaults to 0).
+                  schema:
+                      type: integer
+                      minimum: 0
+                      default: 0
+                - name: q
+                  in: query
+                  description: Case-insensitive substring matched against name, title, and description (trimmed, at most 64 characters).
+                  schema:
+                      type: string
+                      maxLength: 64
+                - name: open
+                  in: query
+                  description: Set to 1 to return only public rooms without a password. Set to 0 or omit to include password-protected public rooms.
+                  schema:
+                      type: string
+                      enum: ["0", "1"]
+                - name: view
+                  in: query
+                  description: Set to open-names to return only public open room names.
+                  schema:
+                      type: string
+                      enum: [open-names]
             responses:
                 "200":
                     description: List of rooms, sorted by number of users in descending order, then
-                        by room name.
+                        by room name. The view=open-names shape is described above.
                     content:
                         application/json:
                             schema:
                                 type: array
                                 items:
                                     type: object
+                "400":
+                    description: Invalid pagination, search query, or open filter.
     "/api/room/{RoomName}/queue":
         parameters:
             - $ref: "#/components/parameters/RoomName"
@@ -55,6 +104,12 @@ paths:
             tags:
                 - room
             summary: Add one or more videos to the queue.
+            description: >-
+                Requires a valid token. Single adds charge 5 rate-limit points; a batch of `n`
+                videos charges `5 + ceil(n / 5)` points (capped at 60). At most 50 videos may be
+                added per REST or WebSocket request; larger imports must be split into batches.
+                The room queue is capped by `room.max_queue_items` (default 200, configurable
+                1-1000) and rejects adds that would exceed the remaining capacity.
             requestBody:
                 content:
                     application/json:
@@ -69,11 +124,20 @@ paths:
                                   properties:
                                       videos:
                                           type: array
+                                          maxItems: 50
                                           items:
                                               $ref: "#/components/schemas/VideoAdd"
             responses:
                 "200":
                     $ref: "#/components/responses/Success"
+                "400":
+                    $ref: "#/components/responses/Error"
+                "401":
+                    $ref: "#/components/responses/Error"
+                "403":
+                    $ref: "#/components/responses/Error"
+                "429":
+                    $ref: "#/components/responses/Error"
         patch:
             tags:
                 - room
@@ -418,11 +482,35 @@ paths:
                     $ref: "#/components/responses/Success"
     /api/data/previewAdd:
         get:
-            description: Used to display videos to the end user before they add them to the
-                queue. Effectively allowing them to "preview" the add-to-queue
-                operation.
+            description: >-
+                Used to display videos to the end user before they add them to the queue.
+                Effectively allowing them to "preview" the add-to-queue operation. `input` is a
+                search query or a single link, or up to `room.max_queue_import_lines` non-empty
+                lines (default 200, capped to `room.max_queue_items`, hard maximum 1000). Charges
+                5 rate-limit points for a single URL, 75 for a keyword search, or
+                `5 + ceil(lines / 10)` points for a multi-line import (capped at 50). Requests
+                above the configured line limit fail with 400 before any rate-limit points are
+                consumed.
             tags:
                 - data
+            parameters:
+                - name: input
+                  in: query
+                  required: true
+                  schema:
+                      type: string
+                  description: Search query, video/playlist URL, or multi-line URL import.
+                - name: adapter
+                  in: query
+                  schema:
+                      type: string
+                  description: Optional forced adapter name.
+                - name: verify
+                  in: query
+                  schema:
+                      type: string
+                      enum: ["1"]
+                  description: Strict probe mode used by the same-series suggestion feature.
             responses:
                 "200":
                     description: ""
@@ -661,8 +749,10 @@ paths:
         get:
             responses:
                 "200":
-                    description: The status of the server. This is used by monitoring to determine
-                        if the server is online or not.
+                    description: >-
+                        The status of the server. This is used by monitoring and by the client to
+                        read public capabilities. Queue limits are capped at the configured values;
+                        the Cloudflare preview reports its fixed 200/200 defaults.
                     content:
                         application/json:
                             schema:
@@ -670,8 +760,24 @@ paths:
                                 properties:
                                     status:
                                         type: string
+                                    searchEnabled:
+                                        type: boolean
+                                    maxQueueItems:
+                                        type: integer
+                                        minimum: 1
+                                        maximum: 1000
+                                        description: Maximum number of up-next videos in a room queue.
+                                    maxQueueImportLines:
+                                        type: integer
+                                        minimum: 1
+                                        maximum: 1000
+                                        description: >-
+                                            Maximum non-empty lines accepted by one multi-line
+                                            import; at most maxQueueItems.
                                 required:
                                     - status
+                                    - maxQueueItems
+                                    - maxQueueImportLines
     /api/status/metrics:
         get:
             responses:
@@ -771,6 +877,36 @@ paths:
                 "200": { $ref: "#/components/responses/Success" }
                 "400": { $ref: "#/components/responses/Error" }
                 "401": { $ref: "#/components/responses/Error" }
+    /api/room/{RoomName}/og-image.png:
+        get:
+            tags: [room]
+            summary: 1200x630 PNG share card for a public, passwordless room.
+            description: Private, unlisted, password-protected or missing rooms receive the default card.
+            parameters: [{ $ref: "#/components/parameters/RoomName" }]
+            responses:
+                "200":
+                    description: PNG share card.
+                    headers:
+                        Cache-Control:
+                            schema: { type: string }
+                    content:
+                        image/png: {}
+                "429": { $ref: "#/components/responses/Error" }
+    /api/room/{RoomName}/og-image.svg:
+        get:
+            tags: [room]
+            summary: SVG share card for a public, passwordless room.
+            description: Same data as the PNG endpoint; returned with a restrictive Content-Security-Policy.
+            parameters: [{ $ref: "#/components/parameters/RoomName" }]
+            responses:
+                "200":
+                    description: SVG share card.
+                    headers:
+                        Cache-Control:
+                            schema: { type: string }
+                    content:
+                        image/svg+xml: {}
+                "429": { $ref: "#/components/responses/Error" }
     /api/room/{RoomName}/follow:
         get:
             tags: [room]

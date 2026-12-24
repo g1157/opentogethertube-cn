@@ -5,7 +5,10 @@ import { mount } from "@vue/test-utils";
 import { connectionInjectKey, OttRoomConnectionMock } from "@/plugins/connection";
 import { useUsersStore } from "@/store";
 import {
+	classifyMicrophoneError,
 	getPeerPath,
+	isVoiceSupported,
+	preflightMicrophone,
 	summarizeVoicePeers,
 	useVoice,
 	voiceDroppedByReconnect,
@@ -149,6 +152,110 @@ describe("voice reconnect detection", () => {
 
 	it("does not rejoin when the id is unchanged", () => {
 		expect(voiceDroppedByReconnect("same-id", "same-id", false, false)).toBe(false);
+	});
+});
+
+describe("voice microphone preflight", () => {
+	let originalMediaDevices: PropertyDescriptor | undefined;
+	let originalPermissions: PropertyDescriptor | undefined;
+	let originalSecureContext: PropertyDescriptor | undefined;
+
+	beforeEach(() => {
+		originalMediaDevices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+		originalPermissions = Object.getOwnPropertyDescriptor(navigator, "permissions");
+		originalSecureContext = Object.getOwnPropertyDescriptor(window, "isSecureContext");
+	});
+
+	afterEach(() => {
+		for (const [target, key, descriptor] of [
+			[navigator, "mediaDevices", originalMediaDevices],
+			[navigator, "permissions", originalPermissions],
+			[window, "isSecureContext", originalSecureContext],
+		] as const) {
+			if (descriptor) {
+				Object.defineProperty(target, key, descriptor);
+			} else {
+				Reflect.deleteProperty(target, key);
+			}
+		}
+		vi.unstubAllGlobals();
+	});
+
+	function setMediaDevices(value: unknown) {
+		Object.defineProperty(navigator, "mediaDevices", { configurable: true, value });
+	}
+
+	it("classifies browser microphone errors", () => {
+		expect(classifyMicrophoneError({ name: "NotAllowedError" })).toBe("mic-permission");
+		expect(classifyMicrophoneError({ name: "NotFoundError" })).toBe("mic-no-device");
+		expect(classifyMicrophoneError({ name: "OverconstrainedError" })).toBe("mic-no-device");
+		expect(classifyMicrophoneError({ name: "NotReadableError" })).toBe("mic-busy");
+		expect(classifyMicrophoneError({ name: "AbortError" })).toBe("mic-busy");
+		expect(classifyMicrophoneError({ name: "TypeError" })).toBe("unsupported");
+		expect(classifyMicrophoneError(new Error("boom"))).toBe("mic-permission");
+	});
+
+	it("reports an unsupported browser without calling getUserMedia", async () => {
+		setMediaDevices(undefined);
+		expect(isVoiceSupported()).toBe(false);
+		await expect(preflightMicrophone()).resolves.toEqual({
+			ok: false,
+			reason: "unsupported",
+		});
+	});
+
+	it("reports an insecure context before prompting for a microphone", async () => {
+		const getUserMedia = vi.fn();
+		setMediaDevices({ getUserMedia });
+		Object.defineProperty(window, "isSecureContext", { configurable: true, value: false });
+		await expect(preflightMicrophone()).resolves.toEqual({ ok: false, reason: "insecure" });
+		expect(getUserMedia).not.toHaveBeenCalled();
+	});
+
+	it("reports a missing audio input from enumerateDevices", async () => {
+		setMediaDevices({
+			getUserMedia: vi.fn(),
+			enumerateDevices: vi.fn(async () => [{ kind: "videoinput", deviceId: "cam" }]),
+		});
+		await expect(preflightMicrophone()).resolves.toEqual({
+			ok: false,
+			reason: "mic-no-device",
+		});
+	});
+
+	it("keeps going when enumerateDevices is empty before permission", async () => {
+		setMediaDevices({
+			getUserMedia: vi.fn(),
+			enumerateDevices: vi.fn(async () => []),
+		});
+		await expect(preflightMicrophone()).resolves.toEqual({ ok: true });
+	});
+
+	it("reports a previously denied microphone permission without prompting", async () => {
+		setMediaDevices({
+			getUserMedia: vi.fn(),
+			enumerateDevices: vi.fn(async () => [{ kind: "audioinput", deviceId: "mic" }]),
+		});
+		Object.defineProperty(navigator, "permissions", {
+			configurable: true,
+			value: { query: vi.fn(async () => ({ state: "denied" })) },
+		});
+		await expect(preflightMicrophone()).resolves.toEqual({
+			ok: false,
+			reason: "mic-permission",
+		});
+	});
+
+	it("passes when a microphone exists and permission is not denied", async () => {
+		setMediaDevices({
+			getUserMedia: vi.fn(),
+			enumerateDevices: vi.fn(async () => [{ kind: "audioinput", deviceId: "mic" }]),
+		});
+		Object.defineProperty(navigator, "permissions", {
+			configurable: true,
+			value: { query: vi.fn(async () => ({ state: "prompt" })) },
+		});
+		await expect(preflightMicrophone()).resolves.toEqual({ ok: true });
 	});
 });
 
@@ -296,6 +403,62 @@ describe("voice signaling gate and cleanup", () => {
 		wrapper.unmount();
 	});
 
+	it("refuses to open the microphone when the room is already at its voice cap", async () => {
+		const { wrapper, connection, voice } = mountVoice();
+		const getUserMedia = vi.fn();
+		Object.defineProperty(navigator, "mediaDevices", {
+			configurable: true,
+			value: { getUserMedia },
+		});
+		connection.mockReceive({
+			action: "voice",
+			relay: false,
+			iceServers: [],
+			participants: ["a-self", "b-peer"],
+			maxParticipants: 2,
+		});
+		await Promise.resolve();
+		expect(voice.maxParticipants.value).toBe(2);
+		await voice.join();
+		expect(voice.error.value).toBe("room-full");
+		expect(getUserMedia).not.toHaveBeenCalled();
+		wrapper.unmount();
+	});
+
+	it("reports a busy microphone separately from a denied permission", async () => {
+		const { wrapper, voice } = mountVoice();
+		Object.defineProperty(navigator, "mediaDevices", {
+			configurable: true,
+			value: {
+				getUserMedia: vi.fn(async () => {
+					throw Object.assign(new Error("busy"), { name: "NotReadableError" });
+				}),
+			},
+		});
+		await voice.join();
+		expect(voice.error.value).toBe("mic-busy");
+		expect(voice.joined.value).toBe(false);
+		wrapper.unmount();
+	});
+
+	it("marks voice unsupported when the browser exposes no capture API", async () => {
+		const { wrapper, connection, voice } = mountVoice();
+		Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: undefined });
+		connection.mockReceive({
+			action: "voice",
+			relay: false,
+			iceServers: [],
+			participants: [],
+			maxParticipants: 0,
+		});
+		await Promise.resolve();
+		expect(voice.supported.value).toBe(false);
+		await voice.join();
+		expect(voice.error.value).toBe("unsupported");
+		expect(voice.joined.value).toBe(false);
+		wrapper.unmount();
+	});
+
 	it("bails out of startOffer after leave while createOffer is pending", async () => {
 		const { wrapper, connection, voice } = mountVoice();
 		await voice.join();
@@ -315,6 +478,7 @@ describe("voice signaling gate and cleanup", () => {
 		connection.sent = [];
 		connection.mockReceive({
 			action: "voice",
+			maxParticipants: 0,
 			relay: false,
 			iceServers: [],
 			participants: ["a-self", "b-peer"],

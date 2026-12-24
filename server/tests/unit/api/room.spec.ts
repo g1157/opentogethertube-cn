@@ -1060,7 +1060,7 @@ describe("Room API", () => {
 				.patch("/api/room/testpassword/password")
 				.auth(token, { type: "bearer" })
 				.send({ password: "stolen999" });
-			expect(resp.status).toBe(400);
+			expect(resp.status).toBe(403);
 			expect(resp.body.error.name).toBe("PermissionDeniedException");
 
 			// A wrong password is rejected; the right one grants this token access.

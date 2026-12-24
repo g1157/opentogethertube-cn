@@ -82,6 +82,7 @@ export default {
 			"promote-trusted-user": "Promote to trusted matey",
 			"demote-trusted-user": "Demote from trusted matey",
 			kick: "Throw users overboard",
+			mute: "Clap users in irons (mute chat)",
 		},
 	},
 };

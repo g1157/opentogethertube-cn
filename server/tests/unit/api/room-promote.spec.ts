@@ -228,7 +228,7 @@ describe("POST /room/:name/promote", () => {
 		await createTemporaryRoom({ owner });
 		sessionSpy.mockResolvedValue({ isLoggedIn: true, user_id: other.id });
 
-		const resp = await promote().expect(400);
+		const resp = await promote().expect(403);
 		expect(resp.body.error.name).toBe("PermissionDeniedException");
 
 		const row = await RoomModel.findOne({ where: { name: roomName } });

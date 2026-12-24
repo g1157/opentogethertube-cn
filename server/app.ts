@@ -24,8 +24,10 @@ import RedisStore from "connect-redis";
 import { setupPostgresMetricsCollection } from "./storage.metrics.js";
 import cookieparser from "cookie-parser";
 import { clientStaticFiles, setNoStoreHeaders } from "./client-assets.js";
+import { renderSpaHtml } from "./share-card.js";
 import { installSecurityHeaders } from "./security-headers.js";
 import { apiErrorHandler } from "./api/error-handler.js";
+import { createTrustProxyWarningMiddleware } from "./trust-proxy-warning.js";
 import {
 	startNotificationScheduler,
 	stopNotificationScheduler,
@@ -65,6 +67,12 @@ export async function main() {
 	log.info(`Is Docker? ${docker}`);
 	log.info(`Database mode: ${dbmode}`);
 
+	if (conf.get("env") !== "test" && conf.get("room.allow_anonymous_permanent_rooms")) {
+		log.warn(
+			"room.allow_anonymous_permanent_rooms is enabled: anonymous users can create permanent rooms. Set it to false in production.",
+		);
+	}
+
 	const searchEnabled = conf.get("add_preview.search.enabled");
 	log.info(`Search enabled: ${searchEnabled}`);
 
@@ -103,6 +111,7 @@ export async function main() {
 	installUnhandledRejectionLogger();
 
 	app.use(metricsMiddleware);
+	app.use(createTrustProxyWarningMiddleware(conf.get("trust_proxy")));
 	installSecurityHeaders(app, conf.get("base_url"));
 	app.use(cookieparser(conf.get("session_secret")));
 
@@ -222,16 +231,25 @@ export async function main() {
 		next();
 	});
 
-	function serveBuiltFiles(req, res) {
+	async function serveBuiltFiles(req, res) {
 		setNoStoreHeaders(res);
-		fs.readFile("../client/dist/index.html", (err, contents) => {
-			res.setHeader("Content-type", "text/html");
-			if (contents) {
-				res.send(contents.toString());
-			} else {
-				res.status(500).send("Failed to serve page, try again later.");
+		res.setHeader("Content-type", "text/html");
+		try {
+			const contents = await fs.promises.readFile("../client/dist/index.html");
+			let html = contents.toString();
+			try {
+				html = await renderSpaHtml(html, req.path);
+			} catch (error) {
+				log.error(
+					`Failed to render share page for ${req.path}: ${
+						error instanceof Error ? (error.stack ?? error.message) : String(error)
+					}`,
+				);
 			}
-		});
+			res.send(html);
+		} catch {
+			res.status(500).send("Failed to serve page, try again later.");
+		}
 	}
 
 	const api = buildApiRouter();

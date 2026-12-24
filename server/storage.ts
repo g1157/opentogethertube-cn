@@ -1,9 +1,11 @@
 import {
 	getRoomByName,
+	getRoomShareCardByName,
 	getPermanentRoomList,
 	getRoomListByNames,
 	getPublicRoomsByOwner,
 	getRoomPasswordHash,
+	getRoomClaimSecretHash,
 	isRoomNameTaken,
 	saveRoom,
 	updateRoom,
@@ -81,10 +83,12 @@ import {
 
 export default {
 	getRoomByName,
+	getRoomShareCardByName,
 	getPermanentRoomList,
 	getRoomListByNames,
 	getPublicRoomsByOwner,
 	getRoomPasswordHash,
+	getRoomClaimSecretHash,
 	isRoomNameTaken,
 	saveRoom,
 	updateRoom,

@@ -81,18 +81,64 @@
 				</v-row>
 			</v-chip-group>
 		</details>
-		<v-btn
-			v-if="videos.length > 1"
-			class="add-all"
-			variant="tonal"
-			color="primary"
-			@click="addAllToQueue()"
-			:loading="isLoadingAddAll"
-			:disabled="isLoadingAddAll || isLoadingAddPreview"
-			:prepend-icon="mdiPlus"
-		>
-			{{ $t("add-preview.add-all") }}
-		</v-btn>
+		<div v-if="videos.length > 0 || isLoadingAddAll || addAllSummary" class="add-all-area">
+			<div class="add-all-row">
+				<v-btn
+					v-if="videos.length > 1"
+					class="add-all"
+					variant="tonal"
+					color="primary"
+					@click="addAllToQueue()"
+					:loading="isLoadingAddAll"
+					:disabled="isLoadingAddAll || isLoadingAddPreview"
+					:prepend-icon="mdiPlus"
+				>
+					{{ $t("add-preview.add-all") }}
+				</v-btn>
+				<span class="add-all-capacity" data-cy="add-all-capacity">
+					{{
+						$t("add-preview.queue-capacity", {
+							count: roomStore.queue.length,
+							max: queueCapabilities.maxQueueItems,
+							remaining: queueRemaining,
+						})
+					}}
+				</span>
+			</div>
+			<div
+				v-if="isLoadingAddAll"
+				class="add-all-progress"
+				role="status"
+				data-cy="add-all-progress"
+			>
+				<v-progress-circular size="16" width="2" indeterminate />
+				<span>{{
+					$t("add-preview.adding-progress", {
+						done: addAllProgressDone,
+						total: addAllProgressTotal,
+					})
+				}}</span>
+				<v-btn
+					variant="text"
+					density="comfortable"
+					data-cy="add-all-cancel"
+					@click="cancelAddAll"
+				>
+					{{ $t("common.cancel") }}
+				</v-btn>
+			</div>
+			<div v-if="addAllFailure" class="add-all-error" role="alert" data-cy="add-all-error">
+				{{ addAllFailure }}
+			</div>
+			<div
+				v-if="!isLoadingAddAll && showAddAllSummary"
+				class="add-all-summary"
+				role="status"
+				data-cy="add-all-summary"
+			>
+				{{ addAllSummaryText }}
+			</div>
+		</div>
 		<div
 			class="video-list"
 			v-if="isLoadingAddPreview"
@@ -294,7 +340,7 @@ import {
 } from "vue";
 const EmbyBrowser = defineAsyncComponent(() => import("@/components/EmbyBrowser.vue"));
 import { useRoute } from "vue-router";
-import { useSettingsStore, useAppStore } from "@/store";
+import { useSettingsStore, useAppStore, useRoomStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import { API } from "@/common-http";
 import debounce from "lodash/debounce";
@@ -311,10 +357,16 @@ import type {
 } from "ott-common/models/rest-api";
 import axios from "axios";
 import AddPreviewHelper from "./AddPreviewHelper.vue";
-import { ALL_VIDEO_SERVICES, MAX_PREVIEW_LINES } from "ott-common/constants";
+import {
+	ALL_VIDEO_SERVICES,
+	DEFAULT_MAX_QUEUE_IMPORT_LINES,
+	DEFAULT_MAX_QUEUE_ITEMS,
+	MAX_PREVIEW_LINES,
+	MAX_QUEUE_ADD_BATCH,
+} from "ott-common/constants";
 import { parseQueueImportInput, type QueueImportLine } from "ott-common/queueexport";
 import { isEdgePreview } from "@/edge-preview";
-import { getSearchEnabled } from "@/util/backend-status";
+import { getQueueCapabilities, getSearchEnabled } from "@/util/backend-status";
 import { serverErrorMessage } from "@/util/server-error";
 import { probeSameSeries, seriesKey } from "@/util/episode-series";
 
@@ -322,6 +374,7 @@ const emit = defineEmits<{ (e: "video-added"): void }>();
 
 const settingsStore = useSettingsStore();
 const appStore = useAppStore();
+const roomStore = useRoomStore();
 const { t, te } = useI18n();
 const route = useRoute();
 
@@ -370,10 +423,55 @@ const addPreviewFailures = ref<AddPreviewFailure[]>([]);
 const videoTitle = useVideoTitle();
 const inputAddPreview = ref("");
 const searchEnabled = ref(true);
-onMounted(async () => {
-	searchEnabled.value = await getSearchEnabled();
+const queueCapabilities = ref({
+	maxQueueItems: DEFAULT_MAX_QUEUE_ITEMS,
+	maxQueueImportLines: DEFAULT_MAX_QUEUE_IMPORT_LINES,
 });
+onMounted(async () => {
+	const [enabled, capabilities] = await Promise.all([getSearchEnabled(), getQueueCapabilities()]);
+	searchEnabled.value = enabled;
+	queueCapabilities.value = capabilities;
+});
+const queueRemaining = computed(() =>
+	Math.max(0, queueCapabilities.value.maxQueueItems - roomStore.queue.length),
+);
 const isLoadingAddAll = ref(false);
+const addAllProgressDone = ref(0);
+const addAllProgressTotal = ref(0);
+interface AddAllSummary {
+	added: number;
+	skipped: number;
+	failed: number;
+	canceled: boolean;
+}
+const addAllSummary = ref<AddAllSummary | null>(null);
+const addAllFailure = ref("");
+let addAllRequest: AbortController | null = null;
+const addedToQueueKeys = new Set<string>();
+const showAddAllSummary = computed(() => {
+	const summary = addAllSummary.value;
+	if (!summary) {
+		return false;
+	}
+	return (
+		summary.added + summary.skipped + summary.failed > 1 ||
+		summary.failed > 0 ||
+		summary.skipped > 0 ||
+		summary.canceled
+	);
+});
+const addAllSummaryText = computed(() => {
+	const summary = addAllSummary.value;
+	if (!summary) {
+		return "";
+	}
+	const base = t("add-preview.messages.add-summary", {
+		added: summary.added,
+		skipped: summary.skipped,
+		failed: summary.failed,
+	});
+	return summary.canceled ? `${base} ${t("add-preview.messages.add-summary-canceled")}` : base;
+});
 const showEmby = ref(false);
 
 // Expose programmatic entry points for the command palette and chat video-link clicks.
@@ -407,7 +505,10 @@ function cancelAddPreview() {
 	isLoadingAddPreview.value = false;
 }
 
-onBeforeUnmount(cancelAddPreview);
+onBeforeUnmount(() => {
+	cancelAddPreview();
+	addAllRequest?.abort();
+});
 
 /** A cancellation is not a failure: stop waiting, keep the input, and say so. */
 function cancelAddPreviewByUser() {
@@ -527,6 +628,23 @@ const highlightedAddPreviewItem = ref<Video | undefined>(undefined);
 const parsedAddPreviewInput = computed(() => parseQueueImportInput(inputAddPreview.value));
 const isAddPreviewInputUrl = computed(() => parsedAddPreviewInput.value.urls.length > 0);
 
+/** Reject an import above the server-configured line cap before probing any links. */
+function importLineLimitExceeded(): boolean {
+	const max = queueCapabilities.value.maxQueueImportLines;
+	if (parsedAddPreviewInput.value.lines.length <= max) {
+		return false;
+	}
+	hasAddPreviewFailed.value = true;
+	videosLoadFailureText.value = t("add-preview.messages.too-many-lines", { max });
+	videos.value = [];
+	highlightedAddPreviewItem.value = undefined;
+	addPreviewFailures.value = [];
+	completedChunks.value = 0;
+	chunkCount.value = 0;
+	isLoadingAddPreview.value = false;
+	return true;
+}
+
 function addPreviewFailureReason(failure: AddPreviewFailure): string {
 	const key = `errors.${failure.error.name}`;
 	return te(key) ? t(key) : t("errors.unknown");
@@ -602,6 +720,9 @@ watch(selectedAdapter, () => {
 	videosLoadFailureText.value = "";
 	completedChunks.value = 0;
 	chunkCount.value = 0;
+	addAllSummary.value = null;
+	addAllFailure.value = "";
+	addedToQueueKeys.clear();
 	if (
 		trim(inputAddPreview.value).length > 0 &&
 		(searchEnabled.value || isAddPreviewInputUrl.value)
@@ -619,6 +740,8 @@ async function requestAddPreview(resume = false) {
 	}
 	previousQuery = key;
 	hasAddPreviewFailed.value = false;
+	addAllSummary.value = null;
+	addAllFailure.value = "";
 	cancelAddPreview();
 	if (isEdgePreview) {
 		const parsedInput = parseQueueImportInput(inputAddPreview.value);
@@ -632,6 +755,9 @@ async function requestAddPreview(resume = false) {
 			videosLoadFailureText.value = t("edge-preview.invalid-url");
 			return;
 		}
+	}
+	if (importLineLimitExceeded()) {
+		return;
 	}
 	const request = new AbortController();
 	previewRequest = request;
@@ -839,37 +965,175 @@ function onPreviewVideoAdded() {
 	emit("video-added");
 }
 
+function removePreviewItems(keys: Set<string>) {
+	if (keys.size === 0) {
+		return;
+	}
+	videos.value = videos.value.filter(video => !keys.has(videoKey(video)));
+	seriesEpisodes.value = seriesEpisodes.value.filter(video => !keys.has(videoKey(video)));
+	const nextSelected = new Set(seriesSelected.value);
+	for (const key of keys) {
+		nextSelected.delete(key);
+	}
+	seriesSelected.value = nextSelected;
+}
+
+function cancelAddAll() {
+	addAllRequest?.abort();
+}
+
 async function addAllToQueue(list: Video[] = videos.value) {
-	isLoadingAddAll.value = true;
-	try {
-		await API.post(`/room/${route.params.roomId}/queue`, { videos: list });
+	if (isLoadingAddAll.value || list.length === 0) {
+		return;
+	}
+	addAllSummary.value = null;
+	addAllFailure.value = "";
+	const maxItems = queueCapabilities.value.maxQueueItems;
+	const remaining = Math.max(0, maxItems - roomStore.queue.length);
+	const queued = new Set<string>(roomStore.queuedKeySet as Set<string> | undefined);
+	for (const key of addedToQueueKeys) {
+		queued.add(key);
+	}
+	const seen = new Set<string>();
+	const skippedKeys = new Set<string>();
+	const toAdd: Video[] = [];
+	let skipped = 0;
+	for (const video of list) {
+		const key = videoKey(video);
+		if (queued.has(key) || seen.has(key)) {
+			skipped++;
+			skippedKeys.add(key);
+			continue;
+		}
+		seen.add(key);
+		toAdd.push(video);
+	}
+	if (remaining <= 0) {
+		addAllFailure.value = t("add-preview.messages.queue-full", { max: maxItems });
+		return;
+	}
+	if (toAdd.length > remaining) {
+		addAllFailure.value = t("add-preview.messages.queue-capacity-exceeded", {
+			max: maxItems,
+			remaining,
+			count: toAdd.length,
+		});
+		return;
+	}
+	if (toAdd.length === 0) {
+		addAllSummary.value = { added: 0, skipped, failed: 0, canceled: false };
+		removePreviewItems(skippedKeys);
 		toast.add({
-			style: ToastStyle.Success,
-			content: t("video-queue-item.messages.video-added").toString(),
+			style: ToastStyle.Neutral,
+			content: addAllSummaryText.value,
 			duration: 4000,
 		});
-		onPreviewVideoAdded();
-	} catch (err) {
-		console.error("Failed to add all videos to the queue", err);
-		const message =
-			axios.isAxiosError(err) && err.response
-				? serverErrorMessage(err.response.data.error)
-				: t("errors.network");
+		inputAddPreview.value = "";
+		return;
+	}
+
+	const total = toAdd.length;
+	addAllProgressDone.value = 0;
+	addAllProgressTotal.value = total;
+	isLoadingAddAll.value = true;
+	const controller = new AbortController();
+	addAllRequest = controller;
+	const addedKeys = new Set<string>();
+	let added = 0;
+	let canceled = false;
+	let failureMessage = "";
+	try {
+		for (let start = 0; start < total; start += MAX_QUEUE_ADD_BATCH) {
+			if (controller.signal.aborted) {
+				canceled = true;
+				break;
+			}
+			const batch = toAdd.slice(start, start + MAX_QUEUE_ADD_BATCH);
+			try {
+				const res = await API.post<{
+					success?: boolean;
+					error?: { name?: string; message?: string };
+				}>(
+					`/room/${route.params.roomId}/queue`,
+					{ videos: batch },
+					{ signal: controller.signal },
+				);
+				if (res?.data && res.data.success === false) {
+					failureMessage = res.data.error?.message ?? t("errors.unknown");
+					break;
+				}
+			} catch (err) {
+				if (controller.signal.aborted) {
+					canceled = true;
+					break;
+				}
+				console.error("Failed to add all videos to the queue", err);
+				failureMessage =
+					axios.isAxiosError(err) && err.response
+						? serverErrorMessage(err.response.data.error)
+						: t("errors.network");
+				break;
+			}
+			added += batch.length;
+			addAllProgressDone.value += batch.length;
+			for (const video of batch) {
+				const key = videoKey(video);
+				addedKeys.add(key);
+				addedToQueueKeys.add(key);
+			}
+		}
+	} finally {
+		if (addAllRequest === controller) {
+			addAllRequest = null;
+		}
+		isLoadingAddAll.value = false;
+	}
+
+	const failed = failureMessage ? total - added : 0;
+	addAllSummary.value = { added, skipped, failed, canceled };
+	removePreviewItems(new Set<string>([...addedKeys, ...skippedKeys]));
+	if (failureMessage) {
+		addAllFailure.value = t("add-preview.messages.failed-to-all-videos", {
+			message: failureMessage,
+		});
 		toast.add({
 			style: ToastStyle.Error,
-			content: t("add-preview.messages.failed-to-all-videos", {
-				message: message,
-			}),
+			content: addAllFailure.value,
+			duration: 6000,
+		});
+	} else if (canceled) {
+		toast.add({
+			style: ToastStyle.Neutral,
+			content: addAllSummaryText.value,
 			duration: 4000,
 		});
+	} else {
+		addedToQueueKeys.clear();
+		toast.add({
+			style: ToastStyle.Success,
+			content:
+				added === 1 && skipped === 0
+					? t("video-queue-item.messages.video-added").toString()
+					: addAllSummaryText.value,
+			duration: 4000,
+		});
+		if (added > 0) {
+			onPreviewVideoAdded();
+		} else {
+			inputAddPreview.value = "";
+		}
 	}
-	isLoadingAddAll.value = false;
 }
 function onInputAddPreviewChange() {
 	chunkCount.value = 0;
 	cancelAddPreview();
 	hasAddPreviewFailed.value = false;
 	addPreviewFailures.value = [];
+	if (trim(inputAddPreview.value).length > 0) {
+		addAllSummary.value = null;
+		addAllFailure.value = "";
+		addedToQueueKeys.clear();
+	}
 	// A new link invalidates the episodes probed for the previous one.
 	seriesProbeGeneration++;
 	seriesEpisodes.value = [];
@@ -889,6 +1153,9 @@ function onInputAddPreviewChange() {
 		addPreviewFailures.value = [];
 		// Don't send API requests for non URL inputs without the user's explicit input to do so.
 		// This is to help conserve youtube API quota.
+		return;
+	}
+	if (importLineLimitExceeded()) {
 		return;
 	}
 	isLoadingAddPreview.value = true;
@@ -939,8 +1206,31 @@ function setAddPreviewText(text: string) {
 	font-size: 0.875rem;
 }
 .video-list:not(:empty),
-.add-all {
+.add-all-area {
 	margin-block: 12px;
+}
+.add-all-area {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+}
+.add-all-row,
+.add-all-progress {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.add-all-capacity,
+.add-all-summary {
+	color: var(--muted-foreground);
+	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
+}
+.add-all-error {
+	color: rgb(var(--v-theme-error));
+	font-size: 0.875rem;
 }
 .add-help {
 	width: 100%;

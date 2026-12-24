@@ -78,7 +78,7 @@
 			<transition-group name="message">
 				<ChatMsg
 					v-for="entry in visibleChatMessages"
-					:key="entry.id"
+					:key="entry.key"
 					:msg="entry.message"
 					:sent-at="entry.message.timestamp ?? entry.receivedAt"
 					:recent="isRecent(entry)"
@@ -99,6 +99,11 @@
 			</v-btn>
 		</div>
 		<Transition name="input" @after-enter="enforceStickToBottom">
+			<div v-if="activated && isMuted" class="chat-muted" role="status" data-cy="chat-muted">
+				{{ $t("chat.muted", { time: muteRemainingLabel }) }}
+			</div>
+		</Transition>
+		<Transition name="input" @after-enter="enforceStickToBottom">
 			<form class="input-box" v-if="activated" @submit.prevent="onSubmit">
 				<v-menu
 					v-if="emojiMenuAvailable"
@@ -114,6 +119,7 @@
 							icon
 							size="small"
 							variant="text"
+							:disabled="isMuted"
 							:aria-label="$t('chat.emoji.open')"
 							data-cy="chat-emoji"
 						>
@@ -136,6 +142,7 @@
 							icon
 							size="small"
 							variant="text"
+							:disabled="isMuted"
 							:aria-label="$t('room.reactions.open')"
 							:title="$t('room.reactions.open')"
 							data-cy="chat-reactions-trigger"
@@ -170,6 +177,7 @@
 					single-line
 					hide-details
 					:maxlength="MAX_CHAT_MESSAGE_LENGTH"
+					:disabled="isMuted"
 					:placeholder="$t('chat.type-here')"
 					@keydown="onInputKeyDown"
 					@compositionstart="composing = true"
@@ -245,10 +253,14 @@ import { computed, ref, type Ref, nextTick, onMounted, onUnmounted, watch } from
 import type { ChatMessage } from "ott-common/models/types";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
-import type { QuietReactionKind, ServerMessageChat } from "ott-common/models/messages";
+import type {
+	QuietReactionKind,
+	ServerMessageChat,
+	ServerMessageChatHistory,
+} from "ott-common/models/messages";
 import { isEdgePreview } from "@/edge-preview";
 import { useSfx } from "@/plugins/sfx";
-import { useSettingsStore, useAppStore, useBlocksStore } from "@/store";
+import { useSettingsStore, useAppStore, useBlocksStore, useUsersStore } from "@/store";
 import { insertEmoji } from "@/util/chat-emoji";
 import ChatEmojiPanel from "./ChatEmojiPanel.vue";
 import ChatPortraitBar from "./ChatPortraitBar.vue";
@@ -312,6 +324,7 @@ const roomapi = useRoomApi(connection);
 const settingsStore = useSettingsStore();
 const appStore = useAppStore();
 const blocksStore = useBlocksStore();
+const usersStore = useUsersStore();
 const overlayDurationMs = computed(() => settingsStore.chatOverlaySeconds * 1000);
 const reactionsMenuOpen = ref(false);
 const showReactionsTrigger = computed(
@@ -319,6 +332,9 @@ const showReactionsTrigger = computed(
 );
 function onSendReaction(kind: QuietReactionKind): void {
 	reactionsMenuOpen.value = false;
+	if (isMuted.value) {
+		return;
+	}
 	emit("send-reaction", kind);
 }
 const reactionOptions: ReadonlyArray<{ kind: QuietReactionKind; glyph: string }> = [
@@ -339,7 +355,39 @@ const inputValue = computed({
 	set: updateDraft,
 });
 const composing = ref(false);
-const canSend = computed(() => inputValue.value.trim() !== "");
+const now = ref(Date.now());
+let muteTimer: ReturnType<typeof setInterval> | undefined;
+const mutedUntil = computed(() => usersStore.self?.mutedUntil ?? null);
+const muteRemainingSeconds = computed(() => {
+	const until = mutedUntil.value;
+	return until !== null && until > now.value ? Math.ceil((until - now.value) / 1000) : 0;
+});
+const isMuted = computed(() => muteRemainingSeconds.value > 0);
+const muteRemainingLabel = computed(() => {
+	const seconds = muteRemainingSeconds.value;
+	const minutes = Math.floor(seconds / 60);
+	return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+});
+function stopMuteTimer(): void {
+	if (muteTimer !== undefined) {
+		clearInterval(muteTimer);
+		muteTimer = undefined;
+	}
+}
+function updateMuteTimer(): void {
+	now.value = Date.now();
+	stopMuteTimer();
+	if (mutedUntil.value !== null && mutedUntil.value > now.value) {
+		muteTimer = setInterval(() => {
+			now.value = Date.now();
+			if (mutedUntil.value === null || mutedUntil.value <= now.value) {
+				stopMuteTimer();
+			}
+		}, 1000);
+	}
+}
+watch(mutedUntil, updateMuteTimer, { immediate: true });
+const canSend = computed(() => inputValue.value.trim() !== "" && !isMuted.value);
 const stickToBottom = ref(true);
 /**
  * When chat is activated, all messages are shown. and the
@@ -350,6 +398,8 @@ const stickToBottom = ref(true);
 const activated = ref(props.docked);
 interface ReceivedChatMessage {
 	id: number;
+	/** Stable key shared by history and live copies of the same message. */
+	key: string;
 	message: ChatMessage;
 	receivedAt: number;
 }
@@ -389,6 +439,7 @@ useResizeObserver(messages, () => {
 
 onMounted(() => {
 	connection.addMessageHandler("chat", onChatReceived);
+	connection.addMessageHandler("chat-history", onChatHistoryReceived);
 	if (activated.value) {
 		emit("activation-change", true);
 	}
@@ -401,7 +452,9 @@ onUnmounted(() => {
 	}
 	focusRequest++;
 	connection.removeMessageHandler("chat", onChatReceived);
+	connection.removeMessageHandler("chat-history", onChatHistoryReceived);
 	clearTimeout(expirationTimer);
+	stopMuteTimer();
 	emit("activation-change", false);
 });
 
@@ -466,11 +519,26 @@ const sfx = useSfx();
 // Keep the rendered history bounded: an all-day watch party would otherwise grow
 // the transition-group DOM without limit and degrade scrolling and re-renders.
 const MAX_CHAT_MESSAGES = 200;
-function onChatReceived(msg: ServerMessageChat): void {
-	chatMessages.value.push({ id: nextMessageId++, message: msg, receivedAt: Date.now() });
+function messageTimestamp(entry: ReceivedChatMessage): number {
+	return entry.message.timestamp ?? entry.receivedAt;
+}
+function trimChatMessages(): void {
 	if (chatMessages.value.length > MAX_CHAT_MESSAGES) {
 		chatMessages.value.splice(0, chatMessages.value.length - MAX_CHAT_MESSAGES);
 	}
+}
+function onChatReceived(msg: ServerMessageChat): void {
+	const key = msg.id ? `chat:${msg.id}` : `local:${nextMessageId}`;
+	if (msg.id && chatMessages.value.some(entry => entry.key === key)) {
+		return;
+	}
+	chatMessages.value.push({
+		id: nextMessageId++,
+		key,
+		message: msg,
+		receivedAt: Date.now(),
+	});
+	trimChatMessages();
 	if (blocksStore.isBlockedChatMessage(msg)) {
 		return;
 	}
@@ -482,6 +550,34 @@ function onChatReceived(msg: ServerMessageChat): void {
 	if (settingsStore.sfxEnabled) {
 		void sfx.play("pop");
 	}
+}
+
+function onChatHistoryReceived(msg: ServerMessageChatHistory): void {
+	if (msg.messages.length === 0) {
+		return;
+	}
+	const existing = new Set(chatMessages.value.map(entry => entry.key));
+	const additions: ReceivedChatMessage[] = [];
+	for (const message of msg.messages) {
+		const key = `chat:${message.id}`;
+		if (existing.has(key)) {
+			continue;
+		}
+		existing.add(key);
+		additions.push({
+			id: nextMessageId++,
+			key,
+			message: { ...message },
+			receivedAt: 0,
+		});
+	}
+	if (additions.length === 0) {
+		return;
+	}
+	chatMessages.value.push(...additions);
+	chatMessages.value.sort((a, b) => messageTimestamp(a) - messageTimestamp(b) || a.id - b.id);
+	trimChatMessages();
+	scheduleChatScroll();
 }
 
 function isRecent(entry: ReceivedChatMessage): boolean {
@@ -581,6 +677,9 @@ function insertEmojiText(emoji: string): void {
 }
 
 function sendMessage(): void {
+	if (isMuted.value) {
+		return;
+	}
 	if (inputValue.value.trim() !== "") {
 		roomapi.chat(inputValue.value);
 	}
@@ -807,6 +906,17 @@ function forceToBottom() {
 		margin: 0;
 		font-size: 0.9rem;
 	}
+}
+
+.chat-muted {
+	flex-shrink: 0;
+	margin-top: 4px;
+	padding: 4px 8px;
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--warning, #f59e0b) 16%, transparent);
+	color: var(--warning, #f59e0b);
+	font-size: 0.78rem;
+	line-height: 1.35;
 }
 
 .input-box {

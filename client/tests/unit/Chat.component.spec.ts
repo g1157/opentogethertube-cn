@@ -618,3 +618,146 @@ describe("chat overlay duration", () => {
 		await vi.advanceTimersByTimeAsync(20000);
 	});
 });
+
+describe("chat history and mute state", () => {
+	const alice = {
+		id: "alice",
+		name: "alice",
+		isLoggedIn: false,
+		status: PlayerStatus.ready,
+		role: Role.UnregisteredUser,
+	};
+
+	function setSelf(
+		usersStore: ReturnType<typeof mountComponent>["usersStore"],
+		mutedUntil: number | null,
+	) {
+		usersStore.initUsers([
+			{
+				id: "me",
+				name: "Me",
+				isLoggedIn: true,
+				status: PlayerStatus.ready,
+				role: Role.RegisteredUser,
+				mutedUntil,
+			},
+		]);
+		usersStore.setYou({ action: "you", info: { id: "me" } });
+	}
+
+	it("merges replayed history with live messages, deduplicates ids, and sorts by time", async () => {
+		const { wrapper, connection, usersStore } = mountComponent(Chat);
+		setSelf(usersStore, null);
+		connection.mockReceive({
+			action: "chat",
+			id: "live-2",
+			from: alice,
+			text: "second",
+			timestamp: 2000,
+		});
+		await nextTick();
+		expect(wrapper.get('[data-cy="chat-activate-unread"]').text()).toBe("1");
+
+		connection.mockReceive({
+			action: "chat-history",
+			messages: [
+				{ id: "hist-1", from: alice, text: "first", timestamp: 1000 },
+				{ id: "live-2", from: alice, text: "second", timestamp: 2000 },
+			],
+		});
+		await nextTick();
+		expect(wrapper.get('[data-cy="chat-activate-unread"]').text()).toBe("1");
+
+		connection.mockReceive({
+			action: "chat",
+			id: "live-2",
+			from: alice,
+			text: "second",
+			timestamp: 2000,
+		});
+		await nextTick();
+
+		await wrapper.get('[data-cy="chat-activate"]').trigger("click");
+		await nextTick();
+		expect(wrapper.findAll(".message .text").map(item => item.text())).toEqual([
+			"first",
+			"second",
+		]);
+	});
+
+	it("ignores an empty history without adding messages", async () => {
+		const { wrapper, connection } = mountComponent(Chat);
+		connection.mockReceive({ action: "chat-history", messages: [] });
+		await nextTick();
+		await wrapper.get('[data-cy="chat-activate"]').trigger("click");
+		await nextTick();
+		expect(wrapper.findAll(".message")).toHaveLength(0);
+	});
+
+	it("disables chat input and reactions while muted and restores them on unmute", async () => {
+		vi.useFakeTimers();
+		try {
+			const { wrapper, usersStore, connection } = mountComponent(Chat, {
+				props: { reactionsEnabled: true },
+			});
+			setSelf(usersStore, Date.now() + 125_000);
+			await wrapper.get('[data-cy="chat-activate"]').trigger("click");
+			await nextTick();
+
+			expect(wrapper.find('[data-cy="chat-muted"]').exists()).toBe(true);
+			expect(wrapper.get('[data-cy="chat-muted"]').text()).toContain("2:05");
+			expect(
+				wrapper.get('[data-cy="chat-input"] input').attributes("disabled"),
+			).toBeDefined();
+			expect(wrapper.get('[data-cy="chat-emoji"]').attributes("disabled")).toBeDefined();
+			expect(
+				wrapper.get('[data-cy="chat-reactions-trigger"]').attributes("disabled"),
+			).toBeDefined();
+			expect(wrapper.get('[data-cy="chat-send"]').attributes("disabled")).toBeDefined();
+			await wrapper.get('[data-cy="chat-send"]').trigger("click");
+			expect(connection.sent).toEqual([]);
+
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(wrapper.get('[data-cy="chat-muted"]').text()).toContain("2:03");
+
+			usersStore.updateUser({ id: "me", mutedUntil: null });
+			await nextTick();
+			expect(
+				wrapper.get('[data-cy="chat-input"] input').attributes("disabled"),
+			).toBeUndefined();
+			await wrapper.get('[data-cy="chat-input"] input').setValue("hello again");
+			await nextTick();
+			expect(wrapper.get('[data-cy="chat-send"]').attributes("disabled")).toBeUndefined();
+			await wrapper.get('[data-cy="chat-send"]').trigger("click");
+			expect(connection.sent).toEqual([
+				{
+					action: "req",
+					request: { type: RoomRequestType.ChatRequest, text: "hello again" },
+				},
+			]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("lifts the mute automatically when the timeout expires", async () => {
+		vi.useFakeTimers();
+		try {
+			const { wrapper, usersStore } = mountComponent(Chat);
+			setSelf(usersStore, Date.now() + 2000);
+			await wrapper.get('[data-cy="chat-activate"]').trigger("click");
+			await nextTick();
+			expect(wrapper.get('[data-cy="chat-muted"]').text()).toContain("0:02");
+
+			await vi.advanceTimersByTimeAsync(2100);
+			expect(
+				wrapper.get('[data-cy="chat-input"] input').attributes("disabled"),
+			).toBeUndefined();
+			await wrapper.get('[data-cy="chat-input"] input').setValue("free");
+			await nextTick();
+			expect(wrapper.get('[data-cy="chat-send"]').attributes("disabled")).toBeUndefined();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});

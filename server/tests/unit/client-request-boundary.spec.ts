@@ -16,6 +16,7 @@ import {
 import { OttWebsocketError, PlayerStatus, Role } from "ott-common/models/types.js";
 import permissions from "ott-common/permissions.js";
 import tokens from "../../auth/tokens.js";
+import InfoExtract from "../../infoextractor.js";
 
 class ConnectedGuest extends Client {
 	sendRaw = vi.fn();
@@ -267,5 +268,36 @@ describe("client room request authorization boundary", () => {
 		});
 		expect(lastError()).toBeNull();
 		expect(room.queue.items[0].subtitleUrl).toBeUndefined();
+	});
+
+	it("rejects a WebSocket queue add above the shared per-request batch limit", async () => {
+		const many = vi.spyOn(InfoExtract, "getManyVideoInfo");
+		const videos = Array.from({ length: 51 }, (_, i) => ({
+			service: "youtube" as const,
+			id: `batch-${i}`,
+		}));
+		await request({ type: RoomRequestType.AddRequest, videos });
+		expect(lastError()?.name).toBe("BadApiArgumentException");
+		expect(lastError()?.message).toContain("50");
+		expect(many).not.toHaveBeenCalled();
+		expect(room.queue.length).toBe(0);
+	});
+
+	it("accepts a WebSocket queue add at the shared per-request batch limit", async () => {
+		vi.spyOn(InfoExtract, "getManyVideoInfo").mockImplementation(async ids =>
+			ids.map(item => ({
+				service: item.service,
+				id: item.id,
+				title: item.id,
+				length: 10,
+			})),
+		);
+		const videos = Array.from({ length: 50 }, (_, i) => ({
+			service: "youtube" as const,
+			id: `batch-${i}`,
+		}));
+		await request({ type: RoomRequestType.AddRequest, videos });
+		expect(lastError()).toBeNull();
+		expect(room.queue.length).toBe(50);
 	});
 });

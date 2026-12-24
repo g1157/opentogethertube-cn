@@ -13,7 +13,13 @@ import { PlayerStatus, Role } from "ott-common/models/types";
 import { Grants } from "ott-common/permissions";
 import { mountComponent } from "./component-test-utils";
 
-vi.mock("@/util/backend-status", () => ({ getSearchEnabled: vi.fn(async () => false) }));
+vi.mock("@/util/backend-status", () => ({
+	getSearchEnabled: vi.fn(async () => false),
+	getQueueCapabilities: vi.fn(async () => ({
+		maxQueueItems: 200,
+		maxQueueImportLines: 200,
+	})),
+}));
 
 describe("Track B-2 room UX overhaul", () => {
 	afterEach(() => {

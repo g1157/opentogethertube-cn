@@ -126,6 +126,60 @@ describe("room composables", () => {
 				window.history.replaceState({}, "", previousPath);
 			}
 		});
+
+		it("shares room title and link through the system sheet and falls back to the dialog on failure", async () => {
+			const previousPath = window.location.pathname;
+			window.history.replaceState({}, "", "/room/cinema-room");
+			const { roomStore } = setupStores();
+			roomStore.name = "cinema-room";
+			roomStore.title = "Friday Night";
+			const hasRoomSync = ref(true);
+			const selectLink = vi.fn();
+			const inviteCard = ref({ selectLink });
+			const share = vi
+				.fn()
+				.mockRejectedValueOnce(new DOMException("cancelled", "AbortError"))
+				.mockResolvedValueOnce(undefined)
+				.mockRejectedValueOnce(new Error("unavailable"));
+			const canShare = vi.fn().mockReturnValue(true);
+			vi.stubGlobal("navigator", { share, canShare });
+
+			let invite!: ReturnType<typeof useRoomInvite>;
+			const Host = defineComponent({
+				setup() {
+					invite = useRoomInvite({
+						hasRoomSync,
+						t: key => key,
+						inviteCard,
+					});
+					return {};
+				},
+				template: "<div />",
+			});
+			const wrapper = mount(Host);
+
+			try {
+				await invite.shareRoom();
+				expect(share).toHaveBeenNthCalledWith(1, {
+					title: "share-invite.share-title",
+					text: "share-invite.share-text",
+					url: invite.roomLink.value,
+				});
+				expect(invite.showInvite.value).toBe(false);
+
+				await invite.shareRoom();
+				expect(invite.showInvite.value).toBe(false);
+
+				await invite.shareRoom();
+				expect(invite.showInvite.value).toBe(true);
+				expect(selectLink).toHaveBeenCalledTimes(1);
+				expect(share).toHaveBeenCalledTimes(3);
+			} finally {
+				wrapper.unmount();
+				vi.unstubAllGlobals();
+				window.history.replaceState({}, "", previousPath);
+			}
+		});
 	});
 
 	describe("useRoomCommands", () => {

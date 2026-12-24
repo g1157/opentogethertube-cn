@@ -1,14 +1,15 @@
 import { getLogger } from "../logger.js";
-import { conf } from "../ott-config.js";
+import { conf, getRoomQueueLimits } from "../ott-config.js";
 import express, { type RequestHandler, type ErrorRequestHandler } from "express";
 import axios from "axios";
 import type { OttApiResponseAddPreview, OttResponseBody } from "ott-common/models/rest-api.js";
 import { OttException } from "ott-common/exceptions.js";
 import { BadApiArgumentException } from "../exceptions.js";
 import InfoExtract from "../infoextractor.js";
-import { consumeRateLimitPoints } from "../rate-limit.js";
+import { consumeRateLimitPoints, previewAddRateLimitPoints } from "../rate-limit.js";
 import { counterHttpErrors } from "../metrics.js";
 import { mediaFileStatus } from "../services/media-access.js";
+import { parseQueueImportInput } from "ott-common/queueexport.js";
 
 const router = express.Router();
 const log = getLogger("api/data");
@@ -86,14 +87,18 @@ const addPreview: RequestHandler<
 	const input = req.query.input.trim();
 	const adapter = typeof req.query.adapter === "string" ? req.query.adapter : undefined;
 
-	// One request must not become an unbounded probe fan-out: a multi-line add is charged
-	// per URL, and InfoExtract also caps the number of lines it will resolve.
-	const urlLines = input.split("\n").filter(line => InfoExtract.isURL(line.trim())).length;
-	const points = input.includes("\n")
-		? 5 * Math.max(1, urlLines)
-		: InfoExtract.isURL(input)
-			? 5
-			: 75;
+	// One request must not become an unbounded probe fan-out: reject imports above the
+	// configured line limit before charging, and let InfoExtract enforce its own link cap
+	// for direct callers.
+	const parsedInput = parseQueueImportInput(input);
+	const { maxQueueImportLines } = getRoomQueueLimits();
+	if (parsedInput.lines.length > maxQueueImportLines) {
+		throw new BadApiArgumentException(
+			"input",
+			`At most ${maxQueueImportLines} lines can be imported at once`,
+		);
+	}
+	const points = previewAddRateLimitPoints(input);
 	if (!(await consumeRateLimitPoints(res, req.ip, points))) {
 		return;
 	}

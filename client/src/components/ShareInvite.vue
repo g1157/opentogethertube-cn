@@ -24,6 +24,22 @@
 					@click:append="copyInviteLink"
 					data-cy="share-invite-link"
 				/>
+				<v-btn
+					v-if="canShare"
+					block
+					variant="tonal"
+					color="primary"
+					class="mt-3"
+					:prepend-icon="mdiShareVariant"
+					:loading="sharing"
+					data-cy="share-invite-system"
+					@click="shareInvite"
+				>
+					{{ $t("share-invite.share") }}
+				</v-btn>
+				<p v-if="shareError" class="share-error" role="alert">
+					{{ $t("share-invite.share-failed") }}
+				</p>
 			</v-card-text>
 			<slot></slot>
 		</v-card>
@@ -31,15 +47,22 @@
 </template>
 
 <script lang="ts" setup>
-import { mdiClipboardOutline } from "@mdi/js";
+import { mdiClipboardOutline, mdiShareVariant } from "@mdi/js";
 import { ref, computed } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoomStore, useAppStore } from "@/store";
 import { useCopyFromTextbox } from "./composables";
-import { inviteLink as buildInviteLink } from "@/util/room-invite";
+import {
+	canShareInviteData,
+	inviteLink as buildInviteLink,
+	shareInviteLink,
+	type InviteShareData,
+} from "@/util/room-invite";
 
 defineProps<{ autofocus?: boolean }>();
 const roomStore = useRoomStore();
 const appStore = useAppStore();
+const { t } = useI18n();
 
 const inviteLinkText = ref();
 
@@ -54,6 +77,38 @@ function getInviteLink() {
 	return buildInviteLink(window.location.href, roomStore.name, appStore.shortUrl);
 }
 const inviteLink = computed(getInviteLink);
+
+const shareData = computed<InviteShareData>(() => {
+	const roomTitle = roomStore.title.trim();
+	return {
+		title: roomTitle
+			? t("share-invite.share-title", { title: roomTitle })
+			: t("share-invite.share-title-generic"),
+		text: roomTitle
+			? t("share-invite.share-text", { title: roomTitle })
+			: t("share-invite.share-text-generic"),
+		url: inviteLink.value,
+	};
+});
+const canShare = computed(() => canShareInviteData(shareData.value));
+const sharing = ref(false);
+const shareError = ref(false);
+
+async function shareInvite() {
+	if (sharing.value) {
+		return;
+	}
+	shareError.value = false;
+	sharing.value = true;
+	try {
+		const outcome = await shareInviteLink(shareData.value);
+		if (outcome === "failed" || outcome === "unsupported") {
+			shareError.value = true;
+		}
+	} finally {
+		sharing.value = false;
+	}
+}
 
 function onFocusHighlightText(e) {
 	// Events can bubble from elements that are not the text input.
@@ -79,6 +134,12 @@ const {
 		height: 44px;
 		padding: 10px;
 	}
+}
+
+.share-error {
+	margin: 8px 0 0;
+	color: rgb(var(--v-theme-error));
+	font-size: 0.875rem;
 }
 
 :global(.player-fullscreen .room-invite-dialog .invite-card) {

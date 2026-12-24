@@ -25,6 +25,8 @@ export type ServerMessage =
 	| ServerMessageSync
 	| ServerMessageUnload
 	| ServerMessageChat
+	| ServerMessageChatHistory
+	| ServerMessageOwnershipTransfer
 	| ServerMessageReaction
 	| ServerMessageEvent
 	| ServerMessageEventCustom
@@ -95,9 +97,31 @@ export interface ServerMessageUnload extends ServerMessageBase {
 
 export interface ServerMessageChat extends ServerMessageBase {
 	action: "chat";
+	id?: string;
 	from: RoomUserInfo;
 	text: string;
 	timestamp?: number;
+}
+
+/** Recent room chat replayed once to a joining viewer; never part of `sync` or storage. */
+export interface ServerMessageChatHistory extends ServerMessageBase {
+	action: "chat-history";
+	messages: {
+		id: string;
+		from: RoomUserInfo;
+		text: string;
+		timestamp: number;
+	}[];
+}
+
+/** Ownership transfer state sent only to the two participants involved. */
+export interface ServerMessageOwnershipTransfer extends ServerMessageBase {
+	action: "ownership-transfer";
+	state: "offered" | "accepted" | "declined" | "cancelled" | "expired";
+	from: RoomUserInfo;
+	to?: RoomUserInfo;
+	/** When the offer expires, in epoch milliseconds. Only present on offered/expired messages. */
+	expiresAt?: number;
 }
 
 /** Ephemeral ambient reaction broadcast to the room; never persisted to chat history. */
@@ -146,6 +170,8 @@ export interface ServerMessageError extends ServerMessageBase {
 	action: "error";
 	name: string;
 	message?: string;
+	/** When a mute expires, in epoch milliseconds, for ChatMutedException. */
+	until?: number;
 }
 
 /** A bookmark uses a room-specific fingerprint. Never copy a signed media URL into notes. */
@@ -220,6 +246,8 @@ export interface ServerMessageVoice extends ServerMessageBase {
 	action: "voice";
 	participants: ClientId[];
 	iceServers: RtcIceServer[];
+	/** Maximum simultaneous voice participants per room; 0 means unlimited. */
+	maxParticipants: number;
 	/** False when relay servers were withheld to stay inside the usage budget. */
 	relay: boolean;
 	/** Set only on the reply to a join request the server refused. */
@@ -462,7 +490,9 @@ export type RoomRequest =
 	| UpdateQueueItemRequest
 	| TemporaryPlaybackSpeedRequest
 	| AddNoteRequest
-	| DeleteNoteRequest;
+	| DeleteNoteRequest
+	| MuteUserRequest
+	| TransferOwnershipRequest;
 
 export enum RoomRequestType {
 	JoinRequest,
@@ -488,6 +518,8 @@ export enum RoomRequestType {
 	TemporaryPlaybackSpeedRequest,
 	AddNoteRequest,
 	DeleteNoteRequest,
+	MuteUserRequest,
+	TransferOwnershipRequest,
 }
 
 export interface RoomRequestBase {
@@ -635,4 +667,21 @@ export interface DeleteNoteRequest extends RoomRequestBase {
 export interface KickRequest extends RoomRequestBase {
 	type: RoomRequestType.KickRequest;
 	clientId: ClientId;
+}
+
+/** Temporarily block a viewer from sending chat messages and reactions. */
+export interface MuteUserRequest extends RoomRequestBase {
+	type: RoomRequestType.MuteUserRequest;
+	clientId: ClientId;
+	action: "mute" | "unmute";
+	/** Required for mute; forbidden for unmute. */
+	durationSeconds?: 300 | 900 | 3600;
+}
+
+/** Offer, cancel, accept or decline a room ownership transfer. */
+export interface TransferOwnershipRequest extends RoomRequestBase {
+	type: RoomRequestType.TransferOwnershipRequest;
+	action: "offer" | "cancel" | "accept" | "decline";
+	/** Required for offer; forbidden for every other action. */
+	targetClientId?: ClientId;
 }

@@ -3,17 +3,22 @@ import { Mutex } from "@divine/synchronization";
 import { Dirtyable } from "./util/index.js";
 import type { QueueItem, QueueItemExtras, Video, VideoId } from "ott-common/models/video.js";
 import _ from "lodash";
-import { BadApiArgumentException, VideoNotFoundException } from "./exceptions.js";
-import { MAX_QUEUE_ITEMS } from "ott-common/constants.js";
+import { VideoNotFoundException } from "./exceptions.js";
+import { DEFAULT_MAX_QUEUE_ITEMS } from "ott-common/constants.js";
+import { queueCapacityError } from "./queue-limits.js";
 
 /** A concurrently safe orderable queue for videos. */
 export class VideoQueue extends Dirtyable {
 	private _items: QueueItem[] = [];
+	private readonly _maxItems: number;
 	private lock: Mutex;
 
-	constructor(items?: (Video | QueueItem)[]) {
+	constructor(items?: (Video | QueueItem)[], maxItems = DEFAULT_MAX_QUEUE_ITEMS) {
 		super();
 		this.lock = new Mutex();
+		this._maxItems = Number.isFinite(maxItems)
+			? Math.max(1, Math.trunc(maxItems))
+			: DEFAULT_MAX_QUEUE_ITEMS;
 
 		if (items) {
 			this._items = items.filter(v => v !== null && v !== undefined);
@@ -26,6 +31,10 @@ export class VideoQueue extends Dirtyable {
 
 	get length() {
 		return this._items.length;
+	}
+
+	get maxItems() {
+		return this._maxItems;
 	}
 
 	isAllVideos(items: (Video | QueueItem)[]): boolean {
@@ -49,11 +58,8 @@ export class VideoQueue extends Dirtyable {
 			throw new Error("Cannot enqueue null or undefined items");
 		}
 		await this.lock.protect(() => {
-			if (this._items.length + videos.length > MAX_QUEUE_ITEMS) {
-				throw new BadApiArgumentException(
-					"queue",
-					`The queue cannot hold more than ${MAX_QUEUE_ITEMS} items`,
-				);
+			if (this._items.length + videos.length > this._maxItems) {
+				throw queueCapacityError(this._maxItems, this._items.length);
 			}
 			this._items.push(...videos);
 			this.markDirty();
@@ -101,11 +107,8 @@ export class VideoQueue extends Dirtyable {
 			throw new Error("Cannot enqueue null or undefined items");
 		}
 		await this.lock.protect(() => {
-			if (this._items.length + videos.length > MAX_QUEUE_ITEMS) {
-				throw new BadApiArgumentException(
-					"queue",
-					`The queue cannot hold more than ${MAX_QUEUE_ITEMS} items`,
-				);
+			if (this._items.length + videos.length > this._maxItems) {
+				throw queueCapacityError(this._maxItems, this._items.length);
 			}
 			this._items.unshift(...videos);
 			this.markDirty();
@@ -123,11 +126,8 @@ export class VideoQueue extends Dirtyable {
 			if (index < 0 || index > this._items.length) {
 				throw new Error("Index out of bounds");
 			}
-			if (this._items.length + 1 > MAX_QUEUE_ITEMS) {
-				throw new BadApiArgumentException(
-					"queue",
-					`The queue cannot hold more than ${MAX_QUEUE_ITEMS} items`,
-				);
+			if (this._items.length + 1 > this._maxItems) {
+				throw queueCapacityError(this._maxItems, this._items.length);
 			}
 			const newItems = this._items.splice(0, index);
 			newItems.push(video);

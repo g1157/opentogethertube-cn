@@ -431,6 +431,7 @@ export default {
 			"promote-trusted-user": "Promover a usuário confiável",
 			"demote-trusted-user": "Remover usuário confiável",
 			kick: "Expulsar usuários",
+			mute: "Silenciar usuários no chat",
 		},
 	},
 };

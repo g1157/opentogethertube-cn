@@ -49,7 +49,9 @@ node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48f
 ```
 
 运行镜像使用非 root 的 `node` 用户，不携带本仓单元测试、测试夹具或上游旧前端资源。
-系统层通过 Debian 签名索引安装 CA 证书、curl 与 ffmpeg；ffprobe 的 HTTPS 读取使用系统信任链。
+系统层通过 Debian 签名索引安装 CA 证书、curl、ffmpeg、fontconfig 与 `fonts-wqy-microhei`；
+ffprobe 的 HTTPS 读取使用系统信任链，公开房间分享图的中文渲染依赖该中文字体。
+裸机部署同样需要安装中文字体（例如 `apt install fontconfig fonts-wqy-microhei`），否则动态分享图会回退到静态兜底图。
 发布前执行 `scripts/check-runtime-dependencies.mjs --image`，检查安装版本与锁文件一致、
 限流补丁实际生效、旧 DASH parser 不存在以及应用目录边界。锁文件更新会进入新的生产安装树，
 但不代表所有依赖通告都已消除；剩余项见 [审查完善清单](archive/project-review-2026-11-17.zh-CN.md#6-完善清单剩余事项成本与验收)。
@@ -187,10 +189,44 @@ Compose 默认启用安全 Cookie（`FORCE_INSECURE_COOKIES=false`）且 `TRUST_
 HTTP 调试时才需在 `.env` 中显式设置 `FORCE_INSECURE_COOKIES=true`。
 `TRUST_PROXY` 的代码默认值同样是 `0`：在没有可信代理时，Express 就不会采用访客自带的
 `X-Forwarded-For`，按 IP 的限流与 `/api/status/metrics` 的本机判断才不能被伪造。
-只有确实部署在反向代理之后时，才按真实代理层数（Tunnel 为 1）显式设置该值。
-长期公开部署应配置域名、TLS 和支持 WebSocket 的反向代理，保持 `FORCE_INSECURE_COOKIES=false`、按实际
-代理层数设置 `TRUST_PROXY`，并限制外部直接访问后端端口，避免绕过代理。参考
-[上游 HTTPS 配置](how-to-deploy.md#reverse-proxy)。
+只有确实部署在反向代理之后时，才按真实代理层数显式设置该值：
+
+| 入口                                  | `TRUST_PROXY` 示例 | 说明                                   |
+| ------------------------------------- | ------------------ | -------------------------------------- |
+| Cloudflare Tunnel（cloudflared 单层） | `1`                | 客户端 IP 来自 `X-Forwarded-For`       |
+| Nginx 单层反代                        | `1`                | Nginx 追加客户端地址，后端只信任这一层 |
+| Caddy 单层反代                        | `1`                | 与 Nginx 相同                          |
+| CDN + Nginx / Cloudflare 代理 + Nginx | 实际层数（如 `2`） | 逐层核对 `X-Forwarded-For`，不要多信任 |
+| 无反向代理（仅本机/局域网）           | `0`                | 保持默认                               |
+
+若 `TRUST_PROXY=0` 时仍收到 `X-Forwarded-For` 或 `X-Real-IP`，应用会打印一次告警（不含请求内容），
+提示限流和客户端 IP 判断会把所有访客看成代理地址。长期公开部署应配置域名、TLS 和支持 WebSocket
+的反向代理，保持 `FORCE_INSECURE_COOKIES=false`、按实际代理层数设置 `TRUST_PROXY`，并限制外部直接
+访问后端端口，避免绕过代理。参考 [上游 HTTPS 配置](how-to-deploy.md#reverse-proxy)。
+
+### 健康检查与依赖探测
+
+`GET /api/status` 会探测 Redis（`PING`）和数据库（PostgreSQL `authenticate()`），单项超时 1 秒，
+结果缓存约 3 秒。任一依赖不可用时返回 HTTP 503，响应只包含粗粒度的
+`dependencies.redis` / `dependencies.database` 状态（`ok` / `down` / `skipped`），不返回连接串、
+主机名或原始错误；详细错误仅写服务端日志。SQLite 部署跳过数据库探测，未初始化 Redis 时标记为
+`skipped`。`deploy/next-compose.yml` 的 `ott` 健康检查用 `fetch` 判断 `r.ok`，因此会随 503 自动
+变为不健康。健康检查不会退出进程，只供编排器摘流或重启；短时抖动由缓存与超时控制。
+
+### 永久房创建与认领
+
+- 登录用户创建永久房时直接成为房主，不需要额外凭证。
+- 匿名用户能否创建永久房由 `room.allow_anonymous_permanent_rooms`
+  （环境变量 `ROOM_ALLOW_ANONYMOUS_PERMANENT_ROOMS`）控制。为兼容旧部署，默认是 `true`，启动时会
+  打印告警；公开部署建议设为 `false`，要求登录后才能创建永久房（临时房仍可匿名创建）。
+- 匿名创建的无主永久房会在创建响应中返回一次性 `claimSecret`，服务端只保存其 SHA-256 哈希
+  （`claimSecretHash` 列）。请创建者立即保存该凭证，之后登录并通过房间设置或
+  `PATCH /api/room/<房间名>` 提交 `{ "claim": true, "claimSecret": "<凭证>" }` 认领；认领成功后哈希
+  立即清除，凭证不能再次使用。凭证不会出现在房间同步、Redis 快照、列表或日志中。
+- 升级前已存在的无主永久房没有哈希，过渡期仍允许任意登录用户认领；如不放心，可在升级后用
+  管理员接口或数据库为它们设置房主。
+- 一次性凭证没有过期时间；如果担心泄露，可在认领前删除该无主房，或按需改用更严格的
+  `ROOM_ALLOW_ANONYMOUS_PERMANENT_ROOMS=false` 部署策略。
 
 ### 安全边界
 
@@ -325,7 +361,9 @@ Cloudflare 之外的第二条通道。
 
 HTML、源码包和 `/api/status/version` 使用 `Cache-Control: no-store`，前端每 2 分钟及网络恢复、
 重新可见时检查服务器 revision 并自动重载；反向代理 / CDN 必须保留这些缓存规则，不能将 HTML
-或版本接口改为长期缓存。本次不包含外部解析器部署；媒体链接本身必须仍然有效。
+或版本接口改为长期缓存。公开房间分享图端点 `/api/room/{房间名}/og-image.png` 与 `.svg` 返回
+`Cache-Control: public, max-age=60, stale-while-revalidate=300`，反向代理可保留该缓存头；
+HTML 页面本身仍应按上面的 `no-store` 处理。本次不包含外部解析器部署；媒体链接本身必须仍然有效。
 
 ## 可选：线上监控（Gatus）
 

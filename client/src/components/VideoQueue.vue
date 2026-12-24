@@ -2,6 +2,15 @@
 	<div class="video-queue">
 		<div class="empty-queue" v-if="roomStore.queue.length === 0">
 			<span>{{ $t("video-queue.no-videos") }}</span>
+			<span class="queue-capacity" data-cy="queue-capacity">
+				{{
+					$t("video-queue.capacity", {
+						count: 0,
+						max: queueCapabilities.maxQueueItems,
+						remaining: queueRemaining,
+					})
+				}}
+			</span>
 			<v-btn
 				v-if="granted('manage-queue.add')"
 				variant="tonal"
@@ -14,6 +23,15 @@
 		</div>
 		<div v-else class="queue-controls">
 			<span v-if="sharedHost" class="queue-host">{{ sharedHost }}</span>
+			<span class="queue-capacity" data-cy="queue-capacity">
+				{{
+					$t("video-queue.capacity", {
+						count: roomStore.queue.length,
+						max: queueCapabilities.maxQueueItems,
+						remaining: queueRemaining,
+					})
+				}}
+			</span>
 			<span class="queue-total" v-if="totalTime">{{
 				$t("video-queue.total", { time: totalTime })
 			}}</span>
@@ -92,6 +110,8 @@ import { useRoomStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 import { exportQueue } from "ott-common/queueexport";
+import { DEFAULT_MAX_QUEUE_IMPORT_LINES, DEFAULT_MAX_QUEUE_ITEMS } from "ott-common/constants";
+import { getQueueCapabilities } from "@/util/backend-status";
 import { useCopyFromTextbox } from "./composables";
 import { useGrants } from "./composables/grants";
 
@@ -136,6 +156,16 @@ useIntersectionObserver(
 );
 const compact = useMediaQuery(PHONE_MAX_QUERY);
 const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+const queueCapabilities = ref({
+	maxQueueItems: DEFAULT_MAX_QUEUE_ITEMS,
+	maxQueueImportLines: DEFAULT_MAX_QUEUE_IMPORT_LINES,
+});
+const queueRemaining = computed(() =>
+	Math.max(0, queueCapabilities.value.maxQueueItems - roomStore.queue.length),
+);
+onMounted(async () => {
+	queueCapabilities.value = await getQueueCapabilities();
+});
 const roomapi = useRoomApi(useConnection());
 const granted = useGrants();
 const queueList = ref<HTMLElement | null>(null);
@@ -252,9 +282,19 @@ const {
 		margin-inline-end: 6px;
 	}
 }
-.queue-total {
-	margin-inline-end: auto;
+.queue-total,
+.queue-capacity {
 	font-variant-numeric: tabular-nums;
+}
+.queue-capacity {
+	margin-inline-end: auto;
+	white-space: nowrap;
+}
+.queue-total {
+	margin-inline-end: 12px;
+}
+.empty-queue .queue-capacity {
+	margin-inline-end: 0;
 }
 .queue-host {
 	margin-inline-end: 18px;
@@ -283,7 +323,7 @@ const {
 		white-space: nowrap;
 	}
 	.queue-total {
-		margin-inline-end: 12px;
+		margin-inline-end: 8px;
 	}
 	.queue-host {
 		flex-shrink: 1;

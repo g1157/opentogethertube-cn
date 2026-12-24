@@ -16942,6 +16942,7 @@ __metadata:
     saxes: "npm:6.0.0"
     sequelize: "npm:^6.37.8"
     sequelize-cli: "npm:^6.6.0"
+    sharp: "npm:0.35.2"
     smol-toml: "npm:^1.9.1"
     sponsorblock-api: "npm:^0.2.2"
     sqlite3: "npm:5.1.5"

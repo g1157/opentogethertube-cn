@@ -31,6 +31,88 @@ const RECONNECT_DELAYS_MS = [1500, 4000, 8000];
 
 export type VoicePeerState = "connecting" | "connected" | "direct" | "relay" | "failed";
 
+/** Local problems reported before or while acquiring the microphone. */
+export type VoiceLocalError =
+	"mic-permission" | "mic-no-device" | "mic-busy" | "insecure" | "unsupported";
+
+export type VoiceError = VoiceDeniedReason | VoiceLocalError;
+
+export type MicrophonePreflightResult = { ok: true } | { ok: false; reason: VoiceError };
+
+/**
+ * Whether this browser exposes the capture API voice needs. Kept narrower than a full WebRTC
+ * feature check so older mobile browsers that lack getUserMedia show an explicit fallback
+ * instead of a button that can never work.
+ */
+export function isVoiceSupported(): boolean {
+	return (
+		typeof navigator !== "undefined" &&
+		typeof navigator.mediaDevices?.getUserMedia === "function"
+	);
+}
+
+export function classifyMicrophoneError(error: unknown): VoiceLocalError {
+	const name =
+		typeof error === "object" && error !== null && "name" in error
+			? String((error as { name?: unknown }).name)
+			: "";
+	switch (name) {
+		case "NotFoundError":
+		case "DevicesNotFoundError":
+		case "OverconstrainedError":
+			return "mic-no-device";
+		case "NotReadableError":
+		case "TrackStartError":
+		case "AbortError":
+			return "mic-busy";
+		case "TypeError":
+		case "NotSupportedError":
+			return "unsupported";
+		default:
+			return "mic-permission";
+	}
+}
+
+/**
+ * Checks the prerequisites for joining voice before asking for a microphone stream. A missing
+ * audio input or an already-denied permission is reported without prompting again; a prompt
+ * or granted state still proceeds to getUserMedia, which is where the browser asks the visitor.
+ */
+export async function preflightMicrophone(): Promise<MicrophonePreflightResult> {
+	if (!isVoiceSupported()) {
+		return { ok: false, reason: "unsupported" };
+	}
+	if (typeof window !== "undefined" && window.isSecureContext === false) {
+		return { ok: false, reason: "insecure" };
+	}
+	const mediaDevices = navigator.mediaDevices;
+	if (typeof mediaDevices.enumerateDevices === "function") {
+		try {
+			const devices = await mediaDevices.enumerateDevices();
+			// Some browsers return an empty list before permission is granted; only report a
+			// missing microphone when the browser listed devices at all.
+			if (devices.length > 0 && !devices.some(device => device.kind === "audioinput")) {
+				return { ok: false, reason: "mic-no-device" };
+			}
+		} catch {
+			// Device enumeration is a best-effort check; getUserMedia remains authoritative.
+		}
+	}
+	if (typeof navigator.permissions?.query === "function") {
+		try {
+			const status = await navigator.permissions.query({
+				name: "microphone" as PermissionName,
+			});
+			if (status.state === "denied") {
+				return { ok: false, reason: "mic-permission" };
+			}
+		} catch {
+			// Safari and Firefox may reject the microphone permission name; keep going.
+		}
+	}
+	return { ok: true };
+}
+
 export interface VoicePeerSummary {
 	total: number;
 	connecting: number;
@@ -118,10 +200,14 @@ export function useVoice() {
 	const joined = ref(false);
 	const muted = ref(false);
 	const speaking = ref(false);
+	/** False when the browser cannot capture a microphone; the bar shows a fallback hint. */
+	const supported = ref(isVoiceSupported());
 	/** False when the server withheld relay servers because the usage budget is spent. */
 	const relay = ref(false);
 	const participants = ref<ClientId[]>([]);
-	const error = ref<VoiceDeniedReason | "mic-permission" | null>(null);
+	/** Configured per-room cap; 0 means unlimited. */
+	const maxParticipants = ref(0);
+	const error = ref<VoiceError | null>(null);
 	const peerStates = ref<Record<string, VoicePeerState>>({});
 
 	let iceServers: RtcIceServer[] = [];
@@ -533,9 +619,14 @@ export function useVoice() {
 
 	async function handleVoice(msg: ServerMessageVoice) {
 		available.value = true;
+		supported.value = isVoiceSupported();
 		iceServers = msg.iceServers ?? [];
 		relay.value = msg.relay;
 		participants.value = msg.participants;
+		maxParticipants.value =
+			typeof msg.maxParticipants === "number" && msg.maxParticipants > 0
+				? msg.maxParticipants
+				: 0;
 		if (msg.denied) {
 			error.value = msg.denied;
 		}
@@ -665,17 +756,37 @@ export function useVoice() {
 		if (joined.value || joining) {
 			return;
 		}
+		if (maxParticipants.value > 0 && participants.value.length >= maxParticipants.value) {
+			error.value = "room-full";
+			return;
+		}
+		if (!isVoiceSupported()) {
+			supported.value = false;
+			error.value = "unsupported";
+			return;
+		}
 		joining = true;
 		const epoch = ++joinEpoch;
 		error.value = null;
 		let stream: MediaStream | null = null;
 		try {
+			const preflight = await preflightMicrophone();
+			if (!preflight.ok) {
+				error.value = preflight.reason;
+				// Do not queue a reconnect retry for a device or permission problem the visitor
+				// has to resolve themselves.
+				rejoinAfterJoinSettles = false;
+				return;
+			}
 			stream = await navigator.mediaDevices.getUserMedia({
 				audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
 			});
 		} catch (e) {
 			console.warn("voice: microphone is unavailable", e);
-			error.value = "mic-permission";
+			error.value = classifyMicrophoneError(e);
+			if (error.value === "unsupported") {
+				supported.value = false;
+			}
 			// A pending reconnect retry would only re-prompt for a permission the visitor has
 			// just refused, so drop it rather than surfacing the same error again.
 			rejoinAfterJoinSettles = false;
@@ -801,11 +912,13 @@ export function useVoice() {
 
 	return {
 		available,
+		supported,
 		joined,
 		muted,
 		speaking,
 		relay,
 		participants,
+		maxParticipants,
 		error,
 		summary,
 		join,

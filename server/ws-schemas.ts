@@ -7,6 +7,53 @@ import { ALL_VIDEO_SERVICES } from "ott-common/constants.js";
 // every client out of its room on connect.
 const AUTH_TOKEN_MAX_LENGTH = 1024;
 
+const CLIENT_ID_MAX_LENGTH = 64;
+const clientIdSchema = z.string().min(1).max(CLIENT_ID_MAX_LENGTH);
+
+export const muteUserRequestSchema = z.discriminatedUnion("action", [
+	z
+		.object({
+			type: z.literal(RoomRequestType.MuteUserRequest),
+			clientId: clientIdSchema,
+			action: z.literal("mute"),
+			durationSeconds: z.union([z.literal(300), z.literal(900), z.literal(3600)]),
+		})
+		.strict(),
+	z
+		.object({
+			type: z.literal(RoomRequestType.MuteUserRequest),
+			clientId: clientIdSchema,
+			action: z.literal("unmute"),
+		})
+		.strict(),
+]);
+
+export const transferOwnershipRequestSchema = z.discriminatedUnion("action", [
+	z
+		.object({
+			type: z.literal(RoomRequestType.TransferOwnershipRequest),
+			action: z.literal("offer"),
+			targetClientId: clientIdSchema,
+		})
+		.strict(),
+	z
+		.object({
+			type: z.literal(RoomRequestType.TransferOwnershipRequest),
+			action: z.enum(["cancel", "accept", "decline"]),
+		})
+		.strict(),
+]);
+
+const genericRoomRequestSchema = z
+	.object({ type: z.number().int().min(0).max(999) })
+	.passthrough()
+	.refine(
+		request =>
+			request.type !== RoomRequestType.MuteUserRequest &&
+			request.type !== RoomRequestType.TransferOwnershipRequest,
+		{ message: "Invalid room request" },
+	);
+
 const playbackPreparedSchema = z.object({
 	id: z.string().max(100),
 	position: z.number().finite(),
@@ -160,7 +207,11 @@ export const clientMessageSchema = z.discriminatedUnion("action", [
 	// RoomRequestType values are numeric enum members on the wire (e.g. PlaybackRequest = 2).
 	z.object({
 		action: z.literal("req"),
-		request: z.object({ type: z.number().int().min(0).max(999) }).passthrough(),
+		request: z.union([
+			muteUserRequestSchema,
+			transferOwnershipRequestSchema,
+			genericRoomRequestSchema,
+		]),
 	}),
 ]);
 

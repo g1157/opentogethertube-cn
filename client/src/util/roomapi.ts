@@ -174,6 +174,53 @@ export class RoomApi {
 		});
 	}
 
+	muteUser(clientId: ClientId, action: "mute" | "unmute", durationSeconds?: 300 | 900 | 3600) {
+		if (action === "mute") {
+			this.connection.send({
+				action: "req",
+				request: {
+					type: RoomRequestType.MuteUserRequest,
+					clientId,
+					action: "mute",
+					durationSeconds: durationSeconds ?? 300,
+				},
+			});
+		} else {
+			this.connection.send({
+				action: "req",
+				request: {
+					type: RoomRequestType.MuteUserRequest,
+					clientId,
+					action: "unmute",
+				},
+			});
+		}
+	}
+
+	transferOwnership(
+		action: "offer" | "cancel" | "accept" | "decline",
+		targetClientId?: ClientId,
+	) {
+		if (action === "offer") {
+			this.connection.send({
+				action: "req",
+				request: {
+					type: RoomRequestType.TransferOwnershipRequest,
+					action: "offer",
+					targetClientId: targetClientId ?? "",
+				},
+			});
+		} else {
+			this.connection.send({
+				action: "req",
+				request: {
+					type: RoomRequestType.TransferOwnershipRequest,
+					action,
+				},
+			});
+		}
+	}
+
 	notify(message: ClientMessageNotify["message"]) {
 		this.connection.send({
 			action: "notify",

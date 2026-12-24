@@ -195,6 +195,17 @@
 						<span v-if="!appStore.user">
 							{{ $t("room-settings.login-to-claim") }}
 						</span>
+						<div v-if="appStore.user" class="claim-secret-field">
+							<v-text-field
+								v-model="claimSecret"
+								:label="$t('room-settings.claim-secret')"
+								:hint="$t('room-settings.claim-secret-hint')"
+								persistent-hint
+								density="compact"
+								autocomplete="off"
+								data-cy="claim-secret"
+							/>
+						</div>
 					</div>
 					<div v-else>
 						{{ $t("room-settings.arent-able-to-modify-permissions") }}
@@ -374,6 +385,7 @@ import { watch } from "vue";
 import AutoSkipSegmentSettings from "./AutoSkipSegmentSettings.vue";
 import { serverErrorMessage } from "@/util/server-error";
 import { useConnection } from "@/plugins/connection";
+import { clearRoomClaimSecret, getRoomClaimSecret } from "@/util/room-claim-secret";
 
 const roomStore = useRoomStore();
 const usersStore = useUsersStore();
@@ -397,6 +409,14 @@ const route = useRoute();
 
 const isLoadingRoomSettings = ref(false);
 const visibilityMenuOpen = ref(false);
+const roomName = computed(() => String(route.params.roomId ?? roomStore.name));
+const claimSecret = ref("");
+onMounted(() => {
+	const stored = getRoomClaimSecret(roomName.value);
+	if (stored) {
+		claimSecret.value = stored;
+	}
+});
 
 function openVisibilityMenu() {
 	visibilityMenuOpen.value = true;
@@ -594,7 +614,9 @@ async function claimOwnership() {
 	try {
 		await API.patch(`/room/${route.params.roomId ?? roomStore.name}`, {
 			claim: true,
+			...(claimSecret.value.trim() ? { claimSecret: claimSecret.value.trim() } : {}),
 		});
+		clearRoomClaimSecret(roomName.value);
 		// The room now belongs to this account, but the open socket still carries the
 		// guest identity it joined with. Re-authenticate so the new role takes effect
 		// right away instead of after a reload.

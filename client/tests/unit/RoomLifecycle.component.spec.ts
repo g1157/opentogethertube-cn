@@ -305,9 +305,13 @@ describe("room connection lifecycle", () => {
 		const { wrapper } = await joinForInvite();
 		await wrapper.get('[data-cy="room-share"]').trigger("click");
 		await flushPromises();
-		expect(share).toHaveBeenCalledExactlyOnceWith({
-			url: "https://watch.example/lifecycle-room",
-		});
+		expect(share).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				title: expect.any(String),
+				text: expect.any(String),
+				url: "https://watch.example/lifecycle-room",
+			}),
+		);
 		expect(document.querySelector(".room-invite-dialog")).toBeNull();
 		await wrapper.get('[data-cy="room-share"]').trigger("click");
 		await flushPromises();

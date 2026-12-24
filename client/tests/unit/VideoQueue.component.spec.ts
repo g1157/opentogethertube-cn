@@ -1,8 +1,21 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueueMode } from "ott-common/models/types";
 import type { QueueItem } from "ott-common/models/video";
 import VideoQueue from "@/components/VideoQueue.vue";
+import { i18n } from "@/i18n";
 import { flush, mountComponent } from "./component-test-utils";
+
+const { queueCapabilities } = vi.hoisted(() => ({
+	queueCapabilities: { maxQueueItems: 200, maxQueueImportLines: 200 },
+}));
+
+vi.mock("@/util/backend-status", () => ({
+	getQueueCapabilities: vi.fn(async () => ({ ...queueCapabilities })),
+}));
+
+function i18nCapacity(count: number, max: number, remaining: number): string {
+	return i18n.global.t("video-queue.capacity", { count, max, remaining });
+}
 
 function queued(id: string, title: string): QueueItem {
 	return { service: "youtube", id, title, description: "", length: 60 };
@@ -17,6 +30,11 @@ function mountQueue(queue: QueueItem[] = [], queueMode: QueueMode = QueueMode.Ma
 }
 
 describe("VideoQueue component", () => {
+	beforeEach(() => {
+		queueCapabilities.maxQueueItems = 200;
+		queueCapabilities.maxQueueImportLines = 200;
+	});
+
 	it("keeps a continuous prefix across expansion and resets on room change", async () => {
 		const { wrapper, roomStore } = mountQueue(
 			Array.from({ length: 200 }, (_, i) => queued(String(i), "row " + i)),
@@ -95,5 +113,28 @@ describe("VideoQueue component", () => {
 
 		expect(wrapper.get('[role="list"]').attributes("aria-label")).toBeTruthy();
 		expect(wrapper.findAll('[role="listitem"]')).toHaveLength(0);
+	});
+
+	it("shows the configured queue limit and remaining capacity", async () => {
+		queueCapabilities.maxQueueItems = 3;
+		const { wrapper } = mountQueue([queued("1", "First"), queued("2", "Second")]);
+		await flush();
+		const capacity = i18nCapacity(2, 3, 1);
+		expect(wrapper.get('[data-cy="queue-capacity"]').text()).toContain(capacity);
+		expect(wrapper.get('[data-cy="queue-capacity"]').text()).not.toContain("200");
+	});
+
+	it("shows the empty capacity and handles a full queue", async () => {
+		queueCapabilities.maxQueueItems = 2;
+		const empty = mountQueue([]);
+		await flush();
+		expect(empty.wrapper.get('[data-cy="queue-capacity"]').text()).toContain(
+			i18nCapacity(0, 2, 2),
+		);
+		const full = mountQueue([queued("1", "First"), queued("2", "Second")]);
+		await flush();
+		expect(full.wrapper.get('[data-cy="queue-capacity"]').text()).toContain(
+			i18nCapacity(2, 2, 0),
+		);
 	});
 });

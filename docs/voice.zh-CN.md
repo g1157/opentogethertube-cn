@@ -34,12 +34,12 @@ Cloudflare Realtime TURN：服务端签发短期凭据并缓存；实际媒体�
 
 新增两类消息，定义在 `common/models/messages.ts`，服务端 Zod 校验在 `server/ws-schemas.ts`。
 
-| 消息     | 方向            | 字段                                                                                                     |
-| -------- | --------------- | -------------------------------------------------------------------------------------------------------- |
-| `voice`  | 服务端 → 客户端 | `participants: ClientId[]`、`iceServers: RtcIceServer[]`、`relay: boolean`、`denied?: VoiceDeniedReason` |
-| `signal` | 服务端 → 客户端 | `from: ClientId`、`signal: VoiceSignalPayload`                                                           |
-| `voice`  | 客户端 → 服务端 | `joined: boolean`                                                                                        |
-| `signal` | 客户端 → 服务端 | `to: ClientId`、`signal: VoiceSignalPayload`                                                             |
+| 消息     | 方向            | 字段                                                                                                                                          |
+| -------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `voice`  | 服务端 → 客户端 | `participants: ClientId[]`、`iceServers: RtcIceServer[]`、`maxParticipants: number`（0 不限）、`relay: boolean`、`denied?: VoiceDeniedReason` |
+| `signal` | 服务端 → 客户端 | `from: ClientId`、`signal: VoiceSignalPayload`                                                                                                |
+| `voice`  | 客户端 → 服务端 | `joined: boolean`                                                                                                                             |
+| `signal` | 客户端 → 服务端 | `to: ClientId`、`signal: VoiceSignalPayload`                                                                                                  |
 
 - `VoiceSignalPayload` 为 `offer` / `answer` / `candidate` 的判别联合；candidate 字段镜像
   `RTCIceCandidateInit`，避免共享代码依赖 DOM 类型。
@@ -74,6 +74,9 @@ Cloudflare Realtime TURN：服务端签发短期凭据并缓存；实际媒体�
 - **连接状态**：`RTCPeerConnection.connectionState` 驱动每 peer 状态机（`connecting` / `connected` / `direct` / `relay` / `failed`）。`connected` 后用 `getStats()` 读 selected candidate pair：任一端 `candidateType=relay` 判为中继，`host` / `srflx` / `prflx` 判为直连；统计不可用时显示「已连接」，绝不误报直连。10 秒未连通判为失败，`disconnected` 重新计时。
 - **失败恢复**：失败后由 clientId 较小的一方关闭 peer 并重新 offer，退避 1.5s / 4s / 8s，最多 3 次；另一方等待新 offer。NAT 绑定过期或短暂断网后不再需要手动退出重进。
 - **控制条**：触屏设备默认收起为「麦克风 + 人数角标 + 状态 + 展开箭头」，展开后才显示挂断和详细状态；有错误时自动展开，收起状态下用红色错误图标提示。
+- **容量显示**：服务端随 `voice` 消息下发 `maxParticipants`；配置上限后控制条显示 `当前/上限`，满员时未加入者看到满员提示且加入按钮禁用，服务端拒绝仍作为最终裁决并显示「语音人数已满」。上限为 `0` 时只显示当前人数。
+- **加入前预检**：`join()` 先检查浏览器是否有 `getUserMedia`、是否处于安全上下文（HTTPS / `localhost`）、`enumerateDevices()` 是否只列出了非音频设备、`permissions.query({ name: "microphone" })` 是否已拒绝；随后才请求麦克风。所有失败都分类为 `mic-permission`、`mic-no-device`、`mic-busy`、`insecure` 或 `unsupported`，在控制条内显示可操作文案，不自动重试或反复弹权限框。旧的移动浏览器没有采集 API 时直接显示降级说明并禁用加入按钮。
+- **连接失败提示**：连接超时/失败在控制条显示失败人数；没有配置中继时提示直连失败且服务端未启用中继，并建议切换网络或让管理员启用中继；已配置中继时建议退出语音后重新加入。
 
 ## 成本刹车
 
@@ -123,7 +126,7 @@ Cloudflare 不提供硬性费用上限，账单告警发生在上量之后。因
 | `cloudflare_turn.api_token`   | `VOICE_CLOUDFLARE_TURN_API_TOKEN`   | 空                  | TURN Key API Token（敏感）；只放服务端，用于生成凭据                       |
 | `cloudflare_turn.ttl_seconds` | `VOICE_CLOUDFLARE_TURN_TTL_SECONDS` | `86400`             | 凭据有效期，钳制在 300–172800 秒；应大于最长通话                           |
 | `turn_channels`               | `VOICE_TURN_CHANNELS`               | 空                  | 渠道组 JSON；每个 endpoint（账号）有独立月度额度，同一渠道内按顺序粘性切换 |
-| `max_participants_per_room`   | `VOICE_MAX_PARTICIPANTS_PER_ROOM`   | `6`                 | 单房语音人数上限，`0` 不限                                                 |
+| `max_participants_per_room`   | `VOICE_MAX_PARTICIPANTS_PER_ROOM`   | `6`                 | 单房语音人数上限，`0` 不限；随 `voice` 消息下发给界面显示与预检            |
 | `max_concurrent_rooms`        | `VOICE_MAX_CONCURRENT_ROOMS`        | `0`                 | 同时语音的房间数上限，`0` 不限                                             |
 | `monthly_relay_mb`            | `VOICE_MONTHLY_RELAY_MB`            | `0`                 | **已废弃**的全局月度预算；现在用 `turn_channels` 里的 per-account 额度     |
 | `monthly_relay_mb_max`        | `VOICE_MONTHLY_RELAY_MB_MAX`        | `0`                 | **已废弃**的全局硬阈值；现在用 `turn_channels` 里的 per-account 额度       |
@@ -131,6 +134,22 @@ Cloudflare 不提供硬性费用上限，账单告警发生在上量之后。因
 | `usage_tick_seconds`          | `VOICE_USAGE_TICK_SECONDS`          | `15`                | 用量累计周期                                                               |
 
 注意：配置系统只支持非负整数，所以预算以 MB 表示（`1 MB = 1e6` 字节），与内部字节记账单位对齐。
+
+### 容量规划（P2P mesh）
+
+语音是纯 P2P mesh：每人向上行发送 `N − 1` 路、同时接收 `N − 1` 路 40 kbps 音频，成本随
+`N × (N − 1)` 增长。带宽、手机 CPU 与中继费用都不是线性的，因此容量档位按使用场景选择：
+
+| `max_participants_per_room` | 适用场景                                          | 每人上下行（约） | 最坏情况全中继流量 |
+| --------------------------- | ------------------------------------------------- | ---------------- | ------------------ |
+| `6`（默认）                 | 公开房间、分享链接，普通 Wi-Fi 与低端手机发热可控 | ~200 kbps        | ~0.54 GB/小时      |
+| `10`                        | 熟人群组、稳定宽带；NAT 失败率和手机发热明显上升  | ~360 kbps        | ~1.62 GB/小时      |
+| `0`（不限）                 | 私有/自建部署且接受 mesh 成本；不等同于 SFU 容量  | 随 `N` 线性上升  | 随 `N²` 上升       |
+
+建议公开房间保持默认 `6`；如确实需要更大群组，调到 `10` 并明确告知成员使用耳机/稳定网络，
+同时确认中继额度足够。`0` 只表示服务端不拒绝加入，不能消除 mesh 的拓扑上限；真正的大型
+语音房间需要 SFU，本项目不实现。浏览器还要求安全上下文（HTTPS 或 `localhost`），移动端
+切后台或来电可能中断采集，重新进入房间再加入即可恢复。
 
 ### 按账号额度与粘性切换
 
@@ -234,11 +253,16 @@ curl -s localhost:8080/api/status/voice | jq
 自动检查：
 
 ```sh
-cd server && NODE_ENV=test npx vitest run tests/unit/voice.spec.ts tests/unit/voice-budget.spec.ts
+cd server && NODE_ENV=test npx vitest run tests/unit/voice.spec.ts tests/unit/voice-budget.spec.ts tests/unit/voice-admission.spec.ts
+cd client && NODE_ENV=test npx vitest run tests/unit/voice.spec.ts tests/unit/RoomInteraction.component.spec.ts
 ```
 
 覆盖：ICE 配置解析与降级、按 endpoint 的用量换算、per-account 额度与粘性切换、容量拒绝、
-无中继配置、读失败时关闭、对账快照字段。
+无中继配置、读失败时关闭、对账快照字段；客户端麦克风预检与错误分类、满员禁用与提示、不支持
+浏览器降级文案、权限失败提示。
+
+真机验证（iOS Safari、Android Chrome 的权限、切后台/来电恢复等）按
+[player-interactions.zh-CN.md](player-interactions.zh-CN.md) 的移动端验收清单执行并记录结果。
 
 ## 已知短板
 
@@ -253,7 +277,8 @@ cd server && NODE_ENV=test npx vitest run tests/unit/voice.spec.ts tests/unit/vo
   3A，不再做半双工压麦。同室多人时应只开一台麦克风或戴耳机。
 - **语音名单是进程内存态**，未走 Redis 或 balancer 同步；单实例可用，接负载均衡会失效。
 - **mesh 仅适合 2–6 人音频**；更大规模需要 SFU，而那会改变入口拓扑。
-- **前端界面已有连接状态与可收起控制条**，但仍没有单人音量、单独静音或他人说话指示。
+- **前端界面已有连接状态、容量显示与可收起控制条**，但仍没有单人音量、单独静音或他人说话指示。
+- **仍待真机验收**：移动浏览器切后台、锁屏与来电后的语音恢复目前只做了前端的权限预检和降级文案，实际设备行为需按移动端验收清单记录。
 - **估算不是账单**：`/api/status/voice` 的数字用于对账，不能替代 Cloudflare 后台。
 - 未考虑中国大陆网络：内置 STUN 在大陆不可达，Cloudflare 无大陆节点。面向大陆用户时应
   直接评估腾讯 TRTC / Agora 一类有大陆节点的 RTC 服务，或自建 coturn。

@@ -400,8 +400,22 @@ export class LengthOutOfRangeException extends OttException {
 export class RoomAccessDeniedException extends OttException {
 	name = "RoomAccessDeniedException";
 
-	constructor() {
-		super("You do not have access to this room.");
+	constructor(message = "You do not have access to this room.") {
+		super(message);
+	}
+}
+
+/** The viewer is temporarily muted from chat and reactions. */
+export class ChatMutedException extends OttException {
+	name = "ChatMutedException";
+	until: number;
+	remainingSeconds: number;
+
+	constructor(until: number) {
+		const remainingSeconds = Math.max(1, Math.ceil((until - Date.now()) / 1000));
+		super(`You are muted from chat for ${remainingSeconds} more seconds.`);
+		this.until = until;
+		this.remainingSeconds = remainingSeconds;
 	}
 }
 

@@ -32,6 +32,8 @@ export interface RoomAttributes {
 	bufferGateMode: BufferGateMode;
 	danmakuSource: RoomDanmakuSource | null;
 	passwordHash?: string | null;
+	/** SHA-256 hash of the one-time claim secret for an unowned permanent room. */
+	claimSecretHash?: string | null;
 	/** Which round of default-permission additions this row already knows about. */
 	permissionsRevision: number | null;
 }
@@ -60,6 +62,7 @@ export class Room extends Model<RoomAttributes, RoomCreationAttributes> implemen
 	declare bufferGateMode: BufferGateMode;
 	declare danmakuSource: RoomDanmakuSource | null;
 	declare passwordHash: string | null;
+	declare claimSecretHash: string | null;
 	declare permissionsRevision: number | null;
 }
 
@@ -151,6 +154,11 @@ export const createModel = (sequelize: Sequelize) => {
 				defaultValue: null,
 			},
 			passwordHash: {
+				type: DataTypes.STRING,
+				allowNull: true,
+				defaultValue: null,
+			},
+			claimSecretHash: {
 				type: DataTypes.STRING,
 				allowNull: true,
 				defaultValue: null,

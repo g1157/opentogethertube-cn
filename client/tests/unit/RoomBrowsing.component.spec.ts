@@ -1,7 +1,7 @@
 import { flushPromises } from "@vue/test-utils";
 import type { RoomListItem } from "ott-common/models/rest-api";
 import { QueueMode, Visibility } from "ott-common/models/types";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MyRooms from "@/views/MyRooms.vue";
 import { listRecentRooms, rememberRoom, RECENT_ROOMS_KEY } from "@/util/recent-rooms";
 import RoomList from "@/views/RoomList.vue";
@@ -56,15 +56,20 @@ describe("Room browsing", () => {
 		localStorage.removeItem(RECENT_ROOMS_KEY);
 	});
 
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	it("distinguishes a failed public-room request from an empty list and allows retry", async () => {
 		API.get
 			.mockRejectedValueOnce(new Error("offline"))
 			.mockResolvedValueOnce({ data: [room()] });
-		const { wrapper } = mountComponent(RoomList);
+		const { wrapper, toastStore } = mountComponent(RoomList);
 
 		await flushPromises();
 
 		expect(wrapper.find('[data-cy="rooms-load-error"]').exists()).toBe(true);
+		expect(toastStore.notifications).toHaveLength(1);
 		expect(wrapper.find('[data-cy="rooms-empty"]').exists()).toBe(false);
 		expect(wrapper.attributes("aria-busy")).toBe("false");
 
@@ -156,27 +161,52 @@ describe("Room browsing", () => {
 	});
 
 	it("combines playing, open and text filters, then clears them together", async () => {
-		API.get.mockResolvedValueOnce({
-			data: [
-				room({ name: "open", isPlaying: true, hasPassword: false }),
-				room({ name: "locked", isPlaying: true, hasPassword: true }),
-				room({ name: "idle", isPlaying: false, hasPassword: false }),
-			],
-		});
+		vi.useFakeTimers();
+		const initial = [
+			room({ name: "open", isPlaying: true, hasPassword: false }),
+			room({ name: "locked", isPlaying: true, hasPassword: true }),
+			room({ name: "idle", isPlaying: false, hasPassword: false }),
+		];
+		API.get
+			.mockResolvedValueOnce({ data: initial })
+			.mockResolvedValueOnce({ data: [initial[0]] })
+			.mockResolvedValueOnce({ data: [initial[0]] })
+			.mockResolvedValueOnce({ data: initial });
 		const { wrapper } = mountComponent(RoomList);
 		await flushPromises();
 		const playing = wrapper.get('[data-cy="filter-playing"]');
 		await playing.trigger("click");
 		expect(playing.attributes("aria-pressed")).toBe("true");
 		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(2);
+		expect(wrapper.find('[data-cy="playing-filter-hint"]').exists()).toBe(true);
 		await wrapper.get('[data-cy="filter-open"]').trigger("click");
+		await flushPromises();
+		expect(API.get).toHaveBeenNthCalledWith(2, "/room/list", {
+			signal: expect.any(AbortSignal),
+			timeout: 10000,
+			params: { limit: 24, offset: 0, open: 1 },
+		});
 		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(1);
 		expect(wrapper.get('[data-cy="room-card"]').attributes("href")).toBe("/room/open");
-		await wrapper.get('[data-cy="rooms-search"]').setValue("locked");
-		expect(wrapper.find('[data-cy="rooms-no-match"]').exists()).toBe(true);
+		await wrapper.get('[data-cy="rooms-search"]').setValue("open");
+		await vi.advanceTimersByTimeAsync(250);
+		await flushPromises();
+		expect(API.get).toHaveBeenNthCalledWith(3, "/room/list", {
+			signal: expect.any(AbortSignal),
+			timeout: 10000,
+			params: { limit: 24, offset: 0, q: "open", open: 1 },
+		});
+		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(1);
 		await wrapper.get('[data-cy="filter-reset"]').trigger("click");
+		await flushPromises();
+		expect(API.get).toHaveBeenNthCalledWith(4, "/room/list", {
+			signal: expect.any(AbortSignal),
+			timeout: 10000,
+			params: { limit: 24, offset: 0 },
+		});
 		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(3);
 		expect(playing.attributes("aria-pressed")).toBe("false");
+		expect(wrapper.find('[data-cy="playing-filter-hint"]').exists()).toBe(false);
 	});
 
 	it("marks rooms that are playing right now", async () => {
@@ -202,39 +232,101 @@ describe("Room browsing", () => {
 		expect(wrapper.find('[data-cy="rooms-load-error"]').exists()).toBe(false);
 	});
 
-	it("matches the displayed video title but not the underlying URL", async () => {
-		API.get.mockResolvedValueOnce({
-			data: [
-				room({
-					currentSource: {
-						service: "direct",
-						id: "https://example.com/hidden.mp4",
-						title: "Orion",
-					},
-				}),
-			],
-		});
+	it("debounces server search and keeps the search box for an empty result", async () => {
+		vi.useFakeTimers();
+		API.get
+			.mockResolvedValueOnce({
+				data: [
+					room({
+						currentSource: {
+							service: "direct",
+							id: "https://example.com/hidden.mp4",
+							title: "Orion",
+						},
+					}),
+				],
+			})
+			.mockResolvedValueOnce({ data: [] })
+			.mockResolvedValueOnce({ data: [room()] });
 		const { wrapper } = mountComponent(RoomList);
 		await flushPromises();
 		expect(wrapper.get('[data-cy="room-video-title"]').text()).toContain("Orion");
 		const search = wrapper.get('[data-cy="rooms-search"]');
-		await search.setValue(" orION ");
-		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(1);
-		await search.setValue("hidden");
+		await search.setValue(" or");
+		await vi.advanceTimersByTimeAsync(150);
+		await search.setValue(" orion ");
+		await vi.advanceTimersByTimeAsync(249);
+		expect(API.get).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1);
+		await flushPromises();
+		expect(API.get).toHaveBeenCalledTimes(2);
+		expect(API.get).toHaveBeenNthCalledWith(2, "/room/list", {
+			signal: expect.any(AbortSignal),
+			timeout: 10000,
+			params: { limit: 24, offset: 0, q: "orion" },
+		});
 		expect(wrapper.find('[data-cy="rooms-no-match"]').exists()).toBe(true);
+		expect(wrapper.find('[data-cy="rooms-empty"]').exists()).toBe(false);
+		expect((wrapper.get('[data-cy="rooms-search"]').element as HTMLInputElement).value).toBe(
+			" orion ",
+		);
+		await wrapper.get('[data-cy="rooms-clear-filters"]').trigger("click");
+		await flushPromises();
+		expect(API.get).toHaveBeenNthCalledWith(3, "/room/list", {
+			signal: expect.any(AbortSignal),
+			timeout: 10000,
+			params: { limit: 24, offset: 0 },
+		});
+		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(1);
 	});
 
-	it("filters by name and title, sorts, and loads the next page without losing the filter", async () => {
+	it("discards stale search responses when a newer query resolves first", async () => {
+		vi.useFakeTimers();
+		let finishFirst!: (response: { data: RoomListItem[] }) => void;
+		API.get
+			.mockResolvedValueOnce({ data: [room({ name: "initial" })] })
+			.mockImplementationOnce(
+				() =>
+					new Promise(resolve => {
+						finishFirst = resolve;
+					}),
+			)
+			.mockResolvedValueOnce({ data: [room({ name: "second-query" })] });
+		const { wrapper } = mountComponent(RoomList);
+		await flushPromises();
+		const search = wrapper.get('[data-cy="rooms-search"]');
+		await search.setValue("first");
+		await vi.advanceTimersByTimeAsync(250);
+		await flushPromises();
+		expect(API.get).toHaveBeenCalledTimes(2);
+		await search.setValue("second");
+		await vi.advanceTimersByTimeAsync(250);
+		await flushPromises();
+		expect(API.get).toHaveBeenCalledTimes(3);
+		expect(wrapper.get('[data-cy="room-card"]').attributes("href")).toBe("/room/second-query");
+		finishFirst({ data: [room({ name: "stale-first" })] });
+		await flushPromises();
+		expect(wrapper.get('[data-cy="room-card"]').attributes("href")).toBe("/room/second-query");
+	});
+
+	it("sends the search to the server and keeps it when loading more", async () => {
+		vi.useFakeTimers();
 		const firstPage = Array.from({ length: 24 }, (_, index) =>
+			room({ name: `room-${String(index).padStart(2, "0")}`, users: index }),
+		);
+		const searchPage = Array.from({ length: 24 }, (_, index) =>
 			room({
-				name: `room-${String(index).padStart(2, "0")}`,
-				title: index === 2 ? "Cinema Night" : `Screening ${index}`,
+				name: `cinema-${String(index).padStart(2, "0")}`,
+				title: index === 0 ? "Cinema Night" : `Screening ${index}`,
 				users: index,
 			}),
 		);
-		API.get.mockResolvedValueOnce({ data: firstPage }).mockResolvedValueOnce({
-			data: [room({ name: "after-hours", title: "Cinema Late", users: 30 })],
-		});
+		API.get
+			.mockResolvedValueOnce({ data: firstPage })
+			.mockResolvedValueOnce({ data: searchPage })
+			.mockResolvedValueOnce({
+				data: [room({ name: "after-hours", title: "Cinema Late", users: 30 })],
+			});
 		const { wrapper } = mountComponent(RoomList);
 		await flushPromises();
 		expect(API.get).toHaveBeenNthCalledWith(1, "/room/list", {
@@ -242,37 +334,31 @@ describe("Room browsing", () => {
 			timeout: 10000,
 			params: { limit: 24, offset: 0 },
 		});
-		await wrapper.get('[data-cy="rooms-search"]').setValue(" ROOM-03 ");
-		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(1);
-		await wrapper.get('[data-cy="rooms-search"]').setValue("cinema");
-		expect(wrapper.get('[data-cy="room-card"] .room-title').text()).toBe("Cinema Night");
-		await wrapper.get('[data-cy="rooms-search"]').setValue("no-match");
-		expect(wrapper.find('[data-cy="rooms-no-match"]').exists()).toBe(true);
-		expect(wrapper.find('[data-cy="rooms-empty"]').exists()).toBe(false);
-		expect(wrapper.find('[data-cy="rooms-load-more"]').exists()).toBe(true);
-		await wrapper.get('[data-cy="rooms-search"]').setValue("cinema");
-		await wrapper.get('[data-cy="rooms-load-more"]').trigger("click");
+		await wrapper.get('[data-cy="rooms-search"]').setValue(" cinema ");
+		await vi.advanceTimersByTimeAsync(250);
 		await flushPromises();
 		expect(API.get).toHaveBeenNthCalledWith(2, "/room/list", {
 			signal: expect.any(AbortSignal),
 			timeout: 10000,
-			params: { limit: 24, offset: 24 },
+			params: { limit: 24, offset: 0, q: "cinema" },
 		});
-		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(2);
+		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(24);
+		await wrapper.get('[data-cy="rooms-load-more"]').trigger("click");
+		await flushPromises();
+		expect(API.get).toHaveBeenNthCalledWith(3, "/room/list", {
+			signal: expect.any(AbortSignal),
+			timeout: 10000,
+			params: { limit: 24, offset: 24, q: "cinema" },
+		});
+		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(25);
 		expect(wrapper.find('[data-cy="rooms-load-more"]').exists()).toBe(false);
 		await wrapper.get('[data-cy="rooms-sort"]').setValue("users");
 		expect(wrapper.findAll('[data-cy="room-card"]')[0].get(".room-title").text()).toBe(
 			"Cinema Late",
 		);
-		await wrapper.get('[data-cy="rooms-search"]').setValue("");
-		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(25);
-		await wrapper.get('[data-cy="rooms-sort"]').setValue("name");
-		expect(wrapper.findAll('[data-cy="room-card"]')[0].attributes("href")).toBe(
-			"/room/after-hours",
-		);
 	});
 
-	it("sorts by displayed room title and searches room descriptions", async () => {
+	it("sorts by displayed room title", async () => {
 		API.get.mockResolvedValueOnce({
 			data: [
 				room({ name: "aaa-slug", title: "Zebra Club", description: "Late night jazz" }),
@@ -287,10 +373,6 @@ describe("Room browsing", () => {
 			"Alpha Club",
 			"Zebra Club",
 		]);
-
-		await wrapper.get('[data-cy="rooms-search"]').setValue("indie");
-		expect(wrapper.findAll('[data-cy="room-card"]')).toHaveLength(1);
-		expect(wrapper.get('[data-cy="room-card"] .room-title').text()).toBe("Alpha Club");
 	});
 
 	it("keeps loaded cards and retries the same offset after a load-more failure", async () => {

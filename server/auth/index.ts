@@ -62,7 +62,7 @@ export async function authTokenMiddleware(
 	}
 
 	if (!req.token) {
-		res.status(400).json({
+		res.status(401).json({
 			success: false,
 			error: {
 				name: "MissingToken",

@@ -5,7 +5,14 @@ import validator from "validator";
 import convict from "convict";
 import { parse as parseToml } from "smol-toml";
 import type winston from "winston";
-import { ALL_VIDEO_SERVICES } from "ott-common/constants.js";
+import {
+	ALL_VIDEO_SERVICES,
+	DEFAULT_MAX_QUEUE_IMPORT_LINES,
+	DEFAULT_MAX_QUEUE_ITEMS,
+	HARD_MAX_QUEUE_IMPORT_LINES,
+	HARD_MAX_QUEUE_ITEMS,
+	MAX_CHAT_HISTORY,
+} from "ott-common/constants.js";
 import { type Result, err, ok, intoResult } from "ott-common/result.js";
 
 convict.addParser({ extension: "toml", parse: parseToml });
@@ -24,6 +31,26 @@ convict.addFormat({
 			convict(schema.children).load(source).validate();
 		}
 	},
+});
+
+convict.addFormat({
+	name: "chat-history-size",
+	validate: value => {
+		if (!Number.isInteger(value) || value < 0 || value > MAX_CHAT_HISTORY) {
+			throw new Error(`must be an integer between 0 and ${MAX_CHAT_HISTORY}`);
+		}
+	},
+	coerce: value => Number(value),
+});
+
+convict.addFormat({
+	name: "room-queue-limit",
+	validate: value => {
+		if (!Number.isInteger(value) || value < 1 || value > HARD_MAX_QUEUE_ITEMS) {
+			throw new Error(`must be an integer between 1 and ${HARD_MAX_QUEUE_ITEMS}`);
+		}
+	},
+	coerce: value => Number(value),
 });
 
 export const conf = convict({
@@ -591,6 +618,30 @@ export const conf = convict({
 			format: Boolean,
 			default: true,
 		},
+		allow_anonymous_permanent_rooms: {
+			doc: "Whether anonymous users may create permanent rooms. Production deployments should set this to false and require login.",
+			format: Boolean,
+			default: true,
+			env: "ROOM_ALLOW_ANONYMOUS_PERMANENT_ROOMS",
+		},
+		chat_history_size: {
+			doc: `Number of recent chat messages replayed to viewers who join a room. 0 disables history. Maximum ${MAX_CHAT_HISTORY}.`,
+			format: "chat-history-size",
+			default: 50,
+			env: "ROOM_CHAT_HISTORY_SIZE",
+		},
+		max_queue_items: {
+			doc: `Maximum number of videos a room queue can hold (1-${HARD_MAX_QUEUE_ITEMS}).`,
+			format: "room-queue-limit",
+			default: DEFAULT_MAX_QUEUE_ITEMS,
+			env: "ROOM_MAX_QUEUE_ITEMS",
+		},
+		max_queue_import_lines: {
+			doc: `Maximum number of non-empty lines accepted by one multi-line import (1-${HARD_MAX_QUEUE_IMPORT_LINES}). Values above room.max_queue_items are capped to that limit.`,
+			format: "room-queue-limit",
+			default: DEFAULT_MAX_QUEUE_IMPORT_LINES,
+			env: "ROOM_MAX_QUEUE_IMPORT_LINES",
+		},
 		unload_after: {
 			doc: "The interval in seconds to after a room is considered inactive that the server will keep the room alive.",
 			format: Number,
@@ -624,6 +675,40 @@ export const conf = convict({
 		},
 	},
 });
+
+export interface RoomQueueLimits {
+	maxQueueItems: number;
+	maxQueueImportLines: number;
+}
+
+/**
+ * Effective queue and import limits. Configuration validation rejects out-of-range values
+ * at startup; the clamping here keeps direct `conf.set` calls in tests and unusual runtime
+ * states safe, and keeps the import limit within the queue capacity.
+ */
+export function getRoomQueueLimits(): RoomQueueLimits {
+	const clamp = (value: unknown, fallback: number, max: number): number => {
+		const numeric = Number(value);
+		if (!Number.isFinite(numeric)) {
+			return fallback;
+		}
+		return Math.min(max, Math.max(1, Math.trunc(numeric)));
+	};
+	const maxQueueItems = clamp(
+		conf.get("room.max_queue_items"),
+		DEFAULT_MAX_QUEUE_ITEMS,
+		HARD_MAX_QUEUE_ITEMS,
+	);
+	const configuredImportLines = clamp(
+		conf.get("room.max_queue_import_lines"),
+		DEFAULT_MAX_QUEUE_IMPORT_LINES,
+		HARD_MAX_QUEUE_IMPORT_LINES,
+	);
+	return {
+		maxQueueItems,
+		maxQueueImportLines: Math.min(configuredImportLines, maxQueueItems),
+	};
+}
 
 function getExtraBaseConfig(): string | undefined {
 	if (conf.get("heroku")) {

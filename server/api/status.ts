@@ -5,20 +5,117 @@ import InfoExtractor from "../infoextractor.js";
 import { setNoStoreHeaders } from "../client-assets.js";
 import { getVoiceUsageSnapshot } from "../voice-budget.js";
 import { safeCompareApiKey } from "../admin.js";
-import { conf } from "../ott-config.js";
+import { conf, getRoomQueueLimits } from "../ott-config.js";
 import { asyncHandler } from "../util/async-handler.js";
+import { redisClient } from "../redisclient.js";
+import { sequelize } from "../models/index.js";
 
 const router = express.Router();
-// biome-ignore lint/correctness/noUnusedVariables: biome migration
 const log = getLogger("api/status");
 
-router.get("/", (req, res) => {
-	res.json({
-		status: "ok",
+const HEALTH_PROBE_TIMEOUT_MS = 1000;
+const HEALTH_CACHE_TTL_MS = 3000;
+
+type DependencyHealth = "ok" | "down" | "skipped";
+
+interface HealthStatus {
+	status: "ok" | "degraded";
+	searchEnabled: boolean;
+	discordEnabled: boolean;
+	maxQueueItems: number;
+	maxQueueImportLines: number;
+	dependencies: {
+		database: DependencyHealth;
+		redis: DependencyHealth;
+	};
+}
+
+let cachedHealth: { expiresAt: number; value: HealthStatus } | null = null;
+
+export function resetHealthCacheForTests(): void {
+	cachedHealth = null;
+}
+
+async function withProbeTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			promise,
+			new Promise<never>((_resolve, reject) => {
+				timer = setTimeout(() => {
+					reject(new Error("Health probe timed out"));
+				}, timeoutMs);
+				timer.unref?.();
+			}),
+		]);
+	} finally {
+		if (timer) {
+			clearTimeout(timer);
+		}
+	}
+}
+
+async function probeRedis(): Promise<DependencyHealth> {
+	if (!redisClient) {
+		return "skipped";
+	}
+	try {
+		await withProbeTimeout(redisClient.ping(), HEALTH_PROBE_TIMEOUT_MS);
+		return "ok";
+	} catch (error) {
+		log.warn(
+			`Health probe: redis unavailable (${error instanceof Error ? error.name : "unknown"})`,
+		);
+		return "down";
+	}
+}
+
+async function probeDatabase(): Promise<DependencyHealth> {
+	// SQLite is a local file opened with the process; it has no remote dependency to probe.
+	if (conf.get("db.mode") === "sqlite" || !sequelize) {
+		return "skipped";
+	}
+	try {
+		await withProbeTimeout(sequelize.authenticate(), HEALTH_PROBE_TIMEOUT_MS);
+		return "ok";
+	} catch (error) {
+		log.warn(
+			`Health probe: database unavailable (${error instanceof Error ? error.name : "unknown"})`,
+		);
+		return "down";
+	}
+}
+
+async function readHealthStatus(): Promise<HealthStatus> {
+	const now = Date.now();
+	if (cachedHealth && cachedHealth.expiresAt > now) {
+		return cachedHealth.value;
+	}
+	const [database, redis] = await Promise.all([probeDatabase(), probeRedis()]);
+	const healthy = database !== "down" && redis !== "down";
+	const { maxQueueItems, maxQueueImportLines } = getRoomQueueLimits();
+	const value: HealthStatus = {
+		status: healthy ? "ok" : "degraded",
 		searchEnabled: InfoExtractor.isSearchAvailable(),
 		discordEnabled: Boolean(conf.get("discord.client_id") && conf.get("discord.client_secret")),
-	});
-});
+		maxQueueItems,
+		maxQueueImportLines,
+		dependencies: { database, redis },
+	};
+	cachedHealth = { expiresAt: now + HEALTH_CACHE_TTL_MS, value };
+	return value;
+}
+
+router.get(
+	"/",
+	asyncHandler(async (_req, res) => {
+		const health = await readHealthStatus();
+		if (health.status !== "ok") {
+			res.status(503);
+		}
+		res.json(health);
+	}),
+);
 
 router.get("/version", (_req, res) => {
 	setNoStoreHeaders(res);
