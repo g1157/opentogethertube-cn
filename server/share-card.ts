@@ -33,7 +33,7 @@ const DEFAULT_DESCRIPTION =
 	"免注册创建观影房间，分享链接即可与好友实时同步播放视频、聊天、排片与管理权限。";
 const DEFAULT_SVG_TITLE = "和朋友一起同步看视频";
 const DEFAULT_SVG_TEXT = "开个房间，分享链接即可实时同步播放、聊天与排片";
-const DEFAULT_SVG_META = "免注册开房 · 浏览器即可使用";
+const DEFAULT_SVG_META_PILLS = ["免注册开房", "浏览器即可使用"];
 
 const SERVICE_LABELS: Record<string, string> = {
 	youtube: "YouTube",
@@ -458,7 +458,7 @@ function statusLines(info: RoomShareInfo | null): { title: string; meta: string[
 	if (!info) {
 		return {
 			title: DEFAULT_SVG_TEXT,
-			meta: [DEFAULT_SVG_META],
+			meta: DEFAULT_SVG_META_PILLS,
 		};
 	}
 	const meta: string[] = [];
@@ -473,41 +473,171 @@ function statusLines(info: RoomShareInfo | null): { title: string; meta: string[
 	return { title: video, meta };
 }
 
+function badgeWidth(text: string, fontSize: number, padX: number): number {
+	const units = Array.from(text).reduce((sum, ch) => sum + visualUnits(ch), 0);
+	return Math.round(units * fontSize * 0.51 + padX * 2);
+}
+
 /** Render the 1200x630 SVG share image. All dynamic text is XML-escaped and truncated. */
 export function renderRoomShareSvg(info: RoomShareInfo | null): string {
 	const title = info
 		? truncateText(normalizeText(info.title), MAX_META_TITLE_LENGTH) || "一起看房间"
 		: DEFAULT_SVG_TITLE;
-	const titleLines = wrapVisualText(title, 32, 2);
+	const titleLines = wrapVisualText(title, 28, 2);
 	const status = statusLines(info);
-	const statusTitle = wrapVisualText(status.title, 48, 1)[0];
-	const metaLine = wrapVisualText(status.meta.join(" · "), 62, 1)[0];
-	const titleStartY = titleLines.length === 1 ? 300 : 258;
-	const titleLineHeight = 82;
+	const statusTitle = wrapVisualText(status.title, 46, 1)[0];
+	const metaBadges = status.meta.map(item => wrapVisualText(item, 28, 1)[0]);
+	const titleStartY = titleLines.length === 1 ? 276 : 244;
+	const titleLineHeight = 76;
 	const titleMarkup = titleLines
 		.map(
 			(line, index) =>
-				`<text x="72" y="${titleStartY + index * titleLineHeight}" font-family="${SVG_FONT_FAMILY}" font-size="64" font-weight="700" fill="#f5f7ff">${escapeXml(line)}</text>`,
+				`<text x="80" y="${titleStartY + index * titleLineHeight}" font-family="${SVG_FONT_FAMILY}" font-size="64" font-weight="700" letter-spacing="-1.2" fill="#f5f6fa">${escapeXml(line)}</text>`,
 		)
 		.join("\n  ");
+
+	const statusPillY = titleLines.length === 1 ? 332 : 362;
+	const metaPillY = statusPillY + 64;
+	let badgeCursorX = 80;
+	const metaMarkup = metaBadges
+		.map((text, idx) => {
+			const hasDot = idx === 0 && info !== null && info.users > 0;
+			const w = badgeWidth(text, 20, 18) + (hasDot ? 14 : 0);
+			const x = badgeCursorX;
+			badgeCursorX += w + 12;
+			const dotMarkup = hasDot
+				? `<circle cx="${x + 18}" cy="${metaPillY + 19}" r="4.5" fill="#52c985"/>`
+				: "";
+			const textX = hasDot ? x + 30 : x + 18;
+			return `<g>
+    <rect x="${x}" y="${metaPillY}" width="${w}" height="38" rx="19" fill="#181b24" stroke="#ffffff" stroke-opacity="0.11" stroke-width="1"/>
+    ${dotMarkup}
+    <text x="${textX}" y="${metaPillY + 25}" font-family="${SVG_FONT_FAMILY}" font-size="20" font-weight="500" fill="#c6cfde">${escapeXml(text)}</text>
+  </g>`;
+		})
+		.join("\n  ");
+
+	const stageBadgeText = info
+		? info.users > 0
+			? "同步放映中"
+			: "邀请加入放映室"
+		: "实时同步观影";
+	const stageBadgeW = badgeWidth(stageBadgeText, 18, 18) + 14;
+	const stageBadgeX = 1120 - stageBadgeW;
+	const stageSubtitle = info?.videoTitle
+		? wrapVisualText(info.videoTitle, 40, 1)[0]
+		: "同步进度 · 弹幕聊天 · 共同排片";
+	const stageRightLabel = info
+		? info.users > 0
+			? `${info.users} 人在线`
+			: "等待加入"
+		: "免注册开房";
+	const footerCopy = info
+		? "打开链接即可加入房间，与好友实时同步观影"
+		: "免注册开房，分享链接即可与好友一起同步观影";
 	const label = info ? "一起看房间分享卡片" : "一起看分享卡片";
+
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${SHARE_IMAGE_WIDTH}" height="${SHARE_IMAGE_HEIGHT}" viewBox="0 0 ${SHARE_IMAGE_WIDTH} ${SHARE_IMAGE_HEIGHT}" role="img" aria-label="${escapeXml(label)}">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0c0d10"/>
-      <stop offset="1" stop-color="#161b31"/>
+    <linearGradient id="canvas-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a0b0f"/>
+      <stop offset="0.55" stop-color="#0f1118"/>
+      <stop offset="1" stop-color="#131722"/>
     </linearGradient>
+    <radialGradient id="ambient-teal" cx="0.78" cy="0.22" r="0.55">
+      <stop offset="0" stop-color="#82c4c4" stop-opacity="0.16"/>
+      <stop offset="0.6" stop-color="#42a5f5" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#0a0b0f" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ambient-gold" cx="0.18" cy="0.88" r="0.52">
+      <stop offset="0" stop-color="#ffb300" stop-opacity="0.11"/>
+      <stop offset="1" stop-color="#0a0b0f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="screen-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1a1f2e"/>
+      <stop offset="0.55" stop-color="#121621"/>
+      <stop offset="1" stop-color="#0d1018"/>
+    </linearGradient>
+    <linearGradient id="progress-grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffb300"/>
+      <stop offset="1" stop-color="#82c4c4"/>
+    </linearGradient>
+    <pattern id="cinema-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#ffffff" stroke-opacity="0.03" stroke-width="1"/>
+    </pattern>
   </defs>
-  <rect width="${SHARE_IMAGE_WIDTH}" height="${SHARE_IMAGE_HEIGHT}" fill="url(#bg)"/>
-  <rect x="0" y="0" width="${SHARE_IMAGE_WIDTH}" height="10" fill="#5b8cff"/>
-  <circle cx="1080" cy="120" r="220" fill="#5b8cff" opacity="0.12"/>
-  <circle cx="1160" cy="560" r="160" fill="#ff6b9a" opacity="0.10"/>
-  <text x="72" y="112" font-family="${SVG_FONT_FAMILY}" font-size="34" font-weight="700" fill="#8fb0ff">一起看 · OpenTogetherTube</text>
+
+  <!-- Quiet Cinema Obsidian Backdrop -->
+  <rect width="${SHARE_IMAGE_WIDTH}" height="${SHARE_IMAGE_HEIGHT}" fill="url(#canvas-bg)"/>
+  <rect width="${SHARE_IMAGE_WIDTH}" height="${SHARE_IMAGE_HEIGHT}" fill="url(#cinema-grid)"/>
+  <rect width="${SHARE_IMAGE_WIDTH}" height="${SHARE_IMAGE_HEIGHT}" fill="url(#ambient-teal)"/>
+  <rect width="${SHARE_IMAGE_WIDTH}" height="${SHARE_IMAGE_HEIGHT}" fill="url(#ambient-gold)"/>
+
+  <!-- Delicate outer frame -->
+  <rect x="28" y="28" width="1144" height="574" rx="24" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1"/>
+
+  <!-- Top Brand Row (y=76) -->
+  <g transform="translate(80, 74) scale(0.32)">
+    <rect x="49.23" y="45.29" width="78.77" height="70.89" rx="4" fill="#626262"/>
+    <rect x="96.49" y="45.29" width="31.50" height="70.89" rx="4" fill="#7d4aef"/>
+    <circle cx="112.25" cy="27.56" r="15.75" fill="#7d4aef"/>
+    <rect x="49.23" y="45.29" width="31.51" height="70.89" rx="4" fill="#42a5f5"/>
+    <circle cx="64.99" cy="27.56" r="15.75" fill="#42a5f5"/>
+    <path d="m45.42 83.96c-14.641 12.159-27.819 20.389-40.356 30.885-3.2427 2.741-5.0614 0.89044-5.0614-2.0901l0.098499-64.296c-0.004827-3.3706 1.101-4.2348 4.3683-1.6944 14.406 11.201 26.348 19.689 40.754 30.89 2.6849 1.987 2.6903 4.32 0.197 6.3054z" fill="#ffb300"/>
+  </g>
+  <text x="134" y="106" font-family="${SVG_FONT_FAMILY}" font-size="26" font-weight="700" fill="#eef1f7">OpenTogetherTube</text>
+  <text x="384" y="106" font-family="${SVG_FONT_FAMILY}" font-size="22" font-weight="500" fill="#82c4c4">一起看</text>
+
+  <!-- Top-right Live Status Pill -->
+  <rect x="${stageBadgeX}" y="76" width="${stageBadgeW}" height="38" rx="19" fill="#151923" stroke="#82c4c4" stroke-opacity="0.35" stroke-width="1"/>
+  <circle cx="${stageBadgeX + 20}" cy="95" r="4.5" fill="#82c4c4"/>
+  <text x="${stageBadgeX + 34}" y="101" font-family="${SVG_FONT_FAMILY}" font-size="18" font-weight="600" fill="#d7efef">${escapeXml(stageBadgeText)}</text>
+
+  <!-- Left Narrative Column -->
   ${titleMarkup}
-  <text x="72" y="438" font-family="${SVG_FONT_FAMILY}" font-size="30" fill="#cbd5e1">${escapeXml(statusTitle)}</text>
-  <text x="72" y="508" font-family="${SVG_FONT_FAMILY}" font-size="26" fill="#93a4c8">${escapeXml(metaLine)}</text>
-  <text x="72" y="578" font-family="${SVG_FONT_FAMILY}" font-size="22" fill="#6f7fa6">同步观看 · 聊天 · 排片</text>
+  <text x="80" y="${statusPillY + 26}" font-family="${SVG_FONT_FAMILY}" font-size="26" font-weight="500" fill="#b7c0d2">${escapeXml(statusTitle)}</text>
+  ${metaMarkup}
+
+  <!-- Right Mini Cinema Stage Visual Anchor -->
+  <g transform="translate(768, 168)">
+    <!-- Outer Theater Window -->
+    <rect x="0" y="0" width="352" height="296" rx="18" fill="#131620" stroke="#ffffff" stroke-opacity="0.11" stroke-width="1"/>
+    <!-- Window Chrome -->
+    <circle cx="22" cy="20" r="4.5" fill="#ffffff" fill-opacity="0.2"/>
+    <circle cx="38" cy="20" r="4.5" fill="#ffffff" fill-opacity="0.2"/>
+    <circle cx="54" cy="20" r="4.5" fill="#ffffff" fill-opacity="0.2"/>
+    <text x="330" y="24" text-anchor="end" font-family="${SVG_FONT_FAMILY}" font-size="13" font-weight="500" fill="#8892a8">${escapeXml(stageRightLabel)}</text>
+
+    <!-- 16:9 Projection Screen -->
+    <rect x="16" y="38" width="320" height="176" rx="12" fill="url(#screen-grad)" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1"/>
+    <circle cx="176" cy="116" r="32" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1.2"/>
+    <path d="M 168 103 L 190 116 L 168 129 Z" fill="#f5f6fa"/>
+
+    <!-- Synchronized Timeline Bar inside Screen -->
+    <rect x="32" y="176" width="288" height="5" rx="2.5" fill="#ffffff" fill-opacity="0.14"/>
+    <rect x="32" y="176" width="164" height="5" rx="2.5" fill="url(#progress-grad)"/>
+    <circle cx="196" cy="178.5" r="5.5" fill="#f5f6fa"/>
+    <text x="32" y="201" font-family="${SVG_FONT_FAMILY}" font-size="12" fill="#9aa4b8">${escapeXml(stageSubtitle)}</text>
+
+    <!-- Bottom Feature Chips inside Stage Card -->
+    <rect x="16" y="228" width="100" height="48" rx="10" fill="#191d29" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
+    <circle cx="34" cy="252" r="4" fill="#82c4c4"/>
+    <text x="46" y="257" font-family="${SVG_FONT_FAMILY}" font-size="14" font-weight="500" fill="#d8dfec">毫秒同步</text>
+
+    <rect x="126" y="228" width="100" height="48" rx="10" fill="#191d29" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
+    <circle cx="144" cy="252" r="4" fill="#ffb300"/>
+    <text x="156" y="257" font-family="${SVG_FONT_FAMILY}" font-size="14" font-weight="500" fill="#d8dfec">弹幕聊天</text>
+
+    <rect x="236" y="228" width="100" height="48" rx="10" fill="#191d29" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
+    <circle cx="254" cy="252" r="4" fill="#7d4aef"/>
+    <text x="266" y="257" font-family="${SVG_FONT_FAMILY}" font-size="14" font-weight="500" fill="#d8dfec">共同排片</text>
+  </g>
+
+  <!-- Footer Divider & Bar -->
+  <line x1="80" y1="518" x2="1120" y2="518" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1"/>
+  <text x="80" y="556" font-family="${SVG_FONT_FAMILY}" font-size="20" font-weight="500" fill="#8892a8">${escapeXml(footerCopy)}</text>
+  <text x="1120" y="556" text-anchor="end" font-family="${SVG_FONT_FAMILY}" font-size="20" font-weight="600" fill="#82c4c4">opentogethertube</text>
 </svg>
 `;
 }

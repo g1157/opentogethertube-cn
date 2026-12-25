@@ -237,11 +237,9 @@ function onCheckboxModified() {
 .perm-header {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
-	padding: 12px 14px;
-	border: 1px solid var(--line);
-	border-radius: var(--r-md);
-	background: var(--surface-2, var(--card));
+	gap: 4px;
+	padding: 0 0 8px;
+	border-bottom: 1px solid var(--line);
 }
 
 .perm-header-main {
@@ -266,7 +264,7 @@ function onCheckboxModified() {
 	padding: 2px 10px;
 	border: 1px solid var(--line-strong);
 	border-radius: 999px;
-	background: var(--card);
+	background: color-mix(in srgb, var(--foreground) 4%, transparent);
 	color: var(--muted-foreground);
 	font-size: 0.75rem;
 	line-height: 1.5;
@@ -282,6 +280,26 @@ function onCheckboxModified() {
 	color: var(--muted-foreground);
 	font-size: 0.8rem;
 	line-height: 1.55;
+}
+
+.perm-groups {
+	gap: 8px;
+
+	:deep(.ott-expansion-panel) {
+		border-color: var(--line);
+		background: color-mix(in srgb, var(--foreground) 2.5%, transparent);
+	}
+
+	:deep(.ott-expansion-panel-title) {
+		padding: 11px 14px;
+		background: transparent;
+	}
+
+	:deep(.ott-expansion-panel-text) {
+		padding: 0;
+		border-top-color: var(--line);
+		background: transparent;
+	}
 }
 
 .perm-group-header {
@@ -302,7 +320,7 @@ function onCheckboxModified() {
 	padding: 1px 8px;
 	border: 1px solid var(--line);
 	border-radius: 999px;
-	background: var(--surface-2, var(--card));
+	background: color-mix(in srgb, var(--foreground) 5%, transparent);
 	color: var(--muted-foreground);
 	font-size: 0.75rem;
 	font-weight: 500;
@@ -316,18 +334,20 @@ function onCheckboxModified() {
 .perm-table {
 	border: none;
 	border-radius: 0;
+	background: transparent;
 
 	:deep(table) {
 		border-collapse: collapse;
 		width: 100%;
+		background: transparent;
 	}
 
 	:deep(thead th) {
-		background: color-mix(in srgb, var(--surface-2, var(--card)) 70%, transparent);
+		background: color-mix(in srgb, var(--foreground) 4%, transparent);
 		color: var(--muted-foreground);
 		font-size: 0.75rem;
 		font-weight: 600;
-		padding: 8px 10px;
+		padding: 8px 14px;
 		white-space: nowrap;
 	}
 
@@ -335,14 +355,15 @@ function onCheckboxModified() {
 		transition: background-color 0.12s ease;
 
 		&:hover {
-			background: color-mix(in srgb, var(--foreground) 4%, transparent);
+			background: color-mix(in srgb, var(--foreground) 4.5%, transparent);
 		}
 	}
 
 	:deep(tbody th),
 	:deep(tbody td) {
-		padding: 7px 10px;
+		padding: 8px 14px;
 		border-top: 1px solid var(--line);
+		border-bottom: none;
 		vertical-align: middle;
 	}
 }
