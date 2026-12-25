@@ -56,6 +56,9 @@
 					class="room-entry"
 					:to="'/room/' + encodeURIComponent(room.name)"
 					data-cy="owned-room-entry"
+					@mouseenter="preloadRoomView"
+					@focus="preloadRoomView"
+					@touchstart.passive="preloadRoomView"
 				>
 					<div class="room-meta">
 						<span class="room-type" :class="{ permanent: !room.isTemporary }">
@@ -100,6 +103,9 @@
 						class="enter-link"
 						:to="'/room/' + encodeURIComponent(room.name)"
 						:aria-label="$t('room-list.enter') + ': ' + (room.title || room.name)"
+						@mouseenter="preloadRoomView"
+						@focus="preloadRoomView"
+						@touchstart.passive="preloadRoomView"
 					>
 						{{ $t("room-list.enter") }}
 						<UiIcon :icon="mdiArrowRight" :size="18" aria-hidden="true" />
@@ -196,6 +202,7 @@ import { API } from "@/common-http";
 import PageHeader from "@/components/PageHeader.vue";
 import RoomCardSkeleton from "@/components/RoomCardSkeleton.vue";
 import RoomCard from "@/components/RoomCard.vue";
+import { preloadRoomView } from "@/router";
 import { useMiscStore, useAppStore } from "@/store";
 
 const isLoading = ref(false);

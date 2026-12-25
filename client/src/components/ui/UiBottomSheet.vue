@@ -1,6 +1,6 @@
 <template>
 	<DialogRoot :open="isOpen" @update:open="onOpenChange">
-		<DialogPortal :to="portalTarget">
+		<DialogPortal :to="portalTarget ?? 'body'">
 			<DialogOverlay
 				v-if="scrim !== false"
 				class="ott-dialog-scrim fixed inset-0 z-[2400] bg-black/60 backdrop-blur-[2px]"

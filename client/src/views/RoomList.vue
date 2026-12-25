@@ -171,6 +171,7 @@ import RoomCardSkeleton from "@/components/RoomCardSkeleton.vue";
 import RoomCard from "@/components/RoomCard.vue";
 import { i18n } from "@/i18n";
 import { ToastStyle } from "@/models/toast";
+import { preloadRoomView } from "@/router";
 import { useToastStore } from "@/store";
 
 import { nowPlayingDetails } from "@/util/now-playing";
@@ -231,8 +232,21 @@ function toRoomCard(room: RoomListItem) {
 let activeController: AbortController | null = null;
 let requestSeq = 0;
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
+let preloadTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingResetReload = false;
 let disposed = false;
+
+function scheduleRoomPreload() {
+	if (disposed || preloadTimer !== null) {
+		return;
+	}
+	preloadTimer = setTimeout(() => {
+		preloadTimer = null;
+		if (!disposed) {
+			preloadRoomView();
+		}
+	}, 350);
+}
 
 function cancelSearchTimer() {
 	if (searchTimer !== null) {
@@ -274,6 +288,10 @@ onBeforeUnmount(() => {
 	disposed = true;
 	requestSeq++;
 	cancelSearchTimer();
+	if (preloadTimer !== null) {
+		clearTimeout(preloadTimer);
+		preloadTimer = null;
+	}
 	activeController?.abort();
 	activeController = null;
 });
@@ -309,6 +327,9 @@ async function loadRooms() {
 		rooms.value = result.data;
 		nextOffset.value = result.data.length;
 		hasMore.value = result.data.length >= PAGE_SIZE;
+		if (result.data.length > 0) {
+			scheduleRoomPreload();
+		}
 	} catch {
 		if (seq !== requestSeq || controller.signal.aborted) {
 			return;

@@ -3,6 +3,9 @@
 		class="room-ticket"
 		:to="'/room/' + encodeURIComponent(room.name)"
 		data-cy="room-card"
+		@mouseenter="preloadRoomView"
+		@focus="preloadRoomView"
+		@touchstart.passive="preloadRoomView"
 	>
 		<div class="room-cover">
 			<UiImg
@@ -74,6 +77,7 @@ import { computed, ref, watch } from "vue";
 import { mdiAccountMultiple, mdiArrowRight, mdiLockOutline, mdiPlayCircleOutline } from "@mdi/js";
 import type { RoomListItem } from "ott-common/models/rest-api";
 import UserAvatar from "@/components/UserAvatar.vue";
+import { preloadRoomView } from "@/router";
 import { nowPlayingDetails } from "@/util/now-playing";
 import { roomPosterStyle } from "@/util/poster-palette";
 

@@ -3,7 +3,7 @@
 		<TooltipTrigger as-child>
 			<slot name="activator" :props="{}"></slot>
 		</TooltipTrigger>
-		<TooltipPortal :to="portalTarget">
+		<TooltipPortal :to="portalTarget ?? 'body'">
 			<TooltipContent
 				v-if="!disabled"
 				:side="side"
@@ -16,12 +16,8 @@
 	</TooltipRoot>
 	<template v-else>
 		<span ref="markerEl" class="hidden" aria-hidden="true"></span>
-		<Teleport v-if="parentHovered && !disabled" :to="portalTarget">
-			<div
-				role="tooltip"
-				class="ott-tooltip pointer-events-none fixed z-[2600] max-w-xs -translate-x-1/2 rounded-[var(--r-sm)] border border-[var(--line-strong)] bg-[var(--popover)] px-2.5 py-1 text-xs font-medium text-[var(--popover-foreground)] shadow-lg select-none"
-				:style="floatingStyle"
-			>
+		<Teleport v-if="isParentVisible" :to="portalTarget ?? 'body'">
+			<div role="tooltip" :class="floatingClasses" :style="floatingStyle">
 				<slot>{{ text }}</slot>
 			</div>
 		</Teleport>
@@ -29,9 +25,9 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { TooltipContent, TooltipPortal, TooltipRoot, TooltipTrigger } from "reka-ui";
-import { resolvePortalTarget, UiDefaultsKey } from "./ui-context";
+import { cn, resolvePortalTarget, UiDefaultsKey } from "./ui-context";
 
 const props = withDefaults(
 	defineProps<{
@@ -51,11 +47,19 @@ const props = withDefaults(
 	},
 );
 
+const emit = defineEmits<{ (e: "update:modelValue", value: boolean): void }>();
+
 const defaults = inject(UiDefaultsKey, null);
 const markerEl = ref<HTMLElement | null>(null);
 const parentHovered = ref(false);
 const floatingStyle = ref<Record<string, string>>({});
 let attachedParent: HTMLElement | null = null;
+
+const isParentVisible = computed(
+	() =>
+		!props.disabled &&
+		(props.modelValue !== undefined ? Boolean(props.modelValue) : parentHovered.value),
+);
 
 const side = computed<"top" | "bottom" | "left" | "right">(() => {
 	const loc = (props.location ?? "top").toLowerCase();
@@ -71,6 +75,16 @@ const side = computed<"top" | "bottom" | "left" | "right">(() => {
 	return "top";
 });
 
+const floatingClasses = computed(() =>
+	cn(
+		"ott-tooltip pointer-events-none fixed z-[2600] max-w-xs whitespace-nowrap rounded-[var(--r-sm)] border border-[var(--line-strong)] bg-[var(--popover)] px-2.5 py-1 text-xs font-medium text-[var(--popover-foreground)] shadow-lg select-none",
+		side.value === "top" && "-translate-x-1/2 -translate-y-full",
+		side.value === "bottom" && "-translate-x-1/2",
+		side.value === "left" && "-translate-x-full -translate-y-1/2",
+		side.value === "right" && "-translate-y-1/2",
+	),
+);
+
 const portalTarget = computed(() => {
 	const raw =
 		props.attach !== undefined && props.attach !== false
@@ -79,23 +93,56 @@ const portalTarget = computed(() => {
 	return resolvePortalTarget(raw);
 });
 
+function setParentOpen(next: boolean) {
+	parentHovered.value = next;
+	if (props.modelValue !== undefined && props.modelValue !== next) {
+		emit("update:modelValue", next);
+	}
+}
+
 function showParentTooltip() {
 	if (props.disabled || !attachedParent) {
 		return;
 	}
 	const rect = attachedParent.getBoundingClientRect();
 	const cx = rect.left + rect.width / 2;
+	const cy = rect.top + rect.height / 2;
 	if (side.value === "bottom") {
-		floatingStyle.value = { left: `${cx}px`, top: `${rect.bottom + 6}px` };
+		floatingStyle.value = {
+			left: `${Math.round(cx)}px`,
+			top: `${Math.round(rect.bottom + 6)}px`,
+		};
+	} else if (side.value === "left") {
+		floatingStyle.value = {
+			left: `${Math.round(rect.left - 8)}px`,
+			top: `${Math.round(cy)}px`,
+		};
+	} else if (side.value === "right") {
+		floatingStyle.value = {
+			left: `${Math.round(rect.right + 8)}px`,
+			top: `${Math.round(cy)}px`,
+		};
 	} else {
-		floatingStyle.value = { left: `${cx}px`, top: `${Math.max(4, rect.top - 30)}px` };
+		floatingStyle.value = {
+			left: `${Math.round(cx)}px`,
+			top: `${Math.round(Math.max(8, rect.top - 6))}px`,
+		};
 	}
-	parentHovered.value = true;
+	setParentOpen(true);
 }
 
 function hideParentTooltip() {
-	parentHovered.value = false;
+	setParentOpen(false);
 }
+
+watch(
+	() => props.disabled,
+	disabled => {
+		if (disabled) {
+			hideParentTooltip();
+		}
+	},
+);
 
 onMounted(() => {
 	if (props.activator === "parent" && markerEl.value?.parentElement) {
@@ -104,6 +151,7 @@ onMounted(() => {
 		attachedParent.addEventListener("mouseleave", hideParentTooltip);
 		attachedParent.addEventListener("focusin", showParentTooltip);
 		attachedParent.addEventListener("focusout", hideParentTooltip);
+		attachedParent.addEventListener("pointerdown", hideParentTooltip);
 	}
 });
 
@@ -113,6 +161,7 @@ onBeforeUnmount(() => {
 		attachedParent.removeEventListener("mouseleave", hideParentTooltip);
 		attachedParent.removeEventListener("focusin", showParentTooltip);
 		attachedParent.removeEventListener("focusout", hideParentTooltip);
+		attachedParent.removeEventListener("pointerdown", hideParentTooltip);
 		attachedParent = null;
 	}
 });

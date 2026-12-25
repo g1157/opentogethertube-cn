@@ -74,7 +74,7 @@
 					/>
 				</button>
 			</PopoverTrigger>
-			<PopoverPortal :to="portalTarget">
+			<PopoverPortal :to="portalTarget ?? 'body'">
 				<PopoverContent
 					side="bottom"
 					align="start"

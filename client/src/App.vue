@@ -1,5 +1,11 @@
 <template>
 	<UiApp id="app" class="ott-app" :class="{ 'is-cinema-dimmed': isCinemaDimmed }">
+		<div
+			v-if="isRouteLoading"
+			class="route-progress"
+			role="progressbar"
+			aria-hidden="true"
+		></div>
 		<a class="skip-link" href="#main-content">{{ $t("common.skip-content") }}</a>
 		<UiAppBar
 			v-show="!fullscreen"
@@ -280,6 +286,7 @@ import NavCreateRoom from "@/components/navbar/NavCreateRoom.vue";
 import Notifier from "@/components/Notifier.vue";
 import { createRoomHelper } from "@/util/roomcreator";
 import { useRouter } from "vue-router";
+import { isRouteLoading } from "@/router";
 import { useDisplay } from "@/composables/use-display";
 import logoUrl from "@/assets/logo.svg";
 import {
@@ -583,6 +590,7 @@ const App = defineComponent({
 
 		return {
 			isEdgePreview,
+			isRouteLoading,
 			identityReady,
 			identityFailed,
 			loadIdentity,
@@ -799,6 +807,40 @@ export default App;
 	padding: 12px 20px;
 	background: var(--primary);
 	color: var(--primary-foreground) !important;
+}
+.route-progress {
+	position: fixed;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: 2px;
+	z-index: 3000;
+	pointer-events: none;
+	overflow: hidden;
+	background: color-mix(in srgb, var(--primary) 22%, transparent);
+}
+.route-progress::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	width: 45%;
+	background: linear-gradient(90deg, transparent, var(--primary), transparent);
+	animation: ott-route-progress 1.1s var(--ease-cinema) infinite;
+}
+@keyframes ott-route-progress {
+	0% {
+		transform: translateX(-100%);
+	}
+	100% {
+		transform: translateX(260%);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.route-progress::after {
+		width: 100%;
+		animation: none;
+		background: var(--primary);
+	}
 }
 .skip-link:focus {
 	top: 12px;
