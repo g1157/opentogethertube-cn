@@ -1,10 +1,10 @@
+import crypto from "node:crypto";
 import { getLogger } from "../logger.js";
 import express from "express";
 import { rateLimiter } from "../rate-limit.js";
 import roommanager from "../roommanager.js";
 import { RoomRequestType } from "ott-common/models/messages.js";
 import usermanager from "../usermanager.js";
-import faker from "faker";
 import tokens from "../auth/tokens.js";
 import { setApiKey } from "../admin.js";
 import { User as UserModel } from "../models/index.js";
@@ -13,6 +13,15 @@ import { asyncHandler } from "../util/async-handler.js";
 
 const router = express.Router();
 const log = getLogger("api/dev");
+const NON_ALPHANUMERIC_RE = /[^a-zA-Z0-9]/g;
+
+function randomAlphanumeric(length: number): string {
+	return crypto
+		.randomBytes(length)
+		.toString("base64url")
+		.replaceAll(NON_ALPHANUMERIC_RE, "")
+		.slice(0, length);
+}
 
 function loginAsync(req: express.Request, user: User): Promise<void> {
 	return new Promise((resolve, reject) => {
@@ -44,10 +53,11 @@ router.post(
 		let user;
 		const token = await tokens.mint();
 		if (req.body.register) {
+			const suffix = randomAlphanumeric(8).toLowerCase();
 			user = await usermanager.registerUser({
-				email: faker.internet.email(),
-				username: faker.internet.userName(),
-				password: faker.internet.password(12),
+				email: `fake-${suffix}@example.test`,
+				username: `fake_${suffix}`,
+				password: `Aa1!${randomAlphanumeric(12)}`,
 			});
 			await tokens.setSessionInfo(token, { isLoggedIn: true, user_id: user.id });
 		} else {
@@ -100,7 +110,7 @@ router.post(
 	asyncHandler(async (req, res) => {
 		const user = await usermanager.registerUserSocial({
 			username: req.body.username,
-			discordId: req.body.discordId ?? faker.random.alphaNumeric(12),
+			discordId: req.body.discordId ?? randomAlphanumeric(12),
 		});
 		res.json({
 			success: true,
@@ -149,7 +159,7 @@ router.post(
 			return;
 		}
 
-		user.discordId = req.body.discordId ?? faker.random.alphaNumeric(12);
+		user.discordId = req.body.discordId ?? randomAlphanumeric(12);
 		await user.save();
 		res.json({ success: true });
 	}),

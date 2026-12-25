@@ -1,4 +1,5 @@
 import argon2 from "argon2";
+import { getArgon2HashOptions } from "./util/argon2-options.js";
 import crypto from "node:crypto";
 import {
 	RateLimiterMemory,
@@ -74,7 +75,10 @@ export function temporaryPasswordKey(roomName: string): string {
 }
 
 export async function setRoomPassword(room: Room, password: string | null): Promise<void> {
-	const hash = password === null ? null : await withPasswordHashSlot(() => argon2.hash(password));
+	const hash =
+		password === null
+			? null
+			: await withPasswordHashSlot(() => argon2.hash(password, getArgon2HashOptions()));
 	if (!room.isTemporary) {
 		const updated = await storage.updateRoomPassword(room.name, hash);
 		if (!updated) {

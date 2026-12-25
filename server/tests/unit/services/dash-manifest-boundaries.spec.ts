@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import DashVideoAdapter from "../../../services/dash.js";
+import { MANIFEST_REQUEST_TIMEOUT_MS } from "../../../services/parsing/manifest-fetch.js";
 
 describe("DASH manifest request boundaries", () => {
 	let server: Server | undefined;
@@ -41,9 +42,12 @@ describe("DASH manifest request boundaries", () => {
 	});
 
 	it("cancels a manifest response that never finishes", async () => {
+		expect(MANIFEST_REQUEST_TIMEOUT_MS).toBe(5000);
 		const url = await serve('<MPD mediaPresentationDuration="PT60S">', false);
-		await expect(new DashVideoAdapter().fetchVideoInfo(url)).rejects.toThrow();
-	}, 8000);
+		await expect(
+			new DashVideoAdapter({ manifestTimeoutMs: 200 }).fetchVideoInfo(url),
+		).rejects.toThrow();
+	});
 
 	it("rejects malformed XML without repairing it into a video", async () => {
 		const url = await serve('<MPD mediaPresentationDuration="PT60S"><Period></MPD>');

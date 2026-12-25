@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import Sequelize from "sequelize";
 import type { Options } from "sequelize";
 import { getLogger } from "../logger.js";
@@ -46,10 +47,20 @@ function getDbConfig(): Options {
 			};
 		}
 	} else if (dbmode === "sqlite") {
+		const env = conf.get("env");
+		const workerId = env === "test" ? process.env.VITEST_POOL_ID : undefined;
+		const templateStorage = `db/${env}.sqlite`;
+		let storage = templateStorage;
+		if (workerId) {
+			storage = `db/${env}.worker-${workerId}.sqlite`;
+			if (!fs.existsSync(storage) && fs.existsSync(templateStorage)) {
+				fs.copyFileSync(templateStorage, storage);
+			}
+		}
 		return {
 			dialect: "sqlite",
 			database: conf.get("db.name"),
-			storage: `db/${conf.get("env")}.sqlite`,
+			storage,
 		};
 	} else {
 		throw new Error(`Unknown db mode: ${dbmode}`);

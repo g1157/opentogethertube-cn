@@ -60,7 +60,6 @@ flowchart LR
 | 共享层             | `common/`            | TypeScript                                                                               | 消息协议与 Zod 校验、权限、异常、时间计算、结果类型     |
 | Rust 层            | `crates/*`           | Rust（hyper/tungstenite/Rocket）                                                         | 负载均衡器、协议、collector、集成测试框架（生产未部署） |
 | 边缘预览           | `packages/ott-edge`  | Cloudflare Worker + Durable Object + D1                                                  | 无服务器子集实现                                        |
-| 监控面板           | `packages/ott-vis*`  | React + D3 + Grafana SDK                                                                 | 自研 Grafana 面板/数据源插件                            |
 | 部署               | `deploy/`, `docker/` | Docker Compose                                                                           | 镜像构建、迁移、资源限制、备份、TLS                     |
 
 ---
@@ -72,7 +71,7 @@ client/            Vue 3 前端（Vite；src/{components,stores,util,views,plugi
 server/            Express monolith（api/、auth/、services/、storage/、models/、migrations/、tests/）
 common/            前后端共享 TS（models/messages.ts 为消息协议；permissions/exceptions/timestamp…）
 crates/            Rust workspace：ott-balancer(-bin/-protocol)、ott-collector、ott-common、harness(-tests)
-packages/          ott-edge（Cloudflare 预览版）+ ott-vis / ott-vis-panel / ott-vis-datasource（Grafana）
+packages/          ott-edge（Cloudflare 预览版）
 db/                仅本地 SQLite 产物；真正的迁移在 server/migrations/
 deploy/            生产部署：init.sh、next-compose.yml、next.Dockerfile、备份脚本、上游遗留的 Fly/Ansible 资产
 docker/            本地开发 compose（含 with-balancer 变体）与构建用 Dockerfile

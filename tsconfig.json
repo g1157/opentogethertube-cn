@@ -10,7 +10,6 @@
 		"preserveConstEnums": true,
 		"allowJs": true,
 		"target": "esnext",
-		"importHelpers": true,
 		"skipLibCheck": true,
 		"esModuleInterop": true,
 		"sourceMap": true,

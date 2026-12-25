@@ -1,6 +1,7 @@
 {
 	"extends": "../tsconfig.json",
 	"compilerOptions": {
+		"lib": ["esnext", "DOM", "DOM.Iterable"],
 		"target": "es2018",
 		"resolveJsonModule": true,
 		"baseUrl": ".",

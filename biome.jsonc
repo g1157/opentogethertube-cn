@@ -15,7 +15,6 @@
 			"!!**/*.log",
 			"!!**/*.env",
 			"!server/generated.ts",
-			"!packages/ott-vis/generated.ts",
 			"!client/src/styles/_theme-vars.generated.scss",
 			"!client/src/util/upscale/anime4k-glsl.ts",
 			"!client/src/util/upscale/anime4k-ultra-glsl.ts"
@@ -192,12 +191,7 @@
 			}
 		},
 		{
-			"includes": [
-				"client/tests/**",
-				"packages/ott-vis-datasource/**/*.spec.ts",
-				"packages/ott-vis-panel/**/*.spec.ts",
-				"packages/ott-vis-panel/**/*.test.ts"
-			],
+			"includes": ["client/tests/**"],
 			"javascript": {
 				"globals": ["describe", "expect", "it", "beforeEach", "afterEach"]
 			},
@@ -214,7 +208,7 @@
 			}
 		},
 		{
-			"includes": ["tests/e2e/**", "packages/ott-vis-datasource/cypress/**"],
+			"includes": ["tests/e2e/**"],
 			"javascript": {
 				"globals": [
 					"before",

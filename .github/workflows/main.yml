@@ -32,15 +32,12 @@ concurrency:
 jobs:
     lint:
         runs-on: ubuntu-latest
-        strategy:
-            matrix:
-                node-version: [22.x, 24.x, 26.x]
         steps:
             - uses: actions/checkout@v4
-            - name: Use Node.js ${{ matrix.node-version }}
+            - name: Use Node.js 24.x
               uses: actions/setup-node@v4
               with:
-                  node-version: ${{ matrix.node-version }}
+                  node-version: 24.x
             - uses: actions/cache@v4
               with:
                   path: .yarn/cache
@@ -54,13 +51,11 @@ jobs:
               env:
                   NODE_ENV: production
             - name: cargo-install
-              if: matrix.node-version == '24.x'
               uses: baptiste0928/cargo-install@v3
               with:
                   crate: typeshare-cli
                   version: "1.11.0"
             - name: Ensure generated code is up to date
-              if: matrix.node-version == '24.x'
               run: ./scripts/codegen.sh && git diff --exit-code
 
     audit:
@@ -123,14 +118,6 @@ jobs:
             matrix:
                 node-version: [22.x, 24.x, 26.x]
             fail-fast: true
-        services:
-            redis:
-                image: redis
-                options: >-
-                    --health-cmd "redis-cli ping" --health-interval 10s --health-timeout
-                    5s --health-retries 5
-                ports:
-                    - 6379:6379
         steps:
             - uses: actions/checkout@v4
             - name: Use Node.js ${{ matrix.node-version }}
@@ -152,8 +139,6 @@ jobs:
             - run: yarn test:tooling && yarn workspaces foreach --all --exclude opentogethertube --exclude ott-client run test
               env:
                   NODE_ENV: test
-                  REDIS_HOST: localhost
-                  REDIS_PORT: 6379
 
     test-windows-client:
         runs-on: windows-latest
@@ -249,13 +234,6 @@ jobs:
                 options: >-
                     --health-cmd "pg_isready -U ott -d ott" --health-interval 5s
                     --health-timeout 3s --health-retries 12
-            redis:
-                image: redis
-                options: >-
-                    --health-cmd "redis-cli ping" --health-interval 10s --health-timeout
-                    5s --health-retries 5
-                ports:
-                    - 6379:6379
         env:
             DB_MODE: postgres
             POSTGRES_HOST: localhost
@@ -285,8 +263,6 @@ jobs:
             - run: yarn workspace ott-server run test
               env:
                   NODE_ENV: test
-                  REDIS_HOST: localhost
-                  REDIS_PORT: 6379
 
     build:
         runs-on: ubuntu-latest
@@ -307,48 +283,3 @@ jobs:
             - run: yarn install --immutable
             - name: Build every workspace
               run: yarn run build
-
-    grafana-compatibilitycheck:
-        runs-on: ubuntu-latest
-        steps:
-            - uses: actions/checkout@v4
-            - name: Setup Node.js environment
-              uses: actions/setup-node@v4
-              with:
-                  node-version: 24.x
-            - uses: actions/cache@v4
-              with:
-                  path: .yarn/cache
-                  key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
-                  restore-keys: |
-                      yarn-cache-${{ runner.os }}-
-            - run: command -v corepack || npm install --global corepack@latest
-            - run: corepack enable
-            - name: Install dependencies
-              run: yarn install --immutable
-            - name: Build plugins
-              run: yarn workspaces foreach --all --include ott-vis-panel --include ott-vis-datasource --parallel --interlaced run build
-            - name: Use Node.js 22.x
-              uses: actions/setup-node@v4
-              with:
-                  node-version: 22.x
-            - name: Compatibility check (Node 22.x)
-              run: |
-                  npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-panel/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime
-                  npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-datasource/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime
-            - name: Use Node.js 24.x
-              uses: actions/setup-node@v4
-              with:
-                  node-version: 24.x
-            - name: Compatibility check (Node 24.x)
-              run: |
-                  npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-panel/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime
-                  npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-datasource/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime
-            - name: Use Node.js 26.x
-              uses: actions/setup-node@v4
-              with:
-                  node-version: 26.x
-            - name: Compatibility check (Node 26.x)
-              run: |
-                  npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-panel/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime
-                  npx --yes @grafana/levitate@latest is-compatible --path packages/ott-vis-datasource/src/module.ts --target @grafana/data,@grafana/ui,@grafana/runtime

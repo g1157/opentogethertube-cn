@@ -2,7 +2,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
-import { fetchPublicJson, MAX_METADATA_BYTES } from "../../../services/parsing/json-fetch.js";
+import {
+	fetchPublicJson,
+	MAX_METADATA_BYTES,
+	METADATA_REQUEST_TIMEOUT_MS,
+} from "../../../services/parsing/json-fetch.js";
 
 const TOO_LARGE = /maxContentLength/;
 const REDIRECT_REJECTED = /302/;
@@ -75,8 +79,11 @@ describe("metadata fetch real HTTP resource boundaries", () => {
 	});
 
 	it("aborts a stream that continuously sends bytes rather than relying only on idle timeout", async () => {
+		expect(METADATA_REQUEST_TIMEOUT_MS).toBe(5000);
 		const start = performance.now();
-		await expect(fetchPublicJson(origin + "/slow")).rejects.toThrow(DEADLINE_REACHED);
-		expect(performance.now() - start).toBeLessThan(8000);
-	}, 12000);
+		await expect(fetchPublicJson(origin + "/slow", undefined, 200)).rejects.toThrow(
+			DEADLINE_REACHED,
+		);
+		expect(performance.now() - start).toBeLessThan(2000);
+	});
 });

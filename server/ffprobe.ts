@@ -1,4 +1,4 @@
-import ffprobeInstaller from "@ffprobe-installer/ffprobe";
+import { createRequire } from "node:module";
 import { getLogger } from "./logger.js";
 import childProcess from "node:child_process";
 import axios, { type AxiosResponse } from "axios";
@@ -682,11 +682,30 @@ export function probeMediaInfo(strategy: FfprobeStrategy, uri: string): Promise<
 	return entry.value;
 }
 
+const require = createRequire(import.meta.url);
+let cachedBundledFfprobePath: string | null | undefined;
+
+function resolveFfprobePath(): string {
+	const configured = conf.get("info_extractor.direct.ffprobe_path");
+	if (configured) {
+		return configured;
+	}
+	if (cachedBundledFfprobePath === undefined) {
+		try {
+			const installed = require("@ffprobe-installer/ffprobe") as { path?: string };
+			cachedBundledFfprobePath = typeof installed.path === "string" ? installed.path : null;
+		} catch {
+			cachedBundledFfprobePath = null;
+		}
+	}
+	return cachedBundledFfprobePath || "ffprobe";
+}
+
 export abstract class FfprobeStrategy {
 	ffprobePath: string;
 
 	constructor() {
-		this.ffprobePath = conf.get("info_extractor.direct.ffprobe_path") || ffprobeInstaller.path;
+		this.ffprobePath = resolveFfprobePath();
 		log.debug(`ffprobe installed at ${this.ffprobePath}`);
 	}
 

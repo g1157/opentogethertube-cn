@@ -14,6 +14,7 @@ export interface ManifestFetchOptions {
 	 * `corsFromHeaders(headers, origin)` instead of assuming any non-empty grant works.
 	 */
 	origin?: string;
+	timeoutMs?: number;
 }
 
 /** A total deadline complements Axios' socket inactivity timeout. */
@@ -21,8 +22,9 @@ export async function fetchManifestText(url: string, options: ManifestFetchOptio
 	await assertPublicMediaUrl(url);
 	const http = options.http ?? axios;
 	const accept = options.accept ?? "application/dash+xml,text/plain;q=0.9,*/*;q=0.8";
+	const timeoutMs = options.timeoutMs ?? MANIFEST_REQUEST_TIMEOUT_MS;
 	const controller = new AbortController();
-	const timer = setTimeout(() => controller.abort(), MANIFEST_REQUEST_TIMEOUT_MS);
+	const timer = setTimeout(() => controller.abort(), timeoutMs);
 	const { httpAgent, httpsAgent } = createPublicMediaAgents();
 	try {
 		const response = await http.get<string>(url, {
@@ -36,7 +38,7 @@ export async function fetchManifestText(url: string, options: ManifestFetchOptio
 			maxContentLength: MAX_MANIFEST_BYTES,
 			httpAgent,
 			httpsAgent,
-			timeout: MANIFEST_REQUEST_TIMEOUT_MS,
+			timeout: timeoutMs,
 			signal: controller.signal,
 		});
 		if (

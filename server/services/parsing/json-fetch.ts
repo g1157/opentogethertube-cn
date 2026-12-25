@@ -8,10 +8,11 @@ export const METADATA_REQUEST_TIMEOUT_MS = 5000;
 export async function fetchPublicJson<T>(
 	url: string,
 	http: AxiosInstance = axios,
+	timeoutMs = METADATA_REQUEST_TIMEOUT_MS,
 ): Promise<AxiosResponse<T>> {
 	await assertPublicMediaUrl(url);
 	const controller = new AbortController();
-	const timer = setTimeout(() => controller.abort(), METADATA_REQUEST_TIMEOUT_MS);
+	const timer = setTimeout(() => controller.abort(), timeoutMs);
 	const { httpAgent, httpsAgent } = createPublicMediaAgents();
 	try {
 		return await http.get<T>(url, {
@@ -21,7 +22,7 @@ export async function fetchPublicJson<T>(
 			maxContentLength: MAX_METADATA_BYTES,
 			httpAgent,
 			httpsAgent,
-			timeout: METADATA_REQUEST_TIMEOUT_MS,
+			timeout: timeoutMs,
 			signal: controller.signal,
 		});
 	} finally {

@@ -7,10 +7,22 @@ import redis from "redis-mock";
 import type { RedisClient } from "@types/redis";
 import { promisify } from "node:util";
 const client = redis.createClient() as unknown as RedisClient;
-const setEx = promisify(client.setex).bind(client);
+const rawSetEx = promisify(client.setex).bind(client);
+const rawExpire = promisify(client.expire).bind(client);
 const get = promisify(client.get).bind(client);
 const del = promisify(client.del).bind(client);
 const getDelLocks = new Map<string, Promise<void>>();
+// Node timers overflow signed 32-bit milliseconds (~24.85 days) to 1ms, which causes redis-mock
+// keys with 30/62/90-day TTLs to expire immediately and emit TimeoutOverflowWarning noise.
+const MAX_SAFE_TTL_SECONDS = 2_000_000;
+
+function clampTtlSeconds(seconds: number): number {
+	return Math.min(seconds, MAX_SAFE_TTL_SECONDS);
+}
+
+const setEx = (key: string, seconds: number, value: string) =>
+	rawSetEx(key, clampTtlSeconds(seconds), value);
+const expire = (key: string, seconds: number) => rawExpire(key, clampTtlSeconds(seconds));
 
 /**
  * Serialize read-and-delete per key so concurrent callers observe Redis GETDEL semantics.
@@ -54,8 +66,8 @@ const v4Client = {
 	hGet: promisify(client.hget).bind(client),
 	hDel: promisify(client.hdel).bind(client),
 	flushAll: promisify(client.flushall).bind(client),
-	setEx: promisify(client.setex).bind(client),
-	expire: promisify(client.expire).bind(client),
+	setEx,
+	expire,
 	mGet: promisify(client.mget).bind(client),
 	pSetEx: (key: string, ms: number, value: string) => setEx(key, ms / 1000, value),
 	on: () => undefined,
@@ -76,7 +88,7 @@ async function setFixed(key: string, value: string, opts: Record<string, any>): 
 	const extras: any[] = [];
 	// eslint-disable-next-line no-prototype-builtins
 	if (opts !== undefined && Object.hasOwn(opts, "EX")) {
-		extras.push("EX", opts.EX);
+		extras.push("EX", clampTtlSeconds(opts.EX));
 	}
 	await set(key, value, ...extras);
 	return "OK";

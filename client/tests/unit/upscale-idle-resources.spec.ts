@@ -72,7 +72,7 @@ function context() {
 	const canvas = document.createElement("canvas");
 	canvas.width = 1920;
 	canvas.height = 1080;
-	vi.spyOn(canvas, "getContext").mockReturnValue(gl);
+	vi.spyOn(canvas, "getContext").mockReturnValue(gl as never);
 	return { video, canvas, textures, framebuffers, gl };
 }
 

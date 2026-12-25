@@ -1,6 +1,7 @@
 import { getLogger } from "./logger.js";
 import _ from "lodash";
 import * as argon2 from "argon2";
+import { getArgon2HashOptions } from "./util/argon2-options.js";
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import passport from "passport";
 import crypto from "node:crypto";
@@ -607,11 +608,11 @@ async function verifyUserPassword(user: User, password: string): Promise<boolean
 		argon2.verify(hash, Buffer.concat([salt, Buffer.from(password)])),
 	);
 
-	if (result && argon2.needsRehash(hash)) {
+	if (result && argon2.needsRehash(hash, getArgon2HashOptions())) {
 		log.debug(`User ${user.username} (${user.id}): Hash is valid, needs rehash`);
 		user.hash = Buffer.from(
 			await withPasswordHashSlot(() =>
-				argon2.hash(Buffer.concat([salt, Buffer.from(password)])),
+				argon2.hash(Buffer.concat([salt, Buffer.from(password)]), getArgon2HashOptions()),
 			),
 		);
 		await user.save();
@@ -738,7 +739,9 @@ async function registerUser({ email, username, password }): Promise<User> {
 
 	const salt = crypto.randomBytes(128);
 	const hash = Buffer.from(
-		await withPasswordHashSlot(() => argon2.hash(Buffer.concat([salt, Buffer.from(password)]))),
+		await withPasswordHashSlot(() =>
+			argon2.hash(Buffer.concat([salt, Buffer.from(password)]), getArgon2HashOptions()),
+		),
 	);
 
 	// HACK: the unique constraint on the model is fucking broken
@@ -1112,7 +1115,7 @@ async function changeUserPassword(
 	const newSalt = crypto.randomBytes(128);
 	const hash = Buffer.from(
 		await withPasswordHashSlot(() =>
-			argon2.hash(Buffer.concat([newSalt, Buffer.from(newPassword)])),
+			argon2.hash(Buffer.concat([newSalt, Buffer.from(newPassword)]), getArgon2HashOptions()),
 		),
 	);
 	user.hash = hash;

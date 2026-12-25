@@ -20,6 +20,13 @@ const DASH_URL_REGEX = /\/*\.(mpd)$/;
 const DASH_DURATION_REGEX = /^P(?:\d+D)?(?:T(?:\d+H)?(?:\d+M)?(?:\d+(?:\.\d+)?S)?)?$/;
 
 export default class DashVideoAdapter extends ServiceAdapter {
+	private readonly manifestTimeoutMs?: number;
+
+	constructor(options?: { manifestTimeoutMs?: number }) {
+		super();
+		this.manifestTimeoutMs = options?.manifestTimeoutMs;
+	}
+
 	get serviceId(): "dash" {
 		return "dash";
 	}
@@ -60,7 +67,10 @@ export default class DashVideoAdapter extends ServiceAdapter {
 		// Manifest URLs are user supplied; never follow redirects that could land on an
 		// intranet address and only fetch hosts that resolve publicly.
 		await assertPublicMediaUrl(url.href);
-		const resp = await fetchManifestText(url.href, { origin: appOrigin });
+		const resp = await fetchManifestText(url.href, {
+			origin: appOrigin,
+			timeoutMs: this.manifestTimeoutMs,
+		});
 		const metadata = await parseDashMetadata(resp.data);
 		if (metadata.dynamic || !metadata.duration) {
 			throw new UnsupportedVideoType("livestream");

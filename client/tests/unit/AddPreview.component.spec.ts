@@ -21,6 +21,7 @@ const FIVE_NEXT_EPISODES = /\/(12|13|14|15|16)\.mp4$/;
 
 describe("AddPreview component", () => {
 	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 		vi.clearAllMocks();
 		API.get.mockReset();
 		API.post.mockReset();
@@ -79,7 +80,7 @@ describe("AddPreview component", () => {
 		await wrapper
 			.get('[data-cy="add-preview-input"] textarea')
 			.setValue("https://youtube.com/watch?v=LP8GRjv6AIo");
-		await new Promise(resolve => setTimeout(resolve, 1100));
+		await vi.advanceTimersByTimeAsync(1100);
 		await flush();
 
 		expect(API.get).toHaveBeenCalledWith(
@@ -225,7 +226,7 @@ describe("AddPreview component", () => {
 		const { wrapper, appStore } = mountComponent(AddPreview);
 		appStore.production = true;
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(url);
-		await new Promise(resolve => setTimeout(resolve, 1100));
+		await vi.advanceTimersByTimeAsync(1100);
 		await flush();
 
 		expect(API.get).toHaveBeenCalledTimes(1);
@@ -235,7 +236,7 @@ describe("AddPreview component", () => {
 		await flush();
 		expect(document.querySelector('[data-cy="menu-btn-probe-series"]')).not.toBeNull();
 		(document.querySelector('[data-cy="menu-btn-probe-series"]') as HTMLElement).click();
-		await new Promise(resolve => setTimeout(resolve, 0));
+		await vi.advanceTimersByTimeAsync(0);
 		await flush();
 
 		expect(wrapper.get('[data-cy="same-series"]').text()).toContain(
@@ -260,13 +261,13 @@ describe("AddPreview component", () => {
 		appStore.production = true;
 		settingsStore.seriesProbeLimit = 5;
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(url);
-		await new Promise(resolve => setTimeout(resolve, 1100));
+		await vi.advanceTimersByTimeAsync(1100);
 		await flush();
 
 		await wrapper.get('[data-cy="btn-menu"]').trigger("click");
 		await flush();
 		(document.querySelector('[data-cy="menu-btn-probe-series"]') as HTMLElement).click();
-		await new Promise(resolve => setTimeout(resolve, 0));
+		await vi.advanceTimersByTimeAsync(0);
 		await flush();
 
 		expect(wrapper.get('[data-cy="same-series"]').text()).toContain(
@@ -292,13 +293,13 @@ describe("AddPreview component", () => {
 		const { wrapper, appStore } = mountComponent(AddPreview);
 		appStore.production = true;
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(url);
-		await new Promise(resolve => setTimeout(resolve, 1100));
+		await vi.advanceTimersByTimeAsync(1100);
 		await flush();
 
 		await wrapper.get('[data-cy="btn-menu"]').trigger("click");
 		await flush();
 		(document.querySelector('[data-cy="menu-btn-probe-series"]') as HTMLElement).click();
-		await new Promise(resolve => setTimeout(resolve, 0));
+		await vi.advanceTimersByTimeAsync(0);
 		await flush();
 
 		await wrapper.get('[data-cy="same-series-select-none"]').trigger("click");
@@ -331,13 +332,13 @@ describe("AddPreview component", () => {
 		const { wrapper, appStore } = mountComponent(AddPreview);
 		appStore.production = true;
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(url);
-		await new Promise(resolve => setTimeout(resolve, 1100));
+		await vi.advanceTimersByTimeAsync(1100);
 		await flush();
 
 		await wrapper.get('[data-cy="btn-menu"]').trigger("click");
 		await flush();
 		(document.querySelector('[data-cy="menu-btn-probe-series"]') as HTMLElement).click();
-		await new Promise(resolve => setTimeout(resolve, 0));
+		await vi.advanceTimersByTimeAsync(0);
 		await flush();
 
 		expect(wrapper.get('[data-cy="same-series-empty"]').text()).toBe(
@@ -388,7 +389,7 @@ describe("AddPreview component", () => {
 
 		const input = wrapper.get('[data-cy="add-preview-input"] textarea');
 		await input.setValue("https://example.com/clip.mp4");
-		await new Promise(resolve => setTimeout(resolve, 1100));
+		await vi.advanceTimersByTimeAsync(1100);
 		await flush();
 
 		await wrapper.get('[data-cy="btn-add-to-queue"]').trigger("click");
@@ -483,7 +484,7 @@ describe("AddPreview component", () => {
 		appStore.production = true;
 
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(urls.join("\n"));
-		await new Promise(resolve => setTimeout(resolve, 1100));
+		await vi.advanceTimersByTimeAsync(1100);
 		await flush();
 
 		expect(API.get).toHaveBeenCalledWith(
@@ -573,7 +574,7 @@ describe("AddPreview component", () => {
 		await wrapper
 			.get('[data-cy="add-preview-input"] textarea')
 			.setValue("https://example.com/a.mp4");
-		await new Promise(resolve => setTimeout(resolve, 1100));
+		await vi.advanceTimersByTimeAsync(1100);
 		await flush();
 		expect(wrapper.text()).toContain("Old");
 
@@ -742,7 +743,7 @@ describe("AddPreview component", () => {
 		await wrapper
 			.get('[data-cy="add-preview-input"] textarea')
 			.setValue("https://example.com/a.mp4\nhttps://example.com/b.mp4");
-		await new Promise(resolve => setTimeout(resolve, 1100));
+		await vi.advanceTimersByTimeAsync(1100);
 		await flush();
 
 		await wrapper.get(".add-all").trigger("click");
@@ -810,7 +811,7 @@ describe("AddPreview component", () => {
 		}));
 		await flush();
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(urls.join("\n"));
-		await new Promise(resolve => setTimeout(resolve, 1100));
+		await vi.advanceTimersByTimeAsync(1100);
 		await flush();
 
 		await wrapper.get(".add-all").trigger("click");
@@ -846,7 +847,7 @@ describe("AddPreview component", () => {
 		}));
 		await flush();
 		await wrapper.get('[data-cy="add-preview-input"] textarea').setValue(urls.join("\n"));
-		await new Promise(resolve => setTimeout(resolve, 1100));
+		await vi.advanceTimersByTimeAsync(1100);
 		await flush();
 
 		await wrapper.get(".add-all").trigger("click");

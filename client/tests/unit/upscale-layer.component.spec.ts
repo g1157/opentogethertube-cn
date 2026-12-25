@@ -120,12 +120,13 @@ function fakeVideo() {
 
 async function settle() {
 	await flush();
-	await new Promise(resolve => setTimeout(resolve, 0));
+	await vi.advanceTimersByTimeAsync(0);
 	await flush();
 }
 
 describe("enhancement layer lifecycle", () => {
 	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		clock = 1000;
 		adapterState.current = { class: "unknown", renderer: null };
 		vi.spyOn(performance, "now").mockImplementation(() => clock);
@@ -142,6 +143,7 @@ describe("enhancement layer lifecycle", () => {
 		drivers.probe.mockImplementation(() => Promise.resolve(true));
 	});
 	afterEach(() => {
+		vi.useRealTimers();
 		Reflect.deleteProperty(navigator, "gpu");
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
@@ -171,7 +173,9 @@ describe("enhancement layer lifecycle", () => {
 	it("shares the acquired WebGL context across drivers and loses it only on unmount", async () => {
 		const loseContext = vi.fn();
 		const gl = { getExtension: () => ({ loseContext }) } as unknown as WebGL2RenderingContext;
-		const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(gl);
+		const getContext = vi
+			.spyOn(HTMLCanvasElement.prototype, "getContext")
+			.mockReturnValue(gl as never);
 		const start = (_video: HTMLVideoElement, canvas: HTMLCanvasElement) => {
 			acquireContext(canvas);
 			return renderer();
@@ -226,7 +230,7 @@ describe("enhancement layer lifecycle", () => {
 		window.dispatchEvent(new Event("resize"));
 		// The target moves once the viewport settles: a WebGL2 re-size re-plans the chain and
 		// hands the old render targets back, so a drag must not do it per resize event.
-		await new Promise(resolve => setTimeout(resolve, 300));
+		await vi.advanceTimersByTimeAsync(300);
 		await settle();
 
 		expect(live.redraw).toHaveBeenCalledTimes(1);
@@ -247,7 +251,7 @@ describe("enhancement layer lifecycle", () => {
 		for (let i = 0; i < 20; i++) {
 			window.dispatchEvent(new Event("resize"));
 		}
-		await new Promise(resolve => setTimeout(resolve, 300));
+		await vi.advanceTimersByTimeAsync(300);
 		await settle();
 
 		expect(live.redraw).toHaveBeenCalledTimes(1);
@@ -418,7 +422,7 @@ describe("enhancement layer lifecycle", () => {
 		// A warm start finishes inside a few frames, so the badge waits a beat before it shows.
 		expect(badge().exists()).toBe(false);
 
-		await new Promise(resolve => setTimeout(resolve, 350));
+		await vi.advanceTimersByTimeAsync(350);
 		expect(badge().exists()).toBe(true);
 		expect(badge().text()).toMatch(PREPARING_NOTICE);
 
@@ -434,7 +438,7 @@ describe("enhancement layer lifecycle", () => {
 			props: { video: fakeVideo().video, mode: "sharpen" },
 		});
 		await settle();
-		await new Promise(resolve => setTimeout(resolve, 350));
+		await vi.advanceTimersByTimeAsync(350);
 		expect(wrapper.find('[data-cy="upscale-preparing"]').exists()).toBe(false);
 		wrapper.unmount();
 	});
@@ -1018,7 +1022,7 @@ describe("enhancement layer lifecycle", () => {
 		expect(drivers.anime4k).toHaveBeenCalledTimes(1);
 
 		switchVariant(video, 1920, 1080);
-		await new Promise(resolve => setTimeout(resolve, 300));
+		await vi.advanceTimersByTimeAsync(300);
 		await settle();
 
 		expect(drivers.anime4k).toHaveBeenCalledTimes(2);
@@ -1092,7 +1096,7 @@ describe("enhancement layer lifecycle", () => {
 		resizeVideo(video, 2736, 1539);
 		notify();
 		notify();
-		await new Promise(resolve => setTimeout(resolve, 300));
+		await vi.advanceTimersByTimeAsync(300);
 		await settle();
 		expect(wrapper.get("canvas").element.width).toBe(2736);
 		expect(drivers.anime4k).toHaveBeenCalledTimes(2);
@@ -1112,7 +1116,7 @@ describe("enhancement layer lifecycle", () => {
 
 		// Same dimensions: a rebuild here would only cost a device and a pipeline.
 		switchVariant(video, 1280, 720);
-		await new Promise(resolve => setTimeout(resolve, 300));
+		await vi.advanceTimersByTimeAsync(300);
 		await settle();
 
 		expect(drivers.anime4k).toHaveBeenCalledTimes(1);
@@ -1124,7 +1128,7 @@ describe("enhancement layer lifecycle", () => {
 		await settle();
 
 		switchVariant(video, 640, 360);
-		await new Promise(resolve => setTimeout(resolve, 300));
+		await vi.advanceTimersByTimeAsync(300);
 		await settle();
 
 		expect(drivers.sharpen).toHaveBeenCalledTimes(1);
@@ -1135,7 +1139,7 @@ describe("enhancement layer lifecycle", () => {
 		mountComponent(UpscaleLayer, { props: { video, mode: "anime4k" } });
 		await settle();
 		window.dispatchEvent(new Event("resize"));
-		await new Promise(resolve => setTimeout(resolve, 300));
+		await vi.advanceTimersByTimeAsync(300);
 		expect(drivers.anime4k).toHaveBeenCalledTimes(1);
 	});
 
@@ -1201,7 +1205,7 @@ describe("enhancement layer lifecycle", () => {
 		// A rebuild costs a device and a pipeline, so it waits for the viewport to settle.
 		expect(drivers.anime4k).toHaveBeenCalledTimes(1);
 
-		await new Promise(resolve => setTimeout(resolve, 300));
+		await vi.advanceTimersByTimeAsync(300);
 		await settle();
 		expect(drivers.anime4k).toHaveBeenCalledTimes(2);
 		const secondCanvas = drivers.anime4k.mock.calls[1][1] as HTMLCanvasElement;
@@ -1221,7 +1225,7 @@ describe("enhancement layer lifecycle", () => {
 		resizeVideo(video, 2560, 1440);
 		window.dispatchEvent(new Event("resize"));
 		await settle();
-		await new Promise(resolve => setTimeout(resolve, 300));
+		await vi.advanceTimersByTimeAsync(300);
 		await settle();
 
 		// The shader reads the canvas size every frame, so the same pass just gets more pixels.
@@ -1252,7 +1256,7 @@ describe("enhancement layer lifecycle", () => {
 		resizeVideo(video, 2560, 1440);
 		window.dispatchEvent(new Event("resize"));
 		await settle();
-		await new Promise(resolve => setTimeout(resolve, 300));
+		await vi.advanceTimersByTimeAsync(300);
 		await settle();
 
 		expect(drivers.anime4kUltra).toHaveBeenCalledTimes(1);
@@ -1279,7 +1283,7 @@ describe("enhancement layer lifecycle", () => {
 		const canvas = wrapper.find("canvas").element as HTMLCanvasElement;
 
 		switchVariant(video, 1920, 1080);
-		await new Promise(resolve => setTimeout(resolve, 300));
+		await vi.advanceTimersByTimeAsync(300);
 		await settle();
 
 		expect(drivers.anime4kUltra).toHaveBeenCalledTimes(1);
@@ -1311,7 +1315,7 @@ describe("enhancement layer lifecycle", () => {
 		resizeVideo(video, 2560, 1440);
 		window.dispatchEvent(new Event("resize"));
 		await settle();
-		await new Promise(resolve => setTimeout(resolve, 300));
+		await vi.advanceTimersByTimeAsync(300);
 		await settle();
 
 		expect(drivers.anime4kWebGL).toHaveBeenCalledTimes(1);

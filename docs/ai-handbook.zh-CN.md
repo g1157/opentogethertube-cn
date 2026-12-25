@@ -71,7 +71,7 @@
 | 数据库迁移                                                   | `yarn db:migrate`（= `yarn workspace ott-server run sequelize db:migrate`）                                                           |
 | 测试库迁移                                                   | `NODE_ENV=test yarn workspace ott-server run sequelize db:migrate`                                                                    |
 | 回退一个迁移                                                 | `yarn db:migrate:undo`                                                                                                                |
-| typeshare 生成（改过 `crates/ott-balancer-protocol` 后必跑） | `./scripts/codegen.sh`（会重写 `server/generated.ts` 与 `packages/ott-vis/generated.ts`；CI 用 `git diff --exit-code` 校验漂移）      |
+| typeshare 生成（改过 `crates/ott-balancer-protocol` 后必跑） | `./scripts/codegen.sh`（会重写 `server/generated.ts`；CI 用 `git diff --exit-code` 校验漂移）                                         |
 | Rust 检查（CI 等价）                                         | `cargo fmt --all -- --check`；`cargo clippy --workspace --no-deps --all-features --all-targets -- -D warnings`；`cargo test`          |
 | 启动 balancer（开发）                                        | `cp env/balancer.example.toml env/balancer.toml && cargo run -p ott-balancer-bin -- --config env/balancer.toml`                       |
 | Cloudflare 预览版测试/部署                                   | `yarn workspace ott-edge test`；`yarn workspace ott-edge deploy:preview`（流程见 `docs/deployment-cloudflare.zh-CN.md`）              |
@@ -114,7 +114,7 @@ server/
 common/           共享 TS：models/messages.ts（协议）、permissions.ts（30 权限位）、
                   exceptions.ts、timestamp.ts、constants.ts、nicknames.ts、result.ts…
 crates/           7 个 crate：ott-balancer(-bin/-protocol)、ott-collector、ott-common、harness(-tests)
-packages/         ott-edge（Cloudflare 预览版）、ott-vis / ott-vis-panel / ott-vis-datasource（Grafana）
+packages/         ott-edge（Cloudflare 预览版）
 deploy/           init.sh、next-compose.yml、next.Dockerfile、next-backup.sh；其余为上游 Fly/Ansible 遗留
 docker/           本地开发 compose（含 with-balancer 变体）
 env/              example.toml、balancer.example.toml 等模板；真实 *.toml 全部 gitignored
@@ -235,7 +235,7 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
   GHCR（`ghcr.io/g1157/opentogethertube-cn:<tag>` 与 `:latest`）。镜像按本仓锁文件安装生产依赖，
   推送前核验依赖、补丁、非 root 身份与应用产物；client revision 必须等于发布提交。
   发版同时要更新 `docs/version-notes.zh-CN.md`（见 §6 约定）。
-- CI：`main.yml`（Node 22/24/26 × lint+codegen 漂移、SQLite/Postgres 双测试、typos、Grafana 兼容）、
+- CI：`main.yml`（Node 24 lint+codegen 漂移、Node 22/24/26 客户端与服务端 SQLite 测试、Postgres 测试、typos）、
   `rust.yml`（fmt/clippy/doc/test，Rust 1.84）、CodeQL；`docs/**.md` 改动不触发 CI。
 
 ---
@@ -291,7 +291,7 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 7. `env/*.toml` 默认 gitignored（只有 `example.toml`、`docker.base.toml`、`heroku.base.toml`、
    `balancer.example.toml` 入库）；不要提交真实配置/密钥。
 8. AI 的临时产物放系统 scratchpad 或已 gitignore 的本地临时目录，不要进 `docs/`。
-9. **生成物禁手改**：`server/generated.ts`、`packages/ott-vis/generated.ts`（`./scripts/codegen.sh` 重生成）、
+9. **生成物禁手改**：`server/generated.ts`（`./scripts/codegen.sh` 重生成）、
    `client/src/util/upscale/anime4k-glsl.ts` 与 `anime4k-ultra-glsl.ts`（脚本生成；Biome 已排除这些文件）。
 10. **迁移在 `server/migrations/`**；根目录 `db/` 与 `server/db/*.sqlite` 只是本地 SQLite 产物。
 11. **NODE_ENV=test 的两个坑**见 §6；服务端单测不带它会直接报配置错误。
