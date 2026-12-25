@@ -24,16 +24,15 @@ describe("room invitations", () => {
 		expect(inviteLink(ipUrl, "Friday-Night", undefined, "https://openvideo.117911.xyz")).toBe(
 			"https://openvideo.117911.xyz/room/Friday-Night",
 		);
-		expect(
-			inviteLink(ipUrl, "Friday-Night", undefined, "https://ott.example/watch"),
-		).toBe("https://ott.example/watch/room/Friday-Night");
-		expect(inviteLink(ipUrl, "Friday-Night")).toBe(
-			"https://150.158.143.199/room/Friday-Night",
+		expect(inviteLink(ipUrl, "Friday-Night", undefined, "https://ott.example/watch")).toBe(
+			"https://ott.example/watch/room/Friday-Night",
 		);
+		expect(inviteLink(ipUrl, "Friday-Night")).toBe("https://150.158.143.199/room/Friday-Night");
 	});
 
 	it("reads the canonical public origin from the server-injected meta tag", () => {
-		document.head.innerHTML = '<meta name="ott-public-origin" content="https://ott.example/watch/">';
+		document.head.innerHTML =
+			'<meta name="ott-public-origin" content="https://ott.example/watch/">';
 		expect(configuredPublicOrigin()).toBe("https://ott.example/watch");
 		document.head.innerHTML = '<meta name="ott-public-origin" content="javascript:alert(1)">';
 		expect(configuredPublicOrigin()).toBeUndefined();

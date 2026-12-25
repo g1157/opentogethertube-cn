@@ -4,6 +4,7 @@ const ROOM_PATH = /^\/(?:room|rooms|r)\/([^/]+)\/?$/i;
 const RESERVED_ROUTE = /^\/(?:room|rooms|r|api|auth|account|passwordreset)(?:\/|$)/i;
 const MEDIA_FILE = /\.(?:mp4|m4v|webm|mkv|mov|ogv|mp3|oga|ogg|m3u8|mpd)$/i;
 const SHORT_PATH = /^\/([^/]+)\/?$/;
+const TRAILING_SLASHES = /\/+$/;
 
 /** Configured canonical public origin injected by the server (includes any base path). */
 export function configuredPublicOrigin(
@@ -21,7 +22,7 @@ export function configuredPublicOrigin(
 		if (url.protocol !== "http:" && url.protocol !== "https:") {
 			return undefined;
 		}
-		return content.replace(/\/+$/, "");
+		return content.replace(TRAILING_SLASHES, "");
 	} catch {
 		return undefined;
 	}
@@ -39,7 +40,7 @@ export function inviteLink(
 	const url = new URL(href);
 	// The first sync can correct the room name before the router updates the address bar.
 	if (name && (ROOM_PATH.test(url.pathname) || publicOrigin)) {
-		const base = publicOrigin ? publicOrigin.replace(/\/+$/, "") : url.origin;
+		const base = publicOrigin ? publicOrigin.replace(TRAILING_SLASHES, "") : url.origin;
 		return `${base}/room/${encodeURIComponent(name)}`;
 	}
 	return url.origin + url.pathname;
