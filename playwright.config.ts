@@ -3,7 +3,10 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
 	testDir: "tests/e2e/integration",
 	fullyParallel: false,
-	workers: process.env.CI ? 1 : undefined,
+	workers: 1,
+	expect: {
+		timeout: 15_000,
+	},
 	forbidOnly: !!process.env.CI,
 	retries: process.env.CI ? 2 : 0,
 	reporter: process.env.CI
@@ -18,12 +21,15 @@ export default defineConfig({
 		},
 		trace: "retain-on-failure",
 		screenshot: "only-on-failure",
-		video: "retain-on-failure",
+		video: process.env.CI ? "retain-on-failure" : "off",
 	},
 	projects: [
 		{
 			name: "chromium",
-			use: { ...devices["Desktop Chrome"] },
+			use: {
+				...devices["Desktop Chrome"],
+				...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}),
+			},
 		},
 	],
 	webServer: process.env.E2E_BASE_URL

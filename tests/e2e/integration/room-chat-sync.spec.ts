@@ -21,13 +21,11 @@ test.describe("multi-viewer room chat sync", () => {
 			await expect(pageA.locator('[data-cy="player-container"]')).toBeVisible();
 			await expect(pageB.locator('[data-cy="player-container"]')).toBeVisible();
 
-			const chatInputA = pageA.locator(
-				'[data-cy="chat-input"] input, [data-cy="chat-input"]',
-			);
-			await expect(chatInputA.first()).toBeVisible();
+			const chatInputA = pageA.locator('[data-cy="chat-input"] input');
+			await expect(chatInputA).toBeVisible();
 
 			const message = `playwright-sync-${Date.now()}`;
-			await chatInputA.first().fill(message);
+			await chatInputA.fill(message);
 			await pageA.locator('[data-cy="chat-send"]').click();
 
 			await expect(pageA.locator("body")).toContainText(message);

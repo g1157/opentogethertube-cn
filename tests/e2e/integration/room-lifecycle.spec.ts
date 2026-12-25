@@ -20,10 +20,17 @@ test.describe("room lifecycle and overlays", () => {
 		await page.locator('[data-cy="command-palette-close"]').click();
 		await expect(page.locator('[data-cy="command-palette"]')).toBeHidden();
 
-		await page.locator('[data-cy="room-header-invite"]').click();
-		await expect(page.locator('[data-cy="invite-close"]')).toBeVisible();
-		await page.locator('[data-cy="invite-close"]').click();
-		await expect(page.locator('[data-cy="invite-close"]')).toBeHidden();
+		await page.locator('[data-cy="open-preferences"]').click();
+		await expect(page.locator('[data-cy="prefs-tab-audio"]')).toBeVisible();
+		await page.locator('[data-cy="prefs-tab-audio"]').click();
+		await expect(page.locator('[data-cy="chat-sound-enabled"]')).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(page.locator('[data-cy="prefs-tab-audio"]')).toBeHidden();
+
+		await page.locator('[data-cy="theme-switcher"]').click();
+		await expect(page.locator('[data-cy="theme-option-mint"]')).toBeVisible();
+		await page.locator('[data-cy="theme-option-mint"]').click();
+		await expect(page.locator("html")).toHaveAttribute("data-theme", "mint");
 
 		expect(pageErrors).toEqual([]);
 	});
