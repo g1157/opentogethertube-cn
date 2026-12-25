@@ -387,23 +387,28 @@ export function renderRoomShareHtml(html: string, options: RoomShareHtmlOptions)
 	return result;
 }
 
-/** Build the final SPA response for a request path; non-room routes are untouched. */
+/** Build the final SPA response for a request path; non-room routes only get the canonical origin. */
 export async function renderSpaHtml(
 	html: string,
 	requestPath: string,
 	options: { baseUrl?: string; siteOrigin?: string } = {},
 ): Promise<string> {
 	const baseUrl = options.baseUrl ?? conf.get("base_url");
+	const siteOrigin = options.siteOrigin ?? publicSiteOrigin();
+	// The SPA can be opened through a raw IP / alternate host; invite links must still use the
+	// configured public origin or chat apps refuse to generate link previews for them.
+	let result = setMeta(html, "name", "ott-public-origin", siteOrigin);
 	const roomName = roomNameFromPath(requestPath, baseUrl);
 	if (!roomName) {
-		return html;
+		return result;
 	}
 	const info = await resolveRoomShareInfo(roomName);
-	return renderRoomShareHtml(html, {
+	result = renderRoomShareHtml(result, {
 		roomName,
 		info,
-		siteOrigin: options.siteOrigin ?? publicSiteOrigin(),
+		siteOrigin,
 	});
+	return result;
 }
 
 function visualUnits(char: string): number {

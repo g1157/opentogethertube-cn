@@ -2,6 +2,7 @@ import { computed, onUnmounted, ref, watch, type Ref } from "vue";
 import { useAppStore, useRoomStore, useToastStore } from "@/store";
 import {
 	canShareInviteData,
+	configuredPublicOrigin,
 	inviteLink,
 	shareInviteLink,
 	type InviteShareData,
@@ -27,7 +28,12 @@ export function useRoomInvite(options: UseRoomInviteOptions) {
 	const showInvite = ref(false);
 	const roomLink = computed(() =>
 		hasRoomSync.value && roomStore.name
-			? inviteLink(window.location.href, roomStore.name, appStore.shortUrl)
+			? inviteLink(
+					window.location.href,
+					roomStore.name,
+					appStore.shortUrl,
+					configuredPublicOrigin(),
+				)
 			: "",
 	);
 	const shareData = computed<InviteShareData>(() => {

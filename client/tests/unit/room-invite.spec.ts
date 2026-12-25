@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	canShareInvite,
 	canShareInviteData,
+	configuredPublicOrigin,
 	inviteLink,
 	parseStartLink,
 	shareInviteLink,
@@ -16,6 +17,30 @@ describe("room invitations", () => {
 		expect(inviteLink(url, "Friday-Night")).toBe(origin + "/room/Friday-Night");
 		expect(inviteLink(origin + "/r/old?from=home", "NewRoom")).toBe(origin + "/room/NewRoom");
 		expect(inviteLink(url, "Friday-Night", short)).toBe("https://watch.example/Friday-Night");
+	});
+
+	it("uses the configured public origin when the page was opened through an IP or alias host", () => {
+		const ipUrl = "https://150.158.143.199/room/Friday-Night?from=friend";
+		expect(inviteLink(ipUrl, "Friday-Night", undefined, "https://openvideo.117911.xyz")).toBe(
+			"https://openvideo.117911.xyz/room/Friday-Night",
+		);
+		expect(
+			inviteLink(ipUrl, "Friday-Night", undefined, "https://ott.example/watch"),
+		).toBe("https://ott.example/watch/room/Friday-Night");
+		expect(inviteLink(ipUrl, "Friday-Night")).toBe(
+			"https://150.158.143.199/room/Friday-Night",
+		);
+	});
+
+	it("reads the canonical public origin from the server-injected meta tag", () => {
+		document.head.innerHTML = '<meta name="ott-public-origin" content="https://ott.example/watch/">';
+		expect(configuredPublicOrigin()).toBe("https://ott.example/watch");
+		document.head.innerHTML = '<meta name="ott-public-origin" content="javascript:alert(1)">';
+		expect(configuredPublicOrigin()).toBeUndefined();
+		document.head.innerHTML = '<meta name="ott-public-origin" content="not a url">';
+		expect(configuredPublicOrigin()).toBeUndefined();
+		document.head.innerHTML = "";
+		expect(configuredPublicOrigin()).toBeUndefined();
 	});
 
 	it("understands the full route, aliases and the configured short host", () => {

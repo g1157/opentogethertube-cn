@@ -165,7 +165,10 @@ describe("room share metadata HTML", () => {
 			baseUrl: "/watch",
 			siteOrigin: "https://ott.example/watch",
 		});
-		expect(help).toBe(INDEX_HTML);
+		expect(help).toContain(
+			'<meta name="ott-public-origin" content="https://ott.example/watch">',
+		);
+		expect(help).not.toContain('property="og:url"');
 		expect(spy).toHaveBeenCalledTimes(1);
 	});
 
