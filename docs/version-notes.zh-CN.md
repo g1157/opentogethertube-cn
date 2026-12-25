@@ -1,5 +1,11 @@
 # 版本记录（简体中文分支）
 
+-   **v1.6.1（2026-12-26）**
+    -   **弹幕设置与播放器浮层修复** 弹幕设置菜单去除双层边框与阴影，改为单层滚动容器并按视口高度自适应；播放速度 6 档单行等宽，屏蔽类型改为 2×2；修复 Firefox 窄视口下面板溢出与底部「防碰撞」行被裁切。Toast 提示条在右下角检测浮动聊天按钮位置并自动上移 8px，避免被遮挡。
+    -   **Firefox 对齐与同剧集探测优化** 修复 Firefox 下 AddPreview 的 Emby 按钮与输入框底部不齐；同剧集探测缓存改为按具体集链接隔离，不再复用首次结果；确认存在后续剧集后以最多 5 路并发窗口探测（默认 10 集由 10 轮降至约 3 轮，仍保持两次连续未命中即停止），并在加入队列时携带客户端预览元数据，跳过服务端重复 ffprobe。
+    -   **邀请链接使用配置的公网源** 服务端在 SPA HTML 注入 `ott-public-origin` 元标签，分享/邀请链接优先基于配置的公开源生成，避免通过裸 IP 或别名访问时生成无法预览的链接；未配置时保持原有行为。
+    -   **验证与升级** 客户端相关 95 项、服务端分享卡片 16 项单测通过，`tsc`、ESLint、Biome 检查通过。相对 v1.6.0 无新增数据库迁移、依赖或配置项；备份数据库与 `.env` 后拉取 `v1.6.1` 镜像原地重建升级即可。
+
 -   **v1.6.0（2026-12-25）**
     -   **前端 UI 架构重构（Tailwind CSS v4 + Reka UI）** 将全站 110 个 Vue SFC 从 Vuetify 3 完整迁移至自研轻量组件层 `client/src/components/ui/`（54 个 `Ui*` 组件，基于 Tailwind CSS v4 + Reka UI）、统一断点 `useDisplay` 与全局插件 `client/src/plugins/ui.ts`，彻底移除 `vuetify` 与 `vite-plugin-vuetify` 依赖；同时补全 `UiWindowItem` 惰性槽位挂载、`UiSlider` 弹性宽度、`UiTooltip`/`UiBottomSheet`/`UiSelect` 默认 `body` Portal 挂载与交互生命周期修复，消除全站父级触发 Tooltip 的运行时空指针报错。
     -   **端到端测试迁移至 Playwright** 将 E2E 框架从 Cypress 替换为 `@playwright/test@1.66.1`（`playwright.config.ts` 及 `tests/e2e/integration/` 下的中文界面核心用例），支持通过 `PW_CHANNEL=chrome` 直接复用本机 Chrome 执行端到端验证。
