@@ -79,6 +79,9 @@ describe("screening reminder scheduler", () => {
 			owner,
 		});
 		expect(await storage.saveRoom(room)).toBe(true);
+		// Constructing a room marks its fields dirty and schedules a background sync; cancel
+		// it so the delayed write-back cannot overwrite direct storage updates in the test.
+		room.dispose();
 
 		const user = await usermanager.registerUser({
 			email: null,
@@ -265,7 +268,7 @@ describe("screening reminder scheduler", () => {
 
 	it("does not notify external subscribers after the room becomes private", async () => {
 		const { name, user, owner } = await setup({ owned: true });
-		await storage.updateRoom({ name, visibility: Visibility.Private });
+		expect(await storage.updateRoom({ name, visibility: Visibility.Private })).toBe(true);
 		const now = Date.now();
 		await storage.addNote(name, "alice", "client", "Private", {
 			startsAt: now + 5 * 60_000,
