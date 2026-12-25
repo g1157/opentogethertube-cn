@@ -1,37 +1,37 @@
 <template>
 	<div class="debug-container">
-		<v-card>
-			<v-card-title> Debug (prod: {{ production }}) </v-card-title>
-			<v-list-item> Player status: {{ appStore.playerStatus }} </v-list-item>
-			<v-list-item v-if="appStore.playerBufferPercent">
+		<UiCard>
+			<UiCardTitle> Debug (prod: {{ production }}) </UiCardTitle>
+			<UiListItem> Player status: {{ appStore.playerStatus }} </UiListItem>
+			<UiListItem v-if="appStore.playerBufferPercent">
 				Buffered:
 				{{ Math.round(appStore.playerBufferPercent * 10000) / 100 }}%
-			</v-list-item>
-			<v-list-item v-if="appStore.playerBufferSpans && appStore.playerBufferSpans.length > 0">
+			</UiListItem>
+			<UiListItem v-if="appStore.playerBufferSpans && appStore.playerBufferSpans.length > 0">
 				Buffered spans:
 				{{ appStore.playerBufferSpans.length }}
 				{{ bufferedSpansText }}
-			</v-list-item>
-			<v-list-item>
+			</UiListItem>
+			<UiListItem>
 				<span>Is Mobile: {{ isMobile }}</span>
-			</v-list-item>
-			<v-list-item>
+			</UiListItem>
+			<UiListItem>
 				<span>Device Orientation: {{ orientation }}</span>
-			</v-list-item>
-			<v-list-item>
+			</UiListItem>
+			<UiListItem>
 				<span>
 					Video controls: timeoutId:
 					{{ videoControlsHideTimeout }} visible:
 					{{ controlsVisible }}
 				</span>
-			</v-list-item>
-			<v-list-item>
-				<v-btn @click="kickMe()" :disabled="!isConnected">
+			</UiListItem>
+			<UiListItem>
+				<UiButton @click="kickMe()" :disabled="!isConnected">
 					{{ $t("room.kick-me") }}
-				</v-btn>
-				<v-btn @click="kickMe(1000)" :disabled="!isConnected"> Disconnect Me </v-btn>
-			</v-list-item>
-		</v-card>
+				</UiButton>
+				<UiButton @click="kickMe(1000)" :disabled="!isConnected"> Disconnect Me </UiButton>
+			</UiListItem>
+		</UiCard>
 	</div>
 </template>
 

@@ -1,25 +1,25 @@
 <template>
-	<v-dialog
+	<UiDialog
 		:model-value="modelValue"
 		max-width="480"
 		data-cy="edit-preview-dialog"
 		@update:model-value="emit('update:modelValue', $event)"
 	>
-		<v-card>
+		<UiCard>
 			<div class="ott-dialog-header">
-				<v-card-title>{{ $t("video-queue-item.edit.title") }}</v-card-title>
-				<v-btn
+				<UiCardTitle>{{ $t("video-queue-item.edit.title") }}</UiCardTitle>
+				<UiButton
 					icon
 					variant="text"
 					size="small"
 					:aria-label="$t('common.close')"
 					@click="emit('update:modelValue', false)"
 				>
-					<v-icon :icon="mdiClose" />
-				</v-btn>
+					<UiIcon :icon="mdiClose" />
+				</UiButton>
 			</div>
-			<v-card-text>
-				<v-text-field
+			<UiCardText>
+				<UiInput
 					v-if="isUrlEditable"
 					v-model="editedVideoUrl"
 					:label="$t('video-queue-item.edit.video-url')"
@@ -29,7 +29,7 @@
 					:readonly="isEdgePreview"
 					data-cy="edit-video-url"
 				/>
-				<v-text-field
+				<UiInput
 					v-else
 					:model-value="item.id"
 					:label="$t('video-queue-item.edit.video-id')"
@@ -37,7 +37,7 @@
 					readonly
 					data-cy="edit-video-id"
 				/>
-				<v-text-field
+				<UiInput
 					v-model="editedSubtitleUrl"
 					:label="$t('video-queue-item.edit.subtitle-url')"
 					variant="underlined"
@@ -56,7 +56,7 @@
 						@change="onSubtitleFileSelected"
 						data-cy="edit-subtitle-file"
 					/>
-					<v-btn
+					<UiButton
 						variant="tonal"
 						size="small"
 						:loading="isUploadingSubtitle"
@@ -64,7 +64,7 @@
 						data-cy="edit-subtitle-upload"
 					>
 						{{ $t("video-queue-item.edit.upload-subtitle") }}
-					</v-btn>
+					</UiButton>
 					<span class="text-caption">{{
 						$t(
 							isCurrent
@@ -73,22 +73,22 @@
 						)
 					}}</span>
 				</div>
-			</v-card-text>
-			<v-card-actions>
-				<v-spacer />
-				<v-btn @click="emit('update:modelValue', false)" data-cy="edit-cancel">{{
+			</UiCardText>
+			<UiCardActions>
+				<UiSpacer />
+				<UiButton @click="emit('update:modelValue', false)" data-cy="edit-cancel">{{
 					$t("common.cancel")
-				}}</v-btn>
-				<v-btn
+				}}</UiButton>
+				<UiButton
 					color="primary"
 					:loading="isLoadingEdit"
 					@click="saveEdit"
 					data-cy="edit-save"
-					>{{ $t("common.save") }}</v-btn
+					>{{ $t("common.save") }}</UiButton
 				>
-			</v-card-actions>
-		</v-card>
-	</v-dialog>
+			</UiCardActions>
+		</UiCard>
+	</UiDialog>
 </template>
 
 <script lang="ts" setup>

@@ -49,7 +49,6 @@ checkBudget("zh-CN home", ".js", 810_000, 285_000);
 checkBudget("zh-CN home", ".css", 160_000, 25_000);
 includeChunk("src/views/Room.vue");
 checkBudget("zh-CN home + room", ".js", 1_250_000, 420_000);
-// 265 KB raw / 49 KB gzip leaves room for the member profile cards, queue/subtitle controls, Cinema Glass presence/dimmer UI, chat mute and voice cap states, ownership transfer dialog, and shared dialog header polish.
 checkBudget("zh-CN home + room", ".css", 265_000, 49_000);
 
 for (const [player, maxScript] of Object.entries({
@@ -74,24 +73,20 @@ const css = readdirSync(assets)
 	.filter(file => file.endsWith(".css"))
 	.map(file => readFileSync(new URL(file, assets), "utf8"))
 	.join("\n");
-const unusedSelectors = [
+const legacyVuetifySelectors = [
+	".v-application",
+	".v-btn",
 	".v-data-table",
 	".v-color-picker",
-	".v-date-picker",
-	".v-carousel",
-	".v-timeline",
-	".v-stepper",
-	".bg-red",
-	".text-red",
-	".d-flex",
+	".v-overlay",
 	":export",
 ];
-for (const selector of unusedSelectors) {
+for (const selector of legacyVuetifySelectors) {
 	if (css.includes(selector)) {
-		errors.push(`Client CSS contains unused selector ${selector}`);
+		errors.push(`Client CSS still contains legacy Vuetify selector ${selector}`);
 	}
 }
-for (const selector of [".v-btn", ".v-overlay", ".v-app-bar", ".v-alert"]) {
+for (const selector of [".ott-app", ".ott-btn", ".ott-card"]) {
 	if (!css.includes(selector)) {
 		errors.push(`Client CSS is missing required selector ${selector}`);
 	}

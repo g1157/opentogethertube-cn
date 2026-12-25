@@ -1,9 +1,12 @@
 {
 	"compilerOptions": {
-		"target": "es5",
-		"lib": ["es5", "dom"],
-		"types": ["cypress", "node"],
-		"esModuleInterop": true
+		"target": "ES2022",
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"lib": ["ES2022", "DOM"],
+		"types": ["node"],
+		"strict": true,
+		"noEmit": true
 	},
 	"include": ["**/*.ts"]
 }

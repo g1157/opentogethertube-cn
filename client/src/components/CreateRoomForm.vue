@@ -1,9 +1,9 @@
 <template>
-	<v-card>
-		<v-form ref="form" @submit="submit">
+	<UiCard>
+		<UiForm ref="form" @submit="submit">
 			<div class="ott-dialog-header">
-				<v-card-title>{{ $t("create-room-form.card-title") }}</v-card-title>
-				<v-btn
+				<UiCardTitle>{{ $t("create-room-form.card-title") }}</UiCardTitle>
+				<UiButton
 					icon
 					variant="text"
 					size="40"
@@ -12,14 +12,14 @@
 					data-cy="create-room-close"
 					@click="$emit('cancel')"
 				>
-					<v-icon :icon="mdiClose" />
-				</v-btn>
+					<UiIcon :icon="mdiClose" />
+				</UiButton>
 			</div>
-			<v-card-text class="create-room-body">
-				<v-alert v-if="isEdgePreview" type="info" variant="tonal" class="mb-2">
+			<UiCardText class="create-room-body">
+				<UiAlert v-if="isEdgePreview" type="info" variant="tonal" class="mb-2">
 					{{ $t("edge-preview.ownership") }}
-				</v-alert>
-				<v-text-field
+				</UiAlert>
+				<UiInput
 					variant="outlined"
 					density="comfortable"
 					:label="$t('create-room-form.title')"
@@ -28,7 +28,7 @@
 					@update:model-value="onTitleInput"
 					persistent-hint
 				/>
-				<v-text-field
+				<UiInput
 					variant="outlined"
 					density="comfortable"
 					:label="$t('create-room-form.name')"
@@ -41,7 +41,7 @@
 					@keydown="() => (isRoomNameTaken = false)"
 					persistent-hint
 				/>
-				<v-checkbox
+				<UiCheckbox
 					v-model="showSettings"
 					density="compact"
 					hide-details
@@ -49,9 +49,9 @@
 					:false-icon="mdiChevronUp"
 					:true-icon="mdiChevronDown"
 				/>
-				<v-expand-transition>
+				<UiExpandTransition>
 					<div v-if="showSettings" class="create-room-advanced">
-						<v-text-field
+						<UiInput
 							variant="outlined"
 							density="comfortable"
 							:label="$t('create-room-form.description')"
@@ -59,7 +59,7 @@
 							v-model="options.description"
 							persistent-hint
 						/>
-						<v-select
+						<UiSelect
 							variant="outlined"
 							density="comfortable"
 							:label="$t('create-room-form.visibility')"
@@ -72,7 +72,7 @@
 							:rules="rules.visibility"
 							persistent-hint
 						/>
-						<v-text-field
+						<UiInput
 							variant="outlined"
 							density="comfortable"
 							:label="$t('room-password.create-label')"
@@ -84,7 +84,7 @@
 							persistent-hint
 						>
 							<template #append-inner>
-								<v-btn
+								<UiButton
 									type="button"
 									:icon="showPassword ? mdiEyeOffOutline : mdiEyeOutline"
 									variant="text"
@@ -100,8 +100,8 @@
 									@click="showPassword = !showPassword"
 								/>
 							</template>
-						</v-text-field>
-						<v-select
+						</UiInput>
+						<UiSelect
 							variant="outlined"
 							density="comfortable"
 							:label="$t('create-room-form.queue-mode')"
@@ -118,25 +118,27 @@
 							persistent-hint
 						/>
 					</div>
-				</v-expand-transition>
-				<v-alert v-if="error" type="error" variant="tonal" density="compact" role="alert">
+				</UiExpandTransition>
+				<UiAlert v-if="error" type="error" variant="tonal" density="compact" role="alert">
 					{{ error }}
-				</v-alert>
-			</v-card-text>
-			<v-card-actions class="create-room-actions">
-				<v-btn variant="text" @click="$emit('cancel')">{{ $t("common.cancel") }}</v-btn>
-				<v-spacer />
-				<v-btn
+				</UiAlert>
+			</UiCardText>
+			<UiCardActions class="create-room-actions">
+				<UiButton variant="text" @click="$emit('cancel')">{{
+					$t("common.cancel")
+				}}</UiButton>
+				<UiSpacer />
+				<UiButton
 					type="submit"
 					variant="flat"
 					:loading="isSubmitting"
 					:disabled="!isFormValid"
 					color="primary"
-					>{{ $t("create-room-form.create-room") }}</v-btn
+					>{{ $t("create-room-form.create-room") }}</UiButton
 				>
-			</v-card-actions>
-		</v-form>
-	</v-card>
+			</UiCardActions>
+		</UiForm>
+	</UiCard>
 </template>
 
 <script lang="ts" setup>

@@ -29,7 +29,7 @@
 					@click="expanded = true"
 				>
 					{{ $t("common.more-notices", { count: hiddenCount }) }}
-					<v-icon :icon="mdiChevronUp" :size="14" aria-hidden="true" />
+					<UiIcon :icon="mdiChevronUp" :size="14" aria-hidden="true" />
 				</button>
 				<button
 					v-else-if="expanded"
@@ -40,7 +40,7 @@
 					@click="expanded = false"
 				>
 					{{ $t("common.collapse-notices") }}
-					<v-icon :icon="mdiChevronDown" :size="14" aria-hidden="true" />
+					<UiIcon :icon="mdiChevronDown" :size="14" aria-hidden="true" />
 				</button>
 				<button
 					v-if="visibleToasts.length > 1"

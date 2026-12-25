@@ -1,5 +1,5 @@
 <template>
-	<v-btn
+	<UiButton
 		variant="text"
 		icon
 		v-if="!isMobile && !appStore.fullscreen"
@@ -7,13 +7,13 @@
 		class="media-control"
 		:aria-label="$t('room.theater-mode')"
 	>
-		<v-icon
+		<UiIcon
 			v-if="settingsStore.roomLayout === 'theater'"
 			style="transform: scaleX(180%)"
 			:icon="mdiSquareOutline"
 		/>
-		<v-icon v-else style="transform: scaleX(130%)" :icon="mdiSquareOutline" />
-		<v-tooltip activator="parent" location="top" v-model="layoutTooltip" :disabled="!canHover">
+		<UiIcon v-else style="transform: scaleX(130%)" :icon="mdiSquareOutline" />
+		<UiTooltip activator="parent" location="top" v-model="layoutTooltip" :disabled="!canHover">
 			<span>{{
 				$t(
 					settingsStore.roomLayout === "theater"
@@ -21,25 +21,25 @@
 						: "room.theater-mode",
 				)
 			}}</span>
-		</v-tooltip>
-	</v-btn>
-	<v-btn
+		</UiTooltip>
+	</UiButton>
+	<UiButton
 		variant="text"
 		icon
 		@click="toggleFullscreen()"
 		class="media-control"
 		:aria-label="$t('room.toggle-fullscreen')"
 	>
-		<v-icon :icon="appStore.fullscreen ? mdiFullscreenExit : mdiFullscreen" />
-		<v-tooltip
+		<UiIcon :icon="appStore.fullscreen ? mdiFullscreenExit : mdiFullscreen" />
+		<UiTooltip
 			activator="parent"
 			location="top"
 			v-model="fullscreenTooltip"
 			:disabled="!canHover"
 		>
 			<span>{{ $t("room.toggle-fullscreen") }}</span>
-		</v-tooltip>
-	</v-btn>
+		</UiTooltip>
+	</UiButton>
 </template>
 
 <script lang="ts" setup>

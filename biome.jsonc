@@ -134,6 +134,11 @@
 			}
 		}
 	},
+	"css": {
+		"parser": {
+			"tailwindDirectives": true
+		}
+	},
 	"javascript": {
 		"formatter": {
 			"enabled": true,
@@ -209,27 +214,14 @@
 		},
 		{
 			"includes": ["tests/e2e/**"],
-			"javascript": {
-				"globals": [
-					"before",
-					"describe",
-					"expect",
-					"it",
-					"Cypress",
-					"beforeEach",
-					"afterEach",
-					"after",
-					"cy"
-				]
-			},
 			"linter": {
 				"rules": {
 					"nursery": {},
+					"style": {
+						"useConsistentTestIt": "off"
+					},
 					"suspicious": {
 						"noNestedPromises": "off"
-					},
-					"style": {
-						"noVueOptionsApi": "off"
 					}
 				}
 			}

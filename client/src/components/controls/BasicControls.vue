@@ -1,6 +1,6 @@
 <template>
 	<div class="transport-buttons">
-		<v-btn
+		<UiButton
 			v-if="!compact"
 			variant="text"
 			icon
@@ -10,13 +10,13 @@
 			:aria-label="$t('room.rewind', { seconds: seekStep })"
 		>
 			<span class="jump-step backward" aria-hidden="true"
-				><v-icon :icon="mdiReplay" size="28" /><span>{{ seekStep }}</span></span
+				><UiIcon :icon="mdiReplay" size="28" /><span>{{ seekStep }}</span></span
 			>
-			<v-tooltip activator="parent" location="bottom">
+			<UiTooltip activator="parent" location="bottom">
 				<span>{{ $t("room.rewind", { seconds: seekStep }) }}</span>
-			</v-tooltip>
-		</v-btn>
-		<v-btn
+			</UiTooltip>
+		</UiButton>
+		<UiButton
 			variant="text"
 			icon
 			@click="togglePlayback()"
@@ -25,18 +25,18 @@
 			data-cy="playback-toggle"
 			:aria-label="needsLocalPlayback ? $t('common.play') : $t('room.play-pause')"
 		>
-			<v-icon
+			<UiIcon
 				:icon="
 					roomStore.isPlaying && roomStore.currentSource?.id && !needsLocalPlayback
 						? mdiPause
 						: mdiPlay
 				"
 			/>
-			<v-tooltip activator="parent" location="bottom">
+			<UiTooltip activator="parent" location="bottom">
 				<span>{{ needsLocalPlayback ? $t("common.play") : $t("room.play-pause") }}</span>
-			</v-tooltip>
-		</v-btn>
-		<v-btn
+			</UiTooltip>
+		</UiButton>
+		<UiButton
 			variant="text"
 			icon
 			@click="seekDelta(seekStep)"
@@ -46,13 +46,13 @@
 			:aria-label="$t('room.skip', { seconds: seekStep })"
 		>
 			<span class="jump-step forward" aria-hidden="true"
-				><v-icon :icon="mdiReplay" size="28" /><span>{{ seekStep }}</span></span
+				><UiIcon :icon="mdiReplay" size="28" /><span>{{ seekStep }}</span></span
 			>
-			<v-tooltip activator="parent" location="bottom">
+			<UiTooltip activator="parent" location="bottom">
 				<span>{{ $t("room.skip", { seconds: seekStep }) }}</span>
-			</v-tooltip>
-		</v-btn>
-		<v-btn
+			</UiTooltip>
+		</UiButton>
+		<UiButton
 			variant="text"
 			icon
 			@click="skip()"
@@ -63,8 +63,8 @@
 				roomStore.enableVoteSkip ? $t('room.next-video-vote') : $t('room.next-video')
 			"
 		>
-			<v-icon :icon="mdiSkipForward" />
-			<v-tooltip activator="parent" location="bottom">
+			<UiIcon :icon="mdiSkipForward" />
+			<UiTooltip activator="parent" location="bottom">
 				<span>
 					{{
 						roomStore.enableVoteSkip
@@ -72,8 +72,8 @@
 							: $t("room.next-video")
 					}}
 				</span>
-			</v-tooltip>
-		</v-btn>
+			</UiTooltip>
+		</UiButton>
 	</div>
 </template>
 
@@ -173,7 +173,7 @@ function skip() {
 			padding-top: 4px;
 		}
 
-		&.forward .v-icon {
+		&.forward .ott-icon {
 			transform: scaleX(-1);
 		}
 	}

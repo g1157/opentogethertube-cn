@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { defineComponent, nextTick } from "vue";
 import { flushPromises } from "@vue/test-utils";
-import { VSelect } from "vuetify/components";
+import { UiSelect } from "@/components/ui";
 import OmniPlayer from "@/components/players/OmniPlayer.vue";
 import ClientSettingsDialog from "@/components/ClientSettingsDialog.vue";
 import VideoSettings from "@/components/controls/VideoSettings.vue";
@@ -182,7 +182,7 @@ describe("Track B-2 room UX overhaul", () => {
 		await flushPromises();
 		document.querySelector<HTMLElement>('[data-cy="prefs-tab-playback"]')!.click();
 		await nextTick();
-		const selects = wrapper.findAllComponents(VSelect);
+		const selects = wrapper.findAllComponents(UiSelect);
 		expect(selects).toHaveLength(3);
 		for (const select of selects) {
 			expect(select.props("menuProps")).toMatchObject({

@@ -5,14 +5,14 @@
 			class="settings-readonly"
 			data-cy="room-settings-readonly-hint"
 		>
-			<v-icon :icon="mdiLockOutline" size="16" />
+			<UiIcon :icon="mdiLockOutline" size="16" />
 			{{ $t("room-settings.read-only-hint") }}
 		</p>
-		<v-form @submit.prevent="submitRoomSettings">
+		<UiForm @submit.prevent="submitRoomSettings">
 			<section class="setting-section">
 				<h3>{{ $t("room-settings.details") }}</h3>
 				<div class="setting-fields">
-					<v-text-field
+					<UiInput
 						density="comfortable"
 						hide-details="auto"
 						variant="outlined"
@@ -22,7 +22,7 @@
 						:disabled="!granted('configure-room.set-title')"
 						data-cy="input-title"
 					/>
-					<v-select
+					<UiSelect
 						density="comfortable"
 						hide-details="auto"
 						variant="outlined"
@@ -39,10 +39,10 @@
 						data-cy="select-visibility"
 					>
 						<template #item="{ props }">
-							<v-list-item v-bind="props" />
+							<UiListItem v-bind="props" />
 						</template>
-					</v-select>
-					<v-text-field
+					</UiSelect>
+					<UiInput
 						density="comfortable"
 						hide-details="auto"
 						variant="outlined"
@@ -58,7 +58,7 @@
 			<section class="setting-section">
 				<h3>{{ $t("room-settings.playback") }}</h3>
 				<div class="setting-fields">
-					<v-select
+					<UiSelect
 						density="comfortable"
 						hide-details="auto"
 						variant="outlined"
@@ -95,13 +95,13 @@
 						data-cy="select-queueMode"
 					>
 						<template #item="{ props, item }">
-							<v-list-item v-bind="props">
+							<UiListItem v-bind="props">
 								<span class="text-grey text-caption">{{
 									item.raw.description
 								}}</span>
-							</v-list-item>
+							</UiListItem>
 						</template>
-					</v-select>
+					</UiSelect>
 					<AutoSkipSegmentSettings
 						density="comfortable"
 						hide-details="auto"
@@ -114,7 +114,7 @@
 						:disabled="!granted('configure-room.other')"
 						v-model="settings.autoSkipSegmentCategories.value"
 					/>
-					<v-select
+					<UiSelect
 						density="comfortable"
 						hide-details="auto"
 						variant="outlined"
@@ -142,10 +142,10 @@
 						data-cy="select-restore-queue"
 					>
 						<template #item="{ props }">
-							<v-list-item v-bind="props" />
+							<UiListItem v-bind="props" />
 						</template>
-					</v-select>
-					<v-checkbox
+					</UiSelect>
+					<UiCheckbox
 						density="comfortable"
 						hide-details="auto"
 						v-model="settings.enableVoteSkip.value"
@@ -153,7 +153,7 @@
 						:disabled="!granted('configure-room.other')"
 						data-cy="input-vote-skip"
 					/>
-					<v-select
+					<UiSelect
 						density="comfortable"
 						hide-details="auto"
 						variant="outlined"
@@ -196,7 +196,7 @@
 							{{ $t("room-settings.login-to-claim") }}
 						</span>
 						<div v-if="appStore.user" class="claim-secret-field">
-							<v-text-field
+							<UiInput
 								v-model="claimSecret"
 								:label="$t('room-settings.claim-secret')"
 								:hint="$t('room-settings.claim-secret-hint')"
@@ -210,17 +210,17 @@
 					<div v-else>
 						{{ $t("room-settings.arent-able-to-modify-permissions") }}
 					</div>
-					<v-divider v-if="isOwner && !isEdgePreview" class="my-4" />
+					<UiDivider v-if="isOwner && !isEdgePreview" class="my-4" />
 					<div v-if="isOwner && !isEdgePreview" class="room-password-settings">
 						<div class="password-title-row">
-							<v-icon
+							<UiIcon
 								:icon="hasPassword ? mdiLockOutline : mdiLockOpenOutline"
 								color="primary"
 								size="small"
 							/>
 							<span class="password-title">{{ $t("room-password.title") }}</span>
-							<v-spacer />
-							<v-chip
+							<UiSpacer />
+							<UiChip
 								size="small"
 								:color="hasPassword ? 'primary' : undefined"
 								:variant="hasPassword ? 'tonal' : 'outlined'"
@@ -230,11 +230,11 @@
 										? $t("room-password.set")
 										: $t("room-password.not-set")
 								}}
-							</v-chip>
+							</UiChip>
 						</div>
 						<div class="password-hint">{{ $t("room-password.hint") }}</div>
 						<div class="password-actions">
-							<v-btn
+							<UiButton
 								size="small"
 								:variant="hasPassword ? 'text' : 'tonal'"
 								color="primary"
@@ -247,8 +247,8 @@
 										? $t("room-password.change")
 										: $t("room-password.set-action")
 								}}
-							</v-btn>
-							<v-btn
+							</UiButton>
+							<UiButton
 								v-if="hasPassword"
 								size="small"
 								variant="text"
@@ -259,12 +259,12 @@
 								data-cy="btn-clear-password"
 							>
 								{{ $t("room-password.clear") }}
-							</v-btn>
+							</UiButton>
 						</div>
-						<v-dialog v-model="passwordDialogVisible" max-width="420">
-							<v-card>
-								<v-card-title class="password-dialog-title">
-									<v-icon :icon="mdiLockOutline" color="primary" />
+						<UiDialog v-model="passwordDialogVisible" max-width="420">
+							<UiCard>
+								<UiCardTitle class="password-dialog-title">
+									<UiIcon :icon="mdiLockOutline" color="primary" />
 									<span>
 										{{
 											hasPassword
@@ -272,9 +272,9 @@
 												: $t("room-password.dialog-set")
 										}}
 									</span>
-								</v-card-title>
-								<v-card-text>
-									<v-text-field
+								</UiCardTitle>
+								<UiCardText>
+									<UiInput
 										v-model="newPassword"
 										:type="showPassword ? 'text' : 'password'"
 										:label="$t('room-password.field-label')"
@@ -284,7 +284,7 @@
 										data-cy="input-room-password"
 									>
 										<template #append-inner>
-											<v-btn
+											<UiButton
 												:icon="
 													showPassword ? mdiEyeOffOutline : mdiEyeOutline
 												"
@@ -301,14 +301,14 @@
 												data-cy="btn-toggle-password"
 											/>
 										</template>
-									</v-text-field>
-								</v-card-text>
-								<v-card-actions>
-									<v-spacer />
-									<v-btn variant="text" @click="passwordDialogVisible = false">
+									</UiInput>
+								</UiCardText>
+								<UiCardActions>
+									<UiSpacer />
+									<UiButton variant="text" @click="passwordDialogVisible = false">
 										{{ $t("common.cancel") }}
-									</v-btn>
-									<v-btn
+									</UiButton>
+									<UiButton
 										variant="flat"
 										color="primary"
 										:loading="passwordBusy"
@@ -317,15 +317,15 @@
 										data-cy="btn-save-password"
 									>
 										{{ $t("common.save") }}
-									</v-btn>
-								</v-card-actions>
-							</v-card>
-						</v-dialog>
+									</UiButton>
+								</UiCardActions>
+							</UiCard>
+						</UiDialog>
 					</div>
 				</div>
 			</section>
 			<div class="submit" v-if="canEditAnySetting || (!roomStore.hasOwner && appStore.user)">
-				<v-btn
+				<UiButton
 					variant="text"
 					v-if="!roomStore.hasOwner && appStore.user"
 					type="button"
@@ -333,8 +333,8 @@
 					data-cy="claim"
 				>
 					{{ $t("room-settings.claim") }}
-				</v-btn>
-				<v-btn
+				</UiButton>
+				<UiButton
 					v-if="canEditAnySetting"
 					variant="flat"
 					color="primary"
@@ -345,9 +345,9 @@
 					data-cy="save"
 				>
 					{{ $t("common.save") }}
-				</v-btn>
+				</UiButton>
 			</div>
-		</v-form>
+		</UiForm>
 	</div>
 </template>
 
@@ -715,12 +715,12 @@ defineExpose({
 		bottom: 0;
 		padding-block: 10px max(10px, env(safe-area-inset-bottom));
 		background: var(--background);
-		.v-btn {
+		.ott-btn {
 			min-width: 104px;
 			min-height: 44px;
 		}
 	}
-	.password-actions .v-btn {
+	.password-actions .ott-btn {
 		min-height: 44px;
 	}
 	@container room-tools (max-width: 950px) {

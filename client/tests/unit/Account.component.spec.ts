@@ -31,7 +31,7 @@ const baseAccount = {
 };
 
 const dialogStub = {
-	VDialog: {
+	UiDialog: {
 		props: ["modelValue"],
 		template: '<div v-if="modelValue" role="dialog"><slot /></div>',
 	},

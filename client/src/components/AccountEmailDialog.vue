@@ -1,13 +1,13 @@
 <template>
-	<v-dialog
+	<UiDialog
 		:model-value="modelValue"
 		max-width="440"
 		@update:model-value="emit('update:modelValue', $event)"
 	>
-		<v-card data-cy="account-email-dialog">
+		<UiCard data-cy="account-email-dialog">
 			<div class="ott-dialog-header">
-				<v-card-title>{{ emailFormTitle }}</v-card-title>
-				<v-btn
+				<UiCardTitle>{{ emailFormTitle }}</UiCardTitle>
+				<UiButton
 					icon
 					variant="text"
 					size="small"
@@ -15,17 +15,17 @@
 					:disabled="isSavingEmail"
 					@click="emit('update:modelValue', false)"
 				>
-					<v-icon :icon="mdiClose" />
-				</v-btn>
+					<UiIcon :icon="mdiClose" />
+				</UiButton>
 			</div>
-			<v-form
+			<UiForm
 				ref="emailForm"
 				v-model="emailValid"
 				validate-on="blur lazy"
 				@submit.prevent="saveEmail"
 			>
-				<v-card-text class="pt-1 email-fields">
-					<v-text-field
+				<UiCardText class="pt-1 email-fields">
+					<UiInput
 						v-model="email"
 						data-cy="account-email"
 						:label="$t('account.email')"
@@ -37,7 +37,7 @@
 						autofocus
 						required
 					/>
-					<v-text-field
+					<UiInput
 						v-if="hasPassword"
 						v-model="currentPassword"
 						data-cy="account-email-current-password"
@@ -52,7 +52,7 @@
 						required
 					>
 						<template #append-inner>
-							<v-btn
+							<UiButton
 								type="button"
 								:icon="showCurrentPassword ? mdiEyeOffOutline : mdiEyeOutline"
 								variant="text"
@@ -68,18 +68,18 @@
 								@click="showCurrentPassword = !showCurrentPassword"
 							/>
 						</template>
-					</v-text-field>
-				</v-card-text>
-				<v-card-actions>
-					<v-btn
+					</UiInput>
+				</UiCardText>
+				<UiCardActions>
+					<UiButton
 						variant="text"
 						:disabled="isSavingEmail"
 						@click="emit('update:modelValue', false)"
 					>
 						{{ $t("common.cancel") }}
-					</v-btn>
-					<v-spacer />
-					<v-btn
+					</UiButton>
+					<UiSpacer />
+					<UiButton
 						color="primary"
 						variant="flat"
 						type="submit"
@@ -88,11 +88,11 @@
 						:disabled="isSavingEmail"
 					>
 						{{ emailSubmitText }}
-					</v-btn>
-				</v-card-actions>
-			</v-form>
-		</v-card>
-	</v-dialog>
+					</UiButton>
+				</UiCardActions>
+			</UiForm>
+		</UiCard>
+	</UiDialog>
 </template>
 
 <script lang="ts" setup>
@@ -102,7 +102,7 @@ import { mdiClose, mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
 import { AxiosError } from "axios";
 import isEmail from "validator/es/lib/isEmail";
 import type { OttResponseBody } from "ott-common/models/rest-api";
-import type { VForm } from "vuetify/lib/components/VForm/VForm.mjs";
+import type { UiForm } from "@/components/ui";
 import { API } from "@/common-http";
 import { ToastStyle } from "@/models/toast";
 import toast from "@/util/toast";
@@ -125,7 +125,7 @@ const currentPassword = ref("");
 const showCurrentPassword = ref(false);
 const isSavingEmail = ref(false);
 const emailValid = ref(false);
-const emailForm = ref<VForm | undefined>(null);
+const emailForm = ref<InstanceType<typeof UiForm> | null>(null);
 
 const emailRules = [
 	v => !!v || t("login-form.rules.email-required"),

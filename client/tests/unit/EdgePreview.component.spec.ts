@@ -13,7 +13,7 @@ import RoomSettingsForm from "@/components/RoomSettingsForm.vue";
 import PermissionsEditor from "@/components/PermissionsEditor.vue";
 import VideoQueueItemEditDialog from "@/components/VideoQueueItemEditDialog.vue";
 import { useRoomSidebar } from "@/components/composables/room-sidebar";
-import vuetify from "@/plugins/vuetify";
+import { updateDisplay } from "@/composables/use-display";
 import { createTestPinia, useRoomStore } from "@/store";
 import { flush, mountComponent } from "./component-test-utils";
 
@@ -46,13 +46,13 @@ describe("Cloudflare guest identity and room ownership", () => {
 			removeItem: (key: string) => storage.delete(key),
 		});
 		vi.stubGlobal("innerWidth", 1280);
-		vuetify.display.update();
+		updateDisplay();
 	});
 
 	afterEach(() => {
 		vi.useRealTimers();
 		vi.unstubAllGlobals();
-		vuetify.display.update();
+		updateDisplay();
 	});
 
 	it("waits for the guest token before mounting room routes or enabling creation", async () => {
@@ -161,7 +161,7 @@ describe("Cloudflare guest identity and room ownership", () => {
 		expect(wrapper.findComponent(PermissionsEditor).exists()).toBe(true);
 		// Panels are lazy and closed by default: open the group before touching a checkbox.
 		await wrapper
-			.get('[data-cy="perm-group-playback"] .v-expansion-panel-title')
+			.get('[data-cy="perm-group-playback"] .ott-expansion-panel-title')
 			.trigger("click");
 		await flushPromises();
 		const play = wrapper.get('[data-cy="perm-chk-playback.play-pause-0"] input');
@@ -251,13 +251,13 @@ describe("Cloudflare edge preview UI gates", () => {
 			removeItem: (key: string) => storage.delete(key),
 		});
 		vi.stubGlobal("innerWidth", 1280);
-		vuetify.display.update();
+		updateDisplay();
 	});
 
 	afterEach(() => {
 		vi.useRealTimers();
 		vi.unstubAllGlobals();
-		vuetify.display.update();
+		updateDisplay();
 	});
 
 	it("hides the keep-room banner in edge preview", async () => {

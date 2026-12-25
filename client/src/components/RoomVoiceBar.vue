@@ -4,7 +4,7 @@
 		:class="{ 'voice-bar-collapsed': voiceBarCollapsed, 'voice-bar-idle': idle }"
 		data-cy="voice-bar"
 	>
-		<v-btn
+		<UiButton
 			:color="voiceSpeaking ? 'primary' : undefined"
 			:variant="voiceJoined && !voiceMuted ? 'flat' : 'plain'"
 			size="small"
@@ -15,13 +15,13 @@
 			:data-cy="voiceJoined ? 'voice-mute' : 'voice-join'"
 			@click="voiceJoined ? emit('toggle-mute') : emit('join')"
 		>
-			<v-icon :icon="voiceJoined && !voiceMuted ? mdiMicrophone : mdiMicrophoneOff" />
-			<v-tooltip activator="parent" location="top">
+			<UiIcon :icon="voiceJoined && !voiceMuted ? mdiMicrophone : mdiMicrophoneOff" />
+			<UiTooltip activator="parent" location="top">
 				{{ voiceToggleLabel }}
-			</v-tooltip>
-		</v-btn>
+			</UiTooltip>
+		</UiButton>
 		<template v-if="!voiceBarCollapsed">
-			<v-btn
+			<UiButton
 				v-if="voiceJoined"
 				variant="plain"
 				size="small"
@@ -30,11 +30,11 @@
 				data-cy="voice-leave"
 				@click="emit('leave')"
 			>
-				<v-icon :icon="mdiPhoneHangup" />
-				<v-tooltip activator="parent" location="top">
+				<UiIcon :icon="mdiPhoneHangup" />
+				<UiTooltip activator="parent" location="top">
 					{{ $t("room.voice-leave") }}
-				</v-tooltip>
-			</v-btn>
+				</UiTooltip>
+			</UiButton>
 			<span class="voice-count" v-if="voiceParticipants.length > 0" data-cy="voice-count">
 				{{
 					voiceMaxParticipants > 0
@@ -68,7 +68,7 @@
 		</template>
 		<!-- The expand/collapse handle only makes sense once voice is joined: before that
 							     the pill is just the microphone button. -->
-		<v-btn
+		<UiButton
 			v-if="voiceJoined"
 			variant="plain"
 			size="small"
@@ -77,11 +77,11 @@
 			:data-cy="voiceBarCollapsed ? 'voice-expand' : 'voice-collapse'"
 			@click="emit('toggle-bar')"
 		>
-			<v-icon :icon="voiceBarCollapsed ? mdiChevronRight : mdiChevronLeft" />
-			<v-tooltip activator="parent" location="top">
+			<UiIcon :icon="voiceBarCollapsed ? mdiChevronRight : mdiChevronLeft" />
+			<UiTooltip activator="parent" location="top">
 				{{ $t(voiceBarCollapsed ? "room.voice-expand" : "room.voice-collapse") }}
-			</v-tooltip>
-		</v-btn>
+			</UiTooltip>
+		</UiButton>
 	</div>
 </template>
 
@@ -221,7 +221,7 @@ const emit = defineEmits<{
 }
 
 @media (pointer: coarse) {
-	.voice-bar :deep(.v-btn) {
+	.voice-bar :deep(.ott-btn) {
 		min-width: 40px;
 		min-height: 40px;
 	}

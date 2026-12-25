@@ -1,5 +1,5 @@
 <template>
-	<v-menu
+	<UiMenu
 		v-model="menuOpen"
 		location="bottom end"
 		:offset="8"
@@ -9,7 +9,7 @@
 		scroll-strategy="reposition"
 	>
 		<template #activator="{ props }">
-			<v-btn
+			<UiButton
 				class="locale-selector-btn"
 				icon
 				size="small"
@@ -18,14 +18,14 @@
 				data-cy="locale-selector"
 				:aria-label="$t('common.language')"
 			>
-				<v-icon :icon="mdiTranslate" size="20" />
-				<v-tooltip activator="parent" location="bottom" :disabled="!canHover || menuOpen">
+				<UiIcon :icon="mdiTranslate" size="20" />
+				<UiTooltip activator="parent" location="bottom" :disabled="!canHover || menuOpen">
 					{{ currentLocaleLabel }}
-				</v-tooltip>
-			</v-btn>
+				</UiTooltip>
+			</UiButton>
 		</template>
-		<v-list density="compact">
-			<v-list-item
+		<UiList density="compact">
+			<UiListItem
 				v-for="item in locales"
 				:key="item.value"
 				:active="item.value === locale"
@@ -33,13 +33,13 @@
 				:data-cy="`locale-option-${item.value}`"
 				@click="selectLocale(item.value)"
 			>
-				<v-list-item-title>{{ item.text }}</v-list-item-title>
+				<UiListItemTitle>{{ item.text }}</UiListItemTitle>
 				<template #append>
-					<v-icon v-if="item.value === locale" :icon="mdiCheck" size="small" />
+					<UiIcon v-if="item.value === locale" :icon="mdiCheck" size="small" />
 				</template>
-			</v-list-item>
-		</v-list>
-	</v-menu>
+			</UiListItem>
+		</UiList>
+	</UiMenu>
 </template>
 
 <script lang="ts" setup>

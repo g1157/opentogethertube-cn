@@ -8,7 +8,7 @@
 		<div class="moment-line">
 			<div class="moment-summary">
 				<div v-if="bookmark" class="moment-row">
-					<v-icon :icon="mdiBookmark" size="19" />
+					<UiIcon :icon="mdiBookmark" size="19" />
 					<span v-if="bookmarkTitle" class="screening-note">{{ bookmarkTitle }}</span>
 					<strong>{{
 						$t("room-notes.saved", { time: stamp(bookmark.position) })
@@ -18,7 +18,7 @@
 					}}</span>
 				</div>
 				<div v-if="upcoming && upcomingTime" class="moment-row">
-					<v-icon :icon="mdiCalendarClock" size="19" />
+					<UiIcon :icon="mdiCalendarClock" size="19" />
 					<strong>{{
 						$t("room-notes.next", {
 							time: upcomingTime,
@@ -34,7 +34,7 @@
 				}}</span>
 			</div>
 			<div class="moment-actions">
-				<v-btn
+				<UiButton
 					v-if="canResume"
 					variant="tonal"
 					color="primary"
@@ -42,8 +42,8 @@
 					@click="resume"
 				>
 					{{ $t("room-notes.return") }}
-				</v-btn>
-				<v-btn
+				</UiButton>
+				<UiButton
 					v-if="canSave"
 					variant="text"
 					:prepend-icon="mdiBookmarkPlusOutline"
@@ -52,8 +52,8 @@
 					@click="save"
 				>
 					{{ $t("room-notes.mark") }}
-				</v-btn>
-				<v-btn
+				</UiButton>
+				<UiButton
 					v-if="canWrite"
 					variant="text"
 					:prepend-icon="mdiCalendarPlus"
@@ -63,7 +63,7 @@
 					@click="planning = !planning"
 				>
 					{{ $t("room-notes.plan") }}
-				</v-btn>
+				</UiButton>
 			</div>
 		</div>
 		<p v-if="full && canWrite" class="moment-hint">{{ $t("room-notes.full") }}</p>
@@ -116,13 +116,13 @@
 				{{ $t("room-notes.remind") }}
 			</label>
 			<p v-else class="moment-hint">{{ $t("room-notes.remind-login") }}</p>
-			<v-btn
+			<UiButton
 				type="submit"
 				color="primary"
 				variant="flat"
 				:disabled="!start || !!pending"
 				data-cy="moment-submit"
-				>{{ $t("room-notes.confirm") }}</v-btn
+				>{{ $t("room-notes.confirm") }}</UiButton
 			>
 			<p v-if="localTime && !start" class="moment-hint" role="alert">
 				{{ $t("room-notes.future") }}
@@ -304,7 +304,7 @@ watch(
 
 .moment-row {
 	min-height: 30px;
-	.v-icon {
+	.ott-icon {
 		color: var(--primary);
 	}
 	strong {
@@ -322,7 +322,7 @@ watch(
 
 .moment-actions {
 	gap: 2px;
-	.v-btn {
+	.ott-btn {
 		min-height: 44px;
 		padding-inline: 10px;
 	}
@@ -351,7 +351,7 @@ watch(
 		flex: 1 1 230px;
 	}
 	.plan-check,
-	.v-btn {
+	.ott-btn {
 		min-height: 44px;
 	}
 	input[type="checkbox"] {

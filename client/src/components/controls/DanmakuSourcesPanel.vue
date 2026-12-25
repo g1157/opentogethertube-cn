@@ -3,39 +3,38 @@
 			     episode list of the picked show, then back to the sources. -->
 	<div v-if="searchView" class="danmaku-page danmaku-search-view">
 		<div class="danmaku-search-view-head">
-			<v-btn size="x-small" variant="text" @click="searchBack" data-cy="danmaku-search-back">
+			<UiButton
+				size="x-small"
+				variant="text"
+				@click="searchBack"
+				data-cy="danmaku-search-back"
+			>
 				{{ $t("room.danmaku.back") }}
-			</v-btn>
+			</UiButton>
 			<span class="danmaku-search-view-title" :title="searchTitle">{{ searchTitle }}</span>
-			<v-progress-circular
-				v-if="searchBusy"
-				size="14"
-				width="2"
-				indeterminate
-				color="primary"
-			/>
+			<UiSpinner v-if="searchBusy" size="14" width="2" indeterminate color="primary" />
 		</div>
 		<div class="danmaku-search-body">
 			<template v-if="searchView.step === 'results'">
-				<v-list
+				<UiList
 					v-if="searchView.source === 'girigiri' && girigiriResults.length"
 					density="compact"
 					class="danmaku-search-results"
 				>
-					<v-list-item
+					<UiListItem
 						v-for="item in girigiriResults"
 						:key="item.id"
 						:title="item.name"
 						data-cy="danmaku-search-result"
 						@click="selectGirigiriShow(item)"
 					/>
-				</v-list>
-				<v-list
+				</UiList>
+				<UiList
 					v-else-if="searchView.source === 'danmu' && results.length"
 					density="compact"
 					class="danmaku-search-results"
 				>
-					<v-list-item
+					<UiListItem
 						v-for="item in results"
 						:key="String(item.animeId)"
 						:title="item.title"
@@ -43,29 +42,29 @@
 						data-cy="danmaku-search-result"
 						@click="selectAnime(item)"
 					/>
-				</v-list>
+				</UiList>
 			</template>
 			<template v-else>
-				<v-list
+				<UiList
 					v-if="searchView.source === 'danmu'"
 					density="compact"
 					class="danmaku-search-results"
 				>
-					<v-list-item
+					<UiListItem
 						v-for="episode in episodes"
 						:key="String(episode.episodeId)"
 						:title="episode.title"
 						data-cy="danmaku-search-episode"
 						@click="bindEpisode(episode)"
 					/>
-				</v-list>
+				</UiList>
 				<div v-else class="danmaku-search-results danmaku-episodes">
 					<div v-for="line in girigiriLines" :key="line.line" class="danmaku-line">
 						<div class="danmaku-line-label">
 							{{ $t("room.danmaku.girigiri-line", { n: line.line }) }}
 						</div>
 						<div class="danmaku-line-chips">
-							<v-btn
+							<UiButton
 								v-for="episode in line.episodes"
 								:key="episode.number"
 								size="x-small"
@@ -78,7 +77,7 @@
 										n: episode.number,
 									})
 								}}
-							</v-btn>
+							</UiButton>
 						</div>
 					</div>
 				</div>
@@ -103,7 +102,7 @@
 				data-cy="danmaku-loaded-count"
 				>{{ $t("room.danmaku.loaded-count", { count: loadedCount }) }}</span
 			>
-			<v-btn
+			<UiButton
 				v-if="canClear"
 				size="x-small"
 				variant="text"
@@ -111,17 +110,17 @@
 				data-cy="danmaku-unbind"
 			>
 				{{ $t("room.danmaku.unbind") }}
-			</v-btn>
+			</UiButton>
 		</div>
 		<div v-if="matching" class="danmaku-row danmaku-match-pending" data-cy="danmaku-matching">
-			<v-progress-circular size="12" width="2" indeterminate color="primary" />
+			<UiSpinner size="12" width="2" indeterminate color="primary" />
 			<span class="danmaku-match-label">
 				{{ $t("room.danmaku.matching", { query: matchQuery ?? "" }) }}
 			</span>
 		</div>
 		<div v-if="hasSource" class="danmaku-row danmaku-slider-row">
 			<span class="danmaku-row-label">{{ $t("room.danmaku.offset") }}</span>
-			<v-slider
+			<UiSlider
 				v-model="offsetSeconds"
 				:min="-60"
 				:max="60"
@@ -132,7 +131,7 @@
 				class="danmaku-inline-slider"
 				data-cy="danmaku-offset"
 			/>
-			<v-text-field
+			<UiInput
 				v-model="offsetInput"
 				type="number"
 				:step="0.5"
@@ -146,7 +145,7 @@
 				data-cy="danmaku-offset-input"
 				@change="commitOffsetInput"
 			/>
-			<v-btn
+			<UiButton
 				icon
 				size="x-small"
 				variant="text"
@@ -155,13 +154,13 @@
 				data-cy="danmaku-offset-reset"
 				@click="resetOffset"
 			>
-				<v-icon :icon="mdiRestore" />
-			</v-btn>
+				<UiIcon :icon="mdiRestore" />
+			</UiButton>
 		</div>
 		<div class="danmaku-section">
 			<div class="danmaku-section-title">girigiri</div>
 			<div class="danmaku-search-inline">
-				<v-text-field
+				<UiInput
 					v-model="girigiriKeyword"
 					density="compact"
 					variant="outlined"
@@ -171,19 +170,19 @@
 					data-cy="danmaku-girigiri-input"
 					@keyup.enter="runGirigiriSearch"
 				/>
-				<v-btn
+				<UiButton
 					size="x-small"
 					variant="tonal"
 					:loading="girigiriSearching"
 					@click="runGirigiriSearch"
 				>
 					{{ $t("room.danmaku.search-action") }}
-				</v-btn>
+				</UiButton>
 			</div>
 		</div>
 		<div class="danmaku-section">
 			<div class="danmaku-section-title">danmu_api</div>
-			<v-text-field
+			<UiInput
 				v-model="danmakuApiBase"
 				density="compact"
 				variant="outlined"
@@ -193,7 +192,7 @@
 				data-cy="danmaku-api-base"
 			/>
 			<div class="danmaku-search-inline">
-				<v-text-field
+				<UiInput
 					v-model="keyword"
 					density="compact"
 					variant="outlined"
@@ -203,7 +202,7 @@
 					data-cy="danmaku-search-input"
 					@keyup.enter="runSearch"
 				/>
-				<v-btn
+				<UiButton
 					size="x-small"
 					variant="tonal"
 					:loading="searching"
@@ -211,7 +210,7 @@
 					@click="runSearch"
 				>
 					{{ $t("room.danmaku.search-action") }}
-				</v-btn>
+				</UiButton>
 			</div>
 		</div>
 	</div>

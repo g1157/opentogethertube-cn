@@ -12,7 +12,7 @@ function permissionCheckbox(permission: string, role: Role) {
 
 /** Panels are lazy: a group's table only exists once the group has been opened. */
 async function openGroup(wrapper: VueWrapper, key: string) {
-	await wrapper.get(`[data-cy="perm-group-${key}"] .v-expansion-panel-title`).trigger("click");
+	await wrapper.get(`[data-cy="perm-group-${key}"] .ott-expansion-panel-title`).trigger("click");
 	await nextTick();
 	await flush();
 }

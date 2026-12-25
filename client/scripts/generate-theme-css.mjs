@@ -131,6 +131,18 @@ export function themeCssVariables(palette, name = "theme") {
 	return resolved;
 }
 
+const HASH_PREFIX_RE = /^#/;
+
+function hexToRgbTriplet(hex) {
+	const cleaned = hex.replace(HASH_PREFIX_RE, "");
+	const full =
+		cleaned.length === 3 ? [...cleaned].map(ch => ch + ch).join("") : cleaned.slice(0, 6);
+	const r = Number.parseInt(full.slice(0, 2), 16);
+	const g = Number.parseInt(full.slice(2, 4), 16);
+	const b = Number.parseInt(full.slice(4, 6), 16);
+	return `${r}, ${g}, ${b}`;
+}
+
 export function renderThemeCss(palettes) {
 	const names = Object.keys(palettes);
 	const blocks = names.map((name, index) => {
@@ -150,6 +162,12 @@ export function renderThemeCss(palettes) {
 		for (const key of POST_VARS) {
 			if (key in vars) {
 				lines.push(`\t--${key}: ${vars[key]};`);
+			}
+		}
+		lines.push("");
+		for (const [colorKey, hex] of Object.entries(palette.colors)) {
+			if (typeof hex === "string" && hex.startsWith("#")) {
+				lines.push(`\t--v-theme-${colorKey}: ${hexToRgbTriplet(hex)};`);
 			}
 		}
 		lines.push("}");

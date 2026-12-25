@@ -1,11 +1,11 @@
 <template>
-	<v-card class="account-card co-watchers-card" data-cy="account-co-watchers">
+	<UiCard class="account-card co-watchers-card" data-cy="account-co-watchers">
 		<div class="card-heading">
 			<h2>{{ $t("account.co-watchers.title") }}</h2>
 		</div>
 		<p class="setting-value">{{ $t("account.co-watchers.description") }}</p>
 		<div v-if="coWatchersLoading" class="setting-row">
-			<v-progress-circular indeterminate size="18" />
+			<UiSpinner indeterminate size="18" />
 		</div>
 		<p v-else-if="coWatchers.length === 0" class="setting-hint">
 			{{ $t("account.co-watchers.empty") }}
@@ -29,7 +29,7 @@
 				</span>
 			</li>
 		</ul>
-		<v-btn
+		<UiButton
 			v-if="coWatchers.length > 0"
 			size="small"
 			variant="text"
@@ -40,8 +40,8 @@
 			@click="clearCoWatchers"
 		>
 			{{ $t("account.co-watchers.clear") }}
-		</v-btn>
-	</v-card>
+		</UiButton>
+	</UiCard>
 </template>
 
 <script lang="ts" setup>

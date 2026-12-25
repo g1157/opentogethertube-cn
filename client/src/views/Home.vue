@@ -15,7 +15,7 @@
 							data-cy="home-quickstart-url"
 							:class="{ invalid }"
 						>
-							<v-icon :icon="mdiLinkVariant" size="21" aria-hidden="true" />
+							<UiIcon :icon="mdiLinkVariant" size="21" aria-hidden="true" />
 							<input
 								ref="entry"
 								v-model="quickUrl"
@@ -39,11 +39,11 @@
 								data-cy="home-quickstart-clear"
 								@click="clear"
 							>
-								<v-icon :icon="mdiClose" size="18" />
+								<UiIcon :icon="mdiClose" size="18" />
 							</button>
 						</div>
 						<div class="hero-buttons">
-							<v-btn
+							<UiButton
 								v-if="quickUrl.trim()"
 								color="primary"
 								type="submit"
@@ -60,8 +60,8 @@
 											: "landing.quickstart.action",
 									)
 								}}
-							</v-btn>
-							<v-btn
+							</UiButton>
+							<UiButton
 								v-else
 								type="button"
 								color="primary"
@@ -73,13 +73,13 @@
 								@click="createTempRoom"
 							>
 								{{ $t("landing.hero.btns.create") }}
-							</v-btn>
-							<v-btn
+							</UiButton>
+							<UiButton
 								variant="text"
 								size="large"
 								to="/rooms"
 								:append-icon="mdiArrowRight"
-								>{{ $t("landing.hero.btns.browse") }}</v-btn
+								>{{ $t("landing.hero.btns.browse") }}</UiButton
 							>
 						</div>
 						<p id="quickstart-hint" aria-live="polite" :class="{ invalid }">
@@ -122,14 +122,14 @@
 					:room-url="ticketRoomUrl"
 				>
 					<template #action>
-						<v-btn
+						<UiButton
 							size="small"
 							color="primary"
 							variant="flat"
 							:to="{ name: 'room', params: { roomId: upcomingScreening.name } }"
 						>
 							{{ $t("room.ticket.enter-room") }}
-						</v-btn>
+						</UiButton>
 					</template>
 				</ScreeningTicket>
 				<ul class="recent-list">
@@ -142,7 +142,7 @@
 							class="recent-link"
 							:to="{ name: 'room', params: { roomId: room.name } }"
 						>
-							<v-icon
+							<UiIcon
 								:icon="
 									!points.length || room.position === undefined
 										? mdiHistory
@@ -175,7 +175,7 @@
 							:aria-label="$t('landing.recent.forget', { room: roomName(room) })"
 							@click="forget(room)"
 						>
-							<v-icon :icon="mdiClose" size="17" />
+							<UiIcon :icon="mdiClose" size="17" />
 						</button>
 					</li>
 				</ul>
@@ -208,7 +208,7 @@
 
 			<aside class="oss-strip" :aria-label="$t('landing.upstream.title')">
 				<div class="oss-strip-copy">
-					<v-icon :icon="mdiSourceBranch" size="16" class="oss-icon" aria-hidden="true" />
+					<UiIcon :icon="mdiSourceBranch" size="16" class="oss-icon" aria-hidden="true" />
 					<span>{{ $t("landing.oss.summary") }}</span>
 				</div>
 				<div class="oss-strip-links">
@@ -626,7 +626,7 @@ h1 {
 	gap: 8px;
 	margin-top: 16px;
 }
-.hero-buttons .v-btn {
+.hero-buttons .ott-btn {
 	min-height: 46px;
 	text-transform: none;
 	letter-spacing: 0;
@@ -716,7 +716,7 @@ h2 {
 	text-decoration: none;
 }
 .recent-point,
-.recent-link .v-icon,
+.recent-link .ott-icon,
 .undo button,
 .oss-strip a:hover,
 .steps h3 span {
@@ -830,7 +830,7 @@ h2 {
 		width: 68%;
 		mask-image: linear-gradient(to right, transparent 23%, black 54%);
 	}
-	.hero-buttons .v-btn {
+	.hero-buttons .ott-btn {
 		padding-inline: 14px;
 		font-size: 0.94rem;
 	}
@@ -891,7 +891,7 @@ h2 {
 		margin-top: 12px;
 		gap: 4px;
 	}
-	.hero-buttons .v-btn {
+	.hero-buttons .ott-btn {
 		padding-inline: 12px;
 		font-size: 0.9rem;
 		flex: 1 1 auto;
@@ -928,7 +928,7 @@ h2 {
 		margin-top: 12px;
 		gap: 6px;
 	}
-	.hero-buttons .v-btn {
+	.hero-buttons .ott-btn {
 		padding-inline: 12px;
 		font-size: 0.86rem;
 	}

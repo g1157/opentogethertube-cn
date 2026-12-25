@@ -1,5 +1,5 @@
 <template>
-	<v-alert
+	<UiAlert
 		v-if="visible"
 		type="warning"
 		variant="tonal"
@@ -17,10 +17,10 @@
 			}}
 		</div>
 		<div class="text-body-2 mt-1">{{ $t("room.con-status.network-help") }}</div>
-		<v-btn class="mt-2" variant="outlined" size="small" @click="connection.reconnect()">
+		<UiButton class="mt-2" variant="outlined" size="small" @click="connection.reconnect()">
 			{{ $t("room.con-status.retry") }}
-		</v-btn>
-	</v-alert>
+		</UiButton>
+	</UiAlert>
 </template>
 
 <script setup lang="ts">

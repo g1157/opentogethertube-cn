@@ -12,7 +12,7 @@
 		"
 	>
 		<template v-if="!asSheet" #activator="{ props: activatorProps }">
-			<v-btn
+			<UiButton
 				v-bind="activatorProps"
 				variant="text"
 				icon
@@ -20,14 +20,14 @@
 				data-cy="player-settings-toggle"
 				:aria-label="$t('room.player-settings')"
 			>
-				<v-icon :icon="mdiCog" />
-				<v-tooltip activator="parent" location="top" :disabled="!canHover || isMenuOpen">
+				<UiIcon :icon="mdiCog" />
+				<UiTooltip activator="parent" location="top" :disabled="!canHover || isMenuOpen">
 					{{ $t("room.player-settings") }}
-				</v-tooltip>
-			</v-btn>
+				</UiTooltip>
+			</UiButton>
 		</template>
 
-		<v-container
+		<UiContainer
 			v-if="isMenuOpen"
 			ref="menuBody"
 			class="settings-menu-container"
@@ -38,15 +38,15 @@
 					<!-- Found the following hack in Room.vue -->
 					<!-- HACK: For some reason, safari really doesn't like typescript enums. As a result, we are forced to not use the enums, and use their literal values instead. -->
 					<!-- Main menu -->
-					<v-list v-if="currentMenu === 'main'" key="main" class="menu-content">
-						<v-list-item v-if="compact">
+					<UiList v-if="currentMenu === 'main'" key="main" class="menu-content">
+						<UiListItem v-if="compact">
 							<div class="compact-playback-options">
 								<VolumeControl />
 								<PlaybackRateSwitcher />
 								<PictureInPictureButton />
 							</div>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							v-if="compact"
 							link
 							class="menu-item"
@@ -62,8 +62,8 @@
 									{{ currentQualityDisplay }}
 								</span>
 							</div>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							v-if="compact"
 							link
 							class="menu-item"
@@ -79,8 +79,8 @@
 									{{ currentSubtitleDisplay }}
 								</span>
 							</div>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							v-if="compact"
 							link
 							class="menu-item"
@@ -93,8 +93,8 @@
 								<span>{{ $t("room.danmaku.title") }}</span>
 								<span class="menu-item-value">{{ danmakuLabel }}</span>
 							</div>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							link
 							class="menu-item"
 							:append-icon="mdiChevronRight"
@@ -106,8 +106,8 @@
 								<span>{{ $t("room.upscale.title") }}</span>
 								<span class="menu-item-value">{{ upscaleLabel }}</span>
 							</div>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							link
 							class="menu-item"
 							:append-icon="mdiChevronRight"
@@ -119,8 +119,8 @@
 								<span>{{ $t("room.audio.title") }}</span>
 								<span class="menu-item-value">{{ audioLabel }}</span>
 							</div>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							link
 							class="menu-item"
 							:append-icon="mdiChevronRight"
@@ -132,9 +132,9 @@
 								<span>{{ $t("room.display.title") }}</span>
 								<span class="menu-item-value">{{ displayLabel }}</span>
 							</div>
-						</v-list-item>
-						<v-divider class="menu-divider" />
-						<v-list-item
+						</UiListItem>
+						<UiDivider class="menu-divider" />
+						<UiListItem
 							v-if="appStore.fullscreen"
 							link
 							class="menu-item"
@@ -143,8 +143,8 @@
 							@click="showInvite"
 						>
 							{{ $t("share-invite.title") }}
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							link
 							class="menu-item"
 							:append-icon="mdiChevronRight"
@@ -153,41 +153,41 @@
 							data-cy="player-more-toggle"
 						>
 							{{ $t("room.more-settings") }}
-						</v-list-item>
-					</v-list>
+						</UiListItem>
+					</UiList>
 
 					<!-- Everything that is set once and left alone -->
-					<v-list v-else-if="currentMenu === 'more'" key="more" class="menu-content">
-						<v-list-item
+					<UiList v-else-if="currentMenu === 'more'" key="more" class="menu-content">
+						<UiListItem
 							link
 							class="menu-header"
 							:prepend-icon="mdiChevronLeft"
 							@click="navigateToMenu('main')"
 						>
 							{{ $t("room.more-settings") }}
-						</v-list-item>
-						<v-list-item>
-							<v-list-item-title>{{
+						</UiListItem>
+						<UiListItem>
+							<UiListItemTitle>{{
 								$t("player.interactions.seek-step")
-							}}</v-list-item-title>
-							<v-btn-toggle
+							}}</UiListItemTitle>
+							<UiBtnToggle
 								v-model="seekSeconds"
 								mandatory
 								density="compact"
 								color="primary"
 								class="seek-step-options"
 							>
-								<v-btn
+								<UiButton
 									v-for="seconds in SEEK_SECONDS_OPTIONS"
 									:key="seconds"
 									:value="seconds"
 									size="small"
 								>
 									{{ $t("player.interactions.seconds", { count: seconds }) }}
-								</v-btn>
-							</v-btn-toggle>
-						</v-list-item>
-						<v-list-item
+								</UiButton>
+							</UiBtnToggle>
+						</UiListItem>
+						<UiListItem
 							link
 							class="menu-item"
 							:append-icon="mdiChevronRight"
@@ -196,22 +196,22 @@
 							data-cy="player-preferences-toggle"
 						>
 							{{ $t("client-settings.playback-preferences") }}
-						</v-list-item>
-						<v-list-item link :prepend-icon="mdiKeyboardOutline" @click="showShortcuts">
+						</UiListItem>
+						<UiListItem link :prepend-icon="mdiKeyboardOutline" @click="showShortcuts">
 							{{ $t("player.shortcuts.title") }}
-						</v-list-item>
-						<v-list-item link :prepend-icon="mdiInformationOutline" @click="showStats">
+						</UiListItem>
+						<UiListItem link :prepend-icon="mdiInformationOutline" @click="showStats">
 							{{ $t("player.stats.title") }}
-						</v-list-item>
-						<v-divider class="menu-divider" />
-						<v-list-item class="rate-bend-item">
+						</UiListItem>
+						<UiDivider class="menu-divider" />
+						<UiListItem class="rate-bend-item">
 							<div class="rate-bend-row">
 								<div class="rate-bend-copy">
 									<div class="rate-bend-title">
-										<v-list-item-title>{{
+										<UiListItemTitle>{{
 											$t("player.stats.rate-bend")
-										}}</v-list-item-title>
-										<v-menu
+										}}</UiListItemTitle>
+										<UiMenu
 											v-bind="preferenceMenuProps"
 											:open-on-hover="hoverToOpen"
 											:open-delay="120"
@@ -223,7 +223,7 @@
 											content-class="settings-help-popover"
 										>
 											<template #activator="{ props: helpProps }">
-												<v-btn
+												<UiButton
 													v-bind="helpProps"
 													icon
 													size="x-small"
@@ -232,11 +232,11 @@
 													:aria-label="$t('player.stats.rate-bend-help')"
 													@click.stop
 												>
-													<v-icon
+													<UiIcon
 														:icon="mdiInformationOutline"
 														size="small"
 													/>
-												</v-btn>
+												</UiButton>
 											</template>
 											<div class="settings-help">
 												<p>
@@ -249,11 +249,11 @@
 													}}
 												</p>
 											</div>
-										</v-menu>
+										</UiMenu>
 									</div>
 								</div>
 								<div class="rate-bend-controls">
-									<v-switch
+									<UiSwitch
 										v-model="rateBendEnabled"
 										:disabled="!rateBendBrowserSupported"
 										density="compact"
@@ -264,24 +264,24 @@
 									/>
 								</div>
 							</div>
-						</v-list-item>
-					</v-list>
+						</UiListItem>
+					</UiList>
 
-					<v-list
+					<UiList
 						v-else-if="currentMenu === 'preferences'"
 						key="preferences"
 						class="menu-content"
 					>
-						<v-list-item
+						<UiListItem
 							link
 							class="menu-header"
 							:prepend-icon="mdiChevronLeft"
 							@click="navigateToMenu('main')"
 						>
 							{{ $t("client-settings.playback-preferences") }}
-						</v-list-item>
-						<v-list-item>
-							<v-checkbox
+						</UiListItem>
+						<UiListItem>
+							<UiCheckbox
 								v-model="sfxEnabled"
 								:label="$t('client-settings.sfx-enable')"
 								:hint="$t('client-settings.sfx-hint')"
@@ -289,12 +289,12 @@
 								density="compact"
 								data-cy="chat-sound-enabled"
 							/>
-						</v-list-item>
-						<v-list-item class="preference-row">
-							<v-list-item-title>{{
+						</UiListItem>
+						<UiListItem class="preference-row">
+							<UiListItemTitle>{{
 								$t("client-settings.chat-overlay-duration")
-							}}</v-list-item-title>
-							<v-btn-toggle
+							}}</UiListItemTitle>
+							<UiBtnToggle
 								v-model="chatOverlaySeconds"
 								mandatory
 								density="compact"
@@ -302,24 +302,24 @@
 								class="preference-chips"
 								data-cy="chat-overlay-duration"
 							>
-								<v-btn
+								<UiButton
 									v-for="seconds in CHAT_OVERLAY_SECONDS_OPTIONS"
 									:key="seconds"
 									:value="seconds"
 									size="x-small"
 								>
 									{{ secondsLabel(seconds) }}
-								</v-btn>
-							</v-btn-toggle>
+								</UiButton>
+							</UiBtnToggle>
 							<div class="preference-hint">
 								{{ $t("client-settings.chat-overlay-hint") }}
 							</div>
-						</v-list-item>
-						<v-list-item class="preference-row">
-							<v-list-item-title>{{
+						</UiListItem>
+						<UiListItem class="preference-row">
+							<UiListItemTitle>{{
 								$t("client-settings.controls-hide-delay")
-							}}</v-list-item-title>
-							<v-btn-toggle
+							}}</UiListItemTitle>
+							<UiBtnToggle
 								v-model="controlsHideSeconds"
 								mandatory
 								density="compact"
@@ -327,24 +327,24 @@
 								class="preference-chips"
 								data-cy="controls-hide-delay"
 							>
-								<v-btn
+								<UiButton
 									v-for="value in CONTROLS_HIDE_SECONDS_OPTIONS"
 									:key="value"
 									:value="value"
 									size="x-small"
 								>
 									{{ secondsLabel(value) }}
-								</v-btn>
-							</v-btn-toggle>
+								</UiButton>
+							</UiBtnToggle>
 							<div class="preference-hint">
 								{{ $t("client-settings.controls-hide-hint") }}
 							</div>
-						</v-list-item>
-						<v-list-item class="preference-row">
-							<v-list-item-title>{{
+						</UiListItem>
+						<UiListItem class="preference-row">
+							<UiListItemTitle>{{
 								$t("client-settings.hls-buffer-duration")
-							}}</v-list-item-title>
-							<v-btn-toggle
+							}}</UiListItemTitle>
+							<UiBtnToggle
 								v-model="hlsBufferSeconds"
 								mandatory
 								density="compact"
@@ -352,28 +352,28 @@
 								class="preference-chips"
 								data-cy="hls-buffer-duration"
 							>
-								<v-btn
+								<UiButton
 									v-for="value in HLS_BUFFER_SECONDS_OPTIONS"
 									:key="value"
 									:value="value"
 									size="x-small"
 								>
 									{{ secondsLabel(value) }}
-								</v-btn>
-							</v-btn-toggle>
+								</UiButton>
+							</UiBtnToggle>
 							<div class="preference-hint">
 								{{ $t("client-settings.hls-buffer-hint") }}
 							</div>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							v-for="notice in roomNotices"
 							:key="notice.setting"
 							class="preference-row"
 						>
-							<v-list-item-title>
+							<UiListItemTitle>
 								{{ $t(`client-settings.${notice.label}`) }}
-							</v-list-item-title>
-							<v-btn-toggle
+							</UiListItemTitle>
+							<UiBtnToggle
 								:model-value="settingsStore[notice.setting]"
 								@update:model-value="
 									value => settingsStore.update({ [notice.setting]: value })
@@ -384,69 +384,69 @@
 								class="preference-chips"
 								:data-cy="notice.label"
 							>
-								<v-btn
+								<UiButton
 									v-for="seconds in ROOM_NOTICE_SECONDS_OPTIONS"
 									:key="seconds"
 									:value="seconds"
 									size="x-small"
 								>
 									{{ secondsLabel(seconds) }}
-								</v-btn>
-							</v-btn-toggle>
+								</UiButton>
+							</UiBtnToggle>
 							<div class="preference-hint">
 								{{ $t("client-settings.room-notice-hint") }}
 							</div>
-						</v-list-item>
-					</v-list>
+						</UiListItem>
+					</UiList>
 
 					<!-- Quality submenu; desktop reaches the same list from the control bar. -->
-					<v-list
+					<UiList
 						v-else-if="currentMenu === 'quality'"
 						key="quality"
 						class="menu-content"
 						color="primary"
 					>
-						<v-list-item
+						<UiListItem
 							link
 							class="menu-header"
 							:prepend-icon="mdiChevronLeft"
 							@click="navigateToMenu('main')"
 						>
 							{{ $t("room.quality") }}
-						</v-list-item>
+						</UiListItem>
 
 						<QualityMenuPanel @select="closeMenu" />
-					</v-list>
+					</UiList>
 
 					<!-- Audio submenu -->
-					<v-list
+					<UiList
 						v-else-if="currentMenu === 'audio'"
 						key="audio"
 						class="menu-content"
 						color="primary"
 					>
-						<v-list-item
+						<UiListItem
 							link
 							class="menu-header"
 							:prepend-icon="mdiChevronLeft"
 							@click="navigateToMenu('main')"
 						>
 							{{ $t("room.audio.title") }}
-						</v-list-item>
+						</UiListItem>
 						<template v-if="!audioEqBrowserSupported">
-							<v-list-item>
-								<v-list-item-title class="settings-unavailable">
+							<UiListItem>
+								<UiListItemTitle class="settings-unavailable">
 									{{ $t("room.audio.browser-unsupported") }}
-								</v-list-item-title>
-							</v-list-item>
+								</UiListItemTitle>
+							</UiListItem>
 						</template>
 						<template v-else-if="audioEqSupported">
-							<v-list-item v-if="audioEqBlocked">
-								<v-list-item-title class="settings-unavailable">
+							<UiListItem v-if="audioEqBlocked">
+								<UiListItemTitle class="settings-unavailable">
 									{{ $t("room.audio.blocked") }}
-								</v-list-item-title>
-							</v-list-item>
-							<v-list-item
+								</UiListItemTitle>
+							</UiListItem>
+							<UiListItem
 								v-for="option in audioEqOptions"
 								:key="option.value"
 								link
@@ -455,16 +455,16 @@
 								@click="selectAudioEq(option.value)"
 							>
 								{{ option.text }}
-							</v-list-item>
-							<v-divider class="my-1" />
-							<v-list-item class="audio-boost-inline" @click.stop>
+							</UiListItem>
+							<UiDivider class="my-1" />
+							<UiListItem class="audio-boost-inline" @click.stop>
 								<div class="audio-boost-inline-head">
 									<span>{{ $t("client-settings.audio-boost") }}</span>
 									<span class="audio-boost-inline-val"
 										>{{ settingsStore.audioBoost }}%</span
 									>
 								</div>
-								<v-slider
+								<UiSlider
 									:model-value="settingsStore.audioBoost"
 									:aria-label="$t('client-settings.audio-boost')"
 									min="100"
@@ -476,37 +476,37 @@
 									data-cy="video-settings-audio-boost"
 									@update:model-value="selectAudioBoost($event)"
 								/>
-							</v-list-item>
-							<v-list-item>
-								<v-list-item-subtitle class="settings-note">
+							</UiListItem>
+							<UiListItem>
+								<UiListItemSubtitle class="settings-note">
 									{{ $t("room.audio.hint") }}
-								</v-list-item-subtitle>
-							</v-list-item>
+								</UiListItemSubtitle>
+							</UiListItem>
 						</template>
-						<v-list-item v-else>
-							<v-list-item-title class="settings-unavailable">
+						<UiListItem v-else>
+							<UiListItemTitle class="settings-unavailable">
 								{{ $t("room.audio.unavailable") }}
-							</v-list-item-title>
-						</v-list-item>
-					</v-list>
+							</UiListItemTitle>
+						</UiListItem>
+					</UiList>
 
 					<!-- Display submenu -->
-					<v-list
+					<UiList
 						v-else-if="currentMenu === 'display'"
 						key="display"
 						class="menu-content"
 						color="primary"
 					>
-						<v-list-item
+						<UiListItem
 							link
 							class="menu-header"
 							:prepend-icon="mdiChevronLeft"
 							@click="navigateToMenu('main')"
 						>
 							{{ $t("room.display.title") }}
-						</v-list-item>
+						</UiListItem>
 						<template v-if="nativeSurfaceSupported">
-							<v-list-item
+							<UiListItem
 								v-for="option in fillModeOptions"
 								:key="option.value"
 								link
@@ -515,56 +515,56 @@
 								@click="selectFillMode(option.value)"
 							>
 								{{ option.text }}
-							</v-list-item>
-							<v-list-item>
-								<v-checkbox
+							</UiListItem>
+							<UiListItem>
+								<UiCheckbox
 									v-model="videoMirror"
 									:label="$t('room.display.mirror')"
 									density="compact"
 									hide-details
 									data-cy="video-mirror"
 								/>
-							</v-list-item>
-							<v-list-item>
-								<v-list-item-subtitle class="settings-note">
+							</UiListItem>
+							<UiListItem>
+								<UiListItemSubtitle class="settings-note">
 									{{ $t("room.display.hint") }}
-								</v-list-item-subtitle>
-							</v-list-item>
+								</UiListItemSubtitle>
+							</UiListItem>
 						</template>
-						<v-list-item v-else>
-							<v-list-item-title class="settings-unavailable">
+						<UiListItem v-else>
+							<UiListItemTitle class="settings-unavailable">
 								{{ $t("room.display.unavailable") }}
-							</v-list-item-title>
-						</v-list-item>
-					</v-list>
+							</UiListItemTitle>
+						</UiListItem>
+					</UiList>
 
 					<!-- Subtitle submenu; desktop reaches the same list from the control bar. -->
-					<v-list
+					<UiList
 						v-else-if="currentMenu === 'subtitle'"
 						key="subtitle"
 						class="menu-content"
 						color="primary"
 					>
-						<v-list-item
+						<UiListItem
 							link
 							class="menu-header"
 							:prepend-icon="mdiChevronLeft"
 							@click="navigateToMenu('main')"
 						>
 							{{ $t("room.subtitles") }}
-						</v-list-item>
+						</UiListItem>
 
 						<SubtitleMenuPanel @select="closeMenu" />
-					</v-list>
+					</UiList>
 
 					<!-- Video enhancement submenu -->
-					<v-list
+					<UiList
 						v-else-if="currentMenu === 'upscale'"
 						key="upscale"
 						class="menu-content upscale-menu"
 						color="primary"
 					>
-						<v-list-item
+						<UiListItem
 							link
 							class="menu-header"
 							:prepend-icon="mdiChevronLeft"
@@ -576,7 +576,7 @@
 								     popover, but hover must be off there: on touch a tap fires a
 								     synthetic mouseenter (open) and then the click (close), which
 								     left it looking dead. -->
-								<v-menu
+								<UiMenu
 									v-bind="preferenceMenuProps"
 									:open-on-hover="hoverToOpen"
 									:open-delay="120"
@@ -588,7 +588,7 @@
 									content-class="upscale-help-popover"
 								>
 									<template #activator="{ props: helpProps }">
-										<v-btn
+										<UiButton
 											v-bind="helpProps"
 											icon
 											:size="44"
@@ -597,8 +597,8 @@
 											:aria-label="$t('room.upscale.help')"
 											@click.stop
 										>
-											<v-icon :icon="mdiInformationOutline" size="small" />
-										</v-btn>
+											<UiIcon :icon="mdiInformationOutline" size="small" />
+										</UiButton>
 									</template>
 									<div class="upscale-help">
 										<p>{{ $t("room.upscale.intro-sharpen") }}</p>
@@ -610,9 +610,9 @@
 											{{ $t("room.upscale.intro-note") }}
 										</p>
 									</div>
-								</v-menu>
+								</UiMenu>
 							</template>
-						</v-list-item>
+						</UiListItem>
 
 						<p
 							v-if="!enhancementSupported"
@@ -621,8 +621,8 @@
 						>
 							{{ $t("room.upscale.source-unsupported-hint") }}
 						</p>
-						<v-list-item class="upscale-tiers-item">
-							<v-btn-toggle
+						<UiListItem class="upscale-tiers-item">
+							<UiBtnToggle
 								v-model="upscaleMode"
 								mandatory
 								density="compact"
@@ -630,7 +630,7 @@
 								class="upscale-tiers"
 								data-cy="upscale-tiers"
 							>
-								<v-btn
+								<UiButton
 									v-for="option in upscaleOptions"
 									:key="option.value"
 									:value="option.value"
@@ -642,9 +642,9 @@
 									:min-height="44"
 								>
 									{{ option.text }}
-								</v-btn>
-							</v-btn-toggle>
-						</v-list-item>
+								</UiButton>
+							</UiBtnToggle>
+						</UiListItem>
 
 						<button
 							v-if="
@@ -657,7 +657,7 @@
 							@click="showStats"
 						>
 							<span>{{ enhancementTarget }}</span>
-							<v-icon :icon="mdiChevronRight" size="18" aria-hidden="true" />
+							<UiIcon :icon="mdiChevronRight" size="18" aria-hidden="true" />
 						</button>
 						<div
 							v-if="heavyTierOnIntegratedGpu"
@@ -673,7 +673,7 @@
 										: $t("room.upscale.no-model")
 								}}
 							</p>
-							<v-btn
+							<UiButton
 								size="small"
 								variant="text"
 								color="primary"
@@ -682,17 +682,17 @@
 								@click="upscaleMode = 'sharpen'"
 							>
 								{{ $t("room.upscale.use-sharpen") }}
-							</v-btn>
+							</UiButton>
 						</div>
 
-						<v-list-item class="upscale-advanced-label">
-							<v-list-item-title class="upscale-section-title">
+						<UiListItem class="upscale-advanced-label">
+							<UiListItemTitle class="upscale-section-title">
 								{{ $t("room.upscale.advanced") }}
-							</v-list-item-title>
-						</v-list-item>
+							</UiListItemTitle>
+						</UiListItem>
 
-						<v-list-item v-if="SLIDER_STRENGTH_MODES.includes(upscaleMode)">
-							<v-slider
+						<UiListItem v-if="SLIDER_STRENGTH_MODES.includes(upscaleMode)">
+							<UiSlider
 								v-model="upscaleStrength"
 								:label="$t('room.upscale.strength')"
 								:min="MIN_UPSCALE_STRENGTH"
@@ -703,9 +703,9 @@
 								thumb-label
 								data-cy="upscale-strength"
 							/>
-						</v-list-item>
-						<v-list-item>
-							<v-select
+						</UiListItem>
+						<UiListItem>
+							<UiSelect
 								v-model="upscaleScale"
 								:disabled="!enhancementSupported"
 								:label="$t('room.upscale.scale')"
@@ -717,9 +717,9 @@
 								class="my-2"
 								data-cy="upscale-scale"
 							/>
-						</v-list-item>
-						<v-list-item>
-							<v-checkbox
+						</UiListItem>
+						<UiListItem>
+							<UiCheckbox
 								v-model="upscaleAutoDegrade"
 								:disabled="!enhancementSupported"
 								:label="$t('room.upscale.auto-degrade')"
@@ -736,32 +736,32 @@
 								density="compact"
 								data-cy="upscale-auto-degrade"
 							/>
-						</v-list-item>
-					</v-list>
+						</UiListItem>
+					</UiList>
 
 					<!-- Bullet comment submenu; desktop reaches the same panel from the
 					     control bar, next to the danmaku toggle. -->
-					<v-list
+					<UiList
 						v-else-if="currentMenu === 'danmaku'"
 						key="danmaku"
 						class="menu-content danmaku-panel-list"
 						color="primary"
 					>
-						<v-list-item
+						<UiListItem
 							link
 							class="menu-header"
 							:prepend-icon="mdiChevronLeft"
 							@click="navigateToMenu('main')"
 						>
 							{{ $t("room.danmaku.title") }}
-						</v-list-item>
+						</UiListItem>
 						<DanmakuSettingsPanel />
-					</v-list>
+					</UiList>
 				</div>
 			</div>
-		</v-container>
+		</UiContainer>
 	</component>
-	<v-btn
+	<UiButton
 		v-if="asSheet"
 		variant="text"
 		icon
@@ -770,17 +770,16 @@
 		:aria-label="$t('room.player-settings')"
 		@click="isMenuOpen = !isMenuOpen"
 	>
-		<v-icon :icon="mdiCog" />
-		<v-tooltip activator="parent" location="top" :disabled="!canHover || isMenuOpen">
+		<UiIcon :icon="mdiCog" />
+		<UiTooltip activator="parent" location="top" :disabled="!canHover || isMenuOpen">
 			{{ $t("room.player-settings") }}
-		</v-tooltip>
-	</v-btn>
+		</UiTooltip>
+	</UiButton>
 </template>
 
 <script lang="ts" setup>
 import { ref, computed, nextTick, watch } from "vue";
-import { VBottomSheet } from "vuetify/components/VBottomSheet";
-import { VMenu } from "vuetify/components/VMenu";
+import { UiBottomSheet, UiMenu } from "@/components/ui";
 import { useI18n } from "vue-i18n";
 import { useMediaQuery, useWindowSize } from "@vueuse/core";
 import {
@@ -1011,7 +1010,7 @@ const menuBody = ref<{ $el: HTMLElement } | null>(null);
 const asSheet = computed(() => props.sheet ?? props.compact === true);
 // Use the imported components, not string names: the production build does not register
 // every Vuetify component globally, so a runtime `is="v-menu"` would render nothing.
-const overlayComponent = computed(() => (asSheet.value ? VBottomSheet : VMenu));
+const overlayComponent = computed(() => (asSheet.value ? UiBottomSheet : UiMenu));
 const { height: viewportHeight } = useWindowSize({ type: "visual" });
 const menuProps = computed(() => ({
 	location: "top end" as const,
@@ -1244,7 +1243,7 @@ function closeMenu(): void {
 	flex-wrap: wrap;
 	margin-top: 4px;
 
-	.v-btn {
+	.ott-btn {
 		min-width: 0;
 		padding: 0 6px;
 		font-size: 0.72rem;
@@ -1287,7 +1286,7 @@ function closeMenu(): void {
 	margin-right: 6px;
 }
 
-.rate-bend-controls .v-switch {
+.rate-bend-controls .ott-switch {
 	flex: 0 0 auto;
 }
 
@@ -1334,7 +1333,7 @@ function closeMenu(): void {
 
 	/* The menus are the densest surface in the app: rows keep their labels and values on
 	   one line, so they can be shorter than Vuetify's defaults without losing anything. */
-	.v-list-item {
+	.ott-list-item {
 		min-height: 34px;
 	}
 }
@@ -1415,14 +1414,14 @@ function closeMenu(): void {
 		line-height: 1.45;
 	}
 }
-.upscale-tiers.v-btn-toggle {
+.upscale-tiers.ott-btn-toggle {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
 	gap: 5px;
 	width: 100%;
 	height: auto;
 
-	.v-btn {
+	.ott-btn {
 		min-width: 0;
 		height: auto;
 		padding: 4px;
@@ -1432,12 +1431,12 @@ function closeMenu(): void {
 		background: rgba(var(--v-theme-on-surface), 0.055);
 		color: rgb(var(--v-theme-on-surface));
 	}
-	.v-btn[aria-pressed="true"] {
+	.ott-btn[aria-pressed="true"] {
 		background: rgb(var(--v-theme-primary));
 		color: rgb(var(--v-theme-on-primary));
 		font-weight: 650;
 	}
-	.v-btn__content {
+	.ott-btn {
 		white-space: normal;
 		text-align: center;
 		font-size: 0.79rem;

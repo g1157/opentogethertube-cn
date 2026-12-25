@@ -5,12 +5,12 @@
 			<RoomPresencePill :sidebar-open="sidebarOpen" @open-members="$emit('open-members')" />
 		</div>
 		<div class="room-status" role="status">
-			<v-icon :icon="mdiCircle" :color="connectionStatusColor" size="9" aria-hidden="true" />
+			<UiIcon :icon="mdiCircle" :color="connectionStatusColor" size="9" aria-hidden="true" />
 			<span id="connectStatus">{{ connectionStatus }}</span>
 		</div>
 		<RoomVisibilityMenu @open-settings="$emit('open-visibility')" />
 		<div class="room-tools">
-			<v-btn
+			<UiButton
 				v-if="mdAndUp && hasSource"
 				variant="text"
 				class="dimmer-toggle-btn"
@@ -22,7 +22,7 @@
 				data-cy="cinema-dimmer-toggle"
 				@click="toggleCinemaDimmer"
 			/>
-			<v-btn
+			<UiButton
 				v-if="mdAndUp"
 				variant="text"
 				class="cmd-trigger-btn"
@@ -34,9 +34,9 @@
 			>
 				<span>{{ $t("command-palette.open") }}</span>
 				<kbd class="cmd-trigger-kbd">{{ commandPaletteShortcut }}</kbd>
-			</v-btn>
+			</UiButton>
 			<RoomFollowButton />
-			<v-btn
+			<UiButton
 				variant="tonal"
 				class="header-invite-btn"
 				:color="headerInviteCopied ? 'success' : 'primary'"
@@ -48,8 +48,8 @@
 				@click="$emit('copy-invite')"
 			>
 				{{ headerInviteCopied ? $t("room.invite-copied") : $t("room.copy-invite") }}
-			</v-btn>
-			<v-btn
+			</UiButton>
+			<UiButton
 				v-if="canShare"
 				variant="text"
 				:icon="mdiShareVariant"
@@ -59,9 +59,9 @@
 				data-cy="room-share"
 				@click="$emit('share-room')"
 			/>
-			<v-defaults-provider :defaults="fullscreenOverlayDefaults">
+			<UiDefaultsProvider :defaults="fullscreenOverlayDefaults">
 				<ClientSettingsDialog ref="clientSettingsDialog" />
-			</v-defaults-provider>
+			</UiDefaultsProvider>
 		</div>
 	</div>
 </template>
@@ -155,7 +155,7 @@ defineExpose({
 	gap: 12px;
 	margin: 0 0 12px;
 
-	.v-btn {
+	.ott-btn {
 		min-width: 44px;
 		min-height: 44px;
 		border-radius: var(--r-md);
@@ -177,7 +177,7 @@ defineExpose({
 	align-items: center;
 	gap: 4px;
 
-	.v-btn {
+	.ott-btn {
 		font-size: 0.875rem;
 	}
 }
@@ -227,13 +227,8 @@ defineExpose({
 	.room-tools .cmd-trigger-btn {
 		width: 44px;
 		padding: 0;
-
-		.v-btn__prepend {
-			margin: 0;
-		}
-		.v-btn__content {
-			display: none;
-		}
+		font-size: 0;
+		gap: 0;
 	}
 }
 
@@ -241,13 +236,8 @@ defineExpose({
 	.room-tools .header-invite-btn {
 		width: 44px;
 		padding: 0;
-
-		.v-btn__prepend {
-			margin: 0;
-		}
-		.v-btn__content {
-			display: none;
-		}
+		font-size: 0;
+		gap: 0;
 	}
 }
 </style>

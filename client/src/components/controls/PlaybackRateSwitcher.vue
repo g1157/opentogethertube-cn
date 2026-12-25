@@ -1,5 +1,5 @@
 <template>
-	<v-menu
+	<UiMenu
 		v-bind="menuProps"
 		v-model="menuOpen"
 		location="top end"
@@ -13,7 +13,7 @@
 		:disabled="disabled || !supported || !granted('playback.speed')"
 	>
 		<template #activator="{ props }">
-			<v-btn
+			<UiButton
 				v-bind="props"
 				variant="text"
 				class="media-control"
@@ -22,23 +22,23 @@
 				:disabled="disabled || !supported || !granted('playback.speed')"
 			>
 				{{ formatRate(playbackRate.playbackRate.value) }}
-				<v-tooltip activator="parent" location="top" :disabled="!canHover || menuOpen">
+				<UiTooltip activator="parent" location="top" :disabled="!canHover || menuOpen">
 					<span>{{ $t("room.playback-speed") }}</span>
-				</v-tooltip>
-			</v-btn>
+				</UiTooltip>
+			</UiButton>
 		</template>
-		<v-list class="playback-rate-menu" data-player-shortcuts="off">
-			<v-list-item
+		<UiList class="playback-rate-menu" data-player-shortcuts="off">
+			<UiListItem
 				v-for="(rate, index) in playbackRate.availablePlaybackRates.value"
 				:key="index"
 				:value="rate"
 				:active="rate === playbackRate.playbackRate.value"
 				@click="setRate(rate)"
 			>
-				<v-list-item-title>{{ formatRate(rate) }}</v-list-item-title>
-			</v-list-item>
-		</v-list>
-	</v-menu>
+				<UiListItemTitle>{{ formatRate(rate) }}</UiListItemTitle>
+			</UiListItem>
+		</UiList>
+	</UiMenu>
 </template>
 
 <script lang="ts" setup>

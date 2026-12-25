@@ -1,65 +1,70 @@
 <template>
-	<v-btn variant="text" size="small" color="primary" class="px-0">
+	<UiButton
+		variant="text"
+		size="small"
+		color="primary"
+		class="px-0"
+		@click="showForgotPassword = true"
+	>
 		{{ $t("login-form.change-password.forgot") }}
-
-		<v-dialog activator="parent" v-model="showForgotPassword" width="400">
-			<v-container>
-				<v-card>
-					<div class="ott-dialog-header">
-						<v-card-title>
-							{{ $t("login-form.change-password.forgot") }}
-						</v-card-title>
-						<v-btn
-							icon
+	</UiButton>
+	<UiDialog v-model="showForgotPassword" width="400">
+		<UiContainer>
+			<UiCard>
+				<div class="ott-dialog-header">
+					<UiCardTitle>
+						{{ $t("login-form.change-password.forgot") }}
+					</UiCardTitle>
+					<UiButton
+						icon
+						variant="text"
+						size="small"
+						:aria-label="$t('common.close')"
+						@click="showForgotPassword = false"
+					>
+						<UiIcon :icon="mdiClose" />
+					</UiButton>
+				</div>
+				<UiForm @submit="startPasswordReset">
+					<UiCardText>
+						{{ $t("login-form.change-password.prompt") }}
+						<UiInput
+							:loading="isLoading"
+							:label="$t('login-form.email')"
+							variant="outlined"
+							density="comfortable"
+							v-model="email"
+						/>
+						<UiInput
+							:loading="isLoading"
+							:label="$t('login-form.username')"
+							variant="outlined"
+							density="comfortable"
+							v-model="username"
+						/>
+					</UiCardText>
+					<UiCardActions>
+						<UiSpacer />
+						<UiButton
 							variant="text"
-							size="small"
-							:aria-label="$t('common.close')"
+							:disabled="isLoading"
 							@click="showForgotPassword = false"
 						>
-							<v-icon :icon="mdiClose" />
-						</v-btn>
-					</div>
-					<v-form @submit="startPasswordReset">
-						<v-card-text>
-							{{ $t("login-form.change-password.prompt") }}
-							<v-text-field
-								:loading="isLoading"
-								:label="$t('login-form.email')"
-								variant="outlined"
-								density="comfortable"
-								v-model="email"
-							/>
-							<v-text-field
-								:loading="isLoading"
-								:label="$t('login-form.username')"
-								variant="outlined"
-								density="comfortable"
-								v-model="username"
-							/>
-						</v-card-text>
-						<v-card-actions>
-							<v-spacer />
-							<v-btn
-								variant="text"
-								:disabled="isLoading"
-								@click="showForgotPassword = false"
-							>
-								{{ $t("common.cancel") }}
-							</v-btn>
-							<v-btn
-								type="submit"
-								color="primary"
-								@click.prevent="startPasswordReset"
-								:loading="isLoading"
-							>
-								{{ $t("login-form.change-password.reset") }}
-							</v-btn>
-						</v-card-actions>
-					</v-form>
-				</v-card>
-			</v-container>
-		</v-dialog>
-	</v-btn>
+							{{ $t("common.cancel") }}
+						</UiButton>
+						<UiButton
+							type="submit"
+							color="primary"
+							@click.prevent="startPasswordReset"
+							:loading="isLoading"
+						>
+							{{ $t("login-form.change-password.reset") }}
+						</UiButton>
+					</UiCardActions>
+				</UiForm>
+			</UiCard>
+		</UiContainer>
+	</UiDialog>
 </template>
 
 <script lang="ts" setup>

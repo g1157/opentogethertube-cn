@@ -721,7 +721,7 @@ describe("EmbyBrowser component", () => {
 		input('[data-cy="emby-search"]').dispatchEvent(new Event("input"));
 		await flush();
 		const clearIcon = document.querySelector<HTMLElement>(
-			'[data-cy="emby-search"] .v-field__clearable [role="button"], [data-cy="emby-search"] .v-field__clearable .v-icon',
+			'[data-cy="emby-search"] button[aria-label="Clear"]',
 		);
 		clearIcon?.click();
 		await flush();

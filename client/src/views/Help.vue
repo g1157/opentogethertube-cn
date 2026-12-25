@@ -1,5 +1,5 @@
 <template>
-	<v-container class="help-page">
+	<UiContainer class="help-page">
 		<PageHeader :eyebrow="$t('nav.help')" :title="$t('help.title')" />
 		<p class="intro">{{ $t("help.intro") }}</p>
 
@@ -50,7 +50,7 @@
 				</li>
 			</ul>
 			<p class="note">{{ $t("help.install.limits") }}</p>
-			<v-btn
+			<UiButton
 				v-if="pwaInstallAvailable && !standalone"
 				variant="tonal"
 				color="primary"
@@ -59,7 +59,7 @@
 				@click="installPwa"
 			>
 				{{ $t("help.install.action") }}
-			</v-btn>
+			</UiButton>
 		</section>
 
 		<section class="help-card">
@@ -86,7 +86,7 @@
 				</li>
 			</ul>
 		</section>
-	</v-container>
+	</UiContainer>
 </template>
 
 <script setup lang="ts">

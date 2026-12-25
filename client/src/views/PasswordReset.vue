@@ -1,8 +1,8 @@
 <template>
-	<v-container>
-		<v-form @submit="submitPasswordReset">
+	<UiContainer>
+		<UiForm @submit="submitPasswordReset">
 			<h1>{{ $t("login-form.change-password.title") }}</h1>
-			<v-text-field
+			<UiInput
 				v-model="password"
 				:label="$t('login-form.password')"
 				:type="showPassword ? 'text' : 'password'"
@@ -12,7 +12,7 @@
 				:loading="isLoading"
 			>
 				<template #append-inner>
-					<v-btn
+					<UiButton
 						type="button"
 						:icon="showPassword ? mdiEyeOffOutline : mdiEyeOutline"
 						variant="text"
@@ -22,8 +22,8 @@
 						@click="showPassword = !showPassword"
 					/>
 				</template>
-			</v-text-field>
-			<v-text-field
+			</UiInput>
+			<UiInput
 				v-model="passwordConfirm"
 				:label="$t('login-form.retype-password')"
 				:type="showPasswordConfirm ? 'text' : 'password'"
@@ -33,7 +33,7 @@
 				:loading="isLoading"
 			>
 				<template #append-inner>
-					<v-btn
+					<UiButton
 						type="button"
 						:icon="showPasswordConfirm ? mdiEyeOffOutline : mdiEyeOutline"
 						variant="text"
@@ -45,17 +45,17 @@
 						@click="showPasswordConfirm = !showPasswordConfirm"
 					/>
 				</template>
-			</v-text-field>
-			<v-btn
+			</UiInput>
+			<UiButton
 				type="submit"
 				color="primary"
 				@click.prevent="submitPasswordReset"
 				:loading="isLoading"
 			>
 				{{ $t("common.save") }}
-			</v-btn>
-		</v-form>
-	</v-container>
+			</UiButton>
+		</UiForm>
+	</UiContainer>
 </template>
 
 <script lang="ts" setup>

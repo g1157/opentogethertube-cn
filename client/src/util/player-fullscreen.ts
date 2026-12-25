@@ -245,7 +245,7 @@ export function createPlayerFullscreen(
 			fallback &&
 			!event.defaultPrevented &&
 			!doc.querySelector(
-				".chat.activated, .settings-menu-container, .v-dialog.v-overlay--active, .v-menu.v-overlay--active",
+				'.chat.activated, .settings-menu-container, [data-ott-dialog-active="true"], .ott-menu-content',
 			)
 		) {
 			event.preventDefault();

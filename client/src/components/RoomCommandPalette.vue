@@ -1,5 +1,5 @@
 <template>
-	<v-dialog
+	<UiDialog
 		:model-value="modelValue"
 		@update:model-value="emit('update:modelValue', $event)"
 		max-width="620"
@@ -7,9 +7,9 @@
 		:aria-label="$t('command-palette.open')"
 		@after-enter="focusSearch"
 	>
-		<v-card class="cmd-card" data-cy="command-palette">
+		<UiCard class="cmd-card" data-cy="command-palette">
 			<div class="cmd-search-row">
-				<v-icon :icon="mdiMagnify" size="20" class="cmd-search-icon" aria-hidden="true" />
+				<UiIcon :icon="mdiMagnify" size="20" class="cmd-search-icon" aria-hidden="true" />
 				<input
 					ref="searchInput"
 					v-model="query"
@@ -70,7 +70,7 @@
 						@mouseenter="!item.disabled && setActiveById(item.id)"
 						@click="runItem(item)"
 					>
-						<v-icon
+						<UiIcon
 							:icon="item.icon"
 							size="18"
 							class="cmd-item-icon"
@@ -87,8 +87,8 @@
 				<span>{{ $t("command-palette.hint") }}</span>
 				<span class="cmd-count">{{ flatItems.length }}</span>
 			</div>
-		</v-card>
-	</v-dialog>
+		</UiCard>
+	</UiDialog>
 </template>
 
 <script lang="ts" setup>

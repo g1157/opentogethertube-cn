@@ -1,11 +1,11 @@
 <template>
 	<div v-if="visible" class="keep-room" data-cy="keep-room-banner" role="status">
-		<v-icon :icon="mdiBookmarkOutline" size="20" class="keep-room-icon" />
+		<UiIcon :icon="mdiBookmarkOutline" size="20" class="keep-room-icon" />
 		<div class="keep-room-copy">
 			<p class="keep-room-title">{{ $t("keep-room.title") }}</p>
 			<p class="keep-room-text">{{ $t("keep-room.text") }}</p>
 		</div>
-		<v-btn
+		<UiButton
 			class="keep-room-dismiss"
 			variant="text"
 			size="small"
@@ -14,9 +14,9 @@
 			data-cy="keep-room-dismiss"
 			@click="dismissed = true"
 		>
-			<v-icon :icon="mdiClose" size="18" />
-		</v-btn>
-		<v-btn
+			<UiIcon :icon="mdiClose" size="18" />
+		</UiButton>
+		<UiButton
 			color="primary"
 			variant="flat"
 			size="small"
@@ -25,7 +25,7 @@
 			@click="keep"
 		>
 			{{ $t("keep-room.action") }}
-		</v-btn>
+		</UiButton>
 	</div>
 </template>
 

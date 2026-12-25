@@ -1,5 +1,5 @@
 <template>
-	<v-menu
+	<UiMenu
 		v-model="menuOpen"
 		location="bottom end"
 		:offset="8"
@@ -7,7 +7,7 @@
 		scroll-strategy="reposition"
 	>
 		<template #activator="{ props: menuProps }">
-			<v-btn
+			<UiButton
 				v-bind="menuProps"
 				class="room-visibility-badge"
 				data-cy="room-visibility"
@@ -18,21 +18,21 @@
 				:aria-label="`${$t('room.visibility-badge-label')}: ${currentLabel}`"
 			>
 				<span>{{ currentLabel }}</span>
-				<v-icon
+				<UiIcon
 					v-if="hasPassword"
 					:icon="mdiLockOutline"
 					size="13"
 					class="vis-lock-dot"
 					aria-hidden="true"
 				/>
-			</v-btn>
+			</UiButton>
 		</template>
 
 		<div class="vis-popover" data-cy="room-visibility-menu" role="menu">
 			<div class="vis-popover-head">
 				<span class="vis-popover-title">{{ $t("room.visibility-badge-label") }}</span>
 				<span v-if="hasPassword" class="vis-password-tag">
-					<v-icon :icon="mdiLockOutline" size="12" aria-hidden="true" />
+					<UiIcon :icon="mdiLockOutline" size="12" aria-hidden="true" />
 					{{ $t("room-password.set") }}
 				</span>
 			</div>
@@ -58,19 +58,19 @@
 					@click="selectVisibility(opt.value)"
 				>
 					<span class="vis-option-icon" aria-hidden="true">
-						<v-progress-circular
+						<UiSpinner
 							v-if="savingValue === opt.value"
 							indeterminate
 							size="16"
 							width="2"
 						/>
-						<v-icon v-else :icon="opt.icon" size="18" />
+						<UiIcon v-else :icon="opt.icon" size="18" />
 					</span>
 					<span class="vis-option-body">
 						<span class="vis-option-label">{{ opt.label }}</span>
 						<span class="vis-option-desc">{{ opt.desc }}</span>
 					</span>
-					<v-icon
+					<UiIcon
 						v-if="currentVisibility === opt.value"
 						:icon="mdiCheck"
 						size="16"
@@ -95,12 +95,12 @@
 					data-cy="visibility-open-settings"
 					@click="openRoomSettings"
 				>
-					<v-icon :icon="mdiTuneVariant" size="15" aria-hidden="true" />
+					<UiIcon :icon="mdiTuneVariant" size="15" aria-hidden="true" />
 					<span>{{ $t("room.visibility-menu.more-settings") }}</span>
 				</button>
 			</div>
 		</div>
-	</v-menu>
+	</UiMenu>
 </template>
 
 <script lang="ts" setup>

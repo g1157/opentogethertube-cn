@@ -1,5 +1,5 @@
 <template>
-	<v-menu
+	<UiMenu
 		v-model="open"
 		location="bottom end"
 		:offset="8"
@@ -8,7 +8,7 @@
 		scroll-strategy="reposition"
 	>
 		<template #activator="{ props }">
-			<v-btn
+			<UiButton
 				icon
 				size="small"
 				variant="text"
@@ -16,34 +16,34 @@
 				data-cy="theme-switcher"
 				:aria-label="$t('client-settings.theme')"
 			>
-				<v-icon :icon="mdiThemeLightDark" size="20" />
-				<v-tooltip activator="parent" location="bottom" :disabled="!canHover || open">
+				<UiIcon :icon="mdiThemeLightDark" size="20" />
+				<UiTooltip activator="parent" location="bottom" :disabled="!canHover || open">
 					{{ $t("client-settings.theme") }}
-				</v-tooltip>
-			</v-btn>
+				</UiTooltip>
+			</UiButton>
 		</template>
-		<v-list density="compact">
+		<UiList density="compact">
 			<!-- Each row previews its own palette, so the list reads as swatches rather than
 			     colour names. -->
-			<v-theme-provider
+			<UiThemeProvider
 				v-for="item in themes"
 				:key="item.value"
 				:theme="item.value"
 				with-background
 			>
-				<v-list-item
+				<UiListItem
 					:active="item.value === theme"
 					:data-cy="`theme-option-${item.value}`"
 					@click="select(item.value)"
 				>
-					<v-list-item-title>{{ item.title }}</v-list-item-title>
+					<UiListItemTitle>{{ item.title }}</UiListItemTitle>
 					<template #append>
-						<v-icon v-if="item.value === theme" :icon="mdiCheck" size="small" />
+						<UiIcon v-if="item.value === theme" :icon="mdiCheck" size="small" />
 					</template>
-				</v-list-item>
-			</v-theme-provider>
-		</v-list>
-	</v-menu>
+				</UiListItem>
+			</UiThemeProvider>
+		</UiList>
+	</UiMenu>
 </template>
 
 <script lang="ts" setup>

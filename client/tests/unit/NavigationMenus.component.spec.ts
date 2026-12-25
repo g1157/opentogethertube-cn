@@ -5,7 +5,7 @@ import App from "@/App.vue";
 import UserList from "@/components/UserList.vue";
 import LocaleSelector from "@/components/navbar/LocaleSelector.vue";
 import NavUser from "@/components/navbar/NavUser.vue";
-import vuetify from "@/plugins/vuetify";
+import { updateDisplay } from "@/composables/use-display";
 import { mountComponent } from "./component-test-utils";
 
 const { API } = vi.hoisted(() => ({
@@ -40,18 +40,18 @@ describe("Navigation and user menus", () => {
 
 	afterEach(() => {
 		vi.unstubAllGlobals();
-		vuetify.display.update();
+		updateDisplay();
 	});
 
 	it("loads the room and login forms only when their dialogs open", async () => {
 		vi.stubGlobal("innerWidth", 1440);
-		vuetify.display.update();
+		updateDisplay();
 		const { wrapper, miscStore, router } = mountComponent(App, {
 			global: {
 				stubs: {
 					RouterView: true,
 					Notifier: true,
-					VDialog: {
+					UiDialog: {
 						props: ["modelValue"],
 						template: '<div v-if="modelValue" role="dialog"><slot /></div>',
 					},
@@ -113,7 +113,7 @@ describe("Navigation and user menus", () => {
 
 	it("removes an open drawer menu when the mobile drawer closes", async () => {
 		vi.stubGlobal("innerWidth", 375);
-		vuetify.display.update();
+		updateDisplay();
 		const { wrapper, appStore, router } = mountComponent(App, {
 			global: {
 				stubs: { RouterView: true, Notifier: true, LogInForm: true, CreateRoomForm: true },

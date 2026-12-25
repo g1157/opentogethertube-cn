@@ -18,7 +18,7 @@
 								privileged: isPrivilegedRole(user.role),
 							}"
 						>
-							<v-icon
+							<UiIcon
 								v-if="getRoleIcon(user.role)"
 								size="x-small"
 								class="role"
@@ -27,7 +27,7 @@
 							{{ $t(`roles.${user.role}`) }}
 						</span>
 						<span v-if="user.status !== PlayerStatus.none" class="status-pill">
-							<v-icon
+							<UiIcon
 								size="x-small"
 								class="player-status"
 								:icon="getPlayerStatusIcon(user.status)"
@@ -43,14 +43,14 @@
 			<dl class="member-popover-stats">
 				<div class="member-stat">
 					<dt>
-						<v-icon :icon="mdiClockOutline" size="x-small" />
+						<UiIcon :icon="mdiClockOutline" size="x-small" />
 						{{ $t("room.users.in-room") }}
 					</dt>
 					<dd>{{ formatRoomDuration(user.joinedAt) }}</dd>
 				</div>
 				<div class="member-stat">
 					<dt>
-						<v-icon :icon="mdiCalendarOutline" size="x-small" />
+						<UiIcon :icon="mdiCalendarOutline" size="x-small" />
 						{{ $t("room.users.member-since") }}
 					</dt>
 					<dd>{{ formatMemberSince(user.memberSince) }}</dd>
@@ -63,7 +63,7 @@
 			<p v-if="isSelf" class="member-popover-note">
 				{{ $t("room.users.this-is-you") }}
 			</p>
-			<v-btn
+			<UiButton
 				v-if="showProfileLink"
 				class="member-popover-action"
 				size="small"
@@ -74,7 +74,7 @@
 				@click="emit('view-profile')"
 			>
 				{{ $t("room.users.view-profile") }}
-			</v-btn>
+			</UiButton>
 			<UserModerationActions
 				v-if="user.isLoggedIn"
 				:username="user.name"

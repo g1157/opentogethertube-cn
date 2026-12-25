@@ -41,6 +41,21 @@
 	--input: rgb(255 220 160 / 0.16);
 	--ring: #ffbe3d;
 	--radius: 0.35rem;
+
+	--v-theme-primary: 255, 190, 61;
+	--v-theme-primary-lighten-1: 255, 210, 113;
+	--v-theme-primary-darken-1: 232, 154, 28;
+	--v-theme-secondary: 79, 230, 223;
+	--v-theme-background: 16, 13, 10;
+	--v-theme-surface: 24, 19, 16;
+	--v-theme-on-background: 246, 236, 217;
+	--v-theme-on-surface: 246, 236, 217;
+	--v-theme-on-primary: 26, 18, 6;
+	--v-theme-success: 138, 217, 107;
+	--v-theme-warning: 255, 177, 61;
+	--v-theme-error: 255, 90, 77;
+	--v-theme-media-control-surface: 255, 255, 255;
+	--v-theme-media-control-background: 0, 0, 0;
 }
 
 [data-theme="light"] {
@@ -87,6 +102,21 @@
 	--input: rgb(74 46 12 / 0.26);
 	--ring: #a85800;
 	--radius: 0.35rem;
+
+	--v-theme-primary: 168, 88, 0;
+	--v-theme-primary-lighten-1: 245, 158, 11;
+	--v-theme-primary-darken-1: 180, 83, 9;
+	--v-theme-secondary: 11, 111, 115;
+	--v-theme-background: 246, 239, 225;
+	--v-theme-surface: 255, 253, 248;
+	--v-theme-on-background: 42, 28, 11;
+	--v-theme-on-surface: 42, 28, 11;
+	--v-theme-on-primary: 255, 248, 236;
+	--v-theme-success: 47, 143, 62;
+	--v-theme-warning: 138, 80, 0;
+	--v-theme-error: 196, 54, 42;
+	--v-theme-media-control-surface: 255, 255, 255;
+	--v-theme-media-control-background: 0, 0, 0;
 }
 
 [data-theme="deepred"] {
@@ -124,6 +154,21 @@
 	--input: rgb(255 150 170 / 0.2);
 	--ring: #ff3b5c;
 	--radius: 0.35rem;
+
+	--v-theme-primary: 255, 59, 92;
+	--v-theme-primary-lighten-1: 255, 111, 134;
+	--v-theme-primary-darken-1: 209, 16, 54;
+	--v-theme-secondary: 255, 174, 84;
+	--v-theme-background: 34, 6, 16;
+	--v-theme-surface: 49, 10, 24;
+	--v-theme-on-background: 255, 231, 236;
+	--v-theme-on-surface: 255, 231, 236;
+	--v-theme-on-primary: 42, 3, 9;
+	--v-theme-success: 68, 201, 138;
+	--v-theme-warning: 255, 174, 84;
+	--v-theme-error: 255, 84, 112;
+	--v-theme-media-control-surface: 255, 255, 255;
+	--v-theme-media-control-background: 0, 0, 0;
 }
 
 [data-theme="deepblue"] {
@@ -161,6 +206,21 @@
 	--input: rgb(150 200 255 / 0.2);
 	--ring: #4fb6ff;
 	--radius: 0.35rem;
+
+	--v-theme-primary: 79, 182, 255;
+	--v-theme-primary-lighten-1: 135, 208, 255;
+	--v-theme-primary-darken-1: 28, 143, 230;
+	--v-theme-secondary: 94, 240, 216;
+	--v-theme-background: 5, 22, 40;
+	--v-theme-surface: 8, 32, 53;
+	--v-theme-on-background: 226, 243, 255;
+	--v-theme-on-surface: 226, 243, 255;
+	--v-theme-on-primary: 4, 18, 31;
+	--v-theme-success: 79, 224, 176;
+	--v-theme-warning: 255, 192, 79;
+	--v-theme-error: 255, 107, 107;
+	--v-theme-media-control-surface: 255, 255, 255;
+	--v-theme-media-control-background: 0, 0, 0;
 }
 
 [data-theme="greenslate"] {
@@ -198,6 +258,21 @@
 	--input: rgb(170 230 170 / 0.2);
 	--ring: #5cf07f;
 	--radius: 0.35rem;
+
+	--v-theme-primary: 92, 240, 127;
+	--v-theme-primary-lighten-1: 141, 255, 159;
+	--v-theme-primary-darken-1: 47, 194, 87;
+	--v-theme-secondary: 228, 211, 106;
+	--v-theme-background: 14, 21, 14;
+	--v-theme-surface: 21, 31, 21;
+	--v-theme-on-background: 231, 246, 226;
+	--v-theme-on-surface: 231, 246, 226;
+	--v-theme-on-primary: 6, 18, 6;
+	--v-theme-success: 92, 240, 127;
+	--v-theme-warning: 239, 235, 104;
+	--v-theme-error: 255, 122, 106;
+	--v-theme-media-control-surface: 255, 255, 255;
+	--v-theme-media-control-background: 0, 0, 0;
 }
 
 [data-theme="strawberry"] {
@@ -244,6 +319,21 @@
 	--input: rgb(140 14 62 / 0.26);
 	--ring: #c40047;
 	--radius: 0.35rem;
+
+	--v-theme-primary: 196, 0, 71;
+	--v-theme-primary-lighten-1: 255, 77, 141;
+	--v-theme-primary-darken-1: 184, 0, 73;
+	--v-theme-secondary: 28, 111, 62;
+	--v-theme-background: 255, 240, 245;
+	--v-theme-surface: 255, 250, 252;
+	--v-theme-on-background: 74, 15, 41;
+	--v-theme-on-surface: 74, 15, 41;
+	--v-theme-on-primary: 255, 255, 255;
+	--v-theme-success: 47, 148, 87;
+	--v-theme-warning: 138, 80, 0;
+	--v-theme-error: 200, 18, 63;
+	--v-theme-media-control-surface: 255, 255, 255;
+	--v-theme-media-control-background: 0, 0, 0;
 }
 
 [data-theme="violet"] {
@@ -281,6 +371,21 @@
 	--input: rgb(190 160 255 / 0.2);
 	--ring: #a06bff;
 	--radius: 0.35rem;
+
+	--v-theme-primary: 160, 107, 255;
+	--v-theme-primary-lighten-1: 195, 155, 255;
+	--v-theme-primary-darken-1: 120, 71, 221;
+	--v-theme-secondary: 94, 224, 255;
+	--v-theme-background: 15, 10, 26;
+	--v-theme-surface: 24, 16, 38;
+	--v-theme-on-background: 240, 233, 255;
+	--v-theme-on-surface: 240, 233, 255;
+	--v-theme-on-primary: 21, 10, 38;
+	--v-theme-success: 126, 227, 154;
+	--v-theme-warning: 255, 196, 107;
+	--v-theme-error: 255, 107, 138;
+	--v-theme-media-control-surface: 255, 255, 255;
+	--v-theme-media-control-background: 0, 0, 0;
 }
 
 [data-theme="obsidian"] {
@@ -319,6 +424,21 @@
 	--input: rgb(255 255 255 / 0.13);
 	--ring: #ebedf2;
 	--radius: 10px;
+
+	--v-theme-primary: 235, 237, 242;
+	--v-theme-primary-lighten-1: 255, 255, 255;
+	--v-theme-primary-darken-1: 207, 212, 222;
+	--v-theme-secondary: 130, 196, 196;
+	--v-theme-background: 12, 13, 16;
+	--v-theme-surface: 20, 21, 25;
+	--v-theme-on-background: 242, 243, 245;
+	--v-theme-on-surface: 242, 243, 245;
+	--v-theme-on-primary: 12, 13, 16;
+	--v-theme-success: 82, 201, 133;
+	--v-theme-warning: 229, 181, 103;
+	--v-theme-error: 239, 107, 107;
+	--v-theme-media-control-surface: 255, 255, 255;
+	--v-theme-media-control-background: 0, 0, 0;
 }
 
 [data-theme="teal"] {
@@ -356,6 +476,21 @@
 	--input: rgb(140 230 225 / 0.2);
 	--ring: #2fd8c8;
 	--radius: 0.35rem;
+
+	--v-theme-primary: 47, 216, 200;
+	--v-theme-primary-lighten-1: 111, 240, 226;
+	--v-theme-primary-darken-1: 18, 179, 164;
+	--v-theme-secondary: 255, 209, 102;
+	--v-theme-background: 4, 25, 28;
+	--v-theme-surface: 8, 38, 42;
+	--v-theme-on-background: 224, 250, 247;
+	--v-theme-on-surface: 224, 250, 247;
+	--v-theme-on-primary: 3, 33, 37;
+	--v-theme-success: 92, 224, 143;
+	--v-theme-warning: 255, 196, 107;
+	--v-theme-error: 255, 107, 107;
+	--v-theme-media-control-surface: 255, 255, 255;
+	--v-theme-media-control-background: 0, 0, 0;
 }
 
 [data-theme="oled"] {
@@ -393,6 +528,21 @@
 	--input: rgb(255 255 255 / 0.16);
 	--ring: #ffbe3d;
 	--radius: 0.35rem;
+
+	--v-theme-primary: 255, 190, 61;
+	--v-theme-primary-lighten-1: 255, 210, 113;
+	--v-theme-primary-darken-1: 232, 154, 28;
+	--v-theme-secondary: 94, 224, 255;
+	--v-theme-background: 0, 0, 0;
+	--v-theme-surface: 11, 11, 11;
+	--v-theme-on-background: 242, 242, 242;
+	--v-theme-on-surface: 242, 242, 242;
+	--v-theme-on-primary: 26, 18, 6;
+	--v-theme-success: 126, 217, 87;
+	--v-theme-warning: 255, 177, 61;
+	--v-theme-error: 255, 90, 77;
+	--v-theme-media-control-surface: 255, 255, 255;
+	--v-theme-media-control-background: 0, 0, 0;
 }
 
 [data-theme="mint"] {
@@ -439,4 +589,19 @@
 	--input: rgb(13 42 36 / 0.2);
 	--ring: #0a6f5f;
 	--radius: 0.35rem;
+
+	--v-theme-primary: 10, 111, 95;
+	--v-theme-primary-lighten-1: 42, 184, 156;
+	--v-theme-primary-darken-1: 10, 111, 95;
+	--v-theme-secondary: 38, 109, 146;
+	--v-theme-background: 238, 247, 242;
+	--v-theme-surface: 251, 255, 253;
+	--v-theme-on-background: 13, 42, 36;
+	--v-theme-on-surface: 13, 42, 36;
+	--v-theme-on-primary: 240, 255, 251;
+	--v-theme-success: 31, 143, 78;
+	--v-theme-warning: 138, 80, 0;
+	--v-theme-error: 196, 54, 42;
+	--v-theme-media-control-surface: 255, 255, 255;
+	--v-theme-media-control-background: 0, 0, 0;
 }

@@ -1,15 +1,15 @@
 <template>
-	<v-container class="account-page" :aria-busy="isLoading">
-		<v-row v-if="isLoading" justify="center">
-			<v-col cols="12" class="text-center">
-				<v-progress-circular indeterminate />
-			</v-col>
-		</v-row>
+	<UiContainer class="account-page" :aria-busy="isLoading">
+		<UiRow v-if="isLoading" justify="center">
+			<UiCol cols="12" class="text-center">
+				<UiSpinner indeterminate />
+			</UiCol>
+		</UiRow>
 
 		<div v-else-if="loadFailed" class="account-state" role="alert" data-cy="account-load-error">
-			<v-icon :icon="mdiAlertCircleOutline" :size="36" aria-hidden="true" />
+			<UiIcon :icon="mdiAlertCircleOutline" :size="36" aria-hidden="true" />
 			<p>{{ $t("account.load-failed") }}</p>
-			<v-btn
+			<UiButton
 				color="primary"
 				variant="outlined"
 				:prepend-icon="mdiRefresh"
@@ -17,7 +17,7 @@
 				@click="loadAccount"
 			>
 				{{ $t("common.retry") }}
-			</v-btn>
+			</UiButton>
 		</div>
 
 		<template v-else-if="account">
@@ -28,7 +28,7 @@
 			/>
 
 			<div class="account-layout">
-				<v-card class="account-card profile-card">
+				<UiCard class="account-card profile-card">
 					<div class="card-heading">
 						<h2>{{ $t("account.details") }}</h2>
 					</div>
@@ -38,7 +38,7 @@
 						<div class="profile-copy">
 							<div class="profile-name">{{ account.username }}</div>
 							<div class="avatar-actions">
-								<v-btn
+								<UiButton
 									size="small"
 									variant="tonal"
 									color="primary"
@@ -49,8 +49,8 @@
 									@click="chooseAvatar"
 								>
 									{{ $t("account.avatar.change") }}
-								</v-btn>
-								<v-btn
+								</UiButton>
+								<UiButton
 									v-if="account.avatarUrl"
 									size="small"
 									variant="text"
@@ -60,7 +60,7 @@
 									@click="removeAvatar"
 								>
 									{{ $t("account.avatar.remove") }}
-								</v-btn>
+								</UiButton>
 							</div>
 							<p class="avatar-hint">{{ $t("account.avatar.hint") }}</p>
 						</div>
@@ -78,7 +78,7 @@
 					/>
 
 					<div class="bio-editor">
-						<v-text-field
+						<UiInput
 							v-model="bio"
 							data-cy="account-bio"
 							:label="$t('account.bio')"
@@ -91,7 +91,7 @@
 							auto-grow
 							max-rows="3"
 						/>
-						<v-btn
+						<UiButton
 							size="small"
 							color="primary"
 							variant="tonal"
@@ -101,7 +101,7 @@
 							@click="saveBio"
 						>
 							{{ $t("account.save-bio") }}
-						</v-btn>
+						</UiButton>
 					</div>
 
 					<div class="setting-row">
@@ -111,7 +111,7 @@
 								$t("account.public-profile-hint")
 							}}</span>
 						</div>
-						<v-switch
+						<UiSwitch
 							:model-value="!account.profileHidden"
 							:loading="isSavingVisibility"
 							:disabled="isSavingVisibility"
@@ -123,9 +123,9 @@
 							@update:model-value="toggleProfileVisibility"
 						/>
 					</div>
-				</v-card>
+				</UiCard>
 
-				<v-card class="account-card security-card">
+				<UiCard class="account-card security-card">
 					<div class="card-heading">
 						<h2>{{ $t("account.security") }}</h2>
 					</div>
@@ -137,7 +137,7 @@
 								{{ account.email ?? $t("account.no-email") }}
 							</span>
 						</div>
-						<v-btn
+						<UiButton
 							size="small"
 							variant="tonal"
 							color="primary"
@@ -147,7 +147,7 @@
 							{{
 								account.email ? $t("account.change-email") : $t("account.add-email")
 							}}
-						</v-btn>
+						</UiButton>
 					</div>
 
 					<div class="setting-row">
@@ -161,7 +161,7 @@
 								}}
 							</span>
 						</div>
-						<v-btn
+						<UiButton
 							size="small"
 							variant="tonal"
 							color="primary"
@@ -173,7 +173,7 @@
 									? $t("account.change-password")
 									: $t("account.add-password")
 							}}
-						</v-btn>
+						</UiButton>
 					</div>
 
 					<div class="setting-row">
@@ -193,7 +193,7 @@
 								{{ $t("account.discord-unlink-requires-password") }}
 							</p>
 						</div>
-						<v-btn
+						<UiButton
 							v-if="!account.discordLinked"
 							size="small"
 							variant="tonal"
@@ -202,8 +202,8 @@
 							@click="goLoginDiscord"
 						>
 							{{ $t("account.link-discord") }}
-						</v-btn>
-						<v-btn
+						</UiButton>
+						<UiButton
 							v-else
 							size="small"
 							color="error"
@@ -214,9 +214,9 @@
 							@click="unlinkDiscord"
 						>
 							{{ $t("account.unlink-discord") }}
-						</v-btn>
+						</UiButton>
 					</div>
-				</v-card>
+				</UiCard>
 			</div>
 
 			<AccountCoWatchersCard />
@@ -237,7 +237,7 @@
 				@saved="refreshAccount"
 			/>
 		</template>
-	</v-container>
+	</UiContainer>
 </template>
 
 <script lang="ts" setup>
@@ -610,12 +610,12 @@ onMounted(() => {
 	border-top: 1px solid var(--line);
 }
 
-.bio-editor .v-text-field {
+.bio-editor .ott-field {
 	min-width: 0;
 	flex: 1;
 }
 
-.bio-editor .v-btn {
+.bio-editor .ott-btn {
 	flex: 0 0 auto;
 }
 

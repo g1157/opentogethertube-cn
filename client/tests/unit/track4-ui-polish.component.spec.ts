@@ -27,7 +27,7 @@ describe("Track 4 UI polish & accessibility", () => {
 			props: { modelValue: true },
 			global: {
 				stubs: {
-					VDialog: {
+					UiDialog: {
 						props: ["modelValue"],
 						template: '<div v-if="modelValue"><slot /></div>',
 					},

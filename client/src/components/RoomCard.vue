@@ -5,7 +5,7 @@
 		data-cy="room-card"
 	>
 		<div class="room-cover">
-			<v-img
+			<UiImg
 				v-if="hasThumbnail"
 				class="room-thumbnail"
 				:src="thumbnailSrc"
@@ -32,15 +32,15 @@
 				</span>
 				<span class="room-flags">
 					<span v-if="room.hasPassword" class="room-lock" data-cy="room-password-badge">
-						<v-icon :icon="mdiLockOutline" :size="14" aria-hidden="true" />
+						<UiIcon :icon="mdiLockOutline" :size="14" aria-hidden="true" />
 						{{ $t("room-list.password-protected") }}
 					</span>
 					<span v-if="room.isPlaying" class="room-playing" data-cy="room-playing-badge">
-						<v-icon :icon="mdiPlayCircleOutline" :size="14" aria-hidden="true" />
+						<UiIcon :icon="mdiPlayCircleOutline" :size="14" aria-hidden="true" />
 						{{ $t("room-list.playing") }}
 					</span>
 					<span class="room-viewers" data-cy="room-viewers">
-						<v-icon :icon="mdiAccountMultiple" :size="16" aria-hidden="true" />
+						<UiIcon :icon="mdiAccountMultiple" :size="16" aria-hidden="true" />
 						{{ $t("room-list.viewers", { count: room.users }) }}
 					</span>
 				</span>
@@ -56,7 +56,7 @@
 				<span class="room-owner-name">{{ room.owner.username }}</span>
 			</div>
 			<div class="room-video" :class="{ empty: !videoTitle }">
-				<v-icon :icon="mdiPlayCircleOutline" :size="18" aria-hidden="true" />
+				<UiIcon :icon="mdiPlayCircleOutline" :size="18" aria-hidden="true" />
 				<span :title="videoTitle" data-cy="room-video-title">
 					{{ videoTitle || $t("room-list.nothing-playing") }}
 				</span>
@@ -64,7 +64,7 @@
 		</div>
 		<div class="ticket-entry">
 			<span>{{ $t("room-list.enter") }}</span>
-			<v-icon :icon="mdiArrowRight" :size="18" aria-hidden="true" />
+			<UiIcon :icon="mdiArrowRight" :size="18" aria-hidden="true" />
 		</div>
 	</router-link>
 </template>

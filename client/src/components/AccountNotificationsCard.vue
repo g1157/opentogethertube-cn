@@ -1,11 +1,11 @@
 <template>
-	<v-card class="account-card notifications-card">
+	<UiCard class="account-card notifications-card">
 		<div class="card-heading">
 			<h2>{{ $t("account.notifications.title") }}</h2>
 		</div>
 		<p class="setting-value">{{ $t("account.notifications.description") }}</p>
 		<div v-if="pushLoading" class="setting-row">
-			<v-progress-circular indeterminate size="18" />
+			<UiSpinner indeterminate size="18" />
 		</div>
 		<p
 			v-else-if="!pushConfig"
@@ -37,7 +37,7 @@
 						}}
 					</span>
 				</div>
-				<v-switch
+				<UiSwitch
 					:model-value="pushEnabled"
 					:disabled="pushBusy || pushSupport === 'denied'"
 					:loading="pushBusy"
@@ -67,7 +67,7 @@
 					{{ $t("account.notifications.screening-reminders-hint") }}
 				</span>
 			</div>
-			<v-switch
+			<UiSwitch
 				:model-value="screeningReminders"
 				:disabled="preferencesBusy"
 				:loading="preferencesBusy"
@@ -79,7 +79,7 @@
 				@update:model-value="toggleScreeningReminders"
 			/>
 		</div>
-	</v-card>
+	</UiCard>
 </template>
 
 <script lang="ts" setup>

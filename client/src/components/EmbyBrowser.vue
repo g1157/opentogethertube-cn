@@ -1,10 +1,10 @@
 <template>
-	<v-dialog v-model="isOpen" max-width="1200" scrollable>
-		<v-card class="emby-card" data-cy="emby-dialog">
-			<v-card-title class="emby-header">
-				<v-icon :icon="mdiServerNetwork" class="emby-header-icon" />
+	<UiDialog v-model="isOpen" max-width="1200" scrollable>
+		<UiCard class="emby-card" data-cy="emby-dialog">
+			<UiCardTitle class="emby-header">
+				<UiIcon :icon="mdiServerNetwork" class="emby-header-icon" />
 				<span class="emby-title">{{ t("emby-browser.title") }}</span>
-				<v-chip
+				<UiChip
 					v-if="connected"
 					size="small"
 					variant="tonal"
@@ -12,22 +12,22 @@
 					data-cy="emby-account-chip"
 				>
 					{{ userName }} · {{ serverName }}
-				</v-chip>
-				<v-spacer />
-				<v-btn
+				</UiChip>
+				<UiSpacer />
+				<UiButton
 					icon
 					variant="text"
 					:aria-label="t('emby-browser.close')"
 					data-cy="emby-close"
 					@click="isOpen = false"
 				>
-					<v-icon :icon="mdiClose" />
-				</v-btn>
-			</v-card-title>
-			<v-divider />
+					<UiIcon :icon="mdiClose" />
+				</UiButton>
+			</UiCardTitle>
+			<UiDivider />
 
-			<v-card-text class="emby-body">
-				<v-alert
+			<UiCardText class="emby-body">
+				<UiAlert
 					v-if="isPublicUnprotectedRoom"
 					type="warning"
 					variant="tonal"
@@ -36,9 +36,9 @@
 					data-cy="emby-public-room-warning"
 				>
 					{{ t("emby-browser.public-room-warning") }}
-				</v-alert>
+				</UiAlert>
 
-				<v-alert
+				<UiAlert
 					v-if="error"
 					type="error"
 					variant="tonal"
@@ -48,7 +48,7 @@
 					@click:close="error = ''"
 				>
 					{{ error }}
-				</v-alert>
+				</UiAlert>
 
 				<EmbyConnectForm
 					v-if="!connected"
@@ -59,7 +59,7 @@
 
 				<template v-else>
 					<div class="emby-toolbar">
-						<v-select
+						<UiSelect
 							v-model="selectedView"
 							:items="views"
 							item-title="Name"
@@ -72,7 +72,7 @@
 							data-cy="emby-library"
 							@update:model-value="onViewChange"
 						/>
-						<v-text-field
+						<UiInput
 							v-model="search"
 							:label="t('emby-browser.search')"
 							:placeholder="t('emby-browser.search-placeholder')"
@@ -85,17 +85,17 @@
 							@keydown.enter.prevent="reload"
 						>
 							<template #prepend-inner>
-								<v-icon :icon="mdiMagnify" size="20" />
+								<UiIcon :icon="mdiMagnify" size="20" />
 							</template>
-						</v-text-field>
+						</UiInput>
 					</div>
 
 					<div class="emby-toolbar-meta">
 						<span class="emby-count" data-cy="emby-results-count">
 							{{ resultsLabel }}
 						</span>
-						<v-spacer />
-						<v-btn
+						<UiSpacer />
+						<UiButton
 							v-if="Boolean(search)"
 							size="small"
 							variant="text"
@@ -103,8 +103,8 @@
 							@click="clearSearch"
 						>
 							{{ t("emby-browser.clear-search") }}
-						</v-btn>
-						<v-btn
+						</UiButton>
+						<UiButton
 							size="small"
 							:variant="
 								showTranscoderSettings || transcoderConfigured ? 'tonal' : 'text'
@@ -116,8 +116,8 @@
 						>
 							{{ t("emby-browser.transcoder-toggle") }}
 							<span v-if="transcoderConfigured" class="emby-transcoder-dot"></span>
-						</v-btn>
-						<v-btn
+						</UiButton>
+						<UiButton
 							size="small"
 							variant="text"
 							:prepend-icon="mdiAccountCircle"
@@ -125,7 +125,7 @@
 							@click="disconnect"
 						>
 							{{ t("emby-browser.disconnect") }}
-						</v-btn>
+						</UiButton>
 					</div>
 
 					<EmbyTranscoderSettings
@@ -142,7 +142,7 @@
 								class="emby-series-bar"
 								data-cy="emby-series-bar"
 							>
-								<v-btn
+								<UiButton
 									size="small"
 									variant="tonal"
 									:prepend-icon="mdiArrowLeft"
@@ -150,7 +150,7 @@
 									@click="leaveSeries"
 								>
 									{{ t("emby-browser.back-to-library") }}
-								</v-btn>
+								</UiButton>
 								<span class="emby-series-name">{{ seriesContext.name }}</span>
 							</div>
 
@@ -166,16 +166,16 @@
 								class="emby-status"
 								data-cy="emby-empty"
 							>
-								<v-icon :icon="mdiMovieOpenOutline" size="28" />
+								<UiIcon :icon="mdiMovieOpenOutline" size="28" />
 								<p>{{ t("emby-browser.empty") }}</p>
-								<v-btn
+								<UiButton
 									variant="tonal"
 									size="small"
 									data-cy="emby-retry"
 									@click="reload"
 								>
 									{{ t("emby-browser.retry-check") }}
-								</v-btn>
+								</UiButton>
 							</div>
 							<div v-else class="emby-grid" data-cy="emby-grid">
 								<button
@@ -192,16 +192,16 @@
 									@click="select(item)"
 								>
 									<div class="emby-poster-wrap">
-										<v-img
+										<UiImg
 											v-if="poster(item)"
 											:src="poster(item)"
 											cover
 											class="emby-poster"
 										/>
 										<div v-else class="emby-poster-empty">
-											<v-icon :icon="mdiMovieOpenOutline" size="32" />
+											<UiIcon :icon="mdiMovieOpenOutline" size="32" />
 										</div>
-										<v-chip
+										<UiChip
 											v-if="badgeLabel(item) !== ''"
 											size="small"
 											:color="badgeColor(item)"
@@ -213,7 +213,7 @@
 											variant="flat"
 										>
 											{{ badgeLabel(item) }}
-										</v-chip>
+										</UiChip>
 									</div>
 									<span v-if="item.SeriesName" class="emby-series">{{
 										item.SeriesName
@@ -230,9 +230,9 @@
 							</div>
 
 							<div v-if="items.length > 0 && items.length < total" class="emby-more">
-								<v-btn variant="tonal" :loading="loadingMore" @click="loadMore">
+								<UiButton variant="tonal" :loading="loadingMore" @click="loadMore">
 									{{ t("emby-browser.load-more") }}
-								</v-btn>
+								</UiButton>
 							</div>
 						</div>
 
@@ -245,7 +245,7 @@
 									<span class="emby-section-label">
 										{{ t("emby-browser.selected-section") }}
 									</span>
-									<v-chip
+									<UiChip
 										v-if="selectedSummary"
 										size="small"
 										:color="statusColor(selectedSummary.status)"
@@ -258,15 +258,15 @@
 										:prepend-icon="statusIcon(selectedSummary.status)"
 									>
 										{{ statusLabel(selectedSummary.status) }}
-									</v-chip>
-									<v-chip
+									</UiChip>
+									<UiChip
 										v-if="selectedSummary?.estimated"
 										size="small"
 										variant="text"
 										class="emby-estimated"
 									>
 										{{ t("emby-browser.playability-estimated") }}
-									</v-chip>
+									</UiChip>
 								</div>
 
 								<div class="emby-panel-body">
@@ -288,11 +288,7 @@
 											v-if="preparing || creatingTranscodeSession"
 											class="emby-status-inline"
 										>
-											<v-progress-circular
-												indeterminate
-												size="14"
-												width="2"
-											/>
+											<UiSpinner indeterminate size="14" width="2" />
 											{{
 												creatingTranscodeSession
 													? t("emby-browser.transcoder-preparing")
@@ -341,11 +337,11 @@
 												class="emby-compat-warning"
 												:data-cy="`emby-${warning.kind}-warning`"
 											>
-												<v-icon :icon="mdiAlertOutline" size="15" />
+												<UiIcon :icon="mdiAlertOutline" size="15" />
 												<span>{{ warning.text }}</span>
 											</span>
 										</div>
-										<v-switch
+										<UiSwitch
 											v-if="
 												!preparing &&
 												transcoderConfigured &&
@@ -359,7 +355,7 @@
 											class="emby-transcoder-switch"
 											data-cy="emby-use-transcoder"
 										/>
-										<v-select
+										<UiSelect
 											v-if="
 												!preparing &&
 												transcoderConfigured &&
@@ -377,7 +373,7 @@
 											class="emby-audio-select"
 											data-cy="emby-audio-select"
 										/>
-										<v-select
+										<UiSelect
 											v-if="
 												!preparing &&
 												(selectedSource?.service === 'direct' ||
@@ -399,7 +395,7 @@
 									</div>
 
 									<div class="emby-panel-actions">
-										<v-btn
+										<UiButton
 											variant="tonal"
 											size="large"
 											:disabled="preparing || !canSubmitSelection || busy"
@@ -409,8 +405,8 @@
 											@click="add(false)"
 										>
 											{{ t("emby-browser.add") }}
-										</v-btn>
-										<v-btn
+										</UiButton>
+										<UiButton
 											color="primary"
 											:variant="canSubmitSelection ? 'flat' : 'outlined'"
 											size="large"
@@ -422,7 +418,7 @@
 											@click="add(true)"
 										>
 											{{ t("emby-browser.play-now") }}
-										</v-btn>
+										</UiButton>
 									</div>
 								</div>
 							</section>
@@ -437,9 +433,9 @@
 						</aside>
 					</div>
 				</template>
-			</v-card-text>
-		</v-card>
-	</v-dialog>
+			</UiCardText>
+		</UiCard>
+	</UiDialog>
 </template>
 
 <script lang="ts" setup>
@@ -1281,7 +1277,7 @@ watch(
 	color: rgb(var(--v-theme-surface));
 }
 
-.v-chip.emby-chip-unknown {
+.ott-chip.emby-chip-unknown {
 	background: rgba(var(--v-theme-on-surface), 0.12);
 	color: rgba(var(--v-theme-on-surface), 0.9);
 }
@@ -1379,7 +1375,7 @@ watch(
 	color: rgba(var(--v-theme-on-surface), 0.9);
 }
 
-.emby-compat-warning .v-icon {
+.emby-compat-warning .ott-icon {
 	flex-shrink: 0;
 	margin-top: 2px;
 	color: rgb(var(--v-theme-warning));

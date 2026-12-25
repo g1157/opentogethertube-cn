@@ -1,10 +1,10 @@
 <template>
-	<v-form data-cy="emby-connect-form" @submit.prevent="connect">
+	<UiForm data-cy="emby-connect-form" @submit.prevent="connect">
 		<p class="emby-help">{{ t("emby-browser.help") }}</p>
 
 		<p class="emby-section-label">{{ t("emby-browser.server") }}</p>
 		<div class="emby-server-row">
-			<v-select
+			<UiSelect
 				v-model="schemeInput"
 				:items="schemeOptions"
 				item-title="title"
@@ -15,7 +15,7 @@
 				hide-details
 				data-cy="emby-scheme"
 			/>
-			<v-text-field
+			<UiInput
 				v-model="hostInput"
 				:label="t('emby-browser.server-host')"
 				:placeholder="t('emby-browser.server-host-placeholder')"
@@ -27,7 +27,7 @@
 				data-cy="emby-host"
 				@update:model-value="absorbServerText"
 			/>
-			<v-text-field
+			<UiInput
 				v-model="portInput"
 				:label="t('emby-browser.server-port')"
 				:placeholder="t('emby-browser.server-port-placeholder')"
@@ -40,7 +40,7 @@
 			/>
 		</div>
 
-		<v-text-field
+		<UiInput
 			v-if="showPath"
 			v-model="pathInput"
 			:label="t('emby-browser.server-path')"
@@ -51,7 +51,7 @@
 			class="mt-3"
 			data-cy="emby-path"
 		/>
-		<v-btn
+		<UiButton
 			v-else
 			variant="text"
 			size="small"
@@ -59,10 +59,10 @@
 			data-cy="emby-path-toggle"
 			@click="showPath = true"
 		>
-			<v-icon :icon="mdiFolderOutline" start size="16" />
+			<UiIcon :icon="mdiFolderOutline" start size="16" />
 			{{ t("emby-browser.server-add-path") }}
-		</v-btn>
-		<v-btn
+		</UiButton>
+		<UiButton
 			v-if="showPath && pathInput === ''"
 			variant="text"
 			size="small"
@@ -70,7 +70,7 @@
 			@click="showPath = false"
 		>
 			{{ t("emby-browser.server-hide-path") }}
-		</v-btn>
+		</UiButton>
 
 		<p v-if="hostInput !== ''" class="emby-endpoint" data-cy="emby-endpoint">
 			<span class="emby-section-label">{{ t("emby-browser.server-preview") }}</span>
@@ -81,7 +81,7 @@
 			{{ t("emby-browser.account-section") }}
 		</p>
 		<div class="emby-credentials">
-			<v-text-field
+			<UiInput
 				v-model="usernameInput"
 				:label="t('emby-browser.username')"
 				autocomplete="username"
@@ -90,7 +90,7 @@
 				hide-details
 				data-cy="emby-username"
 			/>
-			<v-text-field
+			<UiInput
 				v-model="passwordInput"
 				:label="t('emby-browser.password')"
 				:type="showPassword ? 'text' : 'password'"
@@ -101,7 +101,7 @@
 				data-cy="emby-password"
 			>
 				<template #append-inner>
-					<v-btn
+					<UiButton
 						icon
 						variant="text"
 						size="x-small"
@@ -115,14 +115,14 @@
 						"
 						@click="showPassword = !showPassword"
 					>
-						<v-icon :icon="showPassword ? mdiEyeOffOutline : mdiEyeOutline" size="18" />
-					</v-btn>
+						<UiIcon :icon="showPassword ? mdiEyeOffOutline : mdiEyeOutline" size="18" />
+					</UiButton>
 				</template>
-			</v-text-field>
+			</UiInput>
 		</div>
 
 		<div class="emby-connect-actions">
-			<v-btn
+			<UiButton
 				type="submit"
 				color="primary"
 				size="large"
@@ -131,10 +131,10 @@
 				data-cy="emby-connect"
 			>
 				{{ connecting ? t("emby-browser.connecting") : t("emby-browser.connect") }}
-			</v-btn>
+			</UiButton>
 		</div>
 		<p class="emby-note">{{ t("emby-browser.privacy") }}</p>
-	</v-form>
+	</UiForm>
 </template>
 
 <script lang="ts" setup>

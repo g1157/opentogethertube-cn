@@ -1,7 +1,7 @@
 <template>
 	<div>
 		<!-- HACK: For some reason, safari really doesn't like typescript enums. As a result, we are forced to not use the enums, and use their literal values instead. -->
-		<v-container
+		<UiContainer
 			fluid
 			:class="{
 				'room': true,
@@ -135,7 +135,7 @@
 						>
 							<div class="player-skeleton" aria-hidden="true"></div>
 							<div class="room-player-loading-status">
-								<v-progress-circular indeterminate size="22" width="2" />
+								<UiSpinner indeterminate size="22" width="2" />
 								<span>{{ connectionStatus }}</span>
 							</div>
 						</div>
@@ -155,7 +155,7 @@
 							<span class="join-playback-title">{{
 								$t("player.start-round.title")
 							}}</span>
-							<v-btn
+							<UiButton
 								color="primary"
 								size="large"
 								:prepend-icon="mdiPlay"
@@ -163,7 +163,7 @@
 								@click.stop="startPreparedRound"
 							>
 								{{ $t("player.start-round.action") }}
-							</v-btn>
+							</UiButton>
 							<span class="join-playback-hint">{{
 								$t("player.start-round.hint")
 							}}</span>
@@ -177,7 +177,7 @@
 							<span class="join-playback-title">{{
 								$t("player.join-playback.title")
 							}}</span>
-							<v-btn
+							<UiButton
 								color="primary"
 								size="large"
 								:prepend-icon="mdiPlay"
@@ -185,7 +185,7 @@
 								@click.stop="onClickUnblockPlayback"
 							>
 								{{ $t("player.join-playback.action") }}
-							</v-btn>
+							</UiButton>
 							<span class="join-playback-hint">{{
 								$t("player.join-playback.hint")
 							}}</span>
@@ -235,7 +235,7 @@
 								<span>{{ $t("player.now-playing") }}</span>
 								<strong v-if="episodeLabel">{{ episodeLabel }}</strong>
 								<span class="now-playing-title">{{ nowPlaying.title }}</span>
-								<v-btn
+								<UiButton
 									v-if="canEditCurrentSource"
 									class="now-playing-edit"
 									icon
@@ -246,8 +246,8 @@
 									data-cy="edit-current-source"
 									@click.stop="showCurrentEditDialog = true"
 								>
-									<v-icon :icon="mdiPencil" size="18" />
-								</v-btn>
+									<UiIcon :icon="mdiPencil" size="18" />
+								</UiButton>
 							</div>
 						</Transition>
 						<QuietReactionOverlay
@@ -272,7 +272,7 @@
 							v-show="chatInside"
 						></div>
 					</div>
-					<v-defaults-provider :defaults="fullscreenOverlayDefaults">
+					<UiDefaultsProvider :defaults="fullscreenOverlayDefaults">
 						<VideoControls
 							v-if="currentSource?.id || appStore.fullscreen"
 							:slider-position="sliderPosition"
@@ -284,7 +284,7 @@
 							@show-stats="openStats"
 							@resize="controlsHeight = $event"
 						/>
-						<v-dialog
+						<UiDialog
 							v-model="showInvite"
 							max-width="440"
 							content-class="room-invite-dialog"
@@ -293,14 +293,14 @@
 							@after-enter="inviteCard?.selectLink()"
 						>
 							<ShareInvite ref="inviteCard" autofocus>
-								<v-card-actions>
-									<v-spacer />
-									<v-btn data-cy="invite-close" @click="showInvite = false">{{
+								<UiCardActions>
+									<UiSpacer />
+									<UiButton data-cy="invite-close" @click="showInvite = false">{{
 										$t("common.close")
-									}}</v-btn>
-								</v-card-actions>
+									}}</UiButton>
+								</UiCardActions>
 							</ShareInvite>
-						</v-dialog>
+						</UiDialog>
 						<PlayerShortcutsDialog v-model="shortcutHelp" />
 						<VideoQueueItemEditDialog
 							v-if="showCurrentEditDialog && currentSource?.id"
@@ -310,7 +310,7 @@
 							:can-edit-item="canEditCurrentSource"
 							:is-current="true"
 						/>
-					</v-defaults-provider>
+					</UiDefaultsProvider>
 				</div>
 				<PlayerStatsPanel
 					v-if="statsOpen && statsBelow"
@@ -349,7 +349,7 @@
 						v-show="!chatInside && !chatDockedInSidebar"
 					></div>
 				</div>
-				<v-btn
+				<UiButton
 					v-if="showNotesExpandButton"
 					class="notes-expand"
 					icon
@@ -359,11 +359,11 @@
 					data-cy="notes-expand"
 					@click="setNotesPanelOpen(true)"
 				>
-					<v-icon :icon="mdiCommentOutline" />
-					<v-tooltip activator="parent" location="left">
+					<UiIcon :icon="mdiCommentOutline" />
+					<UiTooltip activator="parent" location="left">
 						{{ $t("room.sidebar.expand") }}
-					</v-tooltip>
-				</v-btn>
+					</UiTooltip>
+				</UiButton>
 				<Teleport v-if="chatTarget" :to="chatTarget">
 					<Chat
 						ref="chat"
@@ -399,56 +399,56 @@
 				v-show="!appStore.fullscreen"
 			>
 				<div class="under-video-tabs">
-					<v-tabs
+					<UiTabs
 						v-model="queueTab"
 						class="room-tabs"
 						height="46"
 						color="primary"
 						:aria-label="$t('room.tabs.label')"
 					>
-						<v-tab
+						<UiTab
 							id="room-tab-queue"
 							aria-controls="room-panel-queue"
 							:aria-label="queueTabAriaLabel"
 						>
-							<v-icon :icon="mdiFormatListBulleted" />
+							<UiIcon :icon="mdiFormatListBulleted" />
 							<span class="tab-text">{{ $t("room.tabs.queue") }}</span>
 							<span v-if="queueCount" class="room-tab-count" aria-hidden="true">{{
 								queueCount > 99 ? "99+" : $n(queueCount)
 							}}</span>
-						</v-tab>
-						<v-tab
+						</UiTab>
+						<UiTab
 							id="room-tab-add"
 							aria-controls="room-panel-add"
 							:aria-label="$t('common.add')"
 						>
-							<v-icon :icon="mdiPlus" />
+							<UiIcon :icon="mdiPlus" />
 							<span class="tab-text">{{ $t("common.add") }}</span>
-						</v-tab>
-						<v-tab
+						</UiTab>
+						<UiTab
 							id="room-tab-settings"
 							aria-controls="room-panel-settings"
 							:aria-label="$t('room.tabs.settings')"
 						>
-							<v-icon :icon="mdiTuneVariant" />
+							<UiIcon :icon="mdiTuneVariant" />
 							<span class="tab-text">{{ $t("room.tabs.settings") }}</span>
-						</v-tab>
-						<v-tab
+						</UiTab>
+						<UiTab
 							v-if="showNotesTabButton"
 							id="room-tab-notes"
 							aria-controls="room-panel-notes"
 							data-cy="notes-tab"
 							:aria-label="`${$t('room.tabs.notes')} ${notesCount}`"
 						>
-							<v-icon :icon="mdiNoteTextOutline" />
+							<UiIcon :icon="mdiNoteTextOutline" />
 							<span class="tab-text">{{ $t("room.tabs.notes") }}</span>
 							<span v-if="notesCount" class="room-tab-count" aria-hidden="true">{{
 								notesCount
 							}}</span>
-						</v-tab>
-					</v-tabs>
-					<v-window v-model="queueTab" class="queue-tab-content">
-						<v-window-item
+						</UiTab>
+					</UiTabs>
+					<UiWindow v-model="queueTab" class="queue-tab-content">
+						<UiWindowItem
 							id="room-panel-queue"
 							role="tabpanel"
 							aria-labelledby="room-tab-queue"
@@ -456,8 +456,8 @@
 							:reverse-transition="false"
 						>
 							<VideoQueue @switchtab="queueTab = 1" />
-						</v-window-item>
-						<v-window-item
+						</UiWindowItem>
+						<UiWindowItem
 							id="room-panel-add"
 							role="tabpanel"
 							aria-labelledby="room-tab-add"
@@ -465,8 +465,8 @@
 							:reverse-transition="false"
 						>
 							<AddPreview ref="addpreview" @video-added="onVideoAdded" />
-						</v-window-item>
-						<v-window-item
+						</UiWindowItem>
+						<UiWindowItem
 							id="room-panel-settings"
 							role="tabpanel"
 							aria-labelledby="room-tab-settings"
@@ -478,8 +478,8 @@
 								:key="roomStore.name"
 								ref="roomSettingsForm"
 							/>
-						</v-window-item>
-						<v-window-item
+						</UiWindowItem>
+						<UiWindowItem
 							v-if="showNotesTabButton"
 							id="room-panel-notes"
 							role="tabpanel"
@@ -488,8 +488,8 @@
 							:reverse-transition="false"
 						>
 							<RoomNotes />
-						</v-window-item>
-					</v-window>
+						</UiWindowItem>
+					</UiWindow>
 				</div>
 				<div v-if="!showNotesSidebar || debugMode" class="user-invite-container">
 					<RoomDebugCard
@@ -510,10 +510,10 @@
 					/>
 				</div>
 			</div>
-		</v-container>
+		</UiContainer>
 		<OwnershipTransferDialog ref="ownershipTransferDialog" />
 		<AppFooter class="room-footer" v-show="!appStore.fullscreen && !showDisconnectedOverlay" />
-		<v-overlay
+		<UiOverlay
 			class="overlay-disconnected"
 			:model-value="showDisconnectedOverlay"
 			content-class="content"
@@ -522,7 +522,7 @@
 				v-if="showDisconnectedOverlay"
 				@enter-password="passwordPromptVisible = true"
 			/>
-		</v-overlay>
+		</UiOverlay>
 		<RoomPasswordDialog
 			v-if="passwordPromptVisible"
 			v-model="passwordPromptVisible"
@@ -606,7 +606,7 @@ import OmniPlayer from "@/components/players/OmniPlayer.vue";
 import Chat from "@/components/Chat.vue";
 import UserList from "@/components/UserList.vue";
 import VideoQueue from "@/components/VideoQueue.vue";
-import { useDisplay, useGoTo } from "vuetify";
+import { useDisplay } from "@/composables/use-display";
 
 import ShareInvite from "@/components/ShareInvite.vue";
 import OwnershipTransferDialog from "@/components/OwnershipTransferDialog.vue";
@@ -725,7 +725,9 @@ provide(NoteComposerKey, useNoteComposer());
 const { t, n } = useI18n();
 const router = useRouter();
 const route = useRoute();
-const goTo = useGoTo();
+const goTo = (target: HTMLElement | null | undefined) => {
+	target?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+};
 const roomDisplayTitle = computed(() =>
 	roomStore.title !== ""
 		? roomStore.title
@@ -1766,7 +1768,7 @@ $in-video-chat-width-small: 250px;
 
 		// Connected positioning measures the unrotated viewport. Keep menus
 		// in the player's local coordinates, clear of the transport.
-		.v-menu > .v-overlay__content {
+		.ott-menu-content {
 			right: 12px;
 			bottom: calc(var(--player-controls-height, 90px) + 8px);
 			max-height: calc(100% - var(--player-controls-height, 90px) - 20px) !important;
@@ -1774,7 +1776,7 @@ $in-video-chat-width-small: 250px;
 			overscroll-behavior: contain;
 		}
 
-		.v-menu > .v-select__content {
+		.ott-select-content {
 			width: min(320px, calc(100% - 24px));
 		}
 	}
@@ -1908,7 +1910,7 @@ html.ott-portrait-chat-lock body {
 }
 
 // Collapsed on desktop: only the floating handle remains, so the player re-centers.
-.notes-expand.v-btn {
+.notes-expand.ott-btn {
 	position: absolute;
 	top: 12px;
 	right: 12px;
@@ -2010,41 +2012,35 @@ html.ott-portrait-chat-lock body {
 	}
 }
 
-.under-video-tabs .queue-tab-content.v-window {
+.under-video-tabs .queue-tab-content.ott-window {
 	// Keep the queue tools beside the tabs and the settings footer sticky to the viewport.
 	overflow: clip visible;
 }
 
-.room-tabs.v-tabs {
+.room-tabs.ott-tabs {
 	@media (prefers-reduced-motion: reduce) {
-		.v-tab__slider,
-		.v-btn__overlay {
+		.ott-tab,
+		.ott-btn {
 			transition: none;
 		}
 	}
 	border-bottom: 1px solid var(--line);
 	color: var(--muted-foreground);
 
-	.v-tab.v-btn {
+	.ott-tab {
 		min-width: 0;
 		padding-inline: 14px;
 		border-radius: 6px 6px 0 0;
 		font-size: 0.9rem;
 		font-weight: 600;
+		gap: 7px;
 
 		&:focus-visible {
 			outline-offset: -3px;
 		}
 	}
-	.v-btn__content {
-		gap: 7px;
-	}
-	.v-icon {
+	.ott-icon {
 		font-size: 18px;
-	}
-	.v-tab__slider {
-		height: 2px;
-		border-radius: 2px;
 	}
 	.room-tab-count {
 		font: 500 0.78rem var(--font-mono);
@@ -2052,15 +2048,13 @@ html.ott-portrait-chat-lock body {
 	}
 
 	@container room-tools (max-width: 520px) {
-		.v-tab.v-btn {
+		.ott-tab {
 			flex: 1 1 auto;
 			padding-inline: 4px;
 			font-size: 0.8125rem;
-		}
-		.v-btn__content {
 			gap: 4px;
 		}
-		.v-icon {
+		.ott-icon {
 			display: none;
 		}
 	}
@@ -2174,7 +2168,7 @@ html.ott-portrait-chat-lock body {
 	}
 }
 
-.player-fullscreen .v-dialog:has(.room-invite-dialog) {
+.player-fullscreen .ott-dialog-wrapper:has(.room-invite-dialog) {
 	align-items: flex-start;
 
 	.room-invite-dialog {
@@ -2186,13 +2180,13 @@ html.ott-portrait-chat-lock body {
 	overflow-y: auto;
 	overscroll-behavior: contain;
 
-	.v-card-actions {
+	.ott-card-actions {
 		flex-wrap: wrap;
 		gap: 4px;
 		padding: 4px 12px 10px;
 	}
 
-	.v-btn {
+	.ott-btn {
 		min-height: 44px;
 		text-transform: none;
 	}
@@ -2301,7 +2295,7 @@ html.ott-portrait-chat-lock body {
 		padding-inline: var(--panel-gutter);
 	}
 
-	:where(.v-btn, summary):focus-visible {
+	:where(.ott-btn, summary):focus-visible {
 		outline-offset: -3px;
 	}
 

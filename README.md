@@ -126,7 +126,7 @@ sudo docker compose up -d           # 拉取镜像、迁移数据库、启动应
     ——「清晰化」「影视」档的 EASU 与 CAS 移植自 `ffx_fsr1.h`。
 -   **[hls.js](https://github.com/video-dev/hls.js) / [dash.js](https://github.com/Dash-Industry-Forum/dash.js)**
     ——HLS / DASH 播放、缓冲与码率自适应。
--   **[Vue 3](https://github.com/vuejs/core) / [Vuetify](https://github.com/vuetifyjs/vuetify) / [MDI](https://github.com/Templarian/MaterialDesign)**
+-   **[Vue 3](https://github.com/vuejs/core) / [Tailwind CSS v4](https://tailwindcss.com/) / [Reka UI](https://reka-ui.com/) / [MDI](https://github.com/Templarian/MaterialDesign)**
     ——界面、组件与图标；以及 [PostgreSQL](https://www.postgresql.org/)、[Redis](https://redis.io/)、
     [Caddy](https://caddyserver.com/)、[Docker](https://www.docker.com/)、
     [sponsorblock-api](https://github.com/ajayyy/SponsorBlock)、

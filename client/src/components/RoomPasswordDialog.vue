@@ -1,25 +1,25 @@
 <template>
-	<v-dialog
+	<UiDialog
 		:model-value="modelValue"
 		max-width="420"
 		@update:model-value="$emit('update:modelValue', $event)"
 	>
-		<v-card>
+		<UiCard>
 			<div class="ott-dialog-header">
-				<v-card-title>{{ $t("room-password.enter-title") }}</v-card-title>
-				<v-btn
+				<UiCardTitle>{{ $t("room-password.enter-title") }}</UiCardTitle>
+				<UiButton
 					icon
 					variant="text"
 					size="small"
 					:aria-label="$t('common.close')"
 					@click="$emit('update:modelValue', false)"
 				>
-					<v-icon :icon="mdiClose" />
-				</v-btn>
+					<UiIcon :icon="mdiClose" />
+				</UiButton>
 			</div>
-			<v-card-text>
+			<UiCardText>
 				<p class="text-body-2 mb-3">{{ $t("room-password.enter-hint") }}</p>
-				<v-text-field
+				<UiInput
 					v-model="password"
 					:type="showPassword ? 'text' : 'password'"
 					:label="$t('room-password.field-label')"
@@ -29,7 +29,7 @@
 					data-cy="input-join-room-password"
 				>
 					<template #append-inner>
-						<v-btn
+						<UiButton
 							type="button"
 							:icon="showPassword ? mdiEyeOffOutline : mdiEyeOutline"
 							variant="text"
@@ -42,18 +42,18 @@
 							@click="showPassword = !showPassword"
 						/>
 					</template>
-				</v-text-field>
-			</v-card-text>
-			<v-card-actions>
-				<v-spacer />
-				<v-btn
+				</UiInput>
+			</UiCardText>
+			<UiCardActions>
+				<UiSpacer />
+				<UiButton
 					variant="text"
 					@click="$emit('update:modelValue', false)"
 					data-cy="btn-cancel-join-room-password"
 				>
 					{{ $t("common.cancel") }}
-				</v-btn>
-				<v-btn
+				</UiButton>
+				<UiButton
 					variant="text"
 					color="primary"
 					:loading="submitting"
@@ -62,10 +62,10 @@
 					data-cy="btn-submit-join-room-password"
 				>
 					{{ $t("room-password.enter-action") }}
-				</v-btn>
-			</v-card-actions>
-		</v-card>
-	</v-dialog>
+				</UiButton>
+			</UiCardActions>
+		</UiCard>
+	</UiDialog>
 </template>
 
 <script lang="ts" setup>

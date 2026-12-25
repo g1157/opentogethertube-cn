@@ -1,13 +1,13 @@
 <template>
-	<v-dialog
+	<UiDialog
 		:model-value="modelValue"
 		max-width="460"
 		@update:model-value="value => emit('update:modelValue', value)"
 	>
-		<v-card class="report-dialog">
+		<UiCard class="report-dialog">
 			<div class="ott-dialog-header">
-				<v-card-title class="report-title">{{ $t("report.title") }}</v-card-title>
-				<v-btn
+				<UiCardTitle class="report-title">{{ $t("report.title") }}</UiCardTitle>
+				<UiButton
 					icon
 					variant="text"
 					size="small"
@@ -15,14 +15,14 @@
 					:disabled="busy"
 					@click="close"
 				>
-					<v-icon :icon="mdiClose" />
-				</v-btn>
+					<UiIcon :icon="mdiClose" />
+				</UiButton>
 			</div>
-			<v-card-text>
+			<UiCardText>
 				<p class="report-target">
 					{{ $t("report.target", { name: targetLabel || targetId }) }}
 				</p>
-				<v-select
+				<UiSelect
 					v-model="reason"
 					:items="reasonOptions"
 					item-title="label"
@@ -33,7 +33,7 @@
 					hide-details="auto"
 					data-cy="report-reason"
 				/>
-				<v-textarea
+				<UiTextarea
 					v-model="details"
 					:label="$t('report.details')"
 					:placeholder="$t('report.details-placeholder')"
@@ -46,7 +46,7 @@
 					class="mt-3"
 					data-cy="report-details"
 				/>
-				<v-alert
+				<UiAlert
 					v-if="failed"
 					type="error"
 					variant="tonal"
@@ -55,14 +55,14 @@
 					data-cy="report-error"
 				>
 					{{ $t("report.failed") }}
-				</v-alert>
-			</v-card-text>
-			<v-card-actions>
-				<v-spacer />
-				<v-btn variant="text" :disabled="busy" @click="close">
+				</UiAlert>
+			</UiCardText>
+			<UiCardActions>
+				<UiSpacer />
+				<UiButton variant="text" :disabled="busy" @click="close">
 					{{ $t("common.cancel") }}
-				</v-btn>
-				<v-btn
+				</UiButton>
+				<UiButton
 					color="error"
 					variant="flat"
 					:loading="busy"
@@ -71,10 +71,10 @@
 					@click="submit"
 				>
 					{{ $t("report.submit") }}
-				</v-btn>
-			</v-card-actions>
-		</v-card>
-	</v-dialog>
+				</UiButton>
+			</UiCardActions>
+		</UiCard>
+	</UiDialog>
 </template>
 
 <script setup lang="ts">

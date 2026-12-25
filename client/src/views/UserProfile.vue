@@ -5,7 +5,7 @@
 			:title="profile?.username || username"
 			:description="profile?.bio || undefined"
 		>
-			<v-btn
+			<UiButton
 				v-if="isSelf"
 				color="primary"
 				variant="tonal"
@@ -14,10 +14,10 @@
 				data-cy="profile-edit"
 			>
 				{{ $t("profile.edit") }}
-			</v-btn>
-			<v-btn variant="text" :prepend-icon="mdiArrowLeft" @click="goBack">
+			</UiButton>
+			<UiButton variant="text" :prepend-icon="mdiArrowLeft" @click="goBack">
 				{{ $t("profile.back") }}
-			</v-btn>
+			</UiButton>
 			<UserModerationActions
 				v-if="profile && !isSelf"
 				:username="profile.username"
@@ -26,7 +26,7 @@
 		</PageHeader>
 
 		<div v-if="loading" class="profile-state" role="status" data-cy="profile-loading">
-			<v-progress-circular indeterminate />
+			<UiSpinner indeterminate />
 			<span>{{ $t("common.loading") }}</span>
 		</div>
 		<div
@@ -35,9 +35,9 @@
 			role="alert"
 			:data-cy="isBlockedUser ? 'profile-blocked' : 'profile-not-found'"
 		>
-			<v-icon :icon="mdiAccountOutline" :size="36" aria-hidden="true" />
+			<UiIcon :icon="mdiAccountOutline" :size="36" aria-hidden="true" />
 			<p>{{ isBlockedUser ? $t("profile.blocked") : $t("profile.not-found") }}</p>
-			<v-btn
+			<UiButton
 				v-if="isBlockedUser"
 				color="primary"
 				variant="tonal"
@@ -48,23 +48,23 @@
 				@click="unblockUser"
 			>
 				{{ $t("moderation.unblock") }}
-			</v-btn>
+			</UiButton>
 		</div>
 		<div v-else-if="loadFailed" class="profile-state" role="alert" data-cy="profile-load-error">
-			<v-icon :icon="mdiAlertCircleOutline" :size="36" aria-hidden="true" />
+			<UiIcon :icon="mdiAlertCircleOutline" :size="36" aria-hidden="true" />
 			<p>{{ $t("profile.load-failed") }}</p>
-			<v-btn
+			<UiButton
 				color="primary"
 				variant="outlined"
 				:prepend-icon="mdiRefresh"
 				@click="loadProfile"
 			>
 				{{ $t("common.retry") }}
-			</v-btn>
+			</UiButton>
 		</div>
 
 		<template v-else-if="profile">
-			<v-card class="profile-card" data-cy="profile-card">
+			<UiCard class="profile-card" data-cy="profile-card">
 				<div
 					class="profile-banner"
 					:style="{ '--profile-hue': hue }"
@@ -91,7 +91,7 @@
 						</span>
 					</div>
 				</div>
-			</v-card>
+			</UiCard>
 
 			<section class="profile-rooms">
 				<h2>{{ $t("profile.rooms") }}</h2>

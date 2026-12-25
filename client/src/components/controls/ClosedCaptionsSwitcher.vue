@@ -1,5 +1,5 @@
 <template>
-	<v-menu
+	<UiMenu
 		v-if="hasTracklist"
 		v-model="isMenuOpen"
 		location="top end"
@@ -15,7 +15,7 @@
 		content-class="subtitle-menu-overlay"
 	>
 		<template #activator="{ props: buttonProps }">
-			<v-btn
+			<UiButton
 				v-bind="buttonProps"
 				variant="text"
 				icon
@@ -24,20 +24,20 @@
 				data-cy="subtitle-toggle"
 				:aria-label="$t('room.subtitles')"
 			>
-				<v-icon :icon="enabled ? mdiClosedCaption : mdiClosedCaptionOutline" />
-				<v-tooltip activator="parent" location="top" :disabled="!canHover || isMenuOpen">
+				<UiIcon :icon="enabled ? mdiClosedCaption : mdiClosedCaptionOutline" />
+				<UiTooltip activator="parent" location="top" :disabled="!canHover || isMenuOpen">
 					{{ $t("room.subtitles") }}
-				</v-tooltip>
-			</v-btn>
+				</UiTooltip>
+			</UiButton>
 		</template>
 
-		<v-list v-if="isMenuOpen" class="menu-content subtitle-menu-list" density="compact">
+		<UiList v-if="isMenuOpen" class="menu-content subtitle-menu-list" density="compact">
 			<SubtitleMenuPanel @select="isMenuOpen = false" />
-		</v-list>
-	</v-menu>
+		</UiList>
+	</UiMenu>
 	<!-- An embedded player that exposes no tracklist (YouTube) can still toggle captions
 	     on and off, it just cannot name the tracks. -->
-	<v-btn
+	<UiButton
 		v-else
 		variant="text"
 		icon
@@ -47,11 +47,11 @@
 		:aria-label="$t('room.subtitles')"
 		@click="toggleCaptions()"
 	>
-		<v-icon :icon="enabled ? mdiClosedCaption : mdiClosedCaptionOutline" />
-		<v-tooltip activator="parent" location="top" :disabled="!canHover">
+		<UiIcon :icon="enabled ? mdiClosedCaption : mdiClosedCaptionOutline" />
+		<UiTooltip activator="parent" location="top" :disabled="!canHover">
 			{{ $t("room.subtitles") }}
-		</v-tooltip>
-	</v-btn>
+		</UiTooltip>
+	</UiButton>
 </template>
 
 <script lang="ts" setup>

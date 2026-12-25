@@ -1,5 +1,5 @@
 <template>
-	<v-menu
+	<UiMenu
 		v-model="isMenuOpen"
 		location="top end"
 		origin="auto"
@@ -14,7 +14,7 @@
 		:disabled="disabled"
 	>
 		<template #activator="{ props }">
-			<v-btn
+			<UiButton
 				v-bind="props"
 				variant="text"
 				icon
@@ -23,19 +23,19 @@
 				data-cy="danmaku-settings-toggle"
 				:aria-label="$t('room.danmaku.settings')"
 			>
-				<v-icon :icon="mdiTuneVariant" />
-				<v-tooltip activator="parent" location="top" :disabled="!canHover">
+				<UiIcon :icon="mdiTuneVariant" />
+				<UiTooltip activator="parent" location="top" :disabled="!canHover">
 					{{ $t("room.danmaku.settings") }}
-				</v-tooltip>
-			</v-btn>
+				</UiTooltip>
+			</UiButton>
 		</template>
 
-		<v-container v-if="isMenuOpen" class="danmaku-settings-menu" data-player-shortcuts="off">
-			<v-list class="menu-content danmaku-panel-list" density="compact">
+		<UiContainer v-if="isMenuOpen" class="danmaku-settings-menu" data-player-shortcuts="off">
+			<UiList class="menu-content danmaku-panel-list" density="compact">
 				<DanmakuSettingsPanel />
-			</v-list>
-		</v-container>
-	</v-menu>
+			</UiList>
+		</UiContainer>
+	</UiMenu>
 </template>
 
 <script lang="ts" setup>

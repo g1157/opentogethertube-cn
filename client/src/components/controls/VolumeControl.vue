@@ -1,5 +1,5 @@
 <template>
-	<v-btn
+	<UiButton
 		icon
 		variant="text"
 		size="small"
@@ -9,13 +9,13 @@
 		@click="toggleMute"
 		data-cy="volume-toggle"
 	>
-		<v-icon :icon="volumeIcon" />
-		<v-tooltip activator="parent" location="bottom" :disabled="!canHover">
+		<UiIcon :icon="volumeIcon" />
+		<UiTooltip activator="parent" location="bottom" :disabled="!canHover">
 			<span>{{ muteLabel }}</span>
-		</v-tooltip>
-	</v-btn>
+		</UiTooltip>
+	</UiButton>
 	<div class="volume">
-		<v-slider
+		<UiSlider
 			:model-value="volume.volume.value"
 			:disabled="disabled"
 			:aria-label="t('player.volume')"
@@ -32,7 +32,7 @@
 			data-cy="volume-slider"
 		>
 			<template #thumb-label="{ modelValue }">{{ Math.round(modelValue) }}%</template>
-		</v-slider>
+		</UiSlider>
 	</div>
 </template>
 
@@ -99,7 +99,7 @@ function toggleMute() {
 	margin-left: 10px;
 	margin-right: 20px;
 
-	:deep(.v-slider) {
+	:deep(.ott-slider) {
 		margin: 0;
 	}
 

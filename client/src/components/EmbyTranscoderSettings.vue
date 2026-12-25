@@ -4,13 +4,13 @@
 			<span class="emby-section-label">
 				{{ t("emby-browser.transcoder-title") }}
 			</span>
-			<v-chip v-if="configured" size="x-small" color="success" variant="tonal">
+			<UiChip v-if="configured" size="x-small" color="success" variant="tonal">
 				{{ t("emby-browser.transcoder-configured-badge") }}
-			</v-chip>
+			</UiChip>
 		</div>
 		<p class="emby-transcoder-help">{{ t("emby-browser.transcoder-help") }}</p>
 		<div class="emby-transcoder-fields">
-			<v-text-field
+			<UiInput
 				v-model="urlInput"
 				:label="t('emby-browser.transcoder-url')"
 				:placeholder="t('emby-browser.transcoder-url-placeholder')"
@@ -21,7 +21,7 @@
 				data-cy="emby-transcoder-url"
 				@update:model-value="persistTranscoderConfig"
 			/>
-			<v-text-field
+			<UiInput
 				v-model="tokenInput"
 				:label="t('emby-browser.transcoder-token')"
 				:type="showToken ? 'text' : 'password'"
@@ -32,18 +32,18 @@
 				@update:model-value="persistTranscoderConfig"
 			>
 				<template #append-inner>
-					<v-btn
+					<UiButton
 						icon
 						variant="text"
 						size="x-small"
 						tabindex="-1"
 						@click="showToken = !showToken"
 					>
-						<v-icon :icon="showToken ? mdiEyeOffOutline : mdiEyeOutline" size="18" />
-					</v-btn>
+						<UiIcon :icon="showToken ? mdiEyeOffOutline : mdiEyeOutline" size="18" />
+					</UiButton>
 				</template>
-			</v-text-field>
-			<v-select
+			</UiInput>
+			<UiSelect
 				v-model="modeInput"
 				:items="modeOptions"
 				item-title="title"
@@ -57,7 +57,7 @@
 			/>
 		</div>
 		<div class="emby-transcoder-actions">
-			<v-btn
+			<UiButton
 				size="small"
 				variant="tonal"
 				color="primary"
@@ -67,8 +67,8 @@
 				@click="testTranscoder"
 			>
 				{{ t("emby-browser.transcoder-test") }}
-			</v-btn>
-			<v-btn
+			</UiButton>
+			<UiButton
 				v-if="urlInput.trim() !== '' || tokenInput.trim() !== ''"
 				size="small"
 				variant="text"
@@ -76,7 +76,7 @@
 				@click="clearTranscoder"
 			>
 				{{ t("emby-browser.transcoder-clear") }}
-			</v-btn>
+			</UiButton>
 			<span
 				v-if="statusText"
 				class="emby-transcoder-status"

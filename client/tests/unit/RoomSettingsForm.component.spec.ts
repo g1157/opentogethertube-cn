@@ -155,16 +155,22 @@ describe("RoomSettingsForm component", () => {
 			(wrapper.get('[data-cy="input-description"] input').element as HTMLInputElement)
 				.disabled,
 		).toBe(true);
-		expect(wrapper.get('[data-cy="select-visibility"]').classes()).toContain(
-			"v-input--disabled",
-		);
-		expect(wrapper.get('[data-cy="select-queueMode"]').classes()).toContain(
-			"v-input--disabled",
-		);
-		expect(wrapper.get('[data-cy="input-auto-skip"]').classes()).toContain("v-input--disabled");
-		expect(wrapper.get('[data-cy="select-buffer-gate"]').classes()).toContain(
-			"v-input--disabled",
-		);
+		expect(
+			(wrapper.get('[data-cy="select-visibility"] button').element as HTMLButtonElement)
+				.disabled,
+		).toBe(true);
+		expect(
+			(wrapper.get('[data-cy="select-queueMode"] button').element as HTMLButtonElement)
+				.disabled,
+		).toBe(true);
+		expect(
+			(wrapper.get('[data-cy="input-auto-skip"] button').element as HTMLButtonElement)
+				.disabled,
+		).toBe(true);
+		expect(
+			(wrapper.get('[data-cy="select-buffer-gate"] button').element as HTMLButtonElement)
+				.disabled,
+		).toBe(true);
 		expect(wrapper.find('[data-cy="room-settings-readonly-hint"]').exists()).toBe(true);
 	});
 
@@ -179,7 +185,7 @@ describe("RoomSettingsForm component", () => {
 		await flush();
 		await flush();
 		const select = wrapper
-			.findAllComponents({ name: "VSelect" })
+			.findAllComponents({ name: "UiSelect" })
 			.find(item => item.attributes("data-cy") === "select-buffer-gate")!;
 		select.vm.$emit("update:modelValue", BufferGateMode.Pause);
 		await flush();

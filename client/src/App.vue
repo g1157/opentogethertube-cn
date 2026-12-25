@@ -1,24 +1,24 @@
 <template>
-	<v-app id="app" class="ott-app" :class="{ 'is-cinema-dimmed': isCinemaDimmed }">
+	<UiApp id="app" class="ott-app" :class="{ 'is-cinema-dimmed': isCinemaDimmed }">
 		<a class="skip-link" href="#main-content">{{ $t("common.skip-content") }}</a>
-		<v-app-bar
+		<UiAppBar
 			v-show="!fullscreen"
 			class="ott-app-bar"
 			:class="{ 'is-room-route': $route.name === 'room' }"
-			:height="$vuetify.display.mdAndUp ? 52 : 50"
+			:height="$display.mdAndUp ? 52 : 50"
 			:elevation="0"
 		>
 			<div class="nav-shell">
-				<v-btn
-					v-if="!$vuetify.display.lgAndUp"
+				<UiButton
+					v-if="!$display.lgAndUp"
 					icon
 					size="small"
 					variant="text"
 					:aria-label="$t('common.nav-menu')"
 					@click="drawer = true"
 				>
-					<v-icon :icon="mdiMenu" />
-				</v-btn>
+					<UiIcon :icon="mdiMenu" />
+				</UiButton>
 				<router-link
 					class="nav-brand"
 					to="/"
@@ -27,29 +27,25 @@
 					<img :src="logoUrl" width="24" height="24" alt="" />
 					<span class="nav-brand-text">OpenTogetherTube</span>
 				</router-link>
-				<nav
-					v-if="$vuetify.display.lgAndUp"
-					class="nav-links"
-					:aria-label="$t('common.nav-menu')"
-				>
-					<v-btn variant="text" size="small" class="nav-link-btn" to="/rooms">{{
+				<nav v-if="$display.lgAndUp" class="nav-links" :aria-label="$t('common.nav-menu')">
+					<UiButton variant="text" size="small" class="nav-link-btn" to="/rooms">{{
 						$t("nav.browse")
-					}}</v-btn>
-					<v-btn
+					}}</UiButton>
+					<UiButton
 						v-if="appStore.user || isEdgePreview"
 						variant="text"
 						size="small"
 						class="nav-link-btn"
 						to="/my-rooms"
-						>{{ $t("nav.my-rooms") }}</v-btn
+						>{{ $t("nav.my-rooms") }}</UiButton
 					>
-					<v-btn variant="text" size="small" class="nav-link-btn" to="/help">{{
+					<UiButton variant="text" size="small" class="nav-link-btn" to="/help">{{
 						$t("nav.faq")
-					}}</v-btn>
+					}}</UiButton>
 				</nav>
 				<div class="nav-actions">
-					<v-menu
-						v-if="$vuetify.display.mdAndUp"
+					<UiMenu
+						v-if="$display.mdAndUp"
 						v-model="showCreateMenu"
 						location="bottom end"
 						:offset="8"
@@ -58,7 +54,7 @@
 						scroll-strategy="reposition"
 					>
 						<template #activator="{ props }">
-							<v-btn
+							<UiButton
 								class="nav-create"
 								size="small"
 								variant="flat"
@@ -66,23 +62,23 @@
 								:prepend-icon="mdiPlusBox"
 								v-bind="props"
 								:disabled="isEdgePreview && !identityReady"
-								>{{ $t("nav.create.title") }}</v-btn
+								>{{ $t("nav.create.title") }}</UiButton
 							>
 						</template>
-						<v-list role="menu" width="320" max-width="90vw">
+						<UiList role="menu" width="320" max-width="90vw">
 							<NavCreateRoom
 								menu-role="menuitem"
 								@createtemp="createTempRoom"
 								@createperm="createPermanentRoom"
 							/>
-						</v-list>
-					</v-menu>
+						</UiList>
+					</UiMenu>
 					<NotificationBell />
 					<ThemeSwitcher />
 					<NavUser @login="openLogin" @logout="logout" />
-					<LocaleSelector v-if="$vuetify.display.mdAndUp" />
-					<v-menu
-						v-if="$vuetify.display.lgAndUp"
+					<LocaleSelector v-if="$display.mdAndUp" />
+					<UiMenu
+						v-if="$display.lgAndUp"
 						v-model="showMoreMenu"
 						location="bottom end"
 						:offset="8"
@@ -91,42 +87,42 @@
 						scroll-strategy="reposition"
 					>
 						<template #activator="{ props }">
-							<v-btn
+							<UiButton
 								icon
 								variant="text"
 								:aria-label="$t('common.more')"
 								v-bind="props"
-								><v-icon :icon="mdiDotsHorizontal"
-							/></v-btn>
+								><UiIcon :icon="mdiDotsHorizontal"
+							/></UiButton>
 						</template>
-						<v-list>
-							<v-list-item
+						<UiList>
+							<UiListItem
 								href="https://github.com/g1157/opentogethertube-cn"
 								target="_blank"
 								rel="noopener noreferrer"
 								:prepend-icon="mdiGithub"
 								:title="$t('landing.hero.btns.source')"
 							/>
-							<v-list-item
+							<UiListItem
 								href="https://github.com/g1157/opentogethertube-cn/issues"
 								target="_blank"
 								rel="noopener noreferrer"
 								:prepend-icon="mdiBug"
 								:title="$t('nav.bug')"
 							/>
-							<v-list-item
+							<UiListItem
 								href="https://github.com/sponsors/dyc3"
 								target="_blank"
 								rel="noopener noreferrer"
 								:prepend-icon="mdiHeart"
 								:title="$t('nav.support')"
 							/>
-						</v-list>
-					</v-menu>
+						</UiList>
+					</UiMenu>
 				</div>
 			</div>
-		</v-app-bar>
-		<v-navigation-drawer
+		</UiAppBar>
+		<UiNavigationDrawer
 			v-model="drawer"
 			class="nav-drawer"
 			temporary
@@ -134,40 +130,38 @@
 			:inert="!drawer"
 		>
 			<div class="drawer-heading">
-				<span class="label-mono">{{ $t("common.nav-menu") }}</span><v-btn
+				<span class="label-mono">{{ $t("common.nav-menu") }}</span><UiButton
 					icon
 					variant="text"
 					:aria-label="$t('common.close')"
 					@click="drawer = false"
-					><v-icon :icon="mdiClose"
-				/></v-btn>
+					><UiIcon :icon="mdiClose"
+				/></UiButton>
 			</div>
-			<v-list nav>
-				<v-list-item to="/" @click="drawer = false">{{ $t("nav.home") }}</v-list-item>
-				<v-list-item to="/rooms" @click="drawer = false">{{
-					$t("nav.browse")
-				}}</v-list-item>
-				<v-list-item
+			<UiList nav>
+				<UiListItem to="/" @click="drawer = false">{{ $t("nav.home") }}</UiListItem>
+				<UiListItem to="/rooms" @click="drawer = false">{{ $t("nav.browse") }}</UiListItem>
+				<UiListItem
 					v-if="appStore.user || isEdgePreview"
 					to="/my-rooms"
 					@click="drawer = false"
-					>{{ $t("nav.my-rooms") }}</v-list-item
+					>{{ $t("nav.my-rooms") }}</UiListItem
 				>
-				<v-list-item to="/help" @click="drawer = false">{{ $t("nav.faq") }}</v-list-item>
-				<v-list-item
+				<UiListItem to="/help" @click="drawer = false">{{ $t("nav.faq") }}</UiListItem>
+				<UiListItem
 					href="https://github.com/g1157/opentogethertube-cn/issues"
 					target="_blank"
 					rel="noopener noreferrer"
 					:prepend-icon="mdiBug"
-					>{{ $t("nav.bug") }}</v-list-item
+					>{{ $t("nav.bug") }}</UiListItem
 				>
-				<v-divider class="drawer-divider" />
+				<UiDivider class="drawer-divider" />
 				<NavCreateRoom
 					v-if="!isEdgePreview || identityReady"
 					@createtemp="createTempRoom"
 					@createperm="createPermanentRoom"
 				/>
-			</v-list>
+			</UiList>
 			<template #append>
 				<div v-if="drawer" class="drawer-account">
 					<NotificationBell /><ThemeSwitcher /><NavUser
@@ -176,8 +170,8 @@
 					/><LocaleSelector />
 				</div>
 			</template>
-		</v-navigation-drawer>
-		<v-main id="main-content" tabindex="-1">
+		</UiNavigationDrawer>
+		<UiMain id="main-content" tabindex="-1">
 			<p v-if="isEdgePreview && !fullscreen" class="edge-preview-notice">
 				{{ $t("edge-preview.notice") }}
 				<a class="ml-2" href="/source-code.tar.gz">{{ $t("landing.hero.btns.source") }}</a>
@@ -197,16 +191,16 @@
 				<span>{{
 					identityFailed ? $t("edge-preview.connection-failed") : $t("common.loading")
 				}}</span>
-				<v-btn v-if="identityFailed" variant="outlined" @click="loadIdentity()">{{
+				<UiButton v-if="identityFailed" variant="outlined" @click="loadIdentity()">{{
 					$t("common.retry")
-				}}</v-btn>
+				}}</UiButton>
 			</div>
-		</v-main>
-		<v-dialog
+		</UiMain>
+		<UiDialog
 			v-model="showCreateRoomForm"
 			persistent
-			:fullscreen="$vuetify.display.xs"
-			:max-width="$vuetify.display.xs ? undefined : 600"
+			:fullscreen="$display.xs"
+			:max-width="$display.xs ? undefined : 600"
 			scrollable
 			:aria-label="$t('create-room-form.card-title')"
 		>
@@ -218,35 +212,37 @@
 			/>
 			<div v-else class="room-creation-progress" role="status">
 				<span>{{ $t("common.loading") }}</span>
-				<v-btn variant="outlined" @click="showCreateRoomForm = false">{{
+				<UiButton variant="outlined" @click="showCreateRoomForm = false">{{
 					$t("common.cancel")
-				}}</v-btn>
+				}}</UiButton>
 			</div>
-		</v-dialog>
-		<v-dialog
+		</UiDialog>
+		<UiDialog
 			v-model="showLogin"
-			:fullscreen="$vuetify.display.xs"
-			:max-width="$vuetify.display.xs ? undefined : 440"
+			:fullscreen="$display.xs"
+			:max-width="$display.xs ? undefined : 440"
 			scrollable
 			:aria-label="$t('nav.login')"
 		>
 			<component v-if="loginForm" :is="loginForm" @shouldClose="showLogin = false" />
 			<div v-else class="room-creation-progress" role="status">
 				<span>{{ $t("common.loading") }}</span>
-				<v-btn variant="outlined" @click="showLogin = false">{{
+				<UiButton variant="outlined" @click="showLogin = false">{{
 					$t("common.cancel")
-				}}</v-btn>
+				}}</UiButton>
 			</div>
-		</v-dialog>
-		<v-overlay class="overlay-loading-create-room" :model-value="miscStore.isLoadingCreateRoom">
+		</UiDialog>
+		<UiOverlay class="overlay-loading-create-room" :model-value="miscStore.isLoadingCreateRoom">
 			<div class="room-creation-progress" role="status">
-				<v-progress-circular color="primary" indeterminate :size="48" />
+				<UiSpinner color="primary" indeterminate :size="48" />
 				<span>{{ $t("quick-room.text") }}</span>
-				<v-btn variant="outlined" @click="cancelRoom">{{ $t("common.cancel") }}</v-btn>
+				<UiButton variant="outlined" @click="cancelRoom">{{
+					$t("common.cancel")
+				}}</UiButton>
 			</div>
-		</v-overlay>
+		</UiOverlay>
 		<Notifier />
-	</v-app>
+	</UiApp>
 </template>
 
 <script lang="ts">
@@ -284,7 +280,7 @@ import NavCreateRoom from "@/components/navbar/NavCreateRoom.vue";
 import Notifier from "@/components/Notifier.vue";
 import { createRoomHelper } from "@/util/roomcreator";
 import { useRouter } from "vue-router";
-import { useDisplay } from "vuetify";
+import { useDisplay } from "@/composables/use-display";
 import logoUrl from "@/assets/logo.svg";
 import {
 	useSettingsStore,
@@ -725,7 +721,7 @@ export default App;
 		color: var(--foreground);
 	}
 }
-.nav-links .v-btn--active {
+.nav-links .ott-btn-active {
 	color: var(--foreground);
 
 	&::after {
@@ -753,11 +749,11 @@ export default App;
 .ott-app .nav-drawer {
 	border-right: 1px solid var(--line-strong);
 
-	.v-list-item {
+	.ott-list-item {
 		color: var(--foreground);
 	}
 
-	.v-list-item--active {
+	.ott-list-item-active {
 		color: var(--primary);
 	}
 }
@@ -825,7 +821,7 @@ export default App;
 		gap: 0;
 		min-width: 0;
 	}
-	.nav-actions > .v-btn {
+	.nav-actions > .ott-btn {
 		min-width: 48px;
 		padding: 0 10px;
 	}

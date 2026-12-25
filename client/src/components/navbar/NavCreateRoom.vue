@@ -1,22 +1,22 @@
 <template>
-	<v-list-item :role="menuRole" @click="$emit('createtemp')">
+	<UiListItem :role="menuRole" @click="$emit('createtemp')">
 		<template #prepend>
-			<v-icon :icon="mdiPlusBox" />
+			<UiIcon :icon="mdiPlusBox" />
 		</template>
-		<v-list-item-title>{{ $t("nav.create.temp") }}</v-list-item-title>
-		<v-list-item-subtitle class="text-muted">
+		<UiListItemTitle>{{ $t("nav.create.temp") }}</UiListItemTitle>
+		<UiListItemSubtitle class="text-muted">
 			{{ $t("nav.create.temp-desc") }}
-		</v-list-item-subtitle>
-	</v-list-item>
-	<v-list-item :role="menuRole" @click="$emit('createperm')">
+		</UiListItemSubtitle>
+	</UiListItem>
+	<UiListItem :role="menuRole" @click="$emit('createperm')">
 		<template #prepend>
-			<v-icon :icon="mdiPlusBox" />
+			<UiIcon :icon="mdiPlusBox" />
 		</template>
-		<v-list-item-title>{{ $t("nav.create.perm") }}</v-list-item-title>
-		<v-list-item-subtitle class="text-muted">
+		<UiListItemTitle>{{ $t("nav.create.perm") }}</UiListItemTitle>
+		<UiListItemSubtitle class="text-muted">
 			{{ $t("nav.create.perm-desc") }}
-		</v-list-item-subtitle>
-	</v-list-item>
+		</UiListItemSubtitle>
+	</UiListItem>
 </template>
 
 <script lang="ts" setup>
@@ -38,7 +38,7 @@ defineEmits(["createtemp", "createperm"]);
 </script>
 
 <style scoped>
-.v-list-item-subtitle {
+.ott-list-item-subtitle {
 	white-space: normal;
 	-webkit-line-clamp: unset;
 	line-height: 1.6;

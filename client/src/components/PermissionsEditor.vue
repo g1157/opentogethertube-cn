@@ -1,25 +1,25 @@
 <template>
-	<v-container fluid>
+	<UiContainer fluid>
 		{{ $t("permissions-editor.title") }}<br />
 		{{ $t("permissions-editor.text1") }}<br />
 		{{ $t("permissions-editor.text2") }}<br />
 		{{ $t("permissions-editor.viewing-as") }}: {{ $t(`roles.${currentRole}`) }}<br />
-		<v-expansion-panels v-model="openGroups" multiple variant="accordion">
-			<v-expansion-panel
+		<UiExpansionPanels v-model="openGroups" multiple variant="accordion">
+			<UiExpansionPanel
 				v-for="group in groups"
 				:key="group.key"
 				:data-cy="`perm-group-${group.key}`"
 			>
-				<v-expansion-panel-title>
+				<UiExpansionPanelTitle>
 					<span class="perm-group-title">{{
 						$t(`permissions-editor.groups.${group.key}`)
 					}}</span>
 					<span class="perm-group-count">{{
 						$t("permissions-editor.group-count", { count: group.permissions.length })
 					}}</span>
-				</v-expansion-panel-title>
-				<v-expansion-panel-text>
-					<v-table density="compact">
+				</UiExpansionPanelTitle>
+				<UiExpansionPanelText>
+					<UiTable density="compact">
 						<thead>
 							<tr>
 								<th class="text-left" scope="col">
@@ -46,7 +46,7 @@
 							<tr v-for="item in group.permissions" :key="item.name">
 								<th scope="row">{{ permissionLabel(item.name) }}</th>
 								<td v-for="r in 5" :key="r">
-									<v-checkbox
+									<UiCheckbox
 										v-if="
 											r - 1 >= item.minRole &&
 											(currentRole > r - 1 || currentRole < 0) &&
@@ -59,7 +59,7 @@
 										@update:model-value="onCheckboxModified"
 										:data-cy="`perm-chk-${item.name}-${r - 1}`"
 									/>
-									<v-checkbox
+									<UiCheckbox
 										v-else
 										v-model="item[r - 1]"
 										:disabled="true"
@@ -68,11 +68,11 @@
 								</td>
 							</tr>
 						</tbody>
-					</v-table>
-				</v-expansion-panel-text>
-			</v-expansion-panel>
-		</v-expansion-panels>
-	</v-container>
+					</UiTable>
+				</UiExpansionPanelText>
+			</UiExpansionPanel>
+		</UiExpansionPanels>
+	</UiContainer>
 </template>
 
 <script lang="ts" setup>

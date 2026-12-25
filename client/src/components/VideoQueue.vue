@@ -11,7 +11,7 @@
 					})
 				}}
 			</span>
-			<v-btn
+			<UiButton
 				v-if="granted('manage-queue.add')"
 				variant="tonal"
 				color="primary"
@@ -19,7 +19,7 @@
 				@click="$emit('switchtab')"
 			>
 				{{ $t("video-queue.add-video") }}
-			</v-btn>
+			</UiButton>
 		</div>
 		<div v-else class="queue-controls">
 			<span v-if="sharedHost" class="queue-host">{{ sharedHost }}</span>
@@ -35,27 +35,27 @@
 			<span class="queue-total" v-if="totalTime">{{
 				$t("video-queue.total", { time: totalTime })
 			}}</span>
-			<v-btn
+			<UiButton
 				v-if="roomStore.queue.length > 1 && granted('manage-queue.order')"
 				variant="text"
 				:aria-label="$t('video-queue.shuffle')"
 				@click="roomapi.shuffle()"
 			>
-				<v-icon :icon="mdiShuffleVariant" size="18" />
+				<UiIcon :icon="mdiShuffleVariant" size="18" />
 				{{ $t("video-queue.shuffle-short") }}
-			</v-btn>
-			<v-dialog v-model="exportDialog" width="600">
+			</UiButton>
+			<UiDialog v-model="exportDialog" width="600">
 				<template v-slot:activator="{ props }">
-					<v-btn v-bind="props" variant="text"
-						><v-icon :icon="mdiExportVariant" size="18" />
+					<UiButton v-bind="props" variant="text"
+						><UiIcon :icon="mdiExportVariant" size="18" />
 						{{ $t("video-queue.export") }}
-					</v-btn>
+					</UiButton>
 				</template>
-				<v-card>
-					<v-card-title>{{ $t("video-queue.export-diag-title") }}</v-card-title>
-					<v-card-text>
+				<UiCard>
+					<UiCardTitle>{{ $t("video-queue.export-diag-title") }}</UiCardTitle>
+					<UiCardText>
 						<span>{{ $t("video-queue.export-hint") }}</span>
-						<v-textarea
+						<UiTextarea
 							v-model="exportedQueue"
 							readonly
 							ref="exportTextBox"
@@ -63,17 +63,17 @@
 							:messages="copyExportSuccess ? $t('share-invite.copied') : ''"
 							:error-messages="copyExportError ? $t('share-invite.copy-failed') : ''"
 						/>
-					</v-card-text>
-					<v-card-actions>
-						<v-btn color="primary" @click="copyExported">
+					</UiCardText>
+					<UiCardActions>
+						<UiButton color="primary" @click="copyExported">
 							{{ $t("common.copy") }}
-						</v-btn>
-						<v-btn @click="exportDialog = false">
+						</UiButton>
+						<UiButton @click="exportDialog = false">
 							{{ $t("common.close") }}
-						</v-btn>
-					</v-card-actions>
-				</v-card>
-			</v-dialog>
+						</UiButton>
+					</UiCardActions>
+				</UiCard>
+			</UiDialog>
 		</div>
 		<!-- SortableJS reorders the direct children of this element, so it is the list.
 		     The wrapper above also holds the empty state and the queue controls. -->
@@ -90,9 +90,9 @@
 			/>
 		</div>
 		<div v-if="visibleQueue.length < roomStore.queue.length" ref="more">
-			<v-btn variant="text" data-cy="queue-more" @click="showMore"
+			<UiButton variant="text" data-cy="queue-more" @click="showMore"
 				>{{ $t("room-list.load-more") }} ({{ visibleQueue.length }} /
-				{{ roomStore.queue.length }})</v-btn
+				{{ roomStore.queue.length }})</UiButton
 			>
 		</div>
 	</div>
@@ -261,7 +261,7 @@ const {
 	flex-wrap: wrap;
 	color: var(--muted-foreground);
 	font-size: 0.8125rem;
-	.v-btn {
+	.ott-btn {
 		min-height: 44px;
 	}
 }
@@ -274,11 +274,11 @@ const {
 	min-height: 52px;
 	justify-content: flex-end;
 	border-bottom: 1px solid var(--line);
-	.v-btn {
+	.ott-btn {
 		padding-inline: 10px;
 		font-size: inherit;
 	}
-	.v-icon {
+	.ott-icon {
 		margin-inline-end: 6px;
 	}
 }
@@ -330,7 +330,7 @@ const {
 	}
 }
 @container room-tools (max-width: 400px) {
-	.queue-controls .v-btn {
+	.queue-controls .ott-btn {
 		padding-inline: 5px;
 		min-width: 44px;
 	}

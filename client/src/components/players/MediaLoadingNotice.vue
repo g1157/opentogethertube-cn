@@ -1,7 +1,7 @@
 <template>
 	<div v-if="visible" class="media-loading-notice" data-cy="media-loading-notice">
 		<div class="media-loading-card" :class="{ 'is-refilling': refilling }">
-			<v-progress-circular
+			<UiSpinner
 				v-if="refilling"
 				indeterminate
 				aria-hidden="true"
@@ -12,7 +12,7 @@
 			<strong role="status" aria-live="polite">
 				{{ $t(`player.loading.${titleKey}`, round ?? {}) }}
 			</strong>
-			<v-progress-linear
+			<UiProgressLinear
 				v-if="!preparationFailed && !refilling"
 				:indeterminate="!round || round.ready === 0"
 				:model-value="round ? round.ready : 0"
@@ -39,7 +39,7 @@
 					}}
 				</span>
 			</p>
-			<v-btn
+			<UiButton
 				v-if="refilling && !(takingLonger && canRetry) && !detailsOpen"
 				class="loading-details"
 				data-cy="loading-details"
@@ -65,7 +65,7 @@
 						)
 					}}
 				</p>
-				<v-btn
+				<UiButton
 					v-if="canRetry"
 					size="small"
 					color="primary"
@@ -78,7 +78,7 @@
 					@click.stop="emit('retry')"
 				>
 					{{ $t(refilling ? "player.loading.retry-short" : "player.retry-local") }}
-				</v-btn>
+				</UiButton>
 			</template>
 		</div>
 	</div>
@@ -216,7 +216,7 @@ onBeforeUnmount(() => clearInterval(timer));
 		color: var(--warning);
 	}
 
-	.v-btn {
+	.ott-btn {
 		min-height: 44px;
 		pointer-events: auto;
 	}
@@ -258,7 +258,7 @@ onBeforeUnmount(() => clearInterval(timer));
 		font-size: 0.7rem;
 	}
 
-	.media-loading-card .v-btn {
+	.media-loading-card .ott-btn {
 		font-size: 0.75rem;
 	}
 }

@@ -1,11 +1,11 @@
 <template>
-	<v-sheet class="login-sheet">
+	<UiSheet class="login-sheet">
 		<div class="login-header">
-			<v-tabs v-model="mode" class="login-tabs">
-				<v-tab key="login">{{ $t("login-form.login") }}</v-tab>
-				<v-tab key="register">{{ $t("login-form.register") }}</v-tab>
-			</v-tabs>
-			<v-btn
+			<UiTabs v-model="mode" class="login-tabs">
+				<UiTab key="login">{{ $t("login-form.login") }}</UiTab>
+				<UiTab key="register">{{ $t("login-form.register") }}</UiTab>
+			</UiTabs>
+			<UiButton
 				icon
 				variant="text"
 				size="small"
@@ -13,21 +13,21 @@
 				data-cy="login-close"
 				@click="$emit('shouldClose')"
 			>
-				<v-icon :icon="mdiClose" />
-			</v-btn>
+				<UiIcon :icon="mdiClose" />
+			</UiButton>
 		</div>
-		<v-window v-model="mode">
-			<v-window-item>
-				<v-card flat class="auth-card">
-					<v-form
+		<UiWindow v-model="mode">
+			<UiWindowItem>
+				<UiCard flat class="auth-card">
+					<UiForm
 						ref="loginForm"
 						v-model="loginValid"
 						validate-on="blur lazy"
 						@submit.prevent="login"
 					>
-						<v-card-text class="auth-body">
+						<UiCardText class="auth-body">
 							<template v-if="discordEnabled">
-								<v-btn
+								<UiButton
 									size="large"
 									block
 									color="#4752C4"
@@ -35,13 +35,13 @@
 									@click="goLoginDiscord"
 								>
 									{{ $t("login-form.login-discord") }}
-								</v-btn>
+								</UiButton>
 								<div class="auth-divider" role="separator">
 									<span>{{ $t("common.or") }}</span>
 								</div>
 							</template>
 
-							<v-text-field
+							<UiInput
 								v-model="emailOrUsername"
 								:loading="isLoading"
 								:label="$t('login-form.email-or-username')"
@@ -52,7 +52,7 @@
 								:rules="loginUserRules"
 								data-cy="login-user"
 							/>
-							<v-text-field
+							<UiInput
 								v-model="password"
 								:loading="isLoading"
 								:label="$t('login-form.password')"
@@ -65,7 +65,7 @@
 								data-cy="login-password"
 							>
 								<template #append-inner>
-									<v-btn
+									<UiButton
 										type="button"
 										:icon="showLoginPassword ? mdiEyeOffOutline : mdiEyeOutline"
 										variant="text"
@@ -82,13 +82,13 @@
 										@click="showLoginPassword = !showLoginPassword"
 									/>
 								</template>
-							</v-text-field>
+							</UiInput>
 
 							<div class="auth-aux-row">
 								<ForgotPassword @password-reset="$emit('shouldClose')" />
 							</div>
 
-							<v-alert
+							<UiAlert
 								v-if="logInFailureMessage"
 								type="error"
 								variant="tonal"
@@ -96,11 +96,11 @@
 								role="alert"
 							>
 								{{ logInFailureMessage }}
-							</v-alert>
-						</v-card-text>
+							</UiAlert>
+						</UiCardText>
 
-						<v-card-actions class="auth-actions">
-							<v-btn
+						<UiCardActions class="auth-actions">
+							<UiButton
 								type="submit"
 								color="primary"
 								variant="flat"
@@ -111,21 +111,21 @@
 								data-cy="login-button"
 							>
 								{{ $t("login-form.login") }}
-							</v-btn>
-						</v-card-actions>
-					</v-form>
-				</v-card>
-			</v-window-item>
-			<v-window-item>
-				<v-card flat class="auth-card">
-					<v-form
+							</UiButton>
+						</UiCardActions>
+					</UiForm>
+				</UiCard>
+			</UiWindowItem>
+			<UiWindowItem>
+				<UiCard flat class="auth-card">
+					<UiForm
 						ref="registerForm"
 						v-model="registerValid"
 						validate-on="blur lazy"
 						@submit.prevent="register"
 					>
-						<v-card-text class="auth-body">
-							<v-text-field
+						<UiCardText class="auth-body">
+							<UiInput
 								v-model="email"
 								:loading="isLoading"
 								:label="$t('login-form.email')"
@@ -139,7 +139,7 @@
 								:rules="emailRules"
 								:hint="$t('login-form.email-optional')"
 							/>
-							<v-text-field
+							<UiInput
 								v-model="username"
 								:loading="isLoading"
 								:label="$t('login-form.username')"
@@ -150,7 +150,7 @@
 								:error-messages="registerFieldErrors.username"
 								:rules="usernameRules"
 							/>
-							<v-text-field
+							<UiInput
 								v-model="password"
 								:loading="isLoading"
 								:label="$t('login-form.password')"
@@ -167,7 +167,7 @@
 								data-cy="register-password"
 							>
 								<template #append-inner>
-									<v-btn
+									<UiButton
 										type="button"
 										:icon="
 											showRegisterPassword ? mdiEyeOffOutline : mdiEyeOutline
@@ -186,8 +186,8 @@
 										@click="showRegisterPassword = !showRegisterPassword"
 									/>
 								</template>
-							</v-text-field>
-							<v-text-field
+							</UiInput>
+							<UiInput
 								v-model="password2"
 								:loading="isLoading"
 								:label="$t('login-form.retype-password')"
@@ -201,7 +201,7 @@
 								data-cy="register-password-confirm"
 							>
 								<template #append-inner>
-									<v-btn
+									<UiButton
 										type="button"
 										:icon="
 											showRegisterPassword2 ? mdiEyeOffOutline : mdiEyeOutline
@@ -220,8 +220,8 @@
 										@click="showRegisterPassword2 = !showRegisterPassword2"
 									/>
 								</template>
-							</v-text-field>
-							<v-alert
+							</UiInput>
+							<UiAlert
 								v-if="registerFailureMessage"
 								type="error"
 								variant="tonal"
@@ -229,9 +229,9 @@
 								role="alert"
 							>
 								{{ registerFailureMessage }}
-							</v-alert>
+							</UiAlert>
 							<div v-if="!appStore.production">
-								<v-btn
+								<UiButton
 									@click="
 										() => {
 											username = 'alice';
@@ -241,11 +241,11 @@
 									"
 								>
 									Sample User 1
-								</v-btn>
+								</UiButton>
 							</div>
-						</v-card-text>
-						<v-card-actions class="auth-actions">
-							<v-btn
+						</UiCardText>
+						<UiCardActions class="auth-actions">
+							<UiButton
 								type="submit"
 								color="primary"
 								variant="flat"
@@ -256,13 +256,13 @@
 								data-cy="register-button"
 							>
 								{{ $t("login-form.register") }}
-							</v-btn>
-						</v-card-actions>
-					</v-form>
-				</v-card>
-			</v-window-item>
-		</v-window>
-	</v-sheet>
+							</UiButton>
+						</UiCardActions>
+					</UiForm>
+				</UiCard>
+			</UiWindowItem>
+		</UiWindow>
+	</UiSheet>
 </template>
 
 <script lang="ts" setup>
@@ -274,7 +274,7 @@ import { USERNAME_LENGTH_MAX } from "ott-common/constants";
 import { onMounted, reactive, ref, watch } from "vue";
 import { useUsersStore, useAppStore } from "@/store";
 import { useI18n } from "vue-i18n";
-import type { VForm } from "vuetify/lib/components/VForm/VForm.mjs";
+import type { UiForm } from "@/components/ui";
 import { goLoginDiscord } from "@/util/discord";
 import ForgotPassword from "./ForgotPassword.vue";
 import { serverErrorMessage } from "@/util/server-error";
@@ -324,8 +324,8 @@ const registerFieldErrors = reactive({
 });
 
 // magic line that grabs a static ref to the DOM element/component with ref="loginForm"
-const loginForm = ref<VForm | undefined>(null);
-const registerForm = ref<VForm | undefined>(null);
+const loginForm = ref<InstanceType<typeof UiForm> | null>(null);
+const registerForm = ref<InstanceType<typeof UiForm> | null>(null);
 
 const emailRules = [v => (v && isEmail(v)) || !v || t("login-form.rules.valid-email")];
 const usernameRules = [

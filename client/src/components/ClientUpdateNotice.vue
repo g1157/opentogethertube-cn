@@ -1,7 +1,7 @@
 <template>
 	<div v-if="visible" class="client-update-notice" role="status">
 		<span>{{ $t("client-update.text") }}</span>
-		<v-btn
+		<UiButton
 			size="small"
 			color="primary"
 			variant="text"
@@ -9,16 +9,16 @@
 			@click="refresh"
 		>
 			{{ $t("client-update.action") }}
-		</v-btn>
-		<v-btn
+		</UiButton>
+		<UiButton
 			icon
 			size="x-small"
 			variant="text"
 			:aria-label="$t('client-update.dismiss')"
 			@click="dismiss"
 		>
-			<v-icon :icon="mdiClose" />
-		</v-btn>
+			<UiIcon :icon="mdiClose" />
+		</UiButton>
 	</div>
 </template>
 

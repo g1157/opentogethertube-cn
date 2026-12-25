@@ -1,5 +1,5 @@
 <template>
-	<v-btn
+	<UiButton
 		variant="text"
 		icon
 		v-if="isBrowserSupported"
@@ -8,15 +8,15 @@
 		:aria-label="$t('room.pip')"
 		@click="toggle()"
 	>
-		<v-icon
+		<UiIcon
 			:icon="
 				isActive ? mdiPictureInPictureBottomRight : mdiPictureInPictureBottomRightOutline
 			"
 		/>
-		<v-tooltip activator="parent" location="bottom">
+		<UiTooltip activator="parent" location="bottom">
 			{{ $t("room.pip") }}
-		</v-tooltip>
-	</v-btn>
+		</UiTooltip>
+	</UiButton>
 </template>
 
 <script lang="ts" setup>

@@ -1,7 +1,7 @@
 <template>
 	<div v-if="!isEdgePreview" class="room-notes">
 		<div v-if="canWrite" class="notes-compose" data-player-shortcuts="off">
-			<v-textarea
+			<UiTextarea
 				v-model="draft"
 				:label="$t('room-notes.input-label')"
 				:placeholder="$t('room-notes.placeholder')"
@@ -20,13 +20,13 @@
 				<span class="notes-count">{{
 					$t("room-notes.counter", { count: notes.length, max: maxNotes })
 				}}</span>
-				<v-btn
+				<UiButton
 					color="primary"
 					:disabled="!canSubmit"
 					variant="tonal"
 					data-cy="note-add"
 					@click="submit"
-					>{{ $t("room-notes.add") }}</v-btn
+					>{{ $t("room-notes.add") }}</UiButton
 				>
 			</div>
 			<p v-if="pending || unconfirmed" class="notes-status" role="status">
@@ -61,7 +61,7 @@
 								time: secondsToTimestamp(note.moment.bookmark.position),
 							})
 						}}</span>
-						<v-btn
+						<UiButton
 							v-if="canReturn(note)"
 							variant="text"
 							color="primary"
@@ -69,7 +69,7 @@
 							@click="returnTo(note)"
 						>
 							{{ $t("room-notes.return") }}
-						</v-btn>
+						</UiButton>
 					</div>
 					<span
 						v-if="note.moment.bookmark.source !== roomStore.bookmarkSource"
@@ -81,7 +81,7 @@
 				<div class="note-meta">
 					<span class="note-author">{{ note.authorName }}</span>
 					<span class="note-time">{{ noteTime(note.createdAt) }}</span>
-					<v-btn
+					<UiButton
 						v-if="canWrite"
 						icon
 						size="44"
@@ -90,8 +90,8 @@
 						:data-cy="`note-delete-${note.id}`"
 						@click="remove(note.id)"
 					>
-						<v-icon :icon="mdiTrashCanOutline" size="18" />
-					</v-btn>
+						<UiIcon :icon="mdiTrashCanOutline" size="18" />
+					</UiButton>
 				</div>
 			</li>
 		</ul>
@@ -212,8 +212,8 @@ function noteTime(createdAt: string): string {
 	margin-top: 8px;
 }
 
-.notes-compose-actions .v-btn,
-.note-progress .v-btn {
+.notes-compose-actions .ott-btn,
+.note-progress .ott-btn {
 	min-height: 44px;
 }
 
@@ -303,7 +303,7 @@ function noteTime(createdAt: string): string {
 	font-variant-numeric: tabular-nums;
 }
 
-.note-meta .v-btn {
+.note-meta .ott-btn {
 	margin-inline-start: auto;
 }
 </style>

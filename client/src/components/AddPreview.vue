@@ -1,7 +1,7 @@
 <template>
 	<div class="video-add" data-player-shortcuts="off">
 		<div class="add-preview-sheet">
-			<v-textarea
+			<UiTextarea
 				:max-rows="5"
 				clearable
 				auto-grow
@@ -28,7 +28,7 @@
 				data-cy="add-preview-input"
 			/>
 			<div class="add-source-actions">
-				<v-select
+				<UiSelect
 					v-if="showAdapterSelector"
 					v-model="selectedAdapter"
 					:disabled="isLoadingAddPreview"
@@ -42,7 +42,7 @@
 					hide-details
 					data-cy="adapter-selector"
 				/>
-				<v-btn
+				<UiButton
 					variant="text"
 					:prepend-icon="mdiServerNetwork"
 					class="emby-open"
@@ -50,14 +50,14 @@
 					@click="showEmby = true"
 				>
 					{{ $t("emby-browser.open") }}
-				</v-btn>
+				</UiButton>
 			</div>
 		</div>
 		<details v-if="!production" class="test-videos-container">
 			<summary>{{ $t("add-preview.test-sources") }}</summary>
-			<v-chip-group v-model="selectedTestVideo" column mandatory>
-				<v-row>
-					<v-col
+			<UiChipGroup v-model="selectedTestVideo" column mandatory>
+				<UiRow>
+					<UiCol
 						v-for="(group, groupName) in testVideos"
 						:key="groupName"
 						cols="12"
@@ -66,7 +66,7 @@
 						lg="3"
 					>
 						<div class="video-group-title">{{ groupName }}</div>
-						<v-chip
+						<UiChip
 							v-for="(v, idx) in group"
 							:key="`${groupName}-${idx}`"
 							:value="`${groupName}-${idx}`"
@@ -76,14 +76,14 @@
 							variant="outlined"
 						>
 							{{ v[0] }}
-						</v-chip>
-					</v-col>
-				</v-row>
-			</v-chip-group>
+						</UiChip>
+					</UiCol>
+				</UiRow>
+			</UiChipGroup>
 		</details>
 		<div v-if="videos.length > 0 || isLoadingAddAll || addAllSummary" class="add-all-area">
 			<div class="add-all-row">
-				<v-btn
+				<UiButton
 					v-if="videos.length > 1"
 					class="add-all"
 					variant="tonal"
@@ -94,7 +94,7 @@
 					:prepend-icon="mdiPlus"
 				>
 					{{ $t("add-preview.add-all") }}
-				</v-btn>
+				</UiButton>
 				<span class="add-all-capacity" data-cy="add-all-capacity">
 					{{
 						$t("add-preview.queue-capacity", {
@@ -111,21 +111,21 @@
 				role="status"
 				data-cy="add-all-progress"
 			>
-				<v-progress-circular size="16" width="2" indeterminate />
+				<UiSpinner size="16" width="2" indeterminate />
 				<span>{{
 					$t("add-preview.adding-progress", {
 						done: addAllProgressDone,
 						total: addAllProgressTotal,
 					})
 				}}</span>
-				<v-btn
+				<UiButton
 					variant="text"
 					density="comfortable"
 					data-cy="add-all-cancel"
 					@click="cancelAddAll"
 				>
 					{{ $t("common.cancel") }}
-				</v-btn>
+				</UiButton>
 			</div>
 			<div v-if="addAllFailure" class="add-all-error" role="alert" data-cy="add-all-error">
 				{{ addAllFailure }}
@@ -145,21 +145,21 @@
 			role="status"
 			data-cy="add-preview-loading"
 		>
-			<v-progress-circular indeterminate />
+			<UiSpinner indeterminate />
 			<span v-if="chunkCount > 1" data-cy="preview-progress"
 				>{{ completedChunks }} / {{ chunkCount }}</span
 			>
 			<span class="ml-3">{{
 				$t(isAddPreviewSlow ? "add-preview.loading-slow" : "add-preview.loading")
 			}}</span>
-			<v-btn
+			<UiButton
 				variant="text"
 				class="ml-3"
 				data-cy="add-preview-cancel"
 				@click="cancelAddPreviewByUser"
 			>
 				{{ $t("common.cancel") }}
-			</v-btn>
+			</UiButton>
 		</div>
 		<div class="video-list" v-if="!isLoadingAddPreview">
 			<div
@@ -169,7 +169,7 @@
 				class="add-preview-error"
 			>
 				<p>{{ videosLoadFailureText }}</p>
-				<v-btn
+				<UiButton
 					@click="
 						completedChunks && chunkCount > completedChunks
 							? requestAddPreview(true)
@@ -180,7 +180,7 @@
 					density="comfortable"
 				>
 					{{ $t("add-preview.retry") }}
-				</v-btn>
+				</UiButton>
 			</div>
 			<div
 				v-if="addPreviewFailures.length > 0"
@@ -205,7 +205,7 @@
 						}}
 					</li>
 				</ul>
-				<v-btn
+				<UiButton
 					v-if="videos.length === 0"
 					@click="requestAddPreviewExplicit"
 					data-cy="add-preview-failures-retry"
@@ -213,7 +213,7 @@
 					density="comfortable"
 				>
 					{{ $t("add-preview.retry") }}
-				</v-btn>
+				</UiButton>
 			</div>
 			<div
 				class="manual-search"
@@ -227,24 +227,24 @@
 				"
 			>
 				<span>{{ $t("add-preview.search-for", { search: inputAddPreview }) }}</span>
-				<v-btn
+				<UiButton
 					color="primary"
 					variant="tonal"
 					@click="requestAddPreviewExplicit"
 					data-cy="add-preview-manual-search"
 				>
 					{{ $t("common.search") }}
-				</v-btn>
+				</UiButton>
 			</div>
 			<div v-else-if="inputAddPreview.length === 0" class="add-help">
 				<div v-if="isEdgePreview" class="py-4">
 					<p>{{ $t("edge-preview.media-help") }}</p>
-					<v-btn
+					<UiButton
 						variant="text"
 						@click="setAddPreviewText('https://vjs.zencdn.net/v/oceans.mp4')"
 					>
 						{{ $t("edge-preview.try-video") }}
-					</v-btn>
+					</UiButton>
 				</div>
 				<AddPreviewHelper
 					v-else
@@ -273,7 +273,7 @@
 		/>
 		<div v-if="probingSeries" class="same-series" data-cy="same-series-probing">
 			<div class="same-series-label">
-				<v-progress-circular size="14" width="2" indeterminate color="primary" />
+				<UiSpinner size="14" width="2" indeterminate color="primary" />
 				{{ $t("add-preview.same-series-probing", { count: seriesProbeFound }) }}
 			</div>
 		</div>
@@ -283,25 +283,25 @@
 		<div v-if="seriesEpisodes.length > 0" class="same-series" data-cy="same-series">
 			<div class="same-series-label">
 				<span>{{ $t("add-preview.same-series", { count: seriesEpisodes.length }) }}</span>
-				<v-btn
+				<UiButton
 					size="x-small"
 					variant="text"
 					data-cy="same-series-select-all"
 					@click="selectAllSeries(true)"
 				>
 					{{ $t("add-preview.same-series-select-all") }}
-				</v-btn>
-				<v-btn
+				</UiButton>
+				<UiButton
 					size="x-small"
 					variant="text"
 					data-cy="same-series-select-none"
 					@click="selectAllSeries(false)"
 				>
 					{{ $t("add-preview.same-series-select-none") }}
-				</v-btn>
+				</UiButton>
 			</div>
 			<div class="same-series-list">
-				<v-checkbox
+				<UiCheckbox
 					v-for="video in seriesEpisodes"
 					:key="videoKey(video)"
 					:label="videoTitle(video)"
@@ -312,7 +312,7 @@
 					@update:model-value="setSeriesSelected(video, $event)"
 				/>
 			</div>
-			<v-btn
+			<UiButton
 				size="small"
 				variant="tonal"
 				:loading="isLoadingAddAll"
@@ -321,7 +321,7 @@
 				@click="addSelectedToQueue"
 			>
 				{{ $t("add-preview.same-series-add-selected", { count: seriesSelected.size }) }}
-			</v-btn>
+			</UiButton>
 		</div>
 		<EmbyBrowser v-if="showEmby" v-model="showEmby" />
 	</div>
@@ -1192,7 +1192,7 @@ function setAddPreviewText(text: string) {
 .video-add {
 	padding-block: 20px;
 	overflow-wrap: anywhere;
-	.v-btn {
+	.ott-btn {
 		min-height: 44px;
 	}
 }
@@ -1272,7 +1272,7 @@ function setAddPreviewText(text: string) {
 		color: var(--muted-foreground);
 	}
 
-	:deep(.v-chip) {
+	:deep(.ott-chip) {
 		cursor: pointer;
 		transition: all 0.2s ease;
 
@@ -1297,7 +1297,7 @@ function setAddPreviewText(text: string) {
 	align-items: flex-start;
 	flex-wrap: wrap;
 	gap: 8px;
-	:deep(.v-textarea) {
+	:deep(.ott-field) {
 		flex: 1 1 320px;
 		min-width: 0;
 	}
@@ -1317,7 +1317,7 @@ function setAddPreviewText(text: string) {
 	color: var(--foreground);
 }
 @container room-tools (max-width: 540px) {
-	.add-preview-sheet :deep(.v-textarea) {
+	.add-preview-sheet :deep(.ott-field) {
 		flex-basis: 100%;
 	}
 	.add-source-actions {

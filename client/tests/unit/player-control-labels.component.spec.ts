@@ -117,7 +117,7 @@ describe("room tab names", () => {
 		expect(names).toContain("添加");
 		expect(names).toContain("设置");
 		const tools = page.wrapper.get(".under-video-tabs");
-		expect(tools.getComponent({ name: "VTabs" }).props("height")).toBe("46");
+		expect(tools.getComponent({ name: "UiTabs" }).props("height")).toBe("46");
 		for (const tab of tools.findAll('[role="tab"]')) {
 			const panel = tools.get("#" + tab.attributes("aria-controls"));
 			expect(panel.attributes("role")).toBe("tabpanel");

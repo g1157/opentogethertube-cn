@@ -43,7 +43,7 @@
 				data-cy="up-next-dismiss"
 				@click="dismiss"
 			>
-				<v-icon :icon="mdiClose" size="18" aria-hidden="true" />
+				<UiIcon :icon="mdiClose" size="18" aria-hidden="true" />
 			</button>
 		</div>
 	</div>

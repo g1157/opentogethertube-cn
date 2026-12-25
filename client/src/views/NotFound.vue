@@ -1,17 +1,17 @@
 <template>
-	<v-container>
-		<v-row class="center-shit">
+	<UiContainer>
+		<UiRow class="center-shit">
 			<div>
 				<h1>{{ $t("not-found.title") }}</h1>
-				<v-btn block class="not-found-btn" elevation="12" size="x-large" to="/">
+				<UiButton block class="not-found-btn" elevation="12" size="x-large" to="/">
 					{{ $t("not-found.home") }}
-				</v-btn>
-				<v-btn block class="not-found-btn" elevation="12" size="x-large" to="/rooms">
+				</UiButton>
+				<UiButton block class="not-found-btn" elevation="12" size="x-large" to="/rooms">
 					{{ $t("not-found.browse") }}
-				</v-btn>
+				</UiButton>
 			</div>
-		</v-row>
-	</v-container>
+		</UiRow>
+	</UiContainer>
 </template>
 
 <!-- biome-ignore lint/suspicious/useScopedStyles: biome migration -->

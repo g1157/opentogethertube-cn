@@ -1,15 +1,15 @@
 <template>
 	<Transition appear name="banner">
-		<v-banner
+		<UiBanner
 			lines="one"
 			density="compact"
 			class="vote-skip"
 			v-if="roomStore.enableVoteSkip && currentVotes > 0"
 		>
-			<v-banner-text>
+			<UiBannerText>
 				{{ $t("vote-skip.remaining", { count: votesRemaining }) }}
-			</v-banner-text>
-		</v-banner>
+			</UiBannerText>
+		</UiBanner>
 	</Transition>
 </template>
 

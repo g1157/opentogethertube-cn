@@ -1,11 +1,11 @@
 <template>
-	<v-card class="account-card blocked-users-card" data-cy="account-blocked-users">
+	<UiCard class="account-card blocked-users-card" data-cy="account-blocked-users">
 		<div class="card-heading">
 			<h2>{{ $t("account.blocked-users.title") }}</h2>
 		</div>
 		<p class="setting-value">{{ $t("account.blocked-users.description") }}</p>
 		<div v-if="loading" class="setting-row">
-			<v-progress-circular indeterminate size="18" />
+			<UiSpinner indeterminate size="18" />
 		</div>
 		<p v-else-if="usernames.length === 0" class="setting-hint" data-cy="blocked-users-empty">
 			{{ $t("account.blocked-users.empty") }}
@@ -19,7 +19,7 @@
 			>
 				<UserAvatar :name="name" size="sm" />
 				<span class="blocked-user-name">{{ name }}</span>
-				<v-btn
+				<UiButton
 					size="small"
 					variant="text"
 					color="primary"
@@ -29,10 +29,10 @@
 					@click="unblock(name)"
 				>
 					{{ $t("moderation.unblock") }}
-				</v-btn>
+				</UiButton>
 			</li>
 		</ul>
-	</v-card>
+	</UiCard>
 </template>
 
 <script lang="ts" setup>

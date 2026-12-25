@@ -1,5 +1,5 @@
 <template>
-	<v-btn
+	<UiButton
 		v-if="!isEdgePreview && !room.isTemporary"
 		icon
 		variant="text"
@@ -14,8 +14,8 @@
 		data-cy="room-follow"
 		@click="toggle"
 	>
-		<v-icon :icon="following ? mdiBell : mdiBellOutline" />
-	</v-btn>
+		<UiIcon :icon="following ? mdiBell : mdiBellOutline" />
+	</UiButton>
 </template>
 
 <script setup lang="ts">

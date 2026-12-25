@@ -1,6 +1,6 @@
 <template>
 	<div v-if="canModerate" class="user-moderation" :class="{ compact }">
-		<v-btn
+		<UiButton
 			size="small"
 			variant="text"
 			:color="blocked ? 'primary' : 'error'"
@@ -10,10 +10,10 @@
 			@click="toggleBlock"
 		>
 			{{ blocked ? $t("moderation.unblock") : $t("moderation.block") }}
-		</v-btn>
-		<v-btn size="small" variant="text" data-cy="moderation-report" @click="emit('report')">
+		</UiButton>
+		<UiButton size="small" variant="text" data-cy="moderation-report" @click="emit('report')">
 			{{ $t("moderation.report") }}
-		</v-btn>
+		</UiButton>
 	</div>
 </template>
 

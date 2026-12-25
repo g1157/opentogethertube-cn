@@ -74,7 +74,7 @@
 					<span v-if="notesCount > 0" class="sidebar-tab-badge">{{ notesCount }}</span>
 				</button>
 			</div>
-			<v-btn
+			<UiButton
 				icon
 				size="x-small"
 				variant="text"
@@ -82,11 +82,11 @@
 				data-cy="notes-collapse"
 				@click="$emit('collapse')"
 			>
-				<v-icon :icon="mdiChevronDoubleRight" />
-				<v-tooltip activator="parent" location="left">
+				<UiIcon :icon="mdiChevronDoubleRight" />
+				<UiTooltip activator="parent" location="left">
 					{{ $t("room.sidebar.collapse") }}
-				</v-tooltip>
-			</v-btn>
+				</UiTooltip>
+			</UiButton>
 		</div>
 		<div class="notes-sidebar-body">
 			<div
@@ -322,7 +322,7 @@ defineExpose({
 	padding: 8px;
 	overflow-y: auto;
 
-	.v-card {
+	.ott-card {
 		border: 0;
 		background: transparent;
 		box-shadow: none;

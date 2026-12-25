@@ -1,5 +1,5 @@
 <template>
-	<v-select
+	<UiSelect
 		v-model="model"
 		:items="items"
 		item-title="title"

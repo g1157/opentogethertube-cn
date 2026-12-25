@@ -2,7 +2,8 @@
 import { measureLatest } from "./util/performance";
 import { createApp } from "vue";
 import App from "./App.vue";
-import vuetify from "./plugins/vuetify";
+import OttUiPlugin from "./plugins/ui";
+import { applyTheme } from "./util/theme-color";
 import { pinia, useSettingsStore, useToastStore, useUsersStore } from "./store";
 import { router } from "./router";
 import { i18n, loadLanguageAsync } from "./i18n";
@@ -54,10 +55,11 @@ async function start() {
 		() => measureLatest("ott:initial-route", startTime),
 		() => undefined,
 	);
+	applyTheme(settingsStore.theme);
 	await loadLanguageAsync(settingsStore.locale);
 	measureLatest("ott:initial-locale", startTime);
 
-	app.use(i18n).use(vuetify).use(OttRoomConnectionPlugin).use(OttSfxPlugin).mount("#app");
+	app.use(i18n).use(OttUiPlugin).use(OttRoomConnectionPlugin).use(OttSfxPlugin).mount("#app");
 
 	if (import.meta.env.PROD) {
 		installServiceWorker();

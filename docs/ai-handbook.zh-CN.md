@@ -38,7 +38,7 @@
   [OpenTogetherTube](https://github.com/dyc3/opentogethertube) `v0.15.0`（见 `docs/upstream.md`）。
   免注册开房；当前工作重心是**同步边界情况**与**浏览器内画质增强（Anime4K/FSR）**。
 - **形态**：Yarn 4 monorepo（`client`/`server`/`common`/`packages/*`）+ Cargo workspace（`crates/*`）。
-- **技术栈**：Vue 3 + **Pinia** + Vuetify；Express + **原生 `ws`（不是 socket.io）** +
+- **技术栈**：Vue 3 + **Pinia** + Tailwind CSS v4 + Reka UI；Express + **原生 `ws`（不是 socket.io）** +
   Sequelize（PG/SQLite）+ Redis；Rust balancer/collector（**生产未启用**）；Cloudflare Worker 预览版（能力子集）。
 - **Git 事实**：`origin` = `https://github.com/g1157/opentogethertube-cn.git`；`origin/main` 是主干和发布线。
   `feat/upscale-quality` 已合并进 main，旧实验提交保存在
@@ -65,9 +65,9 @@
 | 服务端测试                                                   | `NODE_ENV=test yarn workspace ott-server test`（**必须带 NODE_ENV=test**，否则 session_secret 为空）                                  |
 | 单个服务端用例                                               | `NODE_ENV=test yarn workspace ott-server exec vitest run tests/unit/room.spec.ts`                                                     |
 | 客户端测试                                                   | `yarn workspace ott-client test`（脚本自带 `NODE_ENV=test`）；单例 `yarn workspace ott-client exec vitest run tests/unit/foo.spec.ts` |
-| 组件测试                                                     | `yarn cy:run:component`（= 客户端 `test:component`）                                                                                  |
+| 组件测试                                                     | `yarn test:component`（= 客户端 `test:component`）                                                                                    |
 | common 测试                                                  | `yarn workspace ott-common test`                                                                                                      |
-| Cypress E2E（**不在 CI**，含上游英文选择器）                 | `yarn cy:open` / `yarn cy:run`（需先起本地服务）                                                                                      |
+| Playwright E2E（需先起本地服务或指定 `E2E_BASE_URL`）        | `yarn test:e2e` / `yarn test:e2e:ui`                                                                                                  |
 | 数据库迁移                                                   | `yarn db:migrate`（= `yarn workspace ott-server run sequelize db:migrate`）                                                           |
 | 测试库迁移                                                   | `NODE_ENV=test yarn workspace ott-server run sequelize db:migrate`                                                                    |
 | 回退一个迁移                                                 | `yarn db:migrate:undo`                                                                                                                |
@@ -84,7 +84,7 @@
 ```text
 client/src/
   main.ts App.vue store.ts（Pinia 实例与 store 导出） router.ts i18n.ts common-http.ts
-  plugins/        connection（WS 连接服务）、vuetify、sfx
+  plugins/        connection（WS 连接服务）、ui（Tailwind v4 + Reka UI 组件注册）、sfx
   stores/         app blocks events inbox misc notes room settings toast users（Pinia defineStore）
   views/          Room.vue（房间布局与舞台装配壳）、Home/RoomList/Account/…
   util/           playback-sync / playback-preparation / media-recovery / media-seek /
@@ -119,7 +119,7 @@ deploy/           init.sh、next-compose.yml、next.Dockerfile、next-backup.sh�
 docker/           本地开发 compose（含 with-balancer 变体）
 env/              example.toml、balancer.example.toml 等模板；真实 *.toml 全部 gitignored
 scripts/          codegen.sh、anime4k-glsl-to-webgl2.{mjs,sh}、set-version.sh
-tests/            e2e/（Cypress 9 spec）、load/（k6 7 脚本）、assets/
+tests/            e2e/（Playwright 4 spec）、load/（k6 7 脚本）、assets/
 docs/             中文专题文档（见 §10）；ai-handbook 与 architecture 是本套
 ```
 

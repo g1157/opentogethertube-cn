@@ -1,5 +1,5 @@
 <template>
-	<v-sheet
+	<UiSheet
 		:color="color"
 		class="toast"
 		:class="{ 'is-paused': paused }"
@@ -9,7 +9,7 @@
 		@focusin="pauseAutoClose"
 		@focusout="resumeAutoClose"
 	>
-		<v-icon class="toast-icon" v-if="!!icon" :icon="icon" />
+		<UiIcon class="toast-icon" v-if="!!icon" :icon="icon" />
 		<span class="toast-content">
 			<ProcessedText :text="toast.content" :show-add-queue-tooltip="false" />
 		</span>
@@ -19,20 +19,20 @@
 			:style="{ 'animation-duration': `${toast.duration}ms` }"
 		></div>
 		<div class="toast-actions">
-			<v-btn variant="text" v-if="undoable && !isEdgePreview" @click="undo">
+			<UiButton variant="text" v-if="undoable && !isEdgePreview" @click="undo">
 				{{ $t("common.undo") }}
-			</v-btn>
-			<v-btn
+			</UiButton>
+			<UiButton
 				variant="text"
 				@click="close"
 				size="x-small"
 				icon
 				:aria-label="$t('common.close')"
 			>
-				<v-icon :icon="mdiClose" />
-			</v-btn>
+				<UiIcon :icon="mdiClose" />
+			</UiButton>
 		</div>
-	</v-sheet>
+	</UiSheet>
 </template>
 
 <script lang="ts" setup>
@@ -260,7 +260,7 @@ function close() {
 			line-height: 1.3;
 		}
 
-		.toast-actions .v-btn {
+		.toast-actions .ott-btn {
 			min-width: 0;
 			height: 28px;
 			width: 28px;
@@ -273,7 +273,7 @@ function close() {
 }
 
 @media (pointer: coarse) {
-	.toast-actions :deep(.v-btn) {
+	.toast-actions :deep(.ott-btn) {
 		min-width: 40px;
 		min-height: 40px;
 	}

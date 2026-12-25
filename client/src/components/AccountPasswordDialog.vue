@@ -1,13 +1,13 @@
 <template>
-	<v-dialog
+	<UiDialog
 		:model-value="modelValue"
 		max-width="460"
 		@update:model-value="emit('update:modelValue', $event)"
 	>
-		<v-card data-cy="account-password-dialog">
+		<UiCard data-cy="account-password-dialog">
 			<div class="ott-dialog-header">
-				<v-card-title>{{ passwordFormTitle }}</v-card-title>
-				<v-btn
+				<UiCardTitle>{{ passwordFormTitle }}</UiCardTitle>
+				<UiButton
 					icon
 					variant="text"
 					size="small"
@@ -15,12 +15,12 @@
 					:disabled="isSavingPassword"
 					@click="emit('update:modelValue', false)"
 				>
-					<v-icon :icon="mdiClose" />
-				</v-btn>
+					<UiIcon :icon="mdiClose" />
+				</UiButton>
 			</div>
-			<v-form ref="passwordForm" v-model="passwordValid" @submit.prevent="savePassword">
-				<v-card-text class="pt-1 password-fields">
-					<v-text-field
+			<UiForm ref="passwordForm" v-model="passwordValid" @submit.prevent="savePassword">
+				<UiCardText class="pt-1 password-fields">
+					<UiInput
 						v-if="hasPassword"
 						v-model="currentPassword"
 						data-cy="account-current-password"
@@ -34,7 +34,7 @@
 						required
 					>
 						<template #append-inner>
-							<v-btn
+							<UiButton
 								type="button"
 								:icon="showCurrentPassword ? mdiEyeOffOutline : mdiEyeOutline"
 								variant="text"
@@ -50,8 +50,8 @@
 								@click="showCurrentPassword = !showCurrentPassword"
 							/>
 						</template>
-					</v-text-field>
-					<v-text-field
+					</UiInput>
+					<UiInput
 						v-model="newPassword"
 						data-cy="account-new-password"
 						:label="$t('login-form.password')"
@@ -64,7 +64,7 @@
 						required
 					>
 						<template #append-inner>
-							<v-btn
+							<UiButton
 								type="button"
 								:icon="showNewPassword ? mdiEyeOffOutline : mdiEyeOutline"
 								variant="text"
@@ -80,8 +80,8 @@
 								@click="showNewPassword = !showNewPassword"
 							/>
 						</template>
-					</v-text-field>
-					<v-text-field
+					</UiInput>
+					<UiInput
 						v-model="newPasswordConfirm"
 						data-cy="account-new-password-confirm"
 						:label="$t('login-form.retype-password')"
@@ -94,7 +94,7 @@
 						required
 					>
 						<template #append-inner>
-							<v-btn
+							<UiButton
 								type="button"
 								:icon="showNewPasswordConfirm ? mdiEyeOffOutline : mdiEyeOutline"
 								variant="text"
@@ -110,18 +110,18 @@
 								@click="showNewPasswordConfirm = !showNewPasswordConfirm"
 							/>
 						</template>
-					</v-text-field>
-				</v-card-text>
-				<v-card-actions>
-					<v-btn
+					</UiInput>
+				</UiCardText>
+				<UiCardActions>
+					<UiButton
 						variant="text"
 						:disabled="isSavingPassword"
 						@click="emit('update:modelValue', false)"
 					>
 						{{ $t("common.cancel") }}
-					</v-btn>
-					<v-spacer />
-					<v-btn
+					</UiButton>
+					<UiSpacer />
+					<UiButton
 						color="primary"
 						variant="flat"
 						type="submit"
@@ -130,11 +130,11 @@
 						:disabled="!passwordValid"
 					>
 						{{ passwordSubmitText }}
-					</v-btn>
-				</v-card-actions>
-			</v-form>
-		</v-card>
-	</v-dialog>
+					</UiButton>
+				</UiCardActions>
+			</UiForm>
+		</UiCard>
+	</UiDialog>
 </template>
 
 <script lang="ts" setup>
@@ -143,7 +143,7 @@ import { useI18n } from "vue-i18n";
 import { mdiClose, mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
 import { AxiosError } from "axios";
 import type { OttResponseBody } from "ott-common/models/rest-api";
-import type { VForm } from "vuetify/lib/components/VForm/VForm.mjs";
+import type { UiForm } from "@/components/ui";
 import { API } from "@/common-http";
 import { meetsPasswordPolicy } from "@/util/password-policy";
 import { ToastStyle } from "@/models/toast";
@@ -169,7 +169,7 @@ const showNewPassword = ref(false);
 const showNewPasswordConfirm = ref(false);
 const isSavingPassword = ref(false);
 const passwordValid = ref(false);
-const passwordForm = ref<VForm | undefined>(null);
+const passwordForm = ref<InstanceType<typeof UiForm> | null>(null);
 
 const passwordRules = [
 	v => !!v || t("login-form.rules.password-required"),

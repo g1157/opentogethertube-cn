@@ -131,7 +131,7 @@ describe("UX review regressions", () => {
 			props: { modelValue: true, roomName: "secret" },
 			global: {
 				stubs: {
-					VDialog: {
+					UiDialog: {
 						props: ["modelValue"],
 						template: '<div v-if="modelValue"><slot /></div>',
 					},

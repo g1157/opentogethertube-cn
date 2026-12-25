@@ -5,7 +5,7 @@
 			:title="$t('nav.my-rooms')"
 			:description="$t('nav.create.perm-desc')"
 		>
-			<v-btn
+			<UiButton
 				v-if="rooms.length > 0"
 				color="primary"
 				variant="flat"
@@ -13,7 +13,7 @@
 				@click="openCreateRoomForm"
 			>
 				{{ $t("nav.create.perm") }}
-			</v-btn>
+			</UiButton>
 		</PageHeader>
 
 		<div
@@ -26,21 +26,21 @@
 			<RoomCardSkeleton v-for="n in 4" :key="n" variant="row" />
 		</div>
 		<div v-else-if="loadFailed" class="list-state" role="alert" data-cy="rooms-load-error">
-			<v-icon :icon="mdiAlertCircleOutline" :size="36" aria-hidden="true" />
+			<UiIcon :icon="mdiAlertCircleOutline" :size="36" aria-hidden="true" />
 			<p>{{ $t("room-list.load-failed") }}</p>
-			<v-btn
+			<UiButton
 				color="primary"
 				variant="outlined"
 				:prepend-icon="mdiRefresh"
 				@click="loadRooms()"
 			>
 				{{ $t("common.retry") }}
-			</v-btn>
+			</UiButton>
 		</div>
 		<div v-else-if="rooms.length === 0" class="list-state" data-cy="rooms-empty">
 			<span class="state-eyebrow">{{ $t("room-list.empty-eyebrow") }}</span>
 			<h2>{{ $t("my-rooms.no-rooms") }}</h2>
-			<v-btn
+			<UiButton
 				color="primary"
 				size="large"
 				variant="flat"
@@ -48,7 +48,7 @@
 				@click="openCreateRoomForm"
 			>
 				{{ $t("nav.create.perm") }}
-			</v-btn>
+			</UiButton>
 		</div>
 		<ul v-else class="owned-room-list">
 			<li v-for="{ room, visit } in ownedRooms" :key="room.name" class="owned-room">
@@ -85,7 +85,7 @@
 					</div>
 				</router-link>
 				<div class="room-actions">
-					<v-btn
+					<UiButton
 						v-if="!room.isTemporary"
 						:icon="mdiDeleteOutline"
 						variant="text"
@@ -102,7 +102,7 @@
 						:aria-label="$t('room-list.enter') + ': ' + (room.title || room.name)"
 					>
 						{{ $t("room-list.enter") }}
-						<v-icon :icon="mdiArrowRight" :size="18" aria-hidden="true" />
+						<UiIcon :icon="mdiArrowRight" :size="18" aria-hidden="true" />
 					</router-link>
 				</div>
 			</li>
@@ -110,9 +110,9 @@
 
 		<div v-if="nextCursor !== null" class="rooms-pagination">
 			<span v-if="moreFailed" role="alert">{{ $t("room-list.load-failed") }}</span>
-			<v-btn :loading="loadingMore" data-cy="owned-more" @click="loadRooms(true)">{{
+			<UiButton :loading="loadingMore" data-cy="owned-more" @click="loadRooms(true)">{{
 				$t(moreFailed ? "common.retry" : "room-list.load-more")
-			}}</v-btn>
+			}}</UiButton>
 		</div>
 		<section
 			v-if="followedRooms.length || loadingFollowed || followFailed"
@@ -123,9 +123,9 @@
 			<p v-if="loadingFollowed" role="status">{{ $t("common.loading") }}</p>
 			<div v-else-if="followFailed" role="alert">
 				{{ $t("room-list.load-failed") }}
-				<v-btn data-cy="followed-retry" @click="loadFollowedRooms()">{{
+				<UiButton data-cy="followed-retry" @click="loadFollowedRooms()">{{
 					$t("common.retry")
-				}}</v-btn>
+				}}</UiButton>
 			</div>
 			<ul v-else class="followed-room-grid">
 				<li v-for="room in followedRooms" :key="room.name">
@@ -134,21 +134,21 @@
 			</ul>
 		</section>
 
-		<v-dialog
+		<UiDialog
 			v-model="showDeleteDialog"
 			:persistent="isDeleting"
 			max-width="500"
 			aria-labelledby="delete-room-title"
 		>
-			<v-card>
-				<v-card-title id="delete-room-title" class="text-h6">{{
+			<UiCard>
+				<UiCardTitle id="delete-room-title" class="text-h6">{{
 					$t("common.delete")
-				}}</v-card-title>
-				<v-card-text>
+				}}</UiCardTitle>
+				<UiCardText>
 					<p>
 						{{ $t("my-rooms.confirm-delete", { name: roomPendingDelete?.name || "" }) }}
 					</p>
-					<v-alert
+					<UiAlert
 						v-if="deleteFailed"
 						type="error"
 						variant="tonal"
@@ -157,14 +157,14 @@
 						data-cy="delete-room-error"
 					>
 						{{ $t("my-rooms.delete-failed") }}
-					</v-alert>
-				</v-card-text>
-				<v-card-actions>
-					<v-spacer />
-					<v-btn variant="text" :disabled="isDeleting" @click="closeDeleteDialog">{{
+					</UiAlert>
+				</UiCardText>
+				<UiCardActions>
+					<UiSpacer />
+					<UiButton variant="text" :disabled="isDeleting" @click="closeDeleteDialog">{{
 						$t("common.cancel")
-					}}</v-btn>
-					<v-btn
+					}}</UiButton>
+					<UiButton
 						color="error"
 						variant="flat"
 						:loading="isDeleting"
@@ -173,10 +173,10 @@
 						@click="confirmDelete"
 					>
 						{{ $t("common.delete") }}
-					</v-btn>
-				</v-card-actions>
-			</v-card>
-		</v-dialog>
+					</UiButton>
+				</UiCardActions>
+			</UiCard>
+		</UiDialog>
 	</section>
 </template>
 

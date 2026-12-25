@@ -1,5 +1,5 @@
 <template>
-	<v-dialog
+	<UiDialog
 		v-model="show"
 		max-width="760"
 		scrollable
@@ -7,7 +7,7 @@
 		:aria-label="$t('client-settings.title')"
 	>
 		<template #activator="{ props: activatorProps }">
-			<v-btn
+			<UiButton
 				v-bind="activatorProps"
 				variant="tonal"
 				size="small"
@@ -18,9 +18,9 @@
 				data-cy="open-preferences"
 			>
 				{{ $t("client-settings.activator") }}
-			</v-btn>
+			</UiButton>
 		</template>
-		<v-card
+		<UiCard
 			class="prefs-card"
 			:class="{ 'prefs-compact': compact }"
 			data-player-shortcuts="off"
@@ -30,18 +30,18 @@
 					<h2 class="prefs-title">{{ $t("client-settings.title") }}</h2>
 					<p class="prefs-subtitle">{{ $t("client-settings.description") }}</p>
 				</div>
-				<v-btn
+				<UiButton
 					icon
 					size="44"
 					variant="text"
 					:aria-label="$t('common.close')"
 					@click="show = false"
 				>
-					<v-icon :icon="mdiClose" />
-				</v-btn>
+					<UiIcon :icon="mdiClose" />
+				</UiButton>
 			</div>
 
-			<v-divider />
+			<UiDivider />
 
 			<div class="prefs-body">
 				<nav
@@ -66,7 +66,7 @@
 						:data-cy="`prefs-tab-${section.id}`"
 						@click="activeSection = section.id"
 					>
-						<v-icon :icon="section.icon" size="18" aria-hidden="true" />
+						<UiIcon :icon="section.icon" size="18" aria-hidden="true" />
 						<span>{{
 							compact
 								? $t(`client-settings.compact-sections.${section.id}`)
@@ -84,7 +84,7 @@
 					tabindex="0"
 				>
 					<template v-if="activeSection === 'appearance'">
-						<v-select
+						<UiSelect
 							:menu-props="menuProps"
 							:label="$t('client-settings.room-layout')"
 							:items="layouts"
@@ -95,7 +95,7 @@
 							:model-value="settingsStore.roomLayout"
 							@update:model-value="updateSetting('roomLayout', $event)"
 						/>
-						<v-select
+						<UiSelect
 							:menu-props="menuProps"
 							:label="$t('client-settings.theme')"
 							:items="themes"
@@ -107,12 +107,12 @@
 							@update:model-value="updateSetting('theme', $event)"
 						>
 							<template #item="{ item, props: itemProps }">
-								<v-theme-provider :theme="item.value" with-background>
-									<v-list-item v-bind="itemProps" />
-								</v-theme-provider>
+								<UiThemeProvider :theme="item.value" with-background>
+									<UiListItem v-bind="itemProps" />
+								</UiThemeProvider>
 							</template>
-						</v-select>
-						<v-select
+						</UiSelect>
+						<UiSelect
 							:menu-props="menuProps"
 							:model-value="settingsStore.chatOverlaySeconds"
 							:label="$t('client-settings.chat-overlay-duration')"
@@ -127,7 +127,7 @@
 					</template>
 
 					<template v-else-if="activeSection === 'playback'">
-						<v-select
+						<UiSelect
 							:menu-props="menuProps"
 							:model-value="settingsStore.controlsHideSeconds"
 							:label="$t('client-settings.controls-hide-delay')"
@@ -139,7 +139,7 @@
 							data-cy="controls-hide-delay"
 							@update:model-value="updateSetting('controlsHideSeconds', $event)"
 						/>
-						<v-select
+						<UiSelect
 							:menu-props="menuProps"
 							:model-value="settingsStore.hlsBufferSeconds"
 							:label="$t('client-settings.hls-buffer-duration')"
@@ -151,7 +151,7 @@
 							data-cy="hls-buffer-duration"
 							@update:model-value="updateSetting('hlsBufferSeconds', $event)"
 						/>
-						<v-select
+						<UiSelect
 							:menu-props="menuProps"
 							:model-value="settingsStore.seriesProbeLimit"
 							:label="$t('client-settings.series-probe-limit')"
@@ -167,7 +167,7 @@
 
 					<template v-else-if="activeSection === 'audio'">
 						<div class="prefs-slider-group">
-							<v-slider
+							<UiSlider
 								:label="$t('client-settings.audio-boost')"
 								:aria-label="$t('client-settings.audio-boost')"
 								:hint="audioBoostHint"
@@ -185,10 +185,10 @@
 										>{{ settingsStore.audioBoost }}%</span
 									>
 								</template>
-							</v-slider>
+							</UiSlider>
 						</div>
 
-						<v-switch
+						<UiSwitch
 							:label="$t('client-settings.sfx-enable')"
 							:hint="$t('client-settings.sfx-hint')"
 							color="primary"
@@ -200,7 +200,7 @@
 						/>
 
 						<div v-if="settingsStore.sfxEnabled" class="prefs-slider-group">
-							<v-slider
+							<UiSlider
 								:label="$t('client-settings.sfx-volume')"
 								:aria-label="$t('client-settings.sfx-volume')"
 								color="primary"
@@ -212,7 +212,7 @@
 							/>
 						</div>
 
-						<v-switch
+						<UiSwitch
 							:label="$t('client-settings.quiet-reactions')"
 							:hint="$t('client-settings.quiet-reactions-hint')"
 							color="primary"
@@ -225,7 +225,7 @@
 							"
 						/>
 
-						<v-select
+						<UiSelect
 							:menu-props="menuProps"
 							:model-value="settingsStore.presenceNoticeSeconds"
 							:label="$t('client-settings.presence-notice-duration')"
@@ -237,7 +237,7 @@
 							data-cy="presence-notice-duration"
 							@update:model-value="updateSetting('presenceNoticeSeconds', $event)"
 						/>
-						<v-select
+						<UiSelect
 							:menu-props="menuProps"
 							:model-value="settingsStore.seekNoticeSeconds"
 							:label="$t('client-settings.seek-notice-duration')"
@@ -262,7 +262,7 @@
 							/>
 						</div>
 
-						<v-switch
+						<UiSwitch
 							:label="$t('client-settings.enable-adapter-selector')"
 							color="primary"
 							density="comfortable"
@@ -276,16 +276,16 @@
 				</div>
 			</div>
 
-			<v-divider />
+			<UiDivider />
 
-			<v-card-actions class="prefs-footer">
-				<v-spacer />
-				<v-btn variant="tonal" color="primary" @click="show = false">
+			<UiCardActions class="prefs-footer">
+				<UiSpacer />
+				<UiButton variant="tonal" color="primary" @click="show = false">
 					{{ $t("common.close") }}
-				</v-btn>
-			</v-card-actions>
-		</v-card>
-	</v-dialog>
+				</UiButton>
+			</UiCardActions>
+		</UiCard>
+	</UiDialog>
 </template>
 
 <script lang="ts" setup>
@@ -669,7 +669,7 @@ const audioBoostHint = computed(() =>
 }
 
 @media (max-width: 465px) {
-	.prefs-nav-item .v-icon {
+	.prefs-nav-item .ott-icon {
 		display: none;
 	}
 }

@@ -1,5 +1,5 @@
 <template>
-	<v-menu
+	<UiMenu
 		v-if="isVisible"
 		v-model="open"
 		location="bottom start"
@@ -42,7 +42,7 @@
 					<span class="presence-popover-summary" :class="`tone-${summaryTone}`">
 						{{ summaryText }}
 					</span>
-					<v-btn
+					<UiButton
 						variant="text"
 						icon
 						size="x-small"
@@ -50,8 +50,8 @@
 						data-cy="presence-popover-close"
 						@click="open = false"
 					>
-						<v-icon :icon="mdiClose" />
-					</v-btn>
+						<UiIcon :icon="mdiClose" />
+					</UiButton>
 				</div>
 			</div>
 			<ul class="presence-list">
@@ -79,7 +79,7 @@
 				</button>
 			</div>
 		</div>
-	</v-menu>
+	</UiMenu>
 </template>
 
 <script lang="ts" setup>

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import vuetify from "@/plugins/vuetify";
+import { activeTheme } from "@/util/theme-color";
 import { createTestPinia, useSettingsStore } from "@/store";
 import {
 	MAX_CHAT_WIDTH,
@@ -32,7 +32,7 @@ describe("saved settings and default migrations", () => {
 	});
 	afterEach(() => {
 		vi.unstubAllGlobals();
-		vuetify.theme.global.name.value = Theme.obsidian;
+		activeTheme.value = Theme.obsidian;
 	});
 
 	it("starts new visitors in Simplified Chinese on the obsidian theme and records the defaults", async () => {
@@ -403,7 +403,7 @@ describe("saved settings and default migrations", () => {
 		await settingsStore.load();
 		expect(settingsStore.$state).toMatchObject({ ...previous, locale: "zh-CN" });
 		expect(JSON.parse(saved.get("settings")!)).toMatchObject({ ...previous, locale: "zh-CN" });
-		expect(vuetify.theme.global.name.value).toBe(Theme.deepblue);
+		expect(activeTheme.value).toBe(Theme.deepblue);
 		expect(saved.get("token")).toBe("saved-login-token");
 		expect(saved.get("chat-draft")).toBe("稍后发送");
 	});

@@ -1,14 +1,14 @@
 <template>
-	<v-dialog
+	<UiDialog
 		:model-value="dialogOpen"
 		max-width="480"
 		:persistent="true"
 		:no-click-animation="true"
 		class="ownership-transfer-dialog"
 	>
-		<v-card v-if="incomingOffer" data-cy="ownership-transfer-offer">
-			<v-card-title>{{ $t("ownership-transfer.offer-title") }}</v-card-title>
-			<v-card-text>
+		<UiCard v-if="incomingOffer" data-cy="ownership-transfer-offer">
+			<UiCardTitle>{{ $t("ownership-transfer.offer-title") }}</UiCardTitle>
+			<UiCardText>
 				<p>
 					{{ $t("ownership-transfer.offer-text", { name: incomingOffer.from.name }) }}
 				</p>
@@ -16,74 +16,74 @@
 				<p class="countdown" data-cy="ownership-transfer-countdown">
 					{{ $t("ownership-transfer.expires-in", { seconds: remainingSeconds }) }}
 				</p>
-			</v-card-text>
-			<v-card-actions>
-				<v-spacer />
-				<v-btn variant="text" @click="declineOffer" data-cy="ownership-transfer-decline">
+			</UiCardText>
+			<UiCardActions>
+				<UiSpacer />
+				<UiButton variant="text" @click="declineOffer" data-cy="ownership-transfer-decline">
 					{{ $t("ownership-transfer.decline") }}
-				</v-btn>
-				<v-btn
+				</UiButton>
+				<UiButton
 					color="primary"
 					variant="flat"
 					@click="acceptOffer"
 					data-cy="ownership-transfer-accept"
 				>
 					{{ $t("ownership-transfer.accept") }}
-				</v-btn>
-			</v-card-actions>
-		</v-card>
-		<v-card v-else-if="outgoingOffer" data-cy="ownership-transfer-waiting">
-			<v-card-title>
+				</UiButton>
+			</UiCardActions>
+		</UiCard>
+		<UiCard v-else-if="outgoingOffer" data-cy="ownership-transfer-waiting">
+			<UiCardTitle>
 				{{
 					$t("ownership-transfer.waiting-title", {
 						name: outgoingOffer.to?.name ?? "",
 					})
 				}}
-			</v-card-title>
-			<v-card-text>
+			</UiCardTitle>
+			<UiCardText>
 				<p>{{ $t("ownership-transfer.waiting-text") }}</p>
 				<p class="countdown" data-cy="ownership-transfer-countdown">
 					{{ $t("ownership-transfer.expires-in", { seconds: remainingSeconds }) }}
 				</p>
-			</v-card-text>
-			<v-card-actions>
-				<v-spacer />
-				<v-btn variant="text" @click="cancelOffer" data-cy="ownership-transfer-cancel">
+			</UiCardText>
+			<UiCardActions>
+				<UiSpacer />
+				<UiButton variant="text" @click="cancelOffer" data-cy="ownership-transfer-cancel">
 					{{ $t("ownership-transfer.cancel-offer") }}
-				</v-btn>
-			</v-card-actions>
-		</v-card>
-		<v-card v-else-if="confirmTarget" data-cy="ownership-transfer-confirm">
-			<v-card-title>
+				</UiButton>
+			</UiCardActions>
+		</UiCard>
+		<UiCard v-else-if="confirmTarget" data-cy="ownership-transfer-confirm">
+			<UiCardTitle>
 				{{
 					$t("ownership-transfer.confirm-title", {
 						name: confirmTarget.name,
 					})
 				}}
-			</v-card-title>
-			<v-card-text>
+			</UiCardTitle>
+			<UiCardText>
 				<p>{{ $t("ownership-transfer.confirm-text") }}</p>
-			</v-card-text>
-			<v-card-actions>
-				<v-spacer />
-				<v-btn
+			</UiCardText>
+			<UiCardActions>
+				<UiSpacer />
+				<UiButton
 					variant="text"
 					@click="confirmTarget = null"
 					data-cy="ownership-transfer-confirm-cancel"
 				>
 					{{ $t("ownership-transfer.cancel") }}
-				</v-btn>
-				<v-btn
+				</UiButton>
+				<UiButton
 					color="primary"
 					variant="flat"
 					@click="sendOffer"
 					data-cy="ownership-transfer-send"
 				>
 					{{ $t("ownership-transfer.confirm-action") }}
-				</v-btn>
-			</v-card-actions>
-		</v-card>
-	</v-dialog>
+				</UiButton>
+			</UiCardActions>
+		</UiCard>
+	</UiDialog>
 </template>
 
 <script lang="ts" setup>

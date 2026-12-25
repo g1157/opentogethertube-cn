@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { nextTick } from "vue";
-import { VSlider } from "vuetify/components";
+import { UiSlider } from "@/components/ui";
 import VolumeControl from "@/components/controls/VolumeControl.vue";
 import { i18n } from "@/i18n";
 import { flush, mountComponent } from "./component-test-utils";
@@ -28,7 +28,7 @@ describe("volume control names", () => {
 		const { wrapper } = mountComponent(VolumeControl);
 		await flush();
 
-		wrapper.findComponent(VSlider).vm.$emit("update:modelValue", 40);
+		wrapper.findComponent(UiSlider).vm.$emit("update:modelValue", 40);
 		await nextTick();
 		await flush();
 

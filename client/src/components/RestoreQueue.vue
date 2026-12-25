@@ -1,7 +1,7 @@
 <template>
 	<div>
 		<Transition name="banner">
-			<v-banner
+			<UiBanner
 				class="restore"
 				color="primary"
 				:text="$t('video-queue.restore')"
@@ -11,39 +11,39 @@
 				v-if="(roomStore.prevQueue?.length ?? 0) > 0"
 			>
 				<template v-slot:actions>
-					<v-btn color="primary" @click="showDialog">{{ $t("common.show") }}</v-btn>
-					<v-btn color="default" @click="discard">{{ $t("common.discard") }}</v-btn>
+					<UiButton color="primary" @click="showDialog">{{ $t("common.show") }}</UiButton>
+					<UiButton color="default" @click="discard">{{ $t("common.discard") }}</UiButton>
 				</template>
-			</v-banner>
+			</UiBanner>
 		</Transition>
-		<v-dialog v-model="showRestorePreview" transition="dialog-bottom-transition" width="auto">
-			<v-card>
+		<UiDialog v-model="showRestorePreview" transition="dialog-bottom-transition" width="auto">
+			<UiCard>
 				<div class="ott-dialog-header">
-					<v-card-title>
+					<UiCardTitle>
 						{{ $t("video-queue.restore-queue") }}
-					</v-card-title>
-					<v-btn
+					</UiCardTitle>
+					<UiButton
 						icon
 						variant="text"
 						size="small"
 						:aria-label="$t('common.close')"
 						@click="showRestorePreview = false"
 					>
-						<v-icon :icon="mdiClose" />
-					</v-btn>
+						<UiIcon :icon="mdiClose" />
+					</UiButton>
 				</div>
-				<v-card-text>
+				<UiCardText>
 					<div>{{ $t("video-queue.restore-queue-hint") }}</div>
 					<div v-for="video in roomStore.prevQueue" :key="video.id">
 						<VideoQueueItem :item="video" :hide-all-buttons="true" />
 					</div>
-				</v-card-text>
-				<v-card-actions>
-					<v-btn color="primary" @click="restore">{{ $t("common.restore") }}</v-btn>
-					<v-btn @click="discard">{{ $t("common.discard") }}</v-btn>
-				</v-card-actions>
-			</v-card>
-		</v-dialog>
+				</UiCardText>
+				<UiCardActions>
+					<UiButton color="primary" @click="restore">{{ $t("common.restore") }}</UiButton>
+					<UiButton @click="discard">{{ $t("common.discard") }}</UiButton>
+				</UiCardActions>
+			</UiCard>
+		</UiDialog>
 	</div>
 </template>
 

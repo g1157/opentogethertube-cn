@@ -56,7 +56,7 @@ export class KeyboardShortcuts {
 		}
 		if (
 			document.querySelector(
-				'.v-dialog.v-overlay--active, .v-menu.v-overlay--active, [role="dialog"][aria-modal="true"], dialog[open]',
+				'[data-ott-dialog-active="true"], .ott-menu-content, [role="dialog"][aria-modal="true"], dialog[open]',
 			)
 		) {
 			return;

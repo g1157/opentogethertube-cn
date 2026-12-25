@@ -7,7 +7,6 @@ on:
     workflow_dispatch:
 
 env:
-    CYPRESS_INSTALL_BINARY: "0"
     YARN_ENABLE_GLOBAL_CACHE: "false"
     IMAGE: ghcr.io/g1157/opentogethertube-cn
 

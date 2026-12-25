@@ -1,5 +1,5 @@
 <template>
-	<v-menu
+	<UiMenu
 		v-if="loggedIn"
 		v-model="menuOpen"
 		location="bottom end"
@@ -8,7 +8,7 @@
 		scroll-strategy="reposition"
 	>
 		<template #activator="{ props }">
-			<v-btn
+			<UiButton
 				icon
 				variant="text"
 				size="small"
@@ -17,21 +17,21 @@
 				v-bind="props"
 				data-cy="notification-bell"
 			>
-				<v-badge
+				<UiBadge
 					:content="unreadCount > 99 ? '99+' : unreadCount"
 					:model-value="unreadCount > 0"
 					color="primary"
 					floating
 				>
-					<v-icon :icon="mdiBellOutline" />
-				</v-badge>
-			</v-btn>
+					<UiIcon :icon="mdiBellOutline" />
+				</UiBadge>
+			</UiButton>
 		</template>
-		<v-card class="notification-menu" width="340" max-width="92vw">
+		<UiCard class="notification-menu" width="340" max-width="92vw">
 			<div class="notification-head">
 				<strong>{{ $t("notifications.title") }}</strong>
 				<div class="notification-head-actions">
-					<v-btn
+					<UiButton
 						v-if="unreadCount > 0"
 						variant="text"
 						size="small"
@@ -39,8 +39,8 @@
 						@click="inbox.markRead()"
 					>
 						{{ $t("notifications.mark-all-read") }}
-					</v-btn>
-					<v-btn
+					</UiButton>
+					<UiButton
 						icon
 						variant="text"
 						size="x-small"
@@ -48,14 +48,14 @@
 						data-cy="notification-close"
 						@click="menuOpen = false"
 					>
-						<v-icon :icon="mdiClose" />
-					</v-btn>
+						<UiIcon :icon="mdiClose" />
+					</UiButton>
 				</div>
 			</div>
-			<v-divider />
+			<UiDivider />
 			<div v-if="failed" class="notification-state" role="alert">
 				{{ $t("errors.network") }}
-				<v-btn variant="text" @click="inbox.load()">{{ $t("common.retry") }}</v-btn>
+				<UiButton variant="text" @click="inbox.load()">{{ $t("common.retry") }}</UiButton>
 			</div>
 			<div v-else-if="sessionExpired" class="notification-state" role="alert">
 				{{ $t("errors.session-expired") }}
@@ -70,14 +70,14 @@
 			<div v-else-if="notifications.length === 0" class="notification-state">
 				{{ $t("notifications.empty") }}
 			</div>
-			<v-list
+			<UiList
 				v-else-if="notifications.length"
 				ref="list"
 				density="compact"
 				class="notification-list"
 				data-cy="notification-list"
 			>
-				<v-list-item
+				<UiListItem
 					v-for="item in notifications"
 					:key="item.id"
 					:active="!item.readAt"
@@ -91,10 +91,10 @@
 						<span class="notification-body">{{ item.body }}</span>
 						<span class="notification-time">{{ formatTime(item.createdAt) }}</span>
 					</template>
-				</v-list-item>
-			</v-list>
+				</UiListItem>
+			</UiList>
 			<div v-if="hasMore" class="notification-foot">
-				<v-btn
+				<UiButton
 					variant="text"
 					size="small"
 					:loading="loadingMore"
@@ -102,10 +102,10 @@
 					@click="inbox.load(true)"
 				>
 					{{ $t("notifications.load-more") }}
-				</v-btn>
+				</UiButton>
 			</div>
-		</v-card>
-	</v-menu>
+		</UiCard>
+	</UiMenu>
 </template>
 
 <script setup lang="ts">

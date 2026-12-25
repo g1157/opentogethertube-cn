@@ -169,9 +169,7 @@ describe("VideoQueueItem component", () => {
 				],
 			],
 		] as const) {
-			document
-				.querySelectorAll(".v-overlay-container")
-				.forEach(container => container.remove());
+			document.querySelectorAll(".ott-menu-content").forEach(container => container.remove());
 			const { wrapper, roomStore } = mountItem({ isPreview });
 			roomStore.applySync({ queueMode });
 			await wrapper.vm.$nextTick();
@@ -316,12 +314,16 @@ describe("VideoQueueItem component", () => {
 		await first.wrapper.vm.$nextTick();
 		await openMenu(first.wrapper);
 		expect(
-			(document.querySelector('[data-cy="menu-btn-move-up"]') as HTMLElement).className,
-		).toContain("v-list-item--disabled");
+			(document.querySelector('[data-cy="menu-btn-move-up"]') as HTMLElement).getAttribute(
+				"aria-disabled",
+			),
+		).toBe("true");
 		expect(
-			(document.querySelector('[data-cy="menu-btn-move-down"]') as HTMLElement).className,
-		).not.toContain("v-list-item--disabled");
-		document.querySelectorAll(".v-overlay-container").forEach(el => el.remove());
+			(document.querySelector('[data-cy="menu-btn-move-down"]') as HTMLElement).getAttribute(
+				"aria-disabled",
+			),
+		).toBeNull();
+		document.querySelectorAll(".ott-menu-content").forEach(el => el.remove());
 
 		const last = mountItem({ isPreview: false, index: 2 });
 		last.roomStore.applySync({ queueMode: QueueMode.Manual });
@@ -329,11 +331,15 @@ describe("VideoQueueItem component", () => {
 		await last.wrapper.vm.$nextTick();
 		await openMenu(last.wrapper);
 		expect(
-			(document.querySelector('[data-cy="menu-btn-move-up"]') as HTMLElement).className,
-		).not.toContain("v-list-item--disabled");
+			(document.querySelector('[data-cy="menu-btn-move-up"]') as HTMLElement).getAttribute(
+				"aria-disabled",
+			),
+		).toBeNull();
 		expect(
-			(document.querySelector('[data-cy="menu-btn-move-down"]') as HTMLElement).className,
-		).toContain("v-list-item--disabled");
+			(document.querySelector('[data-cy="menu-btn-move-down"]') as HTMLElement).getAttribute(
+				"aria-disabled",
+			),
+		).toBe("true");
 	});
 
 	it("reorders from the keyboard on the drag handle", async () => {

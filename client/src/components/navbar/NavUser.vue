@@ -1,8 +1,8 @@
 <template>
-	<v-btn v-if="isEdgePreview" class="nav-user" variant="text" to="/my-rooms">
+	<UiButton v-if="isEdgePreview" class="nav-user" variant="text" to="/my-rooms">
 		{{ $t("edge-preview.guest") }}
-	</v-btn>
-	<v-menu
+	</UiButton>
+	<UiMenu
 		v-else-if="appStore.user"
 		v-model="menuOpen"
 		location="bottom end"
@@ -12,7 +12,7 @@
 		scroll-strategy="reposition"
 	>
 		<template v-slot:activator="{ props }">
-			<v-btn
+			<UiButton
 				class="nav-user"
 				variant="text"
 				v-bind="props"
@@ -22,23 +22,29 @@
 			>
 				<UserAvatar :name="appStore.user.username" size="sm" class="nav-user-avatar" />
 				<span class="nav-user-name">{{ appStore.user.username }}</span>
-			</v-btn>
+			</UiButton>
 		</template>
-		<v-list two-line max-width="400">
-			<v-list-item to="/account">
-				<v-list-item-title>{{ $t("nav.account") }}</v-list-item-title>
-			</v-list-item>
-			<v-list-item @click="goLoginDiscord" v-if="!appStore.user.discordLinked">
-				<v-list-item-title>{{ $t("nav.link-discord") }}</v-list-item-title>
-			</v-list-item>
-			<v-list-item @click="$emit('logout')">
-				<v-list-item-title>{{ $t("nav.logout") }}</v-list-item-title>
-			</v-list-item>
-		</v-list>
-	</v-menu>
-	<v-btn class="nav-user" variant="text" @click="$emit('login')" data-cy="user-logged-out" v-else>
+		<UiList two-line max-width="400">
+			<UiListItem to="/account">
+				<UiListItemTitle>{{ $t("nav.account") }}</UiListItemTitle>
+			</UiListItem>
+			<UiListItem @click="goLoginDiscord" v-if="!appStore.user.discordLinked">
+				<UiListItemTitle>{{ $t("nav.link-discord") }}</UiListItemTitle>
+			</UiListItem>
+			<UiListItem @click="$emit('logout')">
+				<UiListItemTitle>{{ $t("nav.logout") }}</UiListItemTitle>
+			</UiListItem>
+		</UiList>
+	</UiMenu>
+	<UiButton
+		class="nav-user"
+		variant="text"
+		@click="$emit('login')"
+		data-cy="user-logged-out"
+		v-else
+	>
 		{{ $t("nav.login") }}
-	</v-btn>
+	</UiButton>
 </template>
 
 <script lang="ts" setup>
@@ -63,12 +69,7 @@ watch([() => appStore.fullscreen, () => appStore.user?.username, () => route.ful
 	max-width: 176px;
 	min-height: 40px;
 	padding-inline: 8px;
-}
-.nav-user :deep(.v-btn__content) {
-	display: inline-flex;
-	align-items: center;
 	gap: 8px;
-	min-width: 0;
 }
 .nav-user-name {
 	overflow: hidden;

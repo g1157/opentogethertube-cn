@@ -1,5 +1,5 @@
 <template>
-	<v-list-item
+	<UiListItem
 		v-if="qualities.isAutoQualitySupported.value"
 		link
 		:active="isAutoQualityActive"
@@ -7,8 +7,8 @@
 		data-cy="quality-auto"
 	>
 		{{ autoQualityDisplay }}
-	</v-list-item>
-	<v-list-item
+	</UiListItem>
+	<UiListItem
 		v-for="(quality, idx) in qualities.videoTracks.value"
 		:key="idx"
 		link
@@ -17,7 +17,7 @@
 		:data-cy="`quality-${idx}`"
 	>
 		{{ formatQuality(quality) }}
-	</v-list-item>
+	</UiListItem>
 </template>
 
 <script lang="ts" setup>

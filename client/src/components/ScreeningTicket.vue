@@ -16,7 +16,7 @@
 			<p v-if="noteText" class="ticket-note">{{ noteText }}</p>
 		</div>
 		<div class="ticket-actions">
-			<v-btn
+			<UiButton
 				size="small"
 				variant="tonal"
 				:prepend-icon="exported ? mdiCheck : mdiCalendarPlus"
@@ -25,9 +25,9 @@
 				@click="exportIcs"
 			>
 				{{ exported ? $t("room.ticket.added-calendar") : $t("room.ticket.add-calendar") }}
-			</v-btn>
+			</UiButton>
 			<slot name="action"></slot>
-			<v-btn
+			<UiButton
 				icon
 				variant="text"
 				size="small"
@@ -35,8 +35,8 @@
 				data-cy="ticket-dismiss"
 				@click="dismissTicket"
 			>
-				<v-icon :icon="mdiClose" />
-			</v-btn>
+				<UiIcon :icon="mdiClose" />
+			</UiButton>
 		</div>
 	</article>
 </template>
@@ -229,7 +229,7 @@ function exportIcs(): void {
 }
 
 @media (pointer: coarse) {
-	.ticket-actions :deep(.v-btn),
+	.ticket-actions :deep(.ott-btn),
 	.ticket-actions button {
 		min-height: 40px;
 	}

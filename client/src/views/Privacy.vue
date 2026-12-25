@@ -1,5 +1,5 @@
 <template>
-	<v-container>
+	<UiContainer>
 		<h1>{{ $t("privacy.title") }}</h1>
 		<!-- I18n: don't localize this file.  -->
 		<p>This site uses cookies. They are required strictly for functionality only.</p>
@@ -60,7 +60,7 @@
 				carson.mcmanus1+ott-support@gmail.com
 			</a>
 		</p>
-	</v-container>
+	</UiContainer>
 </template>
 
 <script setup></script>

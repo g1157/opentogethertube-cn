@@ -1,12 +1,12 @@
 <template>
 	<div>
-		<v-container>
+		<UiContainer>
 			<h1>Themes</h1>
-		</v-container>
+		</UiContainer>
 		<div v-for="theme in Theme" :key="theme">
-			<v-theme-provider :theme="theme">
-				<v-app class="theme-app" style="height: fit-content">
-					<v-container>
+			<UiThemeProvider :theme="theme">
+				<UiApp class="theme-app" style="height: fit-content">
+					<UiContainer>
 						<h3>{{ theme }}</h3>
 
 						<span>Video Controls (outside video)</span>
@@ -29,20 +29,20 @@
 							:player="null"
 						/>
 
-						<v-card>
-							<v-card-title>Card</v-card-title>
-							<v-card-actions>
-								<v-btn color="primary">Primary</v-btn>
-								<v-btn>Default</v-btn>
-							</v-card-actions>
-						</v-card>
+						<UiCard>
+							<UiCardTitle>Card</UiCardTitle>
+							<UiCardActions>
+								<UiButton color="primary">Primary</UiButton>
+								<UiButton>Default</UiButton>
+							</UiCardActions>
+						</UiCard>
 
 						<span>Buttons</span>
 						<div>
-							<v-btn color="primary">Primary</v-btn>
-							<v-btn color="secondary">Secondary</v-btn>
-							<v-btn color="warning">Warning</v-btn>
-							<v-btn>Default</v-btn>
+							<UiButton color="primary">Primary</UiButton>
+							<UiButton color="secondary">Secondary</UiButton>
+							<UiButton color="warning">Warning</UiButton>
+							<UiButton>Default</UiButton>
 						</div>
 
 						<span>Toasts</span>
@@ -53,9 +53,9 @@
 								:toast="toast"
 							/>
 						</div>
-					</v-container>
-				</v-app>
-			</v-theme-provider>
+					</UiContainer>
+				</UiApp>
+			</UiThemeProvider>
 		</div>
 	</div>
 </template>

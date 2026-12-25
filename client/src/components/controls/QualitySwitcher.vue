@@ -1,5 +1,5 @@
 <template>
-	<v-menu
+	<UiMenu
 		v-if="supported"
 		v-model="isMenuOpen"
 		location="top end"
@@ -14,7 +14,7 @@
 		content-class="quality-menu-overlay"
 	>
 		<template #activator="{ props }">
-			<v-btn
+			<UiButton
 				v-bind="props"
 				variant="text"
 				class="media-control quality-switcher"
@@ -22,13 +22,13 @@
 				:aria-label="$t('room.quality')"
 			>
 				{{ display }}
-			</v-btn>
+			</UiButton>
 		</template>
 
-		<v-list v-if="isMenuOpen" class="menu-content quality-menu-list" density="compact">
+		<UiList v-if="isMenuOpen" class="menu-content quality-menu-list" density="compact">
 			<QualityMenuPanel @select="isMenuOpen = false" />
-		</v-list>
-	</v-menu>
+		</UiList>
+	</UiMenu>
 </template>
 
 <script lang="ts" setup>

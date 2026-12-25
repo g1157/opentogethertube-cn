@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import vuetify from "@/plugins/vuetify";
+import { activeTheme } from "@/util/theme-color";
 import { createTestPinia, useSettingsStore } from "@/store";
 import { RoomLayoutMode, Theme } from "@/stores/settings";
 import {
@@ -27,7 +27,7 @@ describe("corrupted persisted settings", () => {
 
 	afterEach(() => {
 		vi.unstubAllGlobals();
-		vuetify.theme.global.name.value = Theme.obsidian;
+		activeTheme.value = Theme.obsidian;
 	});
 
 	it("normalizes out-of-range and wrong-typed values instead of trusting storage", async () => {

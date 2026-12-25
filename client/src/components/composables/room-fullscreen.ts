@@ -22,13 +22,15 @@ export function useRoomFullscreen() {
 	onUnmounted(() => fullscreen.dispose());
 	const fullscreenOverlayDefaults = computed(() => {
 		const attach = appStore.fullscreen ? fullscreenContainer.value : false;
+		const menuOpts = {
+			attach,
+			...(attach && fullscreen.rotated ? { locationStrategy: "static" } : {}),
+		};
+		const dialogOpts = { attach, ...(attach ? { scrim: false } : {}) };
 		return {
-			VMenu: {
-				attach,
-				...(attach && fullscreen.rotated ? { locationStrategy: "static" } : {}),
-			},
-			VTooltip: { attach },
-			VDialog: { attach, ...(attach ? { scrim: false } : {}) },
+			UiMenu: menuOpts,
+			UiTooltip: { attach },
+			UiDialog: dialogOpts,
 		};
 	});
 

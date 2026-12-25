@@ -6,7 +6,7 @@
 		:aria-label="$t('chat.open')"
 		@click="emit('activate')"
 	>
-		<v-icon :icon="mdiCommentOutline" size="18" class="portrait-chat-icon" aria-hidden="true" />
+		<UiIcon :icon="mdiCommentOutline" size="18" class="portrait-chat-icon" aria-hidden="true" />
 		<span
 			class="portrait-chat-preview"
 			:class="{ 'is-recent': !!latestRecentMessage }"
@@ -30,7 +30,7 @@
 		>
 			{{ unreadCount > 99 ? "99+" : unreadCount }}
 		</span>
-		<v-icon :icon="mdiChevronUp" size="18" class="portrait-chat-chevron" aria-hidden="true" />
+		<UiIcon :icon="mdiChevronUp" size="18" class="portrait-chat-chevron" aria-hidden="true" />
 	</button>
 </template>
 

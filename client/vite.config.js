@@ -1,39 +1,11 @@
 import childProcess from "node:child_process";
-import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig, searchForWorkspaceRoot } from "vite";
-import vuetify from "vite-plugin-vuetify";
 
 const require = createRequire(import.meta.url);
-
-/**
- * vite-plugin-vuetify rewrites components in SFC templates into imports such as
- * `vuetify/components/VBtn`, which Vite's initial dependency scan cannot see. Left to
- * discovery, the first render of each new component triggers a re-optimization and a full
- * page reload — several of them per cold start, which reads as an extremely slow page load.
- * Listing the subpaths up front moves that work to server start and keeps the session
- * reload-free.
- */
-function vuetifyComponentEntries() {
-	try {
-		const componentsDir = path.dirname(require.resolve("vuetify/components"));
-		return (
-			fs
-				.readdirSync(componentsDir, { withFileTypes: true })
-				.filter(entry => entry.isDirectory())
-				.map(entry => entry.name)
-				// VOverflowBtn (deprecated) imports a CSS file that no longer ships; pre-bundling
-				// it would fail the whole optimizer run.
-				.filter(name => name !== "VOverflowBtn")
-				.map(name => `vuetify/components/${name}`)
-		);
-	} catch {
-		// Vuetify is not resolvable (e.g. an install is in progress): fall back to discovery.
-		return [];
-	}
-}
 
 function gitCommit() {
 	if (process.env.GIT_COMMIT) {
@@ -131,24 +103,7 @@ export default defineConfig({
 		__COMMIT_HASH__: JSON.stringify(gitCommit()),
 	},
 	base: process.env.OTT_BASE_URL || "/",
-	plugins: [
-		vue(),
-		dropConsoleLogs(),
-		vuetify({
-			autoImport: true,
-			// Component JS imports its own CSS and the plugin compiles that import through this
-			// settings file, so only the components actually rendered reach the bundle (PF10).
-			// `import "vuetify/styles"` contributes just the shared reset/base sheet; with
-			// $utilities and $color-pack off it is small. scripts/check-bundle-css.mjs keeps
-			// the per-component behaviour honest.
-			styles: {
-				configFile: path.resolve(
-					searchForWorkspaceRoot(process.cwd()),
-					"client/src/vuetify-settings.scss",
-				),
-			},
-		}),
-	],
+	plugins: [vue(), tailwindcss(), dropConsoleLogs()],
 	css: {
 		preprocessorOptions: {
 			scss: {
@@ -186,26 +141,8 @@ export default defineConfig({
 	build: {
 		manifest: true,
 	},
-	// Vitest loads this config too and handles vuetify through its own deps pipeline (see
-	// test.server.deps.inline below); forcing the dev pre-bundle there breaks its module
-	// runner with raw .css imports, so keep the include list dev-only.
-	optimizeDeps: process.env.VITEST
-		? undefined
-		: {
-				include: [
-					"vuetify",
-					"vuetify/components",
-					"vuetify/directives",
-					...vuetifyComponentEntries(),
-				],
-			},
 	test: {
 		environment: "jsdom",
 		setupFiles: ["tests/setup.ts"],
-		server: {
-			deps: {
-				inline: ["vuetify"],
-			},
-		},
 	},
 });

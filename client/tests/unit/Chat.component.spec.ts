@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, type Ref, unref } from "vue";
-import { VBtn, VMenu, VTextField } from "vuetify/components";
+import { UiButton, UiInput, UiMenu } from "@/components/ui";
 import {
 	RoomRequestType,
 	type ClientMessageRoomRequest,
@@ -275,11 +275,11 @@ describe("Chat component", () => {
 		// the player container there, and to the page body otherwise.
 		const { wrapper, appStore } = mountComponent(Chat);
 		await wrapper.get('[data-cy="chat-activate"]').trigger("click");
-		expect(wrapper.getComponent(VMenu).props("attach")).toBe(false);
+		expect(wrapper.getComponent(UiMenu).props("attach")).toBe(false);
 
 		appStore.fullscreen = true;
 		await nextTick();
-		expect(wrapper.getComponent(VMenu).props("attach")).toBe(".player-fullscreen");
+		expect(wrapper.getComponent(UiMenu).props("attach")).toBe(".player-fullscreen");
 	});
 
 	it("keeps the composer row one control high so its parts line up", async () => {
@@ -288,11 +288,11 @@ describe("Chat component", () => {
 		const { wrapper } = mountComponent(Chat);
 		await wrapper.get('[data-cy="chat-activate"]').trigger("click");
 
-		expect(wrapper.getComponent(VTextField).props("hideDetails")).toBeTruthy();
-		expect(wrapper.getComponent(VTextField).props("density")).toBe("compact");
-		expect(wrapper.getComponent(VMenu).getComponent(VBtn).props("size")).toBe("small");
+		expect(wrapper.getComponent(UiInput).props("hideDetails")).toBeTruthy();
+		expect(wrapper.getComponent(UiInput).props("density")).toBe("compact");
+		expect(wrapper.getComponent(UiMenu).getComponent(UiButton).props("size")).toBe("small");
 		// The header's close button comes first; the composer's send button is the last one.
-		const buttons = wrapper.findAllComponents(VBtn);
+		const buttons = wrapper.findAllComponents(UiButton);
 		expect(buttons[buttons.length - 1].props("size")).toBe("small");
 	});
 

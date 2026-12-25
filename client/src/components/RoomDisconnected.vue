@@ -3,18 +3,18 @@
 		<h1>{{ $t("connect-overlay.title") }}</h1>
 		<span class="dc-reason">{{ reasonText() }}</span>
 		<div class="disconnected-actions">
-			<v-btn
+			<UiButton
 				v-if="needsPassword"
 				color="primary"
 				data-cy="btn-reenter-room-password"
 				@click="emit('enter-password')"
 			>
 				{{ $t("room-password.enter-action") }}
-			</v-btn>
-			<v-btn v-if="canReconnect" color="primary" @click="reconnect">{{
+			</UiButton>
+			<UiButton v-if="canReconnect" color="primary" @click="reconnect">{{
 				$t("connect-overlay.reconnect")
-			}}</v-btn>
-			<v-btn to="/rooms">{{ $t("connect-overlay.find-another") }}</v-btn>
+			}}</UiButton>
+			<UiButton to="/rooms">{{ $t("connect-overlay.find-another") }}</UiButton>
 		</div>
 	</div>
 </template>

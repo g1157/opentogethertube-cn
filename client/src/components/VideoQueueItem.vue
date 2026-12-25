@@ -17,11 +17,11 @@
 				@keydown.alt.down.prevent="moveDown"
 			>
 				<span aria-hidden="true">{{ order }}</span>
-				<v-icon :icon="mdiDragVertical" size="20" />
+				<UiIcon :icon="mdiDragVertical" size="20" />
 			</span>
 			<span v-else>{{ order }}</span>
 		</div>
-		<v-img
+		<UiImg
 			v-if="item.thumbnail && !thumbnailHasError"
 			class="queue-cover"
 			:src="item.thumbnail"
@@ -63,7 +63,7 @@
 		<span class="video-length">{{ videoLength }}</span>
 		<div v-if="!hideAllButtons" class="queue-actions">
 			<div class="button-container">
-				<v-btn
+				<UiButton
 					class="button-with-icon"
 					@click="vote"
 					:loading="isLoadingVote"
@@ -75,12 +75,12 @@
 					data-cy="btn-vote"
 				>
 					<span>{{ votes }}</span>
-					<v-icon :icon="mdiThumbUp" />
+					<UiIcon :icon="mdiThumbUp" />
 					<span class="vote-text">
 						{{ voted ? $t("common.unvote") : $t("common.vote") }}
 					</span>
-				</v-btn>
-				<v-btn
+				</UiButton>
+				<UiButton
 					icon
 					variant="text"
 					@click="playNow"
@@ -90,9 +90,9 @@
 					data-cy="btn-play-now"
 					:title="$t('video.playnow-explanation')"
 				>
-					<v-icon :icon="mdiPlay" />
-				</v-btn>
-				<v-btn
+					<UiIcon :icon="mdiPlay" />
+				</UiButton>
+				<UiButton
 					icon
 					variant="text"
 					:loading="isLoadingAdd"
@@ -102,10 +102,10 @@
 					data-cy="btn-add-to-queue"
 					:title="$t('video.add-explanation')"
 				>
-					<v-icon v-if="hasError" :icon="mdiExclamation" />
-					<v-icon v-else-if="hasBeenAdded" :icon="mdiCheckBold" />
-					<v-icon v-else :icon="mdiPlus" />
-				</v-btn>
+					<UiIcon v-if="hasError" :icon="mdiExclamation" />
+					<UiIcon v-else-if="hasBeenAdded" :icon="mdiCheckBold" />
+					<UiIcon v-else :icon="mdiPlus" />
+				</UiButton>
 				<span
 					class="queue-action-hint"
 					v-if="!isPreview && !compact && roomStore.queueMode !== QueueMode.Dj"
@@ -115,7 +115,7 @@
 							: undefined
 					"
 				>
-					<v-btn
+					<UiButton
 						icon
 						variant="text"
 						:loading="isLoadingAdd"
@@ -124,11 +124,11 @@
 						:aria-label="$t('common.remove')"
 						data-cy="btn-remove-from-queue"
 					>
-						<v-icon v-if="hasError" :icon="mdiExclamation" />
-						<v-icon v-else :icon="mdiTrashCan" />
-					</v-btn>
+						<UiIcon v-if="hasError" :icon="mdiExclamation" />
+						<UiIcon v-else :icon="mdiTrashCan" />
+					</UiButton>
 				</span>
-				<v-menu
+				<UiMenu
 					v-model="menuOpen"
 					location="bottom end"
 					:offset="6"
@@ -137,66 +137,66 @@
 					scroll-strategy="reposition"
 				>
 					<template v-slot:activator="{ props: p }">
-						<v-btn
+						<UiButton
 							icon
 							variant="text"
 							v-bind="p"
 							data-cy="btn-menu"
 							:aria-label="$t('video-queue.item-actions')"
 						>
-							<v-icon :icon="mdiDotsVertical" />
-						</v-btn>
+							<UiIcon :icon="mdiDotsVertical" />
+						</UiButton>
 					</template>
-					<v-list>
-						<v-list-item
+					<UiList>
+						<UiListItem
 							class="button-with-icon"
 							@click="playNow"
 							v-if="roomStore.queueMode !== QueueMode.Vote"
 							:disabled="!granted('manage-queue.play-now')"
 							data-cy="menu-btn-play-now"
 						>
-							<v-icon :icon="mdiPlay" />
+							<UiIcon :icon="mdiPlay" />
 							<span>{{ $t("video.playnow") }}</span>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							class="button-with-icon"
 							@click="showEditDialog = true"
 							:disabled="!canEditItem"
 							data-cy="menu-btn-edit-preview"
 						>
-							<v-icon :icon="mdiPencil" />
+							<UiIcon :icon="mdiPencil" />
 							<span>{{ $t("video-queue-item.edit.tooltip") }}</span>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							class="button-with-icon"
 							v-if="isPreview && item.service === 'direct'"
 							@click="requestSeriesProbe"
 							data-cy="menu-btn-probe-series"
 						>
-							<v-icon :icon="mdiMagnify" />
+							<UiIcon :icon="mdiMagnify" />
 							<span>{{ $t("video-queue-item.probe-series") }}</span>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							class="button-with-icon"
 							@click="moveUp"
 							v-if="canReorder"
 							:disabled="!canMoveUp"
 							data-cy="menu-btn-move-up"
 						>
-							<v-icon :icon="mdiArrowUpBold" />
+							<UiIcon :icon="mdiArrowUpBold" />
 							<span>{{ $t("video-queue-item.move-up") }}</span>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							class="button-with-icon"
 							@click="moveDown"
 							v-if="canReorder"
 							:disabled="!canMoveDown"
 							data-cy="menu-btn-move-down"
 						>
-							<v-icon :icon="mdiArrowDownBold" />
+							<UiIcon :icon="mdiArrowDownBold" />
 							<span>{{ $t("video-queue-item.move-down") }}</span>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							class="button-with-icon"
 							@click="moveToTop"
 							v-if="
@@ -206,30 +206,30 @@
 							"
 							data-cy="menu-btn-move-to-top"
 						>
-							<v-icon :icon="mdiSortDescending" />
+							<UiIcon :icon="mdiSortDescending" />
 							<span>{{ $t("video-queue-item.play-next") }}</span>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							class="button-with-icon"
 							@click="moveToBottom"
 							v-if="!isPreview && roomStore.queueMode !== QueueMode.Vote"
 							data-cy="menu-btn-move-to-bottom"
 						>
-							<v-icon :icon="mdiSortAscending" />
+							<UiIcon :icon="mdiSortAscending" />
 							<span>{{ $t("video-queue-item.play-last") }}</span>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							:loading="isLoadingAdd"
 							v-if="isPreview && roomStore.queueMode === QueueMode.Dj"
 							@click="addToQueue"
 							data-cy="menu-btn-add-to-queue"
 						>
-							<v-icon v-if="hasError" :icon="mdiExclamation" />
-							<v-icon v-else-if="hasBeenAdded" :icon="mdiCheckBold" />
-							<v-icon v-else :icon="mdiPlus" />
+							<UiIcon v-if="hasError" :icon="mdiExclamation" />
+							<UiIcon v-else-if="hasBeenAdded" :icon="mdiCheckBold" />
+							<UiIcon v-else :icon="mdiPlus" />
 							<span>{{ $t("common.add") }}</span>
-						</v-list-item>
-						<v-list-item
+						</UiListItem>
+						<UiListItem
 							class="button-with-icon"
 							@click="removeFromQueue"
 							v-if="!isPreview && (compact || roomStore.queueMode === QueueMode.Dj)"
@@ -241,11 +241,11 @@
 									: undefined
 							"
 						>
-							<v-icon :icon="mdiTrashCan" />
+							<UiIcon :icon="mdiTrashCan" />
 							<span>{{ $t("common.remove") }}</span>
-						</v-list-item>
-					</v-list>
-				</v-menu>
+						</UiListItem>
+					</UiList>
+				</UiMenu>
 			</div>
 		</div>
 		<VideoQueueItemEditDialog
@@ -642,7 +642,7 @@ function onThumbnailError() {
 	cursor: grab;
 	touch-action: none;
 	border-radius: 6px;
-	.v-icon {
+	.ott-icon {
 		display: none;
 	}
 	&:focus-visible {
@@ -655,7 +655,7 @@ function onThumbnailError() {
 	> span {
 		display: none;
 	}
-	.v-icon {
+	.ott-icon {
 		display: inline-flex;
 	}
 }
@@ -711,13 +711,13 @@ function onThumbnailError() {
 	display: flex;
 	align-items: center;
 }
-.queue-actions .v-btn {
+.queue-actions .ott-btn {
 	min-height: 44px;
 	color: var(--muted-foreground);
-	&.v-btn--icon {
+	&.ott-btn--icon {
 		width: 44px;
 		height: 44px;
-		.v-icon {
+		.ott-icon {
 			font-size: 20px;
 		}
 	}
@@ -733,7 +733,7 @@ function onThumbnailError() {
 		outline-offset: -3px;
 	}
 }
-.button-with-icon .v-icon {
+.button-with-icon .ott-icon {
 	font-size: 18px;
 	margin: 0 5px;
 }
@@ -763,7 +763,7 @@ function onThumbnailError() {
 		display: flex;
 		justify-content: center;
 		gap: 1px;
-		.v-icon {
+		.ott-icon {
 			display: inline-flex;
 			width: 14px;
 		}

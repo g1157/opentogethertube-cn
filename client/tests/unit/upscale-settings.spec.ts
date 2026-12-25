@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import vuetify from "@/plugins/vuetify";
+import { activeTheme } from "@/util/theme-color";
 import { createTestPinia, useSettingsStore } from "@/store";
 import {
 	DEFAULT_UPSCALE_STRENGTH,
@@ -31,7 +31,7 @@ describe("video enhancement settings", () => {
 	});
 	afterEach(() => {
 		vi.unstubAllGlobals();
-		vuetify.theme.global.name.value = Theme.dark;
+		activeTheme.value = Theme.dark;
 	});
 
 	it("defaults to the automatic render size and keeps stepping down if measured slow", async () => {

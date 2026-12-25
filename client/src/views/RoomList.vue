@@ -1,7 +1,7 @@
 <template>
 	<section class="room-list" :aria-busy="isLoading || isLoadingMore">
 		<PageHeader :eyebrow="$t('room-list.browse-eyebrow')" :title="$t('nav.browse')">
-			<v-btn
+			<UiButton
 				v-if="rooms.length > 0"
 				color="primary"
 				variant="flat"
@@ -10,14 +10,14 @@
 				@click="createRoom"
 			>
 				{{ $t("room-list.create") }}
-			</v-btn>
+			</UiButton>
 		</PageHeader>
 
 		<div v-if="rooms.length > 0 || hasActiveFilters" class="room-controls">
 			<label class="room-search">
 				<span class="room-search-label">{{ $t("room-list.search") }}</span>
 				<span class="room-search-field">
-					<v-icon
+					<UiIcon
 						:icon="mdiMagnify"
 						size="18"
 						class="room-search-icon"
@@ -48,7 +48,7 @@
 				data-cy="filter-playing"
 				@click="playingOnly = !playingOnly"
 			>
-				<v-icon :icon="mdiPlayCircleOutline" size="17" />
+				<UiIcon :icon="mdiPlayCircleOutline" size="17" />
 				{{ $t("room-list.playing") }}
 			</button>
 			<button
@@ -84,11 +84,16 @@
 			<RoomCardSkeleton v-for="n in 6" :key="n" />
 		</div>
 		<div v-else-if="loadFailed" class="list-state" role="alert" data-cy="rooms-load-error">
-			<v-icon :icon="mdiAlertCircleOutline" :size="36" aria-hidden="true" />
+			<UiIcon :icon="mdiAlertCircleOutline" :size="36" aria-hidden="true" />
 			<p>{{ $t("room-list.load-failed") }}</p>
-			<v-btn color="primary" variant="outlined" :prepend-icon="mdiRefresh" @click="loadRooms">
+			<UiButton
+				color="primary"
+				variant="outlined"
+				:prepend-icon="mdiRefresh"
+				@click="loadRooms"
+			>
 				{{ $t("common.retry") }}
-			</v-btn>
+			</UiButton>
 		</div>
 		<div
 			v-else-if="rooms.length === 0 && !hasActiveFilters"
@@ -97,7 +102,7 @@
 		>
 			<span class="state-eyebrow">{{ $t("room-list.empty-eyebrow") }}</span>
 			<h2>{{ $t("room-list.no-rooms") }}</h2>
-			<v-btn
+			<UiButton
 				color="primary"
 				size="large"
 				variant="flat"
@@ -106,7 +111,7 @@
 				@click="createRoom"
 			>
 				{{ $t("room-list.create") }}
-			</v-btn>
+			</UiButton>
 		</div>
 		<div
 			v-else-if="displayRooms.length === 0"
@@ -115,14 +120,14 @@
 			data-cy="rooms-no-match"
 		>
 			<p>{{ $t("room-list.no-match") }}</p>
-			<v-btn
+			<UiButton
 				v-if="hasActiveFilters"
 				variant="outlined"
 				data-cy="rooms-clear-filters"
 				@click="resetFilters"
 			>
 				{{ $t("room-list.reset") }}
-			</v-btn>
+			</UiButton>
 		</div>
 		<ul v-else class="room-grid">
 			<li v-for="room in displayRooms" :key="room.name">
@@ -136,7 +141,7 @@
 			<p v-if="loadMoreFailed" role="alert" data-cy="rooms-load-more-error">
 				{{ $t("room-list.load-failed") }}
 			</p>
-			<v-btn
+			<UiButton
 				color="primary"
 				variant="outlined"
 				:loading="isLoadingMore"
@@ -144,7 +149,7 @@
 				@click="loadMoreRooms"
 			>
 				{{ $t(loadMoreFailed ? "common.retry" : "room-list.load-more") }}
-			</v-btn>
+			</UiButton>
 		</div>
 	</section>
 </template>

@@ -1,6 +1,6 @@
 <template>
 	<div v-if="waitingNames" class="buffer-gate-notice" role="status" data-cy="buffer-gate-notice">
-		<v-icon :icon="mdiProgressDownload" size="small" />
+		<UiIcon :icon="mdiProgressDownload" size="small" />
 		<span>{{ $t("room.buffer-gate-waiting", { names: waitingNames }) }}</span>
 	</div>
 </template>

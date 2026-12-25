@@ -1,11 +1,11 @@
 import { it, describe, expect } from "vitest";
-import { createVuetify } from "vuetify";
+import OttUiPlugin from "@/plugins/ui";
 import { mount } from "@vue/test-utils";
 import ClickToEdit from "@/components/ClickToEdit.vue";
 
 const mountOptions = {
 	global: {
-		plugins: [createVuetify()],
+		plugins: [OttUiPlugin],
 	},
 };
 

@@ -1,8 +1,8 @@
 <template>
-	<v-card class="user-list">
-		<v-card-title>
+	<UiCard class="user-list">
+		<UiCardTitle>
 			{{ $t("room.users.title") }}
-			<v-btn
+			<UiButton
 				variant="text"
 				size="small"
 				:prepend-icon="mdiPencilOutline"
@@ -10,13 +10,13 @@
 				:aria-expanded="showEditName"
 			>
 				{{ $t("room.users.rename") }}
-				<v-tooltip activator="parent" location="top">{{
+				<UiTooltip activator="parent" location="top">{{
 					$t("room.users.rename-hint")
-				}}</v-tooltip>
-			</v-btn>
-		</v-card-title>
-		<v-list-item v-if="showEditName">
-			<v-text-field
+				}}</UiTooltip>
+			</UiButton>
+		</UiCardTitle>
+		<UiListItem v-if="showEditName">
+			<UiInput
 				v-model="inputUsername"
 				@change="onEditNameChange"
 				:placeholder="$t('room.users.set')"
@@ -25,7 +25,7 @@
 				:error-messages="setUsernameFailureText"
 				:counter="USERNAME_LENGTH_MAX"
 			/>
-		</v-list-item>
+		</UiListItem>
 		<div class="user-list-body">
 			<div
 				v-for="user in users"
@@ -34,7 +34,7 @@
 				:data-user-kind="user.isLoggedIn ? 'registered' : 'guest'"
 			>
 				<template v-if="user.isLoggedIn">
-					<v-menu
+					<UiMenu
 						location="top"
 						:offset="6"
 						:open-on-hover="true"
@@ -66,7 +66,7 @@
 							@view-profile="goToProfile(user)"
 							@report="openReport(user.name)"
 						/>
-					</v-menu>
+					</UiMenu>
 					<div class="user-main">
 						<div class="user-heading">
 							<span class="name">{{ user.name }}</span>
@@ -86,7 +86,7 @@
 									)
 								"
 							>
-								<v-icon
+								<UiIcon
 									v-if="getRoleIcon(user.role)"
 									size="x-small"
 									class="role"
@@ -105,7 +105,7 @@
 									)
 								"
 							>
-								<v-icon
+								<UiIcon
 									size="x-small"
 									class="player-status"
 									:icon="getPlayerStatusIcon(user.status)"
@@ -120,7 +120,7 @@
 				</template>
 				<template v-else>
 					<div class="guest-avatar" aria-hidden="true">
-						<v-icon size="small" :icon="mdiAccountOutline" />
+						<UiIcon size="small" :icon="mdiAccountOutline" />
 					</div>
 					<div class="user-main">
 						<div class="user-heading">
@@ -129,7 +129,7 @@
 					</div>
 					<div class="guest-meta">
 						<span v-if="getRoleIcon(user.role)">
-							<v-icon
+							<UiIcon
 								size="x-small"
 								class="role"
 								:aria-label="
@@ -141,12 +141,12 @@
 								"
 								:icon="getRoleIcon(user.role)"
 							/>
-							<v-tooltip activator="parent" location="top">
+							<UiTooltip activator="parent" location="top">
 								<span>{{ $t(`roles.${user.role}`) }}</span>
-							</v-tooltip>
+							</UiTooltip>
 						</span>
 						<span v-if="getPlayerStatusIcon(user.status)">
-							<v-icon
+							<UiIcon
 								size="x-small"
 								class="player-status"
 								:aria-label="
@@ -158,9 +158,9 @@
 								"
 								:icon="getPlayerStatusIcon(user.status)"
 							/>
-							<v-tooltip activator="parent" location="top">
+							<UiTooltip activator="parent" location="top">
 								<span>{{ $t(`room.users.player-status.${user.status}`) }}</span>
-							</v-tooltip>
+							</UiTooltip>
 						</span>
 						<span v-if="isUserMuted(user)" class="muted-label">
 							{{ $t("room.users.muted") }}
@@ -169,7 +169,7 @@
 				</template>
 
 				<div v-if="!isSelf(user) && hasUserActions(user)" class="user-actions-wrap">
-					<v-menu
+					<UiMenu
 						:model-value="menuUserId === user.id"
 						@update:model-value="open => updateUserMenu(user.id, open)"
 						location="bottom end"
@@ -179,25 +179,25 @@
 						scroll-strategy="reposition"
 					>
 						<template #activator="{ props: menuProps }">
-							<v-btn
+							<UiButton
 								class="user-actions"
 								variant="text"
 								size="small"
 								:aria-label="$t('common.more')"
 								v-bind="menuProps"
 							>
-								<v-icon size="small" :icon="mdiWrench" />
-								<v-icon
+								<UiIcon size="small" :icon="mdiWrench" />
+								<UiIcon
 									size="small"
 									style="margin-left: 4px"
 									:icon="mdiChevronDown"
 								/>
-							</v-btn>
+							</UiButton>
 						</template>
-						<v-list>
+						<UiList>
 							<div class="user-promotion">
 								<div v-for="role in 4" :key="user.role + role">
-									<v-list-item
+									<UiListItem
 										@click="promoteUser(user.id, role)"
 										v-if="canUserBePromotedTo(user, role)"
 									>
@@ -209,48 +209,48 @@
 												{ role: $t(`roles.${role}`) },
 											)
 										}}
-									</v-list-item>
+									</UiListItem>
 								</div>
 							</div>
 							<template v-if="canSelfMuteUser(user)">
-								<v-list-item
+								<UiListItem
 									v-if="isUserMuted(user)"
 									@click="unmuteUser(user.id)"
 									data-cy="user-unmute"
 								>
-									<v-list-item-title>
+									<UiListItemTitle>
 										{{ $t("room.users.unmute") }}
-									</v-list-item-title>
-								</v-list-item>
+									</UiListItemTitle>
+								</UiListItem>
 								<template v-else>
-									<v-list-item
+									<UiListItem
 										v-for="duration in MUTE_DURATIONS"
 										:key="duration.seconds"
 										@click="muteUser(user.id, duration.seconds)"
 										:data-cy="`user-mute-${duration.seconds}`"
 									>
-										<v-list-item-title>
+										<UiListItemTitle>
 											{{ $t(duration.labelKey) }}
-										</v-list-item-title>
-									</v-list-item>
+										</UiListItemTitle>
+									</UiListItem>
 								</template>
 							</template>
-							<v-list-item
+							<UiListItem
 								v-if="canTransferOwnership(user)"
 								@click="requestOwnershipTransfer(user)"
 								data-cy="user-transfer-ownership"
 							>
-								<v-list-item-title>
+								<UiListItemTitle>
 									{{ $t("room.users.transfer-ownership") }}
-								</v-list-item-title>
-							</v-list-item>
-							<v-list-item @click="kickUser(user.id)" v-if="canSelfKickUser(user)">
-								<v-list-item-title>
+								</UiListItemTitle>
+							</UiListItem>
+							<UiListItem @click="kickUser(user.id)" v-if="canSelfKickUser(user)">
+								<UiListItemTitle>
 									{{ $t("room.users.kick") }}
-								</v-list-item-title>
-							</v-list-item>
-						</v-list>
-					</v-menu>
+								</UiListItemTitle>
+							</UiListItem>
+						</UiList>
+					</UiMenu>
 				</div>
 			</div>
 			<div class="nobody-here" v-if="users.length === 1">
@@ -263,7 +263,7 @@
 			:target-id="reportTarget"
 			:target-label="reportTarget"
 		/>
-	</v-card>
+	</UiCard>
 </template>
 
 <script lang="ts" setup>

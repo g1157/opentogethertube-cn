@@ -98,7 +98,7 @@ describe("room presence pill", () => {
 		closeBtn!.click();
 		await flush();
 		await nextTick();
-		expect(document.body.querySelector(".v-menu.v-overlay--active")).toBeNull();
+		expect(document.body.querySelector(".ott-menu-content")).toBeNull();
 
 		await wrapper.get('[data-cy="room-presence-pill"]').trigger("click");
 		await flush();
@@ -112,6 +112,6 @@ describe("room presence pill", () => {
 		await flush();
 		await nextTick();
 		expect(wrapper.emitted("open-members")).toHaveLength(1);
-		expect(document.body.querySelector(".v-menu.v-overlay--active")).toBeNull();
+		expect(document.body.querySelector(".ott-menu-content")).toBeNull();
 	});
 });

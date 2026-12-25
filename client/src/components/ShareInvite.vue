@@ -1,12 +1,12 @@
 <template>
 	<div class="share-invite">
-		<v-card class="invite-card">
-			<v-card-title>
+		<UiCard class="invite-card">
+			<UiCardTitle>
 				{{ $t("share-invite.title") }}
-			</v-card-title>
-			<v-card-text>
+			</UiCardTitle>
+			<UiCardText>
 				<span v-if="!appStore.fullscreen">{{ $t("share-invite.text") }}</span>
-				<v-text-field
+				<UiInput
 					readonly
 					variant="outlined"
 					hide-details="auto"
@@ -24,7 +24,7 @@
 					@click:append="copyInviteLink"
 					data-cy="share-invite-link"
 				/>
-				<v-btn
+				<UiButton
 					v-if="canShare"
 					block
 					variant="tonal"
@@ -36,13 +36,13 @@
 					@click="shareInvite"
 				>
 					{{ $t("share-invite.share") }}
-				</v-btn>
+				</UiButton>
 				<p v-if="shareError" class="share-error" role="alert">
 					{{ $t("share-invite.share-failed") }}
 				</p>
-			</v-card-text>
+			</UiCardText>
 			<slot></slot>
-		</v-card>
+		</UiCard>
 	</div>
 </template>
 
@@ -129,7 +129,7 @@ const {
 	border: 1px solid var(--line-strong);
 	border-radius: var(--r-lg);
 
-	:deep(.v-input__append [role="button"]) {
+	:deep(.ott-input-append [role="button"]) {
 		width: 44px;
 		height: 44px;
 		padding: 10px;
@@ -148,10 +148,10 @@ const {
 
 @media (max-height: 400px), (max-width: 400px) {
 	.invite-card {
-		.v-card-text {
+		.ott-card-text {
 			padding: 4px 14px;
 		}
-		.v-card-title {
+		.ott-card-title {
 			font-size: 1rem;
 		}
 	}

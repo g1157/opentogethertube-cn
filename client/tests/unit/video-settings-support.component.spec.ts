@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, nextTick, ref, shallowRef } from "vue";
-import { VCheckbox, VSelect, VSlider } from "vuetify/components";
+import { UiCheckbox, UiSelect, UiSlider } from "@/components/ui";
 import VideoSettings from "@/components/controls/VideoSettings.vue";
 import { useMediaPlayer, type MediaPlayer } from "@/components/composables";
 import { UPSCALE_MODES } from "@/stores/settings";
@@ -111,9 +111,9 @@ describe("video enhancement source support", () => {
 				expect(button.disabled).toBe(true);
 				button.click();
 			}
-			expect(wrapper.getComponent(VSlider).props("disabled")).toBe(true);
-			expect(wrapper.getComponent(VSelect).props("disabled")).toBe(true);
-			expect(wrapper.getComponent(VCheckbox).props("disabled")).toBe(true);
+			expect(wrapper.getComponent(UiSlider).props("disabled")).toBe(true);
+			expect(wrapper.getComponent(UiSelect).props("disabled")).toBe(true);
+			expect(wrapper.getComponent(UiCheckbox).props("disabled")).toBe(true);
 			expect(settingsStore.upscaleMode).toBe("film");
 			expect(JSON.parse(saved.get("settings")!).upscaleMode).toBe("film");
 		},
@@ -130,13 +130,13 @@ describe("video enhancement source support", () => {
 		sharpen.click();
 		await settle();
 		expect(settingsStore.upscaleMode).toBe("sharpen");
-		expect(wrapper.getComponent(VSlider).props("disabled")).toBe(false);
+		expect(wrapper.getComponent(UiSlider).props("disabled")).toBe(false);
 		allowed.value = false;
 		video.value.removeAttribute("crossorigin");
 		await settle();
 		expect(video.value).toBe(originalVideo);
 		expect(sharpen.disabled).toBe(true);
-		expect(wrapper.getComponent(VSelect).props("disabled")).toBe(true);
+		expect(wrapper.getComponent(UiSelect).props("disabled")).toBe(true);
 		expect(JSON.parse(saved.get("settings")!).upscaleMode).toBe("sharpen");
 		allowed.value = true;
 		await settle();

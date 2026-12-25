@@ -5,7 +5,7 @@
 				captions.isCaptionsEnabled.value && captions.captionsTracks.value.length === 1,
 		}"
 	>
-		<v-list-item
+		<UiListItem
 			v-for="(track, idx) in captions.captionsTracks.value"
 			:key="idx"
 			link
@@ -18,8 +18,8 @@
 			:data-cy="`subtitle-${idx}`"
 		>
 			{{ captionLabel(track, t("room.caption-track", { number: idx + 1 })) }}
-		</v-list-item>
-		<v-list-item
+		</UiListItem>
+		<UiListItem
 			v-if="captions.isCaptionsEnabled.value"
 			link
 			class="caption-choice"
@@ -27,7 +27,7 @@
 			data-cy="subtitle-off"
 		>
 			{{ $t("room.subtitle-off") }}
-		</v-list-item>
+		</UiListItem>
 	</div>
 	<div v-if="statusLabel || options.length" class="caption-preferences" @click.stop>
 		<div class="caption-status" role="status">
@@ -146,10 +146,10 @@ function disable(): void {
 .caption-pair .caption-choice {
 	padding-inline: 10px;
 }
-.caption-pair :deep(.v-list-item__append .v-list-item__spacer) {
+.caption-pair :deep(.ott-list-item__append .ott-list-item__spacer) {
 	width: 6px;
 }
-.caption-choice.v-list-item {
+.caption-choice.ott-list-item {
 	min-height: 44px;
 	border-radius: 6px;
 	font-size: 0.9375rem;

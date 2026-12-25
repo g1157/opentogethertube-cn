@@ -4,7 +4,7 @@ import type { Component } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach } from "vitest";
-import vuetify from "@/plugins/vuetify";
+import OttUiPlugin from "@/plugins/ui";
 import { i18n } from "@/i18n";
 import { routes } from "@/router";
 import {
@@ -43,6 +43,22 @@ export function mountComponent(component: Component, options: MountingOptions<an
 				return undefined;
 			}
 		} as unknown as typeof ResizeObserver;
+	}
+	if (!window.IntersectionObserver) {
+		window.IntersectionObserver = class {
+			observe() {
+				return undefined;
+			}
+			unobserve() {
+				return undefined;
+			}
+			disconnect() {
+				return undefined;
+			}
+			takeRecords() {
+				return [];
+			}
+		} as unknown as typeof IntersectionObserver;
 	}
 	if (!window.visualViewport) {
 		Object.defineProperty(window, "visualViewport", {
@@ -83,7 +99,7 @@ export function mountComponent(component: Component, options: MountingOptions<an
 		...options,
 		global: {
 			...options.global,
-			plugins: [vuetify, pinia, i18n, router, ...(options.global?.plugins ?? [])],
+			plugins: [OttUiPlugin, pinia, i18n, router, ...(options.global?.plugins ?? [])],
 			provide: {
 				[connectionInjectKey as symbol]: connection,
 				[sfxInjectKey as symbol]: sfx,
@@ -119,7 +135,11 @@ export async function flush() {
 // eslint-disable-next-line vitest/require-top-level-describe
 afterEach(() => {
 	for (const wrapper of wrappers.splice(0)) {
-		wrapper.unmount();
+		try {
+			wrapper.unmount();
+		} catch {
+			// A test's own afterEach may have already cleared document.body before unmount.
+		}
 	}
 	document.body.innerHTML = "";
 });

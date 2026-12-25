@@ -1,5 +1,5 @@
 <template>
-	<v-btn
+	<UiButton
 		variant="text"
 		icon
 		:disabled="disabled || !available"
@@ -12,10 +12,10 @@
 		<span class="danmaku-toggle-glyph" :class="{ 'is-off': !enabled }" aria-hidden="true"
 			>弹</span
 		>
-		<v-tooltip activator="parent" location="top" :disabled="!canHover">
+		<UiTooltip activator="parent" location="top" :disabled="!canHover">
 			{{ $t("room.danmaku.title") }}
-		</v-tooltip>
-	</v-btn>
+		</UiTooltip>
+	</UiButton>
 </template>
 
 <script lang="ts" setup>

@@ -244,7 +244,7 @@ $media-control-background: var(--v-theme-media-control-background, (0, 0, 0));
 		}
 	}
 
-	.controls-row2 .v-btn.media-control {
+	.controls-row2 .ott-btn.media-control {
 		width: 44px;
 		height: 44px;
 		min-width: 44px;
@@ -256,7 +256,7 @@ $media-control-background: var(--v-theme-media-control-background, (0, 0, 0));
 		}
 	}
 
-	[data-cy="playback-toggle"] .v-icon {
+	[data-cy="playback-toggle"] .ott-icon {
 		font-size: 30px;
 	}
 

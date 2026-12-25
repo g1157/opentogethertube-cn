@@ -4,7 +4,7 @@
 			{{ $t("room.danmaku.unavailable") }}
 		</div>
 		<div class="danmaku-page-switch">
-			<v-btn-toggle
+			<UiBtnToggle
 				v-model="page"
 				mandatory
 				density="compact"
@@ -12,13 +12,13 @@
 				divided
 				class="danmaku-pages"
 			>
-				<v-btn value="basic" size="small" data-cy="danmaku-page-basic">
+				<UiButton value="basic" size="small" data-cy="danmaku-page-basic">
 					{{ $t("room.danmaku.page-basic") }}
-				</v-btn>
-				<v-btn value="sources" size="small" data-cy="danmaku-page-sources">
+				</UiButton>
+				<UiButton value="sources" size="small" data-cy="danmaku-page-sources">
 					{{ $t("room.danmaku.page-sources") }}
-				</v-btn>
-			</v-btn-toggle>
+				</UiButton>
+			</UiBtnToggle>
 		</div>
 		<template v-if="page === 'basic'">
 			<div class="danmaku-page">
@@ -27,7 +27,7 @@
 						<span class="danmaku-row-label">{{ $t("room.danmaku.opacity") }}</span>
 						<span class="danmaku-row-value">{{ opacityPercent }}%</span>
 					</div>
-					<v-slider
+					<UiSlider
 						v-model="danmakuOpacity"
 						:min="0.1"
 						:max="1"
@@ -40,14 +40,14 @@
 				</div>
 				<div class="danmaku-row">
 					<span class="danmaku-row-label">{{ $t("room.danmaku.font-size") }}</span>
-					<v-btn-toggle
+					<UiBtnToggle
 						v-model="danmakuFontSize"
 						mandatory
 						density="compact"
 						color="primary"
 						class="danmaku-chips"
 					>
-						<v-btn
+						<UiButton
 							v-for="size in DANMAKU_FONT_SIZE_OPTIONS"
 							:key="size"
 							:value="size"
@@ -55,19 +55,19 @@
 							:data-cy="`danmaku-font-${size}`"
 						>
 							{{ $t(`room.danmaku.font-size-${size}`) }}
-						</v-btn>
-					</v-btn-toggle>
+						</UiButton>
+					</UiBtnToggle>
 				</div>
 				<div class="danmaku-row">
 					<span class="danmaku-row-label">{{ $t("room.danmaku.speed") }}</span>
-					<v-btn-toggle
+					<UiBtnToggle
 						v-model="danmakuSpeed"
 						mandatory
 						density="compact"
 						color="primary"
 						class="danmaku-chips danmaku-speed-chips"
 					>
-						<v-btn
+						<UiButton
 							v-for="speed in DANMAKU_SPEED_OPTIONS"
 							:key="speed"
 							:value="speed"
@@ -75,19 +75,19 @@
 							:data-cy="`danmaku-speed-${speed}`"
 						>
 							{{ speed }}
-						</v-btn>
-					</v-btn-toggle>
+						</UiButton>
+					</UiBtnToggle>
 				</div>
 				<div class="danmaku-row">
 					<span class="danmaku-row-label">{{ $t("room.danmaku.area") }}</span>
-					<v-btn-toggle
+					<UiBtnToggle
 						v-model="danmakuDisplayArea"
 						mandatory
 						density="compact"
 						color="primary"
 						class="danmaku-chips"
 					>
-						<v-btn
+						<UiButton
 							v-for="area in DANMAKU_AREAS"
 							:key="area"
 							:value="area"
@@ -95,19 +95,19 @@
 							:data-cy="`danmaku-area-${area}`"
 						>
 							{{ $t(`room.danmaku.area-${area}`) }}
-						</v-btn>
-					</v-btn-toggle>
+						</UiButton>
+					</UiBtnToggle>
 				</div>
 				<div class="danmaku-row">
 					<span class="danmaku-row-label">{{ $t("room.danmaku.density") }}</span>
-					<v-btn-toggle
+					<UiBtnToggle
 						v-model="danmakuDensity"
 						mandatory
 						density="compact"
 						color="primary"
 						class="danmaku-chips"
 					>
-						<v-btn
+						<UiButton
 							v-for="density in DANMAKU_DENSITY_OPTIONS"
 							:key="density"
 							:value="density"
@@ -115,35 +115,35 @@
 							:data-cy="`danmaku-density-${density}`"
 						>
 							{{ $t(`room.danmaku.density-${density}`) }}
-						</v-btn>
-					</v-btn-toggle>
+						</UiButton>
+					</UiBtnToggle>
 				</div>
 				<div class="danmaku-row danmaku-row-stack">
 					<span class="danmaku-row-label">{{ $t("room.danmaku.blocking") }}</span>
-					<v-btn-toggle
+					<UiBtnToggle
 						v-model="blockedTypes"
 						multiple
 						density="compact"
 						color="primary"
 						class="danmaku-chips"
 					>
-						<v-btn value="scroll" size="x-small" data-cy="danmaku-block-scroll">
+						<UiButton value="scroll" size="x-small" data-cy="danmaku-block-scroll">
 							{{ $t("room.danmaku.block-scroll") }}
-						</v-btn>
-						<v-btn value="top" size="x-small" data-cy="danmaku-block-top">
+						</UiButton>
+						<UiButton value="top" size="x-small" data-cy="danmaku-block-top">
 							{{ $t("room.danmaku.block-top") }}
-						</v-btn>
-						<v-btn value="bottom" size="x-small" data-cy="danmaku-block-bottom">
+						</UiButton>
+						<UiButton value="bottom" size="x-small" data-cy="danmaku-block-bottom">
 							{{ $t("room.danmaku.block-bottom") }}
-						</v-btn>
-						<v-btn value="colored" size="x-small" data-cy="danmaku-block-colored">
+						</UiButton>
+						<UiButton value="colored" size="x-small" data-cy="danmaku-block-colored">
 							{{ $t("room.danmaku.block-colored") }}
-						</v-btn>
-					</v-btn-toggle>
+						</UiButton>
+					</UiBtnToggle>
 				</div>
 				<div class="danmaku-row">
 					<span class="danmaku-row-label">{{ $t("room.danmaku.anti-collision") }}</span>
-					<v-switch
+					<UiSwitch
 						v-model="danmakuAntiCollision"
 						color="primary"
 						density="compact"
@@ -236,7 +236,7 @@ const blockedTypes = computed({
 <style lang="scss">
 /* The panel already pads itself; Vuetify's 8px top and bottom on the wrapping list pushed
    the menu past its max height and gave the whole panel a scrollbar. */
-.danmaku-panel-list.v-list {
+.danmaku-panel-list.ott-list {
 	padding: 0;
 }
 
@@ -297,7 +297,7 @@ const blockedTypes = computed({
 		/* Wrapped rows of a joined toggle group overlap without a gap. */
 		gap: 4px;
 
-		.v-btn {
+		.ott-btn {
 			min-width: 32px;
 			padding: 0 6px;
 			text-transform: none;
@@ -320,7 +320,7 @@ const blockedTypes = computed({
 			justify-content: space-between;
 		}
 
-		.v-slider {
+		.ott-slider {
 			margin: 0;
 		}
 	}
@@ -401,7 +401,7 @@ const blockedTypes = computed({
 		.danmaku-pages {
 			width: 100%;
 
-			.v-btn {
+			.ott-btn {
 				flex: 1 1 0;
 				height: 22px;
 				min-width: 0;
@@ -434,12 +434,12 @@ const blockedTypes = computed({
 		align-items: center;
 		gap: 6px;
 
-		.v-text-field {
+		.ott-field {
 			flex: 1 1 auto;
 			min-width: 0;
 		}
 
-		.v-btn {
+		.ott-btn {
 			flex: 0 0 auto;
 		}
 	}
@@ -520,13 +520,13 @@ const blockedTypes = computed({
 
 			/* Show an anime's name in full; the list is the one place the full title
 			   matters more than a tidy single line. */
-			.v-list-item {
+			.ott-list-item {
 				height: auto;
 				min-height: 34px;
 				padding: 6px 8px;
 			}
 
-			.v-list-item-title {
+			.ott-list-item-title {
 				overflow: visible;
 				white-space: normal;
 				text-overflow: clip;
@@ -535,7 +535,7 @@ const blockedTypes = computed({
 				line-height: 1.4;
 			}
 
-			.v-list-item-subtitle {
+			.ott-list-item-subtitle {
 				overflow: visible;
 				white-space: normal;
 				text-overflow: clip;
@@ -563,7 +563,7 @@ const blockedTypes = computed({
 		flex-wrap: wrap;
 		gap: 4px;
 
-		.v-btn {
+		.ott-btn {
 			min-width: 0;
 			padding: 0 8px;
 			text-transform: none;

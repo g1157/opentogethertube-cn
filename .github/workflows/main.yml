@@ -20,8 +20,6 @@ on:
             - "**/*.md"
 
 env:
-    # CI never runs Cypress; skip downloading/unpacking Cypress Electron binaries in every job.
-    CYPRESS_INSTALL_BINARY: "0"
     # Keep Yarn's download cache inside the checkout so actions/cache can share it across jobs.
     YARN_ENABLE_GLOBAL_CACHE: "false"
 

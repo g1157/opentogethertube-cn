@@ -1,7 +1,7 @@
 <template>
 	<div style="display: inline-flex">
 		<div v-if="editing">
-			<v-text-field
+			<UiInput
 				variant="solo"
 				hide-details
 				density="compact"

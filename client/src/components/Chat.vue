@@ -10,7 +10,7 @@
 		}"
 	>
 		<div class="chat-header" v-if="activated && !docked">
-			<v-btn
+			<UiButton
 				icon
 				size="x-small"
 				variant="text"
@@ -18,8 +18,8 @@
 				data-cy="chat-deactivate"
 				:aria-label="$t('chat.close')"
 			>
-				<v-icon :icon="mdiChevronDown" />
-			</v-btn>
+				<UiIcon :icon="mdiChevronDown" />
+			</UiButton>
 			<h4>{{ $t("chat.title") }}</h4>
 		</div>
 		<template v-if="activated && !docked && !belowVideo">
@@ -87,7 +87,7 @@
 			</transition-group>
 		</div>
 		<div v-if="!stickToBottom && (!belowVideo || activated)" class="to-bottom">
-			<v-btn
+			<UiButton
 				size="x-small"
 				icon
 				color="surface"
@@ -95,8 +95,8 @@
 				:aria-label="$t('chat.to-bottom')"
 				@click="forceToBottom"
 			>
-				<v-icon :icon="mdiChevronDoubleDown" />
-			</v-btn>
+				<UiIcon :icon="mdiChevronDoubleDown" />
+			</UiButton>
 		</div>
 		<Transition name="input" @after-enter="enforceStickToBottom">
 			<div v-if="activated && isMuted" class="chat-muted" role="status" data-cy="chat-muted">
@@ -105,7 +105,7 @@
 		</Transition>
 		<Transition name="input" @after-enter="enforceStickToBottom">
 			<form class="input-box" v-if="activated" @submit.prevent="onSubmit">
-				<v-menu
+				<UiMenu
 					v-if="emojiMenuAvailable"
 					location="top start"
 					:offset="8"
@@ -114,7 +114,7 @@
 					content-class="cinema-glass-menu"
 				>
 					<template #activator="{ props: activatorProps }">
-						<v-btn
+						<UiButton
 							v-bind="activatorProps"
 							icon
 							size="small"
@@ -123,12 +123,12 @@
 							:aria-label="$t('chat.emoji.open')"
 							data-cy="chat-emoji"
 						>
-							<v-icon :icon="mdiEmoticonHappyOutline" />
-						</v-btn>
+							<UiIcon :icon="mdiEmoticonHappyOutline" />
+						</UiButton>
 					</template>
 					<ChatEmojiPanel @select="insertEmojiText" />
-				</v-menu>
-				<v-menu
+				</UiMenu>
+				<UiMenu
 					v-if="showReactionsTrigger"
 					v-model="reactionsMenuOpen"
 					location="top start"
@@ -137,7 +137,7 @@
 					content-class="cinema-glass-menu"
 				>
 					<template #activator="{ props: reactionProps }">
-						<v-btn
+						<UiButton
 							v-bind="reactionProps"
 							icon
 							size="small"
@@ -147,8 +147,8 @@
 							:title="$t('room.reactions.open')"
 							data-cy="chat-reactions-trigger"
 						>
-							<v-icon :icon="mdiHeartOutline" />
-						</v-btn>
+							<UiIcon :icon="mdiHeartOutline" />
+						</UiButton>
 					</template>
 					<div
 						class="quiet-reaction-bar"
@@ -170,8 +170,8 @@
 							{{ item.glyph }}
 						</button>
 					</div>
-				</v-menu>
-				<v-text-field
+				</UiMenu>
+				<UiInput
 					variant="solo"
 					density="compact"
 					single-line
@@ -189,7 +189,7 @@
 					ref="chatInput"
 					data-cy="chat-input"
 				/>
-				<v-btn
+				<UiButton
 					type="button"
 					icon
 					size="small"
@@ -201,8 +201,8 @@
 					@mousedown.prevent
 					@click="sendMessage"
 				>
-					<v-icon :icon="mdiSend" />
-				</v-btn>
+					<UiIcon :icon="mdiSend" />
+				</UiButton>
 			</form>
 		</Transition>
 		<ChatPortraitBar
@@ -212,7 +212,7 @@
 			@activate="setActivated(true)"
 		/>
 		<div class="manual-activate" v-if="!activated && !docked && !belowVideo">
-			<v-btn
+			<UiButton
 				variant="flat"
 				icon
 				size="x-small"
@@ -225,8 +225,8 @@
 						: $t('chat.open')
 				"
 			>
-				<v-icon :icon="mdiCommentOutline" />
-			</v-btn>
+				<UiIcon :icon="mdiCommentOutline" />
+			</UiButton>
 			<span
 				v-if="unreadCount > 0"
 				class="manual-activate-badge"
@@ -929,11 +929,11 @@ function forceToBottom() {
 
 	// The row is exactly as tall as the field's control: without hiding the details area the
 	// wrapper grows an empty 22px block and the field drifts above the buttons.
-	.v-text-field {
+	.ott-field {
 		flex: 1 1 auto;
 		min-width: 0;
 	}
-	.v-btn {
+	.ott-btn {
 		flex: 0 0 auto;
 	}
 }
@@ -1029,7 +1029,7 @@ function forceToBottom() {
 	left: 8px;
 	z-index: 4;
 
-	.v-btn {
+	.ott-btn {
 		pointer-events: auto;
 		position: relative;
 	}

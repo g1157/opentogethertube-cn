@@ -55,7 +55,7 @@ flowchart LR
 
 | 组件               | 位置                 | 技术栈                                                                                   | 职责                                                    |
 | ------------------ | -------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| 客户端             | `client/`            | Vue 3.5 + **Pinia** + Vuetify 3.13 + vue-i18n 11 + Vite 8                                | SPA、播放器、同步纠偏、画质增强、聊天/便签/语音 UI      |
+| 客户端             | `client/`            | Vue 3.5 + **Pinia** + Tailwind CSS v4 + Reka UI + vue-i18n 11 + Vite 8                   | SPA、播放器、同步纠偏、画质增强、聊天/便签/语音 UI      |
 | 服务端（Monolith） | `server/`            | TypeScript 5.9 + Express 4 + Sequelize + `ws` 8 + `smol-toml` + winston + prom-client 15 | REST API、WebSocket 房间、权威时钟、信息提取、持久化    |
 | 共享层             | `common/`            | TypeScript                                                                               | 消息协议与 Zod 校验、权限、异常、时间计算、结果类型     |
 | Rust 层            | `crates/*`           | Rust（hyper/tungstenite/Rocket）                                                         | 负载均衡器、协议、collector、集成测试框架（生产未部署） |
@@ -77,7 +77,7 @@ deploy/            生产部署：init.sh、next-compose.yml、next.Dockerfile�
 docker/            本地开发 compose（含 with-balancer 变体）与构建用 Dockerfile
 env/               配置模板（example.toml、balancer.example.toml；实际 *.toml 不入库）
 scripts/           codegen.sh（typeshare 生成）、anime4k GLSL 转换器、版本号脚本
-tests/             Cypress E2E 与 k6 负载脚本（单元测试在各 workspace 内）
+tests/             Playwright E2E 与 k6 负载脚本（单元测试在各 workspace 内）
 docs/              中文专题文档（本文件所在处）
 ```
 

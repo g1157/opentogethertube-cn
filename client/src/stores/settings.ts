@@ -1,8 +1,7 @@
 import type { RoomSettings } from "ott-common";
 import { defineStore } from "pinia";
-import vuetify from "@/plugins/vuetify";
 import { detectLocale } from "@/util/detect-locale";
-import { applyThemeColor } from "@/util/theme-color";
+import { applyTheme } from "@/util/theme-color";
 
 export const CHAT_OVERLAY_SECONDS_OPTIONS = [0, 3, 5, 10, 20] as const;
 export const ROOM_NOTICE_SECONDS_OPTIONS = [0, 1, 2, 3, 5, 10, 20] as const;
@@ -502,15 +501,13 @@ export const useSettingsStore = defineStore("settings", {
 			// apply some global settings
 			if (settings.theme !== undefined) {
 				if (ALL_THEMES.includes(settings.theme)) {
-					vuetify.theme.global.name.value = settings.theme;
+					applyTheme(settings.theme);
 				} else {
 					console.warn(
 						`Can't apply invalid theme: ${settings.theme}, defaulting to the obsidian theme`,
 					);
-					vuetify.theme.global.name.value = Theme.obsidian;
+					applyTheme(Theme.obsidian);
 				}
-				// The browser chrome (address bar, PWA status bar) follows the page theme.
-				applyThemeColor(settings.theme);
 			}
 		},
 		/**

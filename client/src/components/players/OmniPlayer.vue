@@ -28,23 +28,23 @@
 			@click.stop="emit('unblock-playback')"
 		>
 			<div class="playback-blocked-card">
-				<v-icon :icon="mdiPlayCircleOutline" size="34" />
+				<UiIcon :icon="mdiPlayCircleOutline" size="34" />
 				<p class="playback-blocked-title">{{ $t("player.blocked.title") }}</p>
 				<p class="playback-blocked-text">{{ $t("player.blocked.text") }}</p>
-				<v-btn
+				<UiButton
 					color="primary"
 					size="large"
 					data-cy="playback-blocked-start"
 					@click.stop="emit('unblock-playback')"
 				>
 					{{ $t("player.blocked.action") }}
-				</v-btn>
+				</UiButton>
 			</div>
 		</div>
-		<v-alert prominent variant="tonal" class="playback-error" v-if="showPlaybackError">
+		<UiAlert prominent variant="tonal" class="playback-error" v-if="showPlaybackError">
 			<div class="playback-error-text">
 				<h1>
-					<v-icon :icon="mdiAlertCircle" />
+					<UiIcon :icon="mdiAlertCircle" />
 					{{
 						$t(`player.playback-error-title.${currentPlaybackError?.type ?? "unknown"}`)
 					}}
@@ -55,17 +55,17 @@
 					<em>{{ currentPlaybackError?.message }}</em>
 				</span>
 				<div v-if="player?.retry" class="playback-error-retry">
-					<v-btn
+					<UiButton
 						color="primary"
 						data-cy="retry-local-media"
 						@click.stop="retryLocalMedia"
 					>
 						{{ $t("player.retry-local") }}
-					</v-btn>
+					</UiButton>
 					<p>{{ $t("player.retry-local-hint") }}</p>
 				</div>
 			</div>
-		</v-alert>
+		</UiAlert>
 
 		<Suspense>
 			<YoutubePlayer
@@ -214,7 +214,7 @@
 					</p>
 
 					<div v-if="hasPostWatchActions" class="post-watch-actions">
-						<v-btn
+						<UiButton
 							v-if="canAddVideo"
 							color="primary"
 							variant="flat"
@@ -225,8 +225,8 @@
 							@click="emit('replay-last', postWatchMeta.item)"
 						>
 							{{ $t("video.post-watch.replay") }}
-						</v-btn>
-						<v-btn
+						</UiButton>
+						<UiButton
 							v-if="canKeepPostWatchRoom"
 							variant="tonal"
 							size="small"
@@ -236,8 +236,8 @@
 							@click="emit('keep-room')"
 						>
 							{{ $t("video.post-watch.keep-room") }}
-						</v-btn>
-						<v-btn
+						</UiButton>
+						<UiButton
 							v-if="canLeavePostWatchNote"
 							variant="tonal"
 							size="small"
@@ -247,7 +247,7 @@
 							@click="emit('open-post-watch-notes')"
 						>
 							{{ $t("video.post-watch.leave-note") }}
-						</v-btn>
+						</UiButton>
 					</div>
 
 					<form
@@ -263,7 +263,7 @@
 							data-cy="zero-state-input"
 							@keydown.stop
 						/>
-						<v-btn
+						<UiButton
 							type="submit"
 							color="primary"
 							variant="tonal"
@@ -272,11 +272,11 @@
 							data-cy="zero-state-submit"
 						>
 							{{ $t("video.zero-state-submit") }}
-						</v-btn>
+						</UiButton>
 					</form>
 
 					<div class="zero-stage-actions post-watch-secondary-actions">
-						<v-btn
+						<UiButton
 							v-if="canAddVideo"
 							variant="tonal"
 							size="small"
@@ -286,8 +286,8 @@
 							@click="emit('open-emby')"
 						>
 							{{ $t("video.zero-state-emby") }}
-						</v-btn>
-						<v-btn
+						</UiButton>
+						<UiButton
 							variant="outlined"
 							size="small"
 							:prepend-icon="inviteCopied ? mdiCheck : mdiLinkVariant"
@@ -301,12 +301,12 @@
 									? $t("room.invite-copied")
 									: $t("video.zero-state-invite")
 							}}
-						</v-btn>
+						</UiButton>
 					</div>
 				</div>
 				<div v-else class="zero-stage-card">
 					<div class="zero-stage-icon" aria-hidden="true">
-						<v-icon :icon="mdiMovieOpenPlayOutline" size="28" />
+						<UiIcon :icon="mdiMovieOpenPlayOutline" size="28" />
 					</div>
 					<h1 class="zero-stage-title">
 						{{
@@ -335,7 +335,7 @@
 							data-cy="zero-state-input"
 							@keydown.stop
 						/>
-						<v-btn
+						<UiButton
 							type="submit"
 							color="primary"
 							variant="flat"
@@ -344,11 +344,11 @@
 							data-cy="zero-state-submit"
 						>
 							{{ $t("video.zero-state-submit") }}
-						</v-btn>
+						</UiButton>
 					</form>
 
 					<div class="zero-stage-actions">
-						<v-btn
+						<UiButton
 							v-if="canAddVideo"
 							variant="tonal"
 							size="small"
@@ -358,8 +358,8 @@
 							@click="emit('open-emby')"
 						>
 							{{ $t("video.zero-state-emby") }}
-						</v-btn>
-						<v-btn
+						</UiButton>
+						<UiButton
 							variant="outlined"
 							size="small"
 							:prepend-icon="inviteCopied ? mdiCheck : mdiLinkVariant"
@@ -373,13 +373,13 @@
 									? $t("room.invite-copied")
 									: $t("video.zero-state-invite")
 							}}
-						</v-btn>
+						</UiButton>
 					</div>
 				</div>
 			</div>
 			<template #fallback>
 				<div class="no-video">
-					<v-progress-circular indeterminate />
+					<UiSpinner indeterminate />
 				</div>
 			</template>
 		</Suspense>
@@ -390,11 +390,11 @@
 			stopped while this is up: the floating window carries the raw video anyway.
 		-->
 		<div v-if="pictureInPictureActive" class="pip-placeholder" role="status">
-			<v-icon :icon="mdiPictureInPictureBottomRight" size="44" />
+			<UiIcon :icon="mdiPictureInPictureBottomRight" size="44" />
 			<p>{{ $t("room.pip-active") }}</p>
-			<v-btn variant="text" color="primary" size="small" @click="exitPictureInPicture">
+			<UiButton variant="text" color="primary" size="small" @click="exitPictureInPicture">
 				{{ $t("room.pip-exit") }}
-			</v-btn>
+			</UiButton>
 		</div>
 	</div>
 </template>

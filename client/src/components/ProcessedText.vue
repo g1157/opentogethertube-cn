@@ -12,9 +12,9 @@
 			>
 				<span>
 					{{ item.text }}
-					<v-tooltip top activator="parent" v-if="showAddQueueTooltip">
+					<UiTooltip top activator="parent" v-if="showAddQueueTooltip">
 						<span>{{ $t("processed-text.link-hint") }}</span>
-					</v-tooltip>
+					</UiTooltip>
 				</span>
 			</a>
 		</span>

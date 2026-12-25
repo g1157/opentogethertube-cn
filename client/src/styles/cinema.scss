@@ -49,7 +49,7 @@ body {
 	margin: 0;
 }
 
-.v-application {
+.ott-app-root {
 	font-family: var(--font-body);
 }
 
@@ -69,7 +69,7 @@ body {
 		text-decoration: none;
 	}
 
-	.v-btn {
+	.ott-btn {
 		border-radius: var(--r-md);
 		font-weight: 500;
 		letter-spacing: 0.01em;
@@ -82,20 +82,7 @@ body {
 			opacity 160ms var(--ease-cinema);
 	}
 
-	.v-btn--variant-flat,
-	.v-btn--variant-elevated {
-		font-weight: 550;
-	}
-
-	.v-btn--variant-outlined {
-		border-color: var(--line-strong);
-	}
-
-	.v-btn--variant-elevated {
-		box-shadow: var(--surface-highlight), var(--shadow-panel);
-	}
-
-	.v-card {
+	.ott-card {
 		border: 1px solid var(--line);
 		border-radius: var(--r-lg);
 		box-shadow: var(--surface-highlight), var(--shadow-panel);
@@ -104,47 +91,17 @@ body {
 			box-shadow 160ms var(--ease-cinema);
 	}
 
-	.v-card-title {
+	.ott-card-title {
 		white-space: normal;
 		font-weight: 600;
 		letter-spacing: -0.01em;
 	}
 
-	.v-list {
+	.ott-list {
 		background: var(--card);
 	}
 
-	.v-field {
-		border-radius: var(--r-md);
-		transition:
-			background-color 160ms var(--ease-cinema),
-			border-color 160ms var(--ease-cinema),
-			box-shadow 160ms var(--ease-cinema);
-	}
-
-	.v-field--variant-outlined .v-field__outline {
-		--v-field-border-opacity: 0.2;
-	}
-
-	.v-field--variant-outlined.v-field--focused .v-field__outline {
-		--v-field-border-opacity: 0.65;
-	}
-
-	.v-switch .v-switch__track {
-		border: 1px solid var(--line);
-		transition:
-			background-color 160ms var(--ease-cinema),
-			border-color 160ms var(--ease-cinema);
-	}
-
-	/* Vuetify draws a field's resting label and its native placeholder in the same spot, so any
-	   field that sets both shows doubled text. The placeholder only earns its keep once the label
-	   floats away on focus, so keep it invisible while the label still sits inside the field. */
-	.v-field:has(.v-label):not(.v-field--focused) :is(input, textarea)::placeholder {
-		color: transparent;
-	}
-
-	.v-btn:focus-visible,
+	.ott-btn:focus-visible,
 	:where(a, input, textarea, select, [tabindex]):focus-visible {
 		outline: 2px solid var(--ring);
 		outline-offset: 3px;
@@ -173,7 +130,7 @@ html:lang(zh-CN) .ott-app :where(h1, h2, h3) {
 	padding: 16px 16px 12px 20px;
 
 	> h2,
-	> .v-card-title {
+	> .ott-card-title {
 		margin: 0;
 		padding: 0;
 		font-size: 1.0625rem;
@@ -225,7 +182,7 @@ html:lang(zh-CN) .ott-app :where(h1, h2, h3) {
 }
 
 .room.is-watching:not(.fullscreen) {
-	.room-header .v-btn:not(.header-invite-btn),
+	.room-header .ott-btn:not(.header-invite-btn),
 	.under-video-tabs,
 	:is(.room-sidebar, .notes-sidebar) {
 		--line: color-mix(in srgb, var(--border) 62%, transparent);
