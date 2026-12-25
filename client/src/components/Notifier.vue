@@ -7,7 +7,9 @@
 			role="status"
 			aria-live="polite"
 			aria-atomic="false"
+			ref="toastListRef"
 			class="toast-list"
+			:style="toastListStyle"
 			:class="{
 				'toast-list--fullscreen': teleportTarget !== null,
 				'toast-list--expanded': expanded,
@@ -61,12 +63,17 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { mdiChevronDown, mdiChevronUp } from "@mdi/js";
 import { useMediaQuery } from "@vueuse/core";
 import ToastNotification from "@/components/ToastNotification.vue";
 import { useRoomStore, useToastStore, useAppStore, useMiscStore } from "@/store";
-import { FULLSCREEN_TOAST_LEVELS, fullscreenNoticeHost, toastLevel } from "@/util/toast";
+import {
+	FULLSCREEN_TOAST_LEVELS,
+	computeToastChatOffset,
+	fullscreenNoticeHost,
+	toastLevel,
+} from "@/util/toast";
 
 /** Two stacked notices are the most a full-screen picture should give up at once. */
 const MAX_FULLSCREEN_TOASTS = 2;
@@ -112,7 +119,82 @@ onMounted(() => {
 
 onUnmounted(() => {
 	lockObserver?.disconnect();
+	stopChatClearanceLoop();
 });
+
+/* The floating chat handle lives in the player, not in the fixed toast layer. When the
+   player reaches the bottom of the viewport they share the bottom-right corner, so the
+   toast stack measures the handle while any notice is visible and lifts above it. */
+const toastListRef = ref<{ $el?: Element } | null>(null);
+const chatClearance = ref(0);
+const toastListStyle = computed(() => ({
+	"--toast-chat-offset": `${chatClearance.value}px`,
+}));
+let chatClearanceFrame = 0;
+let chatClearanceRunning = false;
+
+function updateChatClearance() {
+	const root = toastListRef.value?.$el;
+	const list = root instanceof HTMLElement ? root : null;
+	if (!list || teleportTarget.value !== null || avoidBottomComposer.value) {
+		if (chatClearance.value !== 0) {
+			chatClearance.value = 0;
+		}
+		return;
+	}
+	const handle = document.querySelector<HTMLElement>('[data-cy="chat-activate"]');
+	if (!handle) {
+		if (chatClearance.value !== 0) {
+			chatClearance.value = 0;
+		}
+		return;
+	}
+	const handleRect = handle.getBoundingClientRect();
+	const listRect = list.getBoundingClientRect();
+	const offset = computeToastChatOffset({
+		viewportWidth: window.innerWidth,
+		viewportHeight: window.innerHeight,
+		handleTop: handleRect.top,
+		handleBottom: handleRect.bottom,
+		handleLeft: handleRect.left,
+		handleRight: handleRect.right,
+		stackHeight: list.offsetHeight,
+		stackWidth: listRect.width,
+	});
+	if (offset !== chatClearance.value) {
+		chatClearance.value = offset;
+	}
+}
+
+function chatClearanceTick() {
+	if (!chatClearanceRunning) {
+		return;
+	}
+	updateChatClearance();
+	chatClearanceFrame = requestAnimationFrame(chatClearanceTick);
+}
+
+function syncChatClearanceLoop() {
+	const shouldRun =
+		visibleToasts.value.length > 0 &&
+		teleportTarget.value === null &&
+		!avoidBottomComposer.value;
+	if (shouldRun && !chatClearanceRunning) {
+		chatClearanceRunning = true;
+		chatClearanceFrame = requestAnimationFrame(chatClearanceTick);
+	} else if (!shouldRun && chatClearanceRunning) {
+		chatClearanceRunning = false;
+		cancelAnimationFrame(chatClearanceFrame);
+		if (chatClearance.value !== 0) {
+			chatClearance.value = 0;
+		}
+	}
+}
+
+function stopChatClearanceLoop() {
+	chatClearanceRunning = false;
+	cancelAnimationFrame(chatClearanceFrame);
+}
 
 const avoidBottomComposer = computed(
 	() =>
@@ -163,6 +245,17 @@ watch(
 		}
 	},
 );
+watch(
+	[() => visibleToasts.value.length, teleportTarget, avoidBottomComposer],
+	async () => {
+		await nextTick();
+		syncChatClearanceLoop();
+		if (chatClearanceRunning) {
+			updateChatClearance();
+		}
+	},
+	{ immediate: true, flush: "post" },
+);
 
 function closeAll() {
 	toastStore.clearAllToasts();
@@ -177,7 +270,7 @@ function closeAll() {
 	gap: 6px;
 	position: fixed;
 	right: max(12px, env(safe-area-inset-right));
-	bottom: max(12px, env(safe-area-inset-bottom));
+	bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--toast-chat-offset, 0px));
 	max-width: min(360px, calc(100vw - 24px));
 	pointer-events: none;
 	z-index: 1200;

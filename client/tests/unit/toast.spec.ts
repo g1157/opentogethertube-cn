@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { RoomRequestType, type ServerMessageEvent } from "ott-common/models/messages";
 import { createTestPinia, useToastStore } from "@/store";
 import { ToastStyle } from "@/models/toast";
+import { computeToastChatOffset } from "@/util/toast";
 
 function makeEvent(type: RoomRequestType, name = "Alice"): ServerMessageEvent {
 	return {
@@ -15,6 +16,27 @@ function makeEvent(type: RoomRequestType, name = "Alice"): ServerMessageEvent {
 describe("toast queue", () => {
 	afterEach(() => {
 		vi.useRealTimers();
+	});
+
+	it("lifts the toast stack clear of the floating chat handle only when they overlap", () => {
+		const base = {
+			viewportWidth: 1280,
+			viewportHeight: 720,
+			handleTop: 660,
+			handleBottom: 692,
+			handleLeft: 1204,
+			handleRight: 1240,
+			stackHeight: 80,
+			stackWidth: 300,
+		};
+		// Stack occupies y=628..708; handle starts at 660 -> lift so the stack ends 8px above it.
+		expect(computeToastChatOffset(base)).toBe(56);
+		// Handle well above the stack: nothing to do.
+		expect(computeToastChatOffset({ ...base, handleTop: 480, handleBottom: 512 })).toBe(0);
+		// Handle on the opposite side of the viewport: nothing to do.
+		expect(computeToastChatOffset({ ...base, handleLeft: 40, handleRight: 76 })).toBe(0);
+		// Missing/zero-sized handle.
+		expect(computeToastChatOffset({ ...base, handleTop: 0, handleBottom: 0 })).toBe(0);
 	});
 
 	it("keeps a bounded history and drops the oldest notices", () => {

@@ -88,6 +88,31 @@ describe("probeSameSeries", () => {
 		expect(found).toHaveLength(5);
 	});
 
+	it("overlaps candidate lookups in a window while keeping their order", async () => {
+		let inFlight = 0;
+		let maxInFlight = 0;
+		const lookup = vi.fn(async (url: string) => {
+			inFlight++;
+			maxInFlight = Math.max(maxInFlight, inFlight);
+			await new Promise(resolve => setTimeout(resolve, 5));
+			inFlight--;
+			return [{ id: url }];
+		});
+		const found = await probeSameSeries("https://h/anime/11.mp4", lookup, {
+			limit: 10,
+			concurrency: 4,
+		});
+
+		expect(found.map(v => v.id)).toEqual(
+			Array.from({ length: 10 }, (_, i) => i + 12).map(
+				n => `https://h/anime/${String(n).padStart(2, "0")}.mp4`,
+			),
+		);
+		expect(lookup).toHaveBeenCalledTimes(10);
+		expect(maxInFlight).toBeGreaterThan(1);
+		expect(maxInFlight).toBeLessThanOrEqual(4);
+	});
+
 	it("stops once the probe has been superseded", async () => {
 		let calls = 0;
 		const lookup = vi.fn(async (url: string) => {

@@ -277,6 +277,55 @@ describe("AddPreview component", () => {
 		expect(API.get).toHaveBeenCalledTimes(6);
 	});
 
+	it("probes each episode link independently instead of reusing the first cached list", async () => {
+		const episodes = [11, 12, 13, 14, 15].map(n => `https://example.com/anime/${n}.mp4`);
+		API.get.mockImplementation((request: string) => {
+			const input = new URLSearchParams(request.split("?")[1] ?? "").get("input") ?? "";
+			return Promise.resolve({
+				data: {
+					success: true,
+					result: episodes.includes(input)
+						? [{ service: "direct", id: input, title: input, mime: "video/mp4" }]
+						: [],
+				},
+			});
+		});
+		const { wrapper, appStore } = mountComponent(AddPreview);
+		appStore.production = true;
+		const input = wrapper.get('[data-cy="add-preview-input"] textarea');
+		await input.setValue(episodes[0]);
+		await vi.advanceTimersByTimeAsync(1100);
+		await flush();
+
+		await wrapper.get('[data-cy="btn-menu"]').trigger("click");
+		await flush();
+		(document.querySelector('[data-cy="menu-btn-probe-series"]') as HTMLElement).click();
+		await vi.advanceTimersByTimeAsync(0);
+		await flush();
+		expect(wrapper.get('[data-cy="same-series"]').text()).toContain(
+			i18n.global.t("add-preview.same-series", { count: 4 }),
+		);
+
+		// Exploring from the next episode must show 13..15, not the cached 12..15 list.
+		await input.setValue(episodes[1]);
+		await vi.advanceTimersByTimeAsync(1100);
+		await flush();
+		await wrapper.get('[data-cy="btn-menu"]').trigger("click");
+		await flush();
+		(document.querySelector('[data-cy="menu-btn-probe-series"]') as HTMLElement).click();
+		await vi.advanceTimersByTimeAsync(0);
+		await flush();
+		expect(wrapper.get('[data-cy="same-series"]').text()).toContain(
+			i18n.global.t("add-preview.same-series", { count: 3 }),
+		);
+		const labels = wrapper
+			.findAll('[data-cy="same-series-episode"]')
+			.map(node => node.text())
+			.join(" ");
+		expect(labels).toContain("13");
+		expect(labels).not.toContain("12");
+	});
+
 	it("adds only the chosen probed episodes to the queue", async () => {
 		const url = "https://example.com/anime/11.mp4";
 		API.get.mockImplementation((request: string) => {

@@ -7,9 +7,9 @@
 			<UiBtnToggle
 				v-model="page"
 				mandatory
+				variant="text"
 				density="compact"
 				color="primary"
-				divided
 				class="danmaku-pages"
 			>
 				<UiButton value="basic" size="small" data-cy="danmaku-page-basic">
@@ -21,7 +21,7 @@
 			</UiBtnToggle>
 		</div>
 		<template v-if="page === 'basic'">
-			<div class="danmaku-page">
+			<div class="danmaku-page danmaku-basic-page">
 				<div class="danmaku-row danmaku-row-slider">
 					<div class="danmaku-row-top">
 						<span class="danmaku-row-label">{{ $t("room.danmaku.opacity") }}</span>
@@ -43,6 +43,7 @@
 					<UiBtnToggle
 						v-model="danmakuFontSize"
 						mandatory
+						variant="text"
 						density="compact"
 						color="primary"
 						class="danmaku-chips"
@@ -63,6 +64,7 @@
 					<UiBtnToggle
 						v-model="danmakuSpeed"
 						mandatory
+						variant="text"
 						density="compact"
 						color="primary"
 						class="danmaku-chips danmaku-speed-chips"
@@ -83,6 +85,7 @@
 					<UiBtnToggle
 						v-model="danmakuDisplayArea"
 						mandatory
+						variant="text"
 						density="compact"
 						color="primary"
 						class="danmaku-chips"
@@ -103,6 +106,7 @@
 					<UiBtnToggle
 						v-model="danmakuDensity"
 						mandatory
+						variant="text"
 						density="compact"
 						color="primary"
 						class="danmaku-chips"
@@ -123,9 +127,10 @@
 					<UiBtnToggle
 						v-model="blockedTypes"
 						multiple
+						variant="text"
 						density="compact"
 						color="primary"
-						class="danmaku-chips"
+						class="danmaku-chips danmaku-block-chips"
 					>
 						<UiButton value="scroll" size="x-small" data-cy="danmaku-block-scroll">
 							{{ $t("room.danmaku.block-scroll") }}
@@ -247,30 +252,28 @@ const blockedTypes = computed({
 	padding: 8px 12px 10px;
 	font-size: 0.85rem;
 
-	/* Both pages share one minimum height so switching tabs does not jump, while the
-	   bottom row stays fully reachable when the panel content grows. */
+	/* The menu content is the only scroll container. The panel itself never scrolls, so the
+	   bottom rows (anti-collision) stay in flow and are reachable without nested scrollbars. */
 	.danmaku-page {
 		display: flex;
 		flex-direction: column;
-		/* The rows keep a small gap so adjacent chip groups never look merged. */
-		gap: 6px;
-		min-height: 304px;
-		max-height: min(392px, 64vh);
-		overflow-y: auto;
-		overscroll-behavior: contain;
+		gap: 5px;
+		min-height: 0;
 	}
 
 	.danmaku-row {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: 10px;
-		min-height: 34px;
+		gap: 8px;
+		min-height: 30px;
 	}
 
 	.danmaku-row-label {
 		flex: 0 0 auto;
 		white-space: nowrap;
+		font-size: 0.8rem;
+		line-height: 1.25;
 		opacity: 0.9;
 	}
 
@@ -278,6 +281,7 @@ const blockedTypes = computed({
 		flex: 0 0 auto;
 		min-width: 34px;
 		text-align: right;
+		font-size: 0.8rem;
 		font-variant-numeric: tabular-nums;
 		opacity: 0.6;
 	}
@@ -285,34 +289,67 @@ const blockedTypes = computed({
 	.danmaku-switch {
 		flex: 0 0 auto;
 		margin: 0;
-
-		.v-switch__track {
-			opacity: 0.9;
-		}
 	}
 
-	.danmaku-chips {
-		flex-wrap: wrap;
-		justify-content: flex-end;
-		/* Wrapped rows of a joined toggle group overlap without a gap. */
-		gap: 4px;
+	/* One quiet track with equal-width segments. The buttons are text variants so they do
+	   not draw their own border, background or shadow inside the track. */
+	.danmaku-chips.ott-btn-toggle {
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: minmax(0, 1fr);
+		align-items: stretch;
+		gap: 2px;
+		flex: 1 1 0;
+		min-width: 0;
+		width: auto;
+		height: auto;
+		padding: 2px;
+		border: 1px solid var(--line);
+		border-radius: 9px;
+		background: color-mix(in srgb, var(--foreground) 5%, transparent);
+		box-shadow: none;
+	}
 
-		.ott-btn {
-			min-width: 32px;
-			padding: 0 6px;
-			text-transform: none;
-		}
+	.danmaku-chips .ott-btn {
+		width: 100%;
+		min-width: 0;
+		height: 26px;
+		min-height: 26px;
+		padding: 0 4px;
+		border: 0 !important;
+		border-radius: 6px !important;
+		background: transparent !important;
+		box-shadow: none !important;
+		color: var(--muted-foreground);
+		font-size: 0.76rem;
+		font-weight: 550;
+		line-height: 1;
+		letter-spacing: normal;
+		text-transform: none;
+	}
+
+	.danmaku-chips .ott-btn:hover {
+		background: color-mix(in srgb, var(--foreground) 8%, transparent) !important;
+		color: var(--foreground);
+	}
+
+	.danmaku-chips .ott-btn[aria-pressed="true"],
+	.danmaku-chips .ott-btn[aria-pressed="true"]:hover {
+		background: color-mix(in srgb, var(--primary) 18%, transparent) !important;
+		color: var(--primary) !important;
+		font-weight: 650;
 	}
 
 	/* Six speed stops share one line: numbers only, equal-width blocks. */
-	.danmaku-speed-chips {
-		flex-wrap: nowrap;
+	.danmaku-speed-chips .ott-btn {
+		padding: 0 2px;
+		font-size: 0.74rem;
 	}
 
 	.danmaku-row-slider {
 		flex-direction: column;
 		align-items: stretch;
-		gap: 0;
+		gap: 2px;
 
 		.danmaku-row-top {
 			display: flex;
@@ -325,14 +362,23 @@ const blockedTypes = computed({
 		}
 	}
 
+	/* Four blocking switches read as a tidy 2 x 2 grid instead of a 3 + 1 orphan row. */
 	.danmaku-row-stack {
 		flex-direction: column;
 		align-items: stretch;
 		gap: 4px;
+	}
 
-		.danmaku-chips {
-			justify-content: flex-start;
-		}
+	.danmaku-block-chips.ott-btn-toggle {
+		grid-auto-flow: row;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		grid-auto-columns: auto;
+		flex: none;
+		width: 100%;
+	}
+
+	.danmaku-block-chips .ott-btn {
+		padding: 0 8px;
 	}
 
 	/* A slider that shares its row with the label and the value. */
@@ -346,15 +392,10 @@ const blockedTypes = computed({
 		.danmaku-offset-field {
 			flex: 0 0 62px;
 
-			.v-field {
+			.ott-field-box {
 				min-height: 30px;
+				padding: 0 6px;
 				font-size: 0.78rem;
-			}
-
-			.v-field__input {
-				min-height: 28px;
-				padding-top: 0;
-				padding-bottom: 0;
 			}
 
 			input[type="number"] {
@@ -396,17 +437,40 @@ const blockedTypes = computed({
 	.danmaku-page-switch {
 		display: flex;
 		justify-content: center;
-		padding-bottom: 4px;
+		padding-bottom: 6px;
 
-		.danmaku-pages {
+		.danmaku-pages.ott-btn-toggle {
+			display: grid;
+			grid-auto-flow: column;
+			grid-auto-columns: minmax(0, 1fr);
+			gap: 2px;
 			width: 100%;
+			height: auto;
+			padding: 2px;
+			border: 1px solid var(--line);
+			border-radius: 9px;
+			background: color-mix(in srgb, var(--foreground) 5%, transparent);
 
 			.ott-btn {
-				flex: 1 1 0;
-				height: 22px;
+				width: 100%;
+				height: 26px;
+				min-height: 26px;
 				min-width: 0;
+				padding: 0 8px;
+				border: 0 !important;
+				border-radius: 6px !important;
+				background: transparent !important;
+				box-shadow: none !important;
+				color: var(--muted-foreground);
+				font-size: 0.78rem;
+				letter-spacing: 0.01em;
 				text-transform: none;
-				letter-spacing: 0.02em;
+			}
+
+			.ott-btn[aria-pressed="true"] {
+				background: var(--primary) !important;
+				color: var(--primary-foreground) !important;
+				font-weight: 650;
 			}
 		}
 	}
@@ -452,15 +516,11 @@ const blockedTypes = computed({
 	}
 
 	.danmaku-slim-field {
-		.v-field {
+		.ott-field-box {
 			min-height: 30px;
-			font-size: 0.8rem;
-		}
-
-		.v-field__input {
-			min-height: 28px;
 			padding-top: 0;
 			padding-bottom: 0;
+			font-size: 0.8rem;
 		}
 	}
 
@@ -483,6 +543,8 @@ const blockedTypes = computed({
 	}
 
 	.danmaku-search-view {
+		height: min(340px, 52vh);
+		min-height: 240px;
 		overflow: hidden;
 
 		.danmaku-search-view-head {
