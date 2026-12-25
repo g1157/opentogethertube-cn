@@ -1,5 +1,10 @@
 # 版本记录（简体中文分支）
 
+-   **v1.5.23（2026-12-25）**
+    -   **依赖瘦身与镜像精简** 移除生产未启用的 Grafana 插件工作区（`packages/ott-vis*`）及相关 CI/codegen 配置，清理零引用源码 `HeroShader.vue`、`common/typeutils.ts`、3 个全跳过旧 Vue 2 测试、空壳 `client/tests/e2e/`、失效脚本与空配置；修正 `server`/`common`/`client` 的运行时与开发依赖分层（移出生产镜像不再需要的 `typescript`、`ts-node`、`ts-essentials`、`tslib`、`express-session`/`sponsorblock-api` 纯类型依赖以及 `faker`），`server/ffprobe.ts` 改为仅在未配置 `FFPROBE_PATH` 时按需加载 `@ffprobe-installer/ffprobe`；为 `common`/`server` 新增 `tsconfig.build.json`，构建产物 `ts-out/` 不再包含测试文件。`yarn.lock` 唯一包数由 1,784 降至 914（-48.8%），体积由 842 KB 降至 372 KB。
+    -   **测试与 CI 提速** 客户端消除 `AddPreview`/`upscale-layer` 真实 `setTimeout` 空等、拆分 `RoomInteraction.component.spec.ts` 为 3 个并发文件并补齐 jsdom `getContext`/`submit` stub；服务端按 Vitest worker 隔离 SQLite 测试库、`NODE_ENV=test` 使用轻量 Argon2id 参数、修复 `redisV4Mock.ts` 长 TTL 32 位溢出并支持慢流单测短超时；精简 CI 中空转 Redis 服务与重复 lint 矩阵。
+    -   **验证与升级** 本地全量 `yarn lint-ci`、`yarn build`、生产 ESM `--validate`、`yarn npm audit --all --severity high`（0 告警）、`scripts/check-runtime-dependencies.mjs` 与 3,756 项全套件测试（含 `ott-edge` 与 tooling）全部通过；GitHub Actions `CI`（15/15）、`Rust`、`CodeQL` 全绿。相对 v1.5.22 **无功能/界面/API 变更，无数据库迁移或新增配置**，可直接拉取 `v1.5.23` 镜像原地重建升级。
+
 -   **v1.5.22（2026-12-24）**
     -   **分享卡片匿名访问修复** v1.5.21 上线后发现 `GET /api/room/:name/og-image.png` 与 `og-image.svg` 位于 API 鉴权中间件之后，链接预览抓取器不带令牌会收到 401，分享卡片图片无法显示。现将两个公开图片路由拆到独立路由 `server/api/room-share-card.ts`，在 `server/api.ts` 的鉴权中间件之前挂载，保留 60 秒缓存、`stale-while-revalidate` 与按 IP 限流；私密、未列出、有密码或不存在房间仍返回默认卡片，不泄露房间信息。
     -   **验证** 新增通过完整 `buildApiRouter()` 匿名访问 `og-image.svg` 的回归测试（无需令牌返回 200 与缓存头），分享卡片、存储与缓存头测试 19 项通过；本地 `yarn lint-ci`、`yarn build` 通过。相对 v1.5.21 无新增迁移、依赖或配置变更，其余说明同 v1.5.20。
