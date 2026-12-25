@@ -1,6 +1,8 @@
 <template>
-	<div :class="cn('ott-slider flex flex-col gap-1', !hideDetails && 'pb-2')">
-		<div class="flex items-center gap-2">
+	<div
+		:class="cn('ott-slider flex w-full min-w-0 flex-1 flex-col gap-1', !hideDetails && 'pb-2')"
+	>
+		<div class="flex w-full min-w-0 items-center gap-2">
 			<slot name="prepend"></slot>
 			<SliderRoot
 				:model-value="sliderArray"
@@ -9,13 +11,13 @@
 				:step="numericStep"
 				:disabled="disabled"
 				:aria-label="ariaLabel ?? label"
-				class="relative flex h-5 w-full touch-none items-center select-none"
+				class="relative flex h-5 w-full min-w-0 flex-1 cursor-pointer touch-none items-center select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
 				@update:model-value="onUpdate"
 				@value-commit="onCommit"
 				@pointerdown="emit('start', numericValue)"
 			>
 				<SliderTrack
-					class="relative h-1.5 w-full grow overflow-hidden rounded-full bg-[var(--surface-3)]"
+					class="relative h-1.5 w-full grow overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--foreground)_22%,transparent)]"
 					:style="trackColor ? { backgroundColor: trackColor } : undefined"
 				>
 					<SliderRange

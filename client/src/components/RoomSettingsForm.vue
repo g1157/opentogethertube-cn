@@ -676,14 +676,9 @@ defineExpose({
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 16px;
 		align-items: start;
-		.v-input {
+		:deep(.ott-field),
+		:deep(.ott-select) {
 			min-width: 0;
-		}
-		.v-input__details {
-			padding: 6px 0 0;
-		}
-		.v-messages {
-			line-height: 1.5;
 		}
 	}
 	@container room-tools (min-width: 641px) {
@@ -697,12 +692,12 @@ defineExpose({
 	}
 	.setting-access {
 		min-width: 0;
-		padding-block: 8px;
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+		padding-block: 4px;
 		color: var(--muted-foreground);
 		font-size: 0.875rem;
-		> .v-container {
-			padding: 0;
-		}
 	}
 	.submit {
 		display: flex;

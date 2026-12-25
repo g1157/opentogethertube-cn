@@ -152,9 +152,8 @@ const emit = defineEmits<{
 	}
 
 	&.voice-bar-idle {
-		top: 10px;
-		left: 10px;
-		bottom: auto;
+		left: 12px;
+		bottom: 12px;
 	}
 
 	.voice-count,
@@ -205,9 +204,8 @@ const emit = defineEmits<{
 		padding: 3px 5px 3px 3px;
 
 		&.voice-bar-idle {
-			top: 8px;
 			left: 8px;
-			bottom: auto;
+			bottom: 8px;
 		}
 
 		.voice-count,

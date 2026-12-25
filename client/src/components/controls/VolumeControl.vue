@@ -21,6 +21,7 @@
 			:aria-label="t('player.volume')"
 			:aria-valuetext="`${Math.round(volume.volume.value)}%`"
 			color="primary"
+			track-color="rgba(255, 255, 255, 0.28)"
 			hide-details
 			density="compact"
 			:min="0"

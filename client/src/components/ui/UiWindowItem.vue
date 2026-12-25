@@ -1,11 +1,11 @@
 <template>
 	<div v-show="isActive" role="tabpanel" class="ott-window-item">
-		<slot></slot>
+		<slot v-if="hasActivated || eager"></slot>
 	</div>
 </template>
 
 <script lang="ts" setup>
-import { computed, inject } from "vue";
+import { computed, inject, ref, watch } from "vue";
 import { UiWindowKey } from "./ui-context";
 
 const props = defineProps<{
@@ -25,5 +25,12 @@ const isActive = computed(() => {
 		return itemValue.value === 0;
 	}
 	return cur === itemValue.value;
+});
+
+const hasActivated = ref(isActive.value);
+watch(isActive, active => {
+	if (active) {
+		hasActivated.value = true;
+	}
 });
 </script>

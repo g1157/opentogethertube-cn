@@ -277,7 +277,7 @@ onBeforeUnmount(() => clearInterval(timer));
 	color: white;
 	text-align: left;
 
-	.v-progress-circular {
+	.ott-spinner {
 		grid-row: 1 / 3;
 	}
 	strong {

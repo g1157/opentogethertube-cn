@@ -43,17 +43,18 @@
 		</div>
 		<UiAlert prominent variant="tonal" class="playback-error" v-if="showPlaybackError">
 			<div class="playback-error-text">
-				<h1>
-					<UiIcon :icon="mdiAlertCircle" />
-					{{
+				<h1 class="playback-error-title">
+					<UiIcon :icon="mdiAlertCircle" size="22" />
+					<span>{{
 						$t(`player.playback-error-title.${currentPlaybackError?.type ?? "unknown"}`)
-					}}
+					}}</span>
 				</h1>
-				<span>{{ $t(`player.playback-error-message.${playbackErrorMessageKey}`) }}</span>
-				<span v-if="currentPlaybackError?.message">
-					<br /><br />
+				<p class="playback-error-message">
+					{{ $t(`player.playback-error-message.${playbackErrorMessageKey}`) }}
+				</p>
+				<p v-if="currentPlaybackError?.message" class="playback-error-detail">
 					<em>{{ currentPlaybackError?.message }}</em>
-				</span>
+				</p>
 				<div v-if="player?.retry" class="playback-error-retry">
 					<UiButton
 						color="primary"
@@ -1056,27 +1057,71 @@ onBeforeUnmount(() => {
 .playback-error {
 	color: var(--foreground);
 	position: absolute;
+	inset: 0;
 	width: 100%;
 	height: 100%;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background-color: rgba(var(--v-theme-background), 1);
+	border: none;
+	border-radius: inherit;
+	background-color: var(--background);
 	z-index: 1;
-	padding: 24px;
+	padding: 24px 24px max(24px, var(--player-controls-height, 0px));
 	text-align: center;
+
+	:deep(> div) {
+		width: 100%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
 }
 
 .playback-error-text {
-	max-width: 640px;
+	width: min(560px, 100%);
+	margin: 0 auto;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	text-align: center;
+}
+
+.playback-error-title {
+	margin: 0 0 10px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	font-size: 1.05rem;
+	font-weight: 600;
+	line-height: 1.4;
+}
+
+.playback-error-message {
+	margin: 0;
+	max-width: 48ch;
+	color: var(--muted-foreground);
+	font-size: 0.9rem;
+	line-height: 1.6;
+}
+
+.playback-error-detail {
+	margin: 12px 0 0;
+	max-width: 48ch;
+	color: var(--muted-foreground);
+	font-size: 0.84rem;
 }
 
 .playback-error-retry {
 	margin-top: 20px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
 
 	p {
-		margin-top: 12px;
-		font-size: 0.875rem;
+		margin: 10px 0 0;
+		font-size: 0.84rem;
 		color: var(--muted-foreground);
 	}
 }

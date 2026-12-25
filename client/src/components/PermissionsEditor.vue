@@ -1,51 +1,65 @@
 <template>
-	<UiContainer fluid>
-		{{ $t("permissions-editor.title") }}<br />
-		{{ $t("permissions-editor.text1") }}<br />
-		{{ $t("permissions-editor.text2") }}<br />
-		{{ $t("permissions-editor.viewing-as") }}: {{ $t(`roles.${currentRole}`) }}<br />
-		<UiExpansionPanels v-model="openGroups" multiple variant="accordion">
+	<div class="permissions-editor">
+		<div class="perm-header">
+			<div class="perm-header-main">
+				<h4 class="perm-title">{{ $t("permissions-editor.title") }}</h4>
+				<span class="perm-role-badge">
+					{{ $t("permissions-editor.viewing-as") }}:
+					<strong>{{ $t(`roles.${currentRole}`) }}</strong>
+				</span>
+			</div>
+			<p class="perm-description">
+				{{ $t("permissions-editor.text1") }} {{ $t("permissions-editor.text2") }}
+			</p>
+		</div>
+		<UiExpansionPanels v-model="openGroups" multiple variant="accordion" class="perm-groups">
 			<UiExpansionPanel
 				v-for="group in groups"
 				:key="group.key"
 				:data-cy="`perm-group-${group.key}`"
 			>
 				<UiExpansionPanelTitle>
-					<span class="perm-group-title">{{
-						$t(`permissions-editor.groups.${group.key}`)
-					}}</span>
-					<span class="perm-group-count">{{
-						$t("permissions-editor.group-count", { count: group.permissions.length })
-					}}</span>
+					<div class="perm-group-header">
+						<span class="perm-group-title">{{
+							$t(`permissions-editor.groups.${group.key}`)
+						}}</span>
+						<span class="perm-group-count">{{
+							$t("permissions-editor.group-count", {
+								count: group.permissions.length,
+							})
+						}}</span>
+					</div>
 				</UiExpansionPanelTitle>
-				<UiExpansionPanelText>
-					<UiTable density="compact">
+				<UiExpansionPanelText class="perm-panel-body">
+					<UiTable density="compact" class="perm-table">
 						<thead>
 							<tr>
-								<th class="text-left" scope="col">
+								<th class="perm-col-name" scope="col">
 									{{ $t("permissions-editor.permission") }}
 								</th>
-								<th class="text-left" scope="col">
+								<th class="perm-col-role" scope="col">
 									{{ $t(`roles.${Role.UnregisteredUser}`) }}
 								</th>
-								<th class="text-left" scope="col">
+								<th class="perm-col-role" scope="col">
 									{{ $t(`roles.${Role.RegisteredUser}`) }}
 								</th>
-								<th class="text-left" scope="col">
+								<th class="perm-col-role" scope="col">
 									{{ $t(`roles.${Role.TrustedUser}`) }}
 								</th>
-								<th class="text-left" scope="col">
+								<th class="perm-col-role" scope="col">
 									{{ $t(`roles.${Role.Moderator}`) }}
 								</th>
-								<th class="text-left" scope="col">
+								<th class="perm-col-role" scope="col">
 									{{ $t(`roles.${Role.Administrator}`) }}
 								</th>
 							</tr>
 						</thead>
 						<tbody>
 							<tr v-for="item in group.permissions" :key="item.name">
-								<th scope="row">{{ permissionLabel(item.name) }}</th>
-								<td v-for="r in 5" :key="r">
+								<th class="perm-row-name" scope="row">
+									{{ permissionLabel(item.name) }}
+								</th>
+								<td v-for="r in 5" :key="r" class="perm-cell">
 									<UiCheckbox
 										v-if="
 											r - 1 >= item.minRole &&
@@ -56,6 +70,8 @@
 										v-model="item[r - 1]"
 										:disabled="getLowestGranted(item) < r - 1"
 										color="primary"
+										hide-details
+										class="perm-checkbox"
 										@update:model-value="onCheckboxModified"
 										:data-cy="`perm-chk-${item.name}-${r - 1}`"
 									/>
@@ -63,6 +79,8 @@
 										v-else
 										v-model="item[r - 1]"
 										:disabled="true"
+										hide-details
+										class="perm-checkbox"
 										:data-cy="`perm-chk-${item.name}-${r - 1}`"
 									/>
 								</td>
@@ -72,7 +90,7 @@
 				</UiExpansionPanelText>
 			</UiExpansionPanel>
 		</UiExpansionPanels>
-	</UiContainer>
+	</div>
 </template>
 
 <script lang="ts" setup>
@@ -206,3 +224,147 @@ function onCheckboxModified() {
 	model.value = masks;
 }
 </script>
+
+<style scoped lang="scss">
+.permissions-editor {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	width: 100%;
+	min-width: 0;
+}
+
+.perm-header {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 12px 14px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-md);
+	background: var(--surface-2, var(--card));
+}
+
+.perm-header-main {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.perm-title {
+	margin: 0;
+	font-size: 0.9rem;
+	font-weight: 600;
+	color: var(--foreground);
+}
+
+.perm-role-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 10px;
+	border: 1px solid var(--line-strong);
+	border-radius: 999px;
+	background: var(--card);
+	color: var(--muted-foreground);
+	font-size: 0.75rem;
+	line-height: 1.5;
+
+	strong {
+		color: var(--foreground);
+		font-weight: 600;
+	}
+}
+
+.perm-description {
+	margin: 0;
+	color: var(--muted-foreground);
+	font-size: 0.8rem;
+	line-height: 1.55;
+}
+
+.perm-group-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	width: 100%;
+}
+
+.perm-group-title {
+	font-size: 0.875rem;
+	font-weight: 600;
+	color: var(--foreground);
+}
+
+.perm-group-count {
+	padding: 1px 8px;
+	border: 1px solid var(--line);
+	border-radius: 999px;
+	background: var(--surface-2, var(--card));
+	color: var(--muted-foreground);
+	font-size: 0.75rem;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+}
+
+.perm-panel-body {
+	padding: 0;
+}
+
+.perm-table {
+	border: none;
+	border-radius: 0;
+
+	:deep(table) {
+		border-collapse: collapse;
+		width: 100%;
+	}
+
+	:deep(thead th) {
+		background: color-mix(in srgb, var(--surface-2, var(--card)) 70%, transparent);
+		color: var(--muted-foreground);
+		font-size: 0.75rem;
+		font-weight: 600;
+		padding: 8px 10px;
+		white-space: nowrap;
+	}
+
+	:deep(tbody tr) {
+		transition: background-color 0.12s ease;
+
+		&:hover {
+			background: color-mix(in srgb, var(--foreground) 4%, transparent);
+		}
+	}
+
+	:deep(tbody th),
+	:deep(tbody td) {
+		padding: 7px 10px;
+		border-top: 1px solid var(--line);
+		vertical-align: middle;
+	}
+}
+
+.perm-col-name,
+.perm-row-name {
+	text-align: left;
+	font-weight: 500;
+	color: var(--foreground);
+	min-width: 150px;
+}
+
+.perm-col-role,
+.perm-cell {
+	text-align: center;
+	min-width: 68px;
+}
+
+.perm-checkbox {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding-bottom: 0;
+}
+</style>
