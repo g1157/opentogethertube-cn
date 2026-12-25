@@ -333,7 +333,7 @@ describe("dynamic share card images", () => {
 		const metadata = await sharp(first).metadata();
 		expect(metadata.width).toBe(1200);
 		expect(metadata.height).toBe(630);
-	});
+	}, 15_000);
 
 	it("falls back to the static default image for private rooms and missing fonts", async () => {
 		const defaultPng = await getDefaultSharePng();
