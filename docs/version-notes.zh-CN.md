@@ -1,5 +1,12 @@
 # 版本记录（简体中文分支）
 
+-   **v1.6.0（2026-12-25）**
+    -   **前端 UI 架构重构（Tailwind CSS v4 + Reka UI）** 将全站 110 个 Vue SFC 从 Vuetify 3 完整迁移至自研轻量组件层 `client/src/components/ui/`（54 个 `Ui*` 组件，基于 Tailwind CSS v4 + Reka UI）、统一断点 `useDisplay` 与全局插件 `client/src/plugins/ui.ts`，彻底移除 `vuetify` 与 `vite-plugin-vuetify` 依赖；同时补全 `UiWindowItem` 惰性槽位挂载、`UiSlider` 弹性宽度、`UiTooltip`/`UiBottomSheet`/`UiSelect` 默认 `body` Portal 挂载与交互生命周期修复，消除全站父级触发 Tooltip 的运行时空指针报错。
+    -   **端到端测试迁移至 Playwright** 将 E2E 框架从 Cypress 替换为 `@playwright/test@1.66.1`（`playwright.config.ts` 及 `tests/e2e/integration/` 下的中文界面核心用例），支持通过 `PW_CHANNEL=chrome` 直接复用本机 Chrome 执行端到端验证。
+    -   **界面细节、配色与分享卡片重设计** 修复播放器报错层未居中、左下角音量滑块塌缩为单点及无片源时语音控制条漂移到左上角的问题；统一 `PermissionsEditor` 权限面板透明/柔光表面层级，不再出现突兀深色卡片；系统下调高饱和暗色主题与刺眼浅色主题（含 `strawberry` 草莓红与 `mint` 薄荷绿）的对比度与明度，11 套主题 / 143 组 WCAG 对比度校验全通过；全新设计 1200×630 Obsidian Cinema 风格动态与静态 Open Graph 分享图（`server/share-card.ts` 与 `client/public/og-default.png`）。
+    -   **冷启动与路由切换体验优化** 为房间列表与「我的房间」卡片补充悬停/聚焦/触摸及列表空闲预加载 `Room` 路由分包，新增超过 120 ms 才显现的 2 px 顶部路由加载进度条，以及发版后旧哈希 chunk 失效时的带冷却防循环自动恢复（`router.onError` + `vite:preloadError`）。
+    -   **验证与升级** 本地通过 `NODE_ENV=test yarn db:migrate`、`yarn lint-ci`、`yarn build`、`check:contrast`（11 主题 / 143 组）与全量 Vitest 套件测试。相对 v1.5.23 **无新增数据库迁移、无新增环境变量或配置项**，备份数据库与 `.env` 后拉取 `v1.6.0` 镜像原地重建升级即可。
+
 -   **v1.5.23（2026-12-25）**
     -   **依赖瘦身与镜像精简** 移除生产未启用的 Grafana 插件工作区（`packages/ott-vis*`）及相关 CI/codegen 配置，清理零引用源码 `HeroShader.vue`、`common/typeutils.ts`、3 个全跳过旧 Vue 2 测试、空壳 `client/tests/e2e/`、失效脚本与空配置；修正 `server`/`common`/`client` 的运行时与开发依赖分层（移出生产镜像不再需要的 `typescript`、`ts-node`、`ts-essentials`、`tslib`、`express-session`/`sponsorblock-api` 纯类型依赖以及 `faker`），`server/ffprobe.ts` 改为仅在未配置 `FFPROBE_PATH` 时按需加载 `@ffprobe-installer/ffprobe`；为 `common`/`server` 新增 `tsconfig.build.json`，构建产物 `ts-out/` 不再包含测试文件。`yarn.lock` 唯一包数由 1,784 降至 914（-48.8%），体积由 842 KB 降至 372 KB。
     -   **测试与 CI 提速** 客户端消除 `AddPreview`/`upscale-layer` 真实 `setTimeout` 空等、拆分 `RoomInteraction.component.spec.ts` 为 3 个并发文件并补齐 jsdom `getContext`/`submit` stub；服务端按 Vitest worker 隔离 SQLite 测试库、`NODE_ENV=test` 使用轻量 Argon2id 参数、修复 `redisV4Mock.ts` 长 TTL 32 位溢出并支持慢流单测短超时；精简 CI 中空转 Redis 服务与重复 lint 矩阵。
