@@ -4,7 +4,8 @@ ARG RUST_IMAGE=rust:1.88-bookworm
 FROM ${RUST_IMAGE} AS rust-builder
 
 WORKDIR /src
-COPY Cargo.toml Cargo.lock .cargo ./
+COPY Cargo.toml Cargo.lock ./
+COPY .cargo ./.cargo
 COPY crates ./crates
 ARG TARGETARCH
 RUN --mount=type=cache,id=ott-cargo-registry-${TARGETARCH},target=/usr/local/cargo/registry \
