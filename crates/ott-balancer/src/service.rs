@@ -1458,12 +1458,14 @@ mod test {
         reset_proxy_request_metrics();
         assert_eq!(GAUGE_PROXY_REQUESTS_IN_FLIGHT.get(), 0);
 
-        let handle = tokio::spawn(async {
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let handle = tokio::spawn(async move {
             let _guard = ProxyRequestInFlightGuard::new();
+            let _ = started_tx.send(());
             pending::<()>().await;
         });
 
-        tokio::task::yield_now().await;
+        started_rx.await.expect("guard task should start");
         assert_eq!(GAUGE_PROXY_REQUESTS_IN_FLIGHT.get(), 1);
 
         handle.abort();
@@ -1925,6 +1927,7 @@ mod test {
 
     #[tokio::test]
     async fn http_proxy_forwards_path_query_peer_ip_and_room_list() {
+        let _lock = IN_FLIGHT_METRIC_TEST_LOCK.lock().await;
         BalancerConfig::init_default();
         let (upstream_port, captured, upstream_handle) = spawn_upstream().await;
         let ctx = Arc::new(RwLock::new(BalancerContext::new()));
