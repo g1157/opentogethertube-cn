@@ -694,6 +694,7 @@ pub async fn join_monolith(
         .map_err(|_| anyhow::anyhow!("receiver closed"))?;
     let monolith_id = monolith.id();
     b.add_monolith(monolith);
+    set_connected_monolith_metrics(b.monoliths.len());
     drop(b);
 
     let ctx = ctx.clone();
