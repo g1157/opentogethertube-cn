@@ -460,6 +460,7 @@ defineExpose({
 
 <style lang="scss" scoped>
 .player-scrubber {
+	--scrubber-accent-color: var(--scrubber-accent, rgb(var(--v-theme-primary)));
 	position: relative;
 	display: flex;
 	align-items: center;
@@ -476,7 +477,10 @@ defineExpose({
 	}
 
 	&:focus-visible .scrubber-rail {
-		box-shadow: 0 0 0 2px rgb(var(--v-theme-primary) / 0.55);
+		box-shadow:
+			0 0 0 2px color-mix(in srgb, var(--scrubber-accent-color) 55%, transparent),
+			inset 0 0 0 1px rgb(255 255 255 / 0.14),
+			0 1px 3px rgb(0 0 0 / 0.45);
 	}
 }
 
@@ -485,7 +489,10 @@ defineExpose({
 	width: 100%;
 	height: 4px;
 	border-radius: 999px;
-	background: rgb(255 255 255 / 0.22);
+	background: rgb(10 12 16 / 0.56);
+	box-shadow:
+		inset 0 0 0 1px rgb(255 255 255 / 0.14),
+		0 1px 3px rgb(0 0 0 / 0.45);
 	overflow: hidden;
 	transition: height 0.14s cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -511,15 +518,15 @@ defineExpose({
 }
 
 .scrubber-buffer {
-	background: rgb(255 255 255 / 0.36);
+	background: rgb(255 255 255 / 0.32);
 }
 
 .scrubber-hover {
-	background: rgb(var(--v-theme-primary) / 0.34);
+	background: color-mix(in srgb, var(--scrubber-accent-color) 34%, transparent);
 }
 
 .scrubber-played {
-	background: rgb(var(--v-theme-primary));
+	background: var(--scrubber-accent-color);
 }
 
 .scrubber-sponsor {
@@ -531,10 +538,13 @@ defineExpose({
 	top: 50%;
 	width: 12px;
 	height: 12px;
+	border: 1px solid rgb(0 0 0 / 0.45);
 	border-radius: 50%;
-	background: rgb(var(--v-theme-primary));
-	box-shadow: 0 0 0 3px rgb(var(--v-theme-primary) / 0.25);
-	transform: translate(-50%, -50%) scale(0);
+	background: var(--scrubber-accent-color);
+	box-shadow:
+		0 0 0 3px color-mix(in srgb, var(--scrubber-accent-color) 25%, transparent),
+		0 1px 2px rgb(0 0 0 / 0.5);
+	transform: translate(-50%, -50%) scale(0.75);
 	pointer-events: none;
 	transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
 

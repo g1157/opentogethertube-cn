@@ -62,6 +62,7 @@ const POST_VARS = [
 	"input",
 	"ring",
 	"radius",
+	"scrubber-accent",
 ];
 
 // Vuetify names the same roles differently from the shadcn-style CSS the components use.
@@ -97,6 +98,7 @@ const OPTIONAL_VARS = new Set([
 	"hero-accent-b",
 	"hero-accent-blend",
 	"hero-accent-opacity",
+	"scrubber-accent",
 ]);
 
 export function loadPalettes(source = readFileSync(PALETTES_URL, "utf8")) {

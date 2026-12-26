@@ -326,6 +326,7 @@
 			"ink": "#08090b",
 			"signal": "#82c4c4",
 			"signal-deep": "#5ea3a3",
+			"scrubber-accent": "#82c4c4",
 			"surface-2": "#1b1d23",
 			"surface-3": "#242730",
 			"glow-primary": "0 0 0 1px rgb(235 237 242 / 0.18), 0 12px 32px -14px rgb(0 0 0 / 0.72)",
