@@ -115,12 +115,44 @@ let sourceGeneration = 0;
 let loadedSourceKey = "";
 let sourceLoadingInTick = false;
 let disposed = false;
+let surfaceQueueBusy = false;
 let surfaceQueue: Promise<void> = Promise.resolve();
 
-/** Serializes element teardown/remount/load so two source changes never share one element. */
-function enqueueSurfaceTask(task: () => Promise<void>): Promise<void> {
-	const run = surfaceQueue.then(task, task);
-	surfaceQueue = run.catch(() => undefined);
+/**
+ * Serializes element teardown/remount/load so two source changes never share one element.
+ * Tasks that finish synchronously release the queue immediately, keeping source changes
+ * synchronous when no remount is in flight.
+ */
+function enqueueSurfaceTask(task: () => Promise<void> | void): Promise<void> {
+	if (surfaceQueueBusy) {
+		const run = surfaceQueue.then(() => task());
+		surfaceQueue = run.then(
+			() => undefined,
+			() => undefined,
+		);
+		return run;
+	}
+	let result: Promise<void> | void;
+	try {
+		result = task();
+	} catch (error) {
+		return Promise.reject(error);
+	}
+	if (!result) {
+		return Promise.resolve();
+	}
+	surfaceQueueBusy = true;
+	const run = Promise.resolve(result);
+	const tail = run.then(
+		() => undefined,
+		() => undefined,
+	);
+	surfaceQueue = tail;
+	void tail.then(() => {
+		if (surfaceQueue === tail) {
+			surfaceQueueBusy = false;
+		}
+	});
 	return run;
 }
 
@@ -397,15 +429,19 @@ function loadVideoSource() {
 	return enqueueSurfaceTask(() => loadVideoSourceNow(generation));
 }
 
-async function loadVideoSourceNow(generation: number) {
+function loadVideoSourceNow(generation: number): Promise<void> | void {
 	if (!videoElem.value || disposed || generation !== sourceGeneration) {
 		return;
 	}
 	// A media element routed through Web Audio cannot be un-routed; a no-CORS source needs a
 	// fresh element or it would play silently.
 	if (!sourceAllowsCors.value && native.audioBoost.hasActiveGraph()) {
-		await remountSurfaceNow();
+		return remountSurfaceNow().then(() => beginVideoSourceLoad(generation));
 	}
+	beginVideoSourceLoad(generation);
+}
+
+function beginVideoSourceLoad(generation: number) {
 	if (disposed || generation !== sourceGeneration || !videoElem.value) {
 		return;
 	}
@@ -429,7 +465,9 @@ async function loadVideoSourceNow(generation: number) {
 	emit("buffering");
 	// The control API can accept play/pause/seek while a manifest is still loading.
 	emit("apiready");
-	await resolveVideoSource(generation);
+	// Do not hold the surface queue while a manifest request is in flight: a newer source
+	// aborts it and must be able to start without waiting for the old fetch to settle.
+	void resolveVideoSource(generation);
 }
 
 async function resolveVideoSource(generation: number) {
