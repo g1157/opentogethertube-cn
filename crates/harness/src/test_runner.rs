@@ -141,10 +141,10 @@ impl TestRunner {
                 match reader.read_line(&mut line).await {
                     Ok(0) => break,
                     Ok(_) => {
-                        println!("{}: {}", prefix, line);
+                        println!("{prefix}: {line}");
                     }
                     Err(e) => {
-                        println!("{} error: {}", prefix, e);
+                        println!("{prefix} error: {e}");
                         break;
                     }
                 }
@@ -229,7 +229,7 @@ impl AsyncTestContext for TestRunner {
             child = match Self::spawn_balancer(&opts).await {
                 Ok(child) => child,
                 Err(e) => {
-                    println!("Failed to spawn balancer: {}", e);
+                    println!("Failed to spawn balancer: {e}");
                     continue;
                 }
             };
@@ -279,7 +279,7 @@ mod test {
             .build()
             .expect("failed to build request client");
         let response = client
-            .get(format!("http://localhost:{}/api/status", port))
+            .get(format!("http://localhost:{port}/api/status"))
             .send()
             .await
             .expect("failed to send request");
@@ -288,7 +288,7 @@ mod test {
         ctx.restart_balancer().await;
 
         let response = client
-            .get(format!("http://localhost:{}/api/status", port))
+            .get(format!("http://localhost:{port}/api/status"))
             .send()
             .await
             .expect("failed to send request");

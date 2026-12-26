@@ -51,7 +51,7 @@ pub async fn run() -> anyhow::Result<()> {
             }
             Err(err) => {
                 eprintln!("Configuration is invalid");
-                eprintln!("Error loading configuration: {:?}", err);
+                eprintln!("Error loading configuration: {err:?}");
                 std::process::exit(1);
             }
         }

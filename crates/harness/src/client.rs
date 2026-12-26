@@ -38,7 +38,7 @@ impl Client {
                 }
                 Err(e) => {
                     attempts += 1;
-                    eprintln!("failed to connect, retrying [{}]: {}", attempts, e);
+                    eprintln!("failed to connect, retrying [{attempts}]: {e}");
                     tokio::time::sleep(Duration::from_millis(100)).await;
                     if attempts > 10 {
                         panic!("client failed to connect after 10 attempts");

@@ -67,7 +67,7 @@ fn send_messages(c: &mut Criterion) {
         b.to_async(&rt).iter_custom(|iters| async move {
             let m_id = uuid::Uuid::new_v4().into();
             let rooms: Vec<RoomName> = (0..20)
-                .map(|i| format!("foo{}", i))
+                .map(|i| format!("foo{i}"))
                 .map(|s| s.into())
                 .collect();
 
@@ -107,7 +107,7 @@ fn send_messages(c: &mut Criterion) {
     c.bench_function("mass join 20 rooms, on 5 monoliths", |b| {
         b.to_async(&rt).iter_custom(|iters| async move {
             let rooms: Vec<RoomName> = (0..20)
-                .map(|i| format!("foo{}", i))
+                .map(|i| format!("foo{i}"))
                 .map(|s| s.into())
                 .collect();
 
@@ -153,7 +153,7 @@ fn send_messages(c: &mut Criterion) {
                 BalancerConfig::get().region.set("foo".into());
 
                 let rooms: Vec<RoomName> = (0..20)
-                    .map(|i| format!("foo{}", i))
+                    .map(|i| format!("foo{i}"))
                     .map(|s| s.into())
                     .collect();
                 let regions: [Region; 3] = ["foo", "bar", "baz"].map(|s| s.into());

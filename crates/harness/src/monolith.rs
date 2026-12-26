@@ -118,14 +118,14 @@ impl Monolith {
                             Some(msg) = ws.next() => {
                                 match msg {
                                     Ok(msg) => {
-                                        println!("monolith: incoming msg: {}", msg);
+                                        println!("monolith: incoming msg: {msg}");
                                         let to_send = {
                                             let mut state = state.lock().unwrap();
                                             let parsed = match &msg {
                                                 Message::Text(msg) => Some(serde_json::from_str(msg).expect("failed to parse B2M message")),
                                                 Message::Ping(_) => None,
                                                 Message::Pong(_) => None,
-                                                _ => panic!("unexpected message type: {:?}", msg),
+                                                _ => panic!("unexpected message type: {msg:?}"),
                                             };
 
                                             let to_send = if let Some(parsed) = parsed {
@@ -403,8 +403,7 @@ impl Service<Request<IncomingBody>> for MockService {
                         .expect("failed to build mock response"))
                 }
                 None => Ok(Response::new(Full::new(Bytes::from(format!(
-                    "mock not found: {}",
-                    path
+                    "mock not found: {path}"
                 ))))),
             }
         })

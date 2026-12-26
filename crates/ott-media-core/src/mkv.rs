@@ -353,11 +353,11 @@ fn parse_seek_head(
                 }
                 inner = sub_end;
             }
-            if let (Some(tid), Some(tpos)) = (target_id, target_pos) {
+            if let (Some(tid), Some(seek_pos)) = (target_id, target_pos) {
                 if tid == ID_INFO {
-                    *seek_info_pos = Some(tpos);
+                    *seek_info_pos = Some(seek_pos);
                 } else if tid == ID_TRACKS {
-                    *seek_tracks_pos = Some(tpos);
+                    *seek_tracks_pos = Some(seek_pos);
                 }
             }
         }

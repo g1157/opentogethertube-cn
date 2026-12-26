@@ -196,7 +196,7 @@ impl Service<Request<IncomingBody>> for BalancerService {
                             error!("error gathering metrics: {}", e);
                             return Ok(Response::builder()
                                 .status(StatusCode::INTERNAL_SERVER_ERROR)
-                                .body(boxed_full(format!("error gathering metrics: {}", e)))
+                                .body(boxed_full(format!("error gathering metrics: {e}")))
                                 .unwrap());
                         }
                     };
@@ -652,7 +652,7 @@ mod test {
             "/api/room/ded6b388-ff31-4e58-8cbc-24995d9a7356/queue",
         ];
         for case in cases.iter() {
-            println!("case: {}", case);
+            println!("case: {case}");
             assert_eq!(ROUTER.recognize(case).unwrap().handler(), &&"room");
         }
     }
@@ -671,7 +671,7 @@ mod test {
             "/api/auth/grant",
         ];
         for case in cases.iter() {
-            println!("case: {}", case);
+            println!("case: {case}");
             assert_eq!(ROUTER.recognize(case).unwrap().handler(), &&"other");
         }
     }

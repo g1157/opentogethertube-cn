@@ -111,7 +111,7 @@ impl Collector {
 
         let resp = match client
             .get(url)
-            .header("Authorization", format!("Bearer {}", api_key))
+            .header("Authorization", format!("Bearer {api_key}"))
             .timeout(Duration::from_secs(3))
             .send()
             .await
@@ -290,7 +290,7 @@ mod tests {
                 assert_eq!(node_id, uuid!("f47ac10b-58cc-4372-a567-0e02b2c3d479"));
             }
             _ => {
-                panic!("unexpected event type: {:?}", event);
+                panic!("unexpected event type: {event:?}");
             }
         }
     }
@@ -306,7 +306,7 @@ mod tests {
                 assert_eq!(room, Some("foo".into()));
             }
             _ => {
-                panic!("unexpected event type: {:?}", event);
+                panic!("unexpected event type: {event:?}");
             }
         }
     }
@@ -321,7 +321,7 @@ mod tests {
                 assert_eq!(node_id, uuid!("f47ac10b-58cc-4372-a567-0e02b2c3d479"));
             }
             _ => {
-                panic!("unexpected event type: {:?}", event);
+                panic!("unexpected event type: {event:?}");
             }
         }
     }
@@ -337,7 +337,7 @@ mod tests {
                 assert_eq!(room, Some("foo".into()));
             }
             _ => {
-                panic!("unexpected event type: {:?}", event);
+                panic!("unexpected event type: {event:?}");
             }
         }
     }
@@ -352,7 +352,7 @@ mod tests {
                 assert_eq!(node_id, "foo");
             }
             _ => {
-                panic!("unexpected event type: {:?}", event);
+                panic!("unexpected event type: {event:?}");
             }
         }
     }

@@ -697,7 +697,7 @@ pub async fn join_monolith(
     let ctx = ctx.clone();
     let monolith_outbound_tx = monolith_outbound_tx.clone();
     let handle = tokio::task::Builder::new()
-        .name(format!("monolith {}", monolith_id).as_ref())
+        .name(format!("monolith {monolith_id}").as_ref())
         .spawn(async move {
             loop {
                 let Some(msg) = (tokio::select! {

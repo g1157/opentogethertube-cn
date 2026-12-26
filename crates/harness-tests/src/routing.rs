@@ -195,8 +195,7 @@ async fn unicast_messaging(ctx: &mut TestRunner) {
     assert_eq!(
         oks.len(),
         1,
-        "expected exactly one ok result, got these messages: {:?}",
-        oks
+        "expected exactly one ok result, got these messages: {oks:?}"
     );
     assert_eq!(oks[0].as_ref().unwrap().to_string(), "{}");
 }

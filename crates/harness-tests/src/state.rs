@@ -76,7 +76,7 @@ async fn should_not_unload_rooms_when_balancer_restart(ctx: &mut TestRunner) {
     let recv = m.collect_recv();
     for msg in recv {
         if matches!(msg, MsgB2M::Unload(_)) {
-            panic!("expected no unload message from balancer, got {:?}", msg);
+            panic!("expected no unload message from balancer, got {msg:?}");
         }
     }
 }
