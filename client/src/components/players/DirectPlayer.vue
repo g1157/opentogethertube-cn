@@ -37,12 +37,16 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRefs, watch } fr
 import type { CaptionTrack, VideoTrack } from "@/models/media-tracks";
 import type { CustomMediaManifest } from "ott-common/models/zod-schemas.js";
 import { getSubtitleFormatFromUrl, type SubtitleFormat } from "ott-common/subtitles.js";
-import { nativeMediaError, probeSourceReachability } from "@/util/media-recovery";
+import {
+	nativeMediaError,
+	probeSourceCors,
+	type SourceCorsProbeResult,
+} from "@/util/media-recovery";
 import type { MediaLoadingState } from "@/util/media-loading-state";
 import { ToastStyle } from "@/models/toast";
 import toast from "@/util/toast";
 import { i18n } from "@/i18n";
-import { rememberCors, rememberedCors } from "@/util/cors-memory";
+import { rememberCors, resolveCorsAllowed } from "@/util/cors-memory";
 import { referrerPolicyValue } from "@/util/media-access";
 import {
 	type MediaPlayerError,
@@ -163,19 +167,16 @@ function currentLoadKey() {
 let captionsDisabled = false;
 let manifestRequest: AbortController | undefined;
 let corsFallbackPending = false;
-let sourceProbe: Promise<boolean> | undefined;
+let corsProbe: Promise<SourceCorsProbeResult> | undefined;
 
 /**
  * A source that cannot be read cross-origin must never be tried that way twice: the server
- * records the verdict when a link is added, and a live fallback records it for the session.
+ * records the verdict when a link is added, and a confirmed live fallback records it for
+ * the session without overriding an explicit server allow.
  */
-const sourceAllowsCors = computed(() => {
-	const remembered = rememberedCors(videoUrl.value);
-	if (remembered !== undefined) {
-		return remembered;
-	}
-	return roomStore.currentSource?.cors !== false;
-});
+const sourceAllowsCors = computed(() =>
+	resolveCorsAllowed(videoUrl.value, roomStore.currentSource?.cors),
+);
 
 function textTracksToSubtitleSources(
 	tracks: NonNullable<CustomMediaManifest["textTracks"]>,
@@ -277,6 +278,9 @@ const native = useNativeVideoPlayer({
 		if (corsFallbackPending) {
 			// Only now is it true that dropping crossorigin is what made playback work.
 			corsFallbackPending = false;
+			if (activeMediaUrl && roomStore.currentSource?.cors !== true) {
+				rememberCors(activeMediaUrl, false);
+			}
 			toast.add({
 				style: ToastStyle.Neutral,
 				content: i18n.global.t("player.cors-fallback"),
@@ -452,7 +456,7 @@ function beginVideoSourceLoad(generation: number) {
 	native.recovery.reset();
 	crossoriginEnabled.value = sourceAllowsCors.value;
 	corsFallbackPending = false;
-	sourceProbe = undefined;
+	corsProbe = undefined;
 	activeMediaUrl = "";
 	videoElem.value.pause();
 	videoElem.value.removeAttribute("src");
@@ -547,50 +551,64 @@ async function resolveVideoSource(generation: number) {
 	emit("apiready");
 }
 
+async function fallbackWithoutCors(generation: number) {
+	if (disposed || generation !== sourceGeneration || !crossoriginEnabled.value) {
+		return;
+	}
+	console.warn("DirectPlayer: retrying without crossorigin:", videoElem.value?.error);
+	crossoriginEnabled.value = false;
+	// Change the attribute before load(), not after the next Vue patch.
+	videoElem.value?.removeAttribute("crossorigin");
+	corsFallbackPending = true;
+	if (native.audioBoost.hasActiveGraph()) {
+		await remountSurface();
+		if (generation !== sourceGeneration || disposed) {
+			return;
+		}
+		void applyActiveTrack(captions.currentTrack.value ?? -1, captions.isCaptionsEnabled.value);
+	}
+	if (generation !== sourceGeneration || disposed) {
+		return;
+	}
+	native.recovery.retry();
+}
+
 async function onError() {
 	const error = nativeMediaError(videoElem.value?.error ?? null);
 	if (!error) {
 		return;
 	}
-	if (error.type === "unsupported" && crossoriginEnabled.value) {
-		console.warn("DirectPlayer: retrying without crossorigin:", videoElem.value?.error);
-		crossoriginEnabled.value = false;
-		// Change the attribute before load(), not after the next Vue patch.
-		videoElem.value?.removeAttribute("crossorigin");
-		corsFallbackPending = true;
-		if (activeMediaUrl) {
-			rememberCors(activeMediaUrl, false);
-		}
-		sourceProbe ??= probeSourceReachability(activeMediaUrl);
-		if (native.audioBoost.hasActiveGraph()) {
-			const gen = sourceGeneration;
-			await remountSurface();
-			if (gen !== sourceGeneration) {
-				return;
-			}
-			void applyActiveTrack(
-				captions.currentTrack.value ?? -1,
-				captions.isCaptionsEnabled.value,
-			);
-		}
-		native.recovery.retry();
-		return;
-	}
-	console.warn("DirectPlayer: media error:", videoElem.value?.error);
 	if (error.type === "unsupported") {
-		// Code 4 cannot tell an unplayable format from an unreachable host, so ask the network.
+		// Code 4 conflates CORS denial, format/decode failures and an unreachable host.
+		// Ask the network before dropping crossorigin or poisoning the origin verdict.
 		const probeGen = sourceGeneration;
-		if (!sourceProbe) {
-			sourceProbe = probeSourceReachability(activeMediaUrl);
+		const probeUrl = activeMediaUrl;
+		if (!probeUrl) {
+			native.recovery.handleError(error);
+			return;
 		}
-		void sourceProbe.then(unreachable => {
-			if (probeGen !== sourceGeneration) {
+		const canFallback = crossoriginEnabled.value;
+		if (!corsProbe) {
+			corsProbe = probeSourceCors(probeUrl, referrerPolicyValue(referrerPolicy.value));
+		}
+		const probe = corsProbe;
+		void probe.then(result => {
+			if (disposed || probeGen !== sourceGeneration) {
 				return;
 			}
-			native.recovery.handleError({ ...error, sourceUnreachable: unreachable });
+			if (canFallback && result === "denied") {
+				void fallbackWithoutCors(probeGen);
+				return;
+			}
+			console.warn("DirectPlayer: media error:", videoElem.value?.error);
+			native.recovery.handleError({
+				...error,
+				sourceUnreachable: result === "unreachable",
+			});
 		});
 		return;
 	}
+	console.warn("DirectPlayer: media error:", videoElem.value?.error);
 	native.recovery.handleError(error);
 }
 

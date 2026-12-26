@@ -20,9 +20,31 @@ export function rememberedCors(url: string): boolean | undefined {
 
 export function rememberCors(url: string, allows: boolean): void {
 	const origin = originOf(url);
-	if (origin) {
-		verdicts.set(origin, allows);
+	if (!origin) {
+		return;
 	}
+	// A crossorigin load that already succeeded is stronger evidence than a later
+	// transient failure; never let the failure turn enhancement off for the origin.
+	if (!allows && verdicts.get(origin) === true) {
+		return;
+	}
+	verdicts.set(origin, allows);
+}
+
+/**
+ * Resolve whether the browser may read the source cross-origin. An explicit server verdict
+ * that CORS is allowed wins over a provisional session denial, and a confirmed session load
+ * wins over a stale server denial. Only when neither side has spoken do we assume allowed.
+ */
+export function resolveCorsAllowed(url: string, serverAllows?: boolean): boolean {
+	const remembered = rememberedCors(url);
+	if (remembered === true || serverAllows === true) {
+		return true;
+	}
+	if (remembered === false) {
+		return false;
+	}
+	return serverAllows !== false;
 }
 
 /** Tests only: forget every verdict so a spec does not leak into the next one. */

@@ -481,6 +481,8 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 
 const SOURCE_PROBE_TIMEOUT_MS = 6000;
 
+export type SourceCorsProbeResult = "allowed" | "denied" | "unreachable";
+
 /**
  * Answers whether this device can reach the source at all. Chrome reports MEDIA_ERR_SRC_NOT_SUPPORTED
  * both for formats it cannot decode and for hosts it cannot resolve or connect to (blocked network,
@@ -502,6 +504,57 @@ export async function probeSourceReachability(url: string): Promise<boolean> {
 		return false;
 	} catch {
 		return true;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/**
+ * Asks the network whether MEDIA_ERR_SRC_NOT_SUPPORTED was really caused by missing CORS
+ * headers. A cors-mode ranged GET mirrors the video element's request: if it resolves, the
+ * host allows cross-origin reads and the code 4 is a format/decode failure instead. If it
+ * rejects while a no-cors request succeeds, the host is reachable but refuses this page
+ * cross-origin access, so dropping crossorigin can still make playback work.
+ */
+export async function probeSourceCors(
+	url: string,
+	referrerPolicy?: ReferrerPolicy,
+): Promise<SourceCorsProbeResult> {
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), SOURCE_PROBE_TIMEOUT_MS);
+	try {
+		try {
+			const response = await fetch(url, {
+				method: "GET",
+				mode: "cors",
+				cache: "no-store",
+				credentials: "omit",
+				// Mirror the media element: some hosts only answer ranged GETs with ACAO.
+				headers: { Range: "bytes=0-0" },
+				referrerPolicy,
+				signal: controller.signal,
+			});
+			const body = response.body;
+			if (body) {
+				void body.cancel().catch(() => undefined);
+			}
+			return "allowed";
+		} catch {
+			// A CORS rejection and a network failure both reject; ask again without CORS.
+		}
+		try {
+			await fetch(url, {
+				method: "HEAD",
+				mode: "no-cors",
+				cache: "no-store",
+				credentials: "omit",
+				referrerPolicy,
+				signal: controller.signal,
+			});
+			return "denied";
+		} catch {
+			return "unreachable";
+		}
 	} finally {
 		clearTimeout(timer);
 	}

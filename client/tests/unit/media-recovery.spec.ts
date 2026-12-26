@@ -3,6 +3,7 @@ import type { MediaPlayerError } from "@/components/composables/media-player";
 import {
 	createMediaRecovery,
 	nativeMediaError,
+	probeSourceCors,
 	probeSourceReachability,
 } from "@/util/media-recovery";
 
@@ -621,6 +622,53 @@ describe("probeSourceReachability", () => {
 		vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
 		await expect(probeSourceReachability("https://media.example/episode.mp4")).resolves.toBe(
 			true,
+		);
+	});
+});
+
+describe("probeSourceCors", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it("reports allowed when a cors-mode ranged GET succeeds", async () => {
+		const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 206 }));
+		vi.stubGlobal("fetch", fetchMock);
+
+		await expect(probeSourceCors("https://media.example/episode.mp4")).resolves.toBe("allowed");
+		expect(fetchMock).toHaveBeenCalledOnce();
+		expect(fetchMock).toHaveBeenCalledWith(
+			"https://media.example/episode.mp4",
+			expect.objectContaining({
+				method: "GET",
+				mode: "cors",
+				headers: { Range: "bytes=0-0" },
+			}),
+		);
+	});
+
+	it("reports denied when CORS fails but the host answers without CORS", async () => {
+		const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+			if (init?.mode === "cors") {
+				throw new TypeError("Failed to fetch");
+			}
+			return new Response(null, { status: 403 });
+		});
+		vi.stubGlobal("fetch", fetchMock);
+
+		await expect(probeSourceCors("https://media.example/episode.mp4")).resolves.toBe("denied");
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		expect(fetchMock).toHaveBeenLastCalledWith(
+			"https://media.example/episode.mp4",
+			expect.objectContaining({ method: "HEAD", mode: "no-cors" }),
+		);
+	});
+
+	it("reports unreachable when both requests fail", async () => {
+		vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+		await expect(probeSourceCors("https://media.example/episode.mp4")).resolves.toBe(
+			"unreachable",
 		);
 	});
 });

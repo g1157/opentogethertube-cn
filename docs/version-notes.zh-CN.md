@@ -1,5 +1,9 @@
 # 版本记录（简体中文分支）
 
+-   **v1.7.7（2026-12-27）**
+    -   **画质增强误禁用修复** `DirectPlayer` 收到 `MEDIA_ERR_SRC_NOT_SUPPORTED`（code 4）时不再直接当成 CORS 拒绝并永久记住 `rememberCors(origin, false)`：现先通过 `probeSourceCors` 做 cors 模式 Range GET 与 no-cors HEAD 探测，仅确认源站拒绝跨域时才移除 `crossorigin` 重试；探测为允许或不可达时保留 `crossorigin` 与超分能力，并分别给出格式/网络错误。无 CORS 回退的会话级拒绝只在播放真正成功后才记录，且不覆盖服务端明确的 `cors: true` 或已确认成功的跨域加载；新增探测结果、优先级与回退路径回归测试。
+    -   **验证与升级** 客户端相关单测、`tsc`、ESLint、Prettier、Biome 通过；其余代码、镜像构建、迁移与配置同 `v1.7.6`。备份数据库与 `.env` 后拉取 `v1.7.7` 镜像原地重建即可；无新增数据库迁移或配置项。
+
 -   **v1.7.6（2026-12-27）**
     -   **首页静态托管内容类型修复** `v1.7.4` 上线并开启混合网关后，浏览器访问网站首页变成下载文件：网关静态托管处理 `/` 时把空相对路径传给 `static_content_type`，扩展名为空回落 `application/octet-stream`，加上 `X-Content-Type-Options: nosniff` 后浏览器无法按 HTML 渲染 `index.html`。现根路径解析到 `index.html` 时按 `text/html; charset=utf-8` 返回，并新增根路径与 `/index.html` 的 Content-Type 回归断言；网关验收脚本增加首页 `Content-Type: text/html` 校验。
     -   **网关就绪指标修复** `v1.7.4` 上线并开启混合网关后，`/api/balancing/metrics` 显示 `balancer_discovered_monoliths 1` 但 `balancer_connected_monoliths 0`、`balancer_readiness_healthy 0`：`BalancerContext::add_monolith` 没有刷新连接计数，只有 `remove_monolith` 会更新，导致 monolith 连接建立后就绪 gauge 仍保持 0。现 `join_monolith` 在加入 monolith 后调用 `set_connected_monolith_metrics(b.monoliths.len())`，使连接数与就绪状态在首个连接完成时更新；网关验收脚本新增等待并断言 `balancer_readiness_healthy 1`。

@@ -14,7 +14,7 @@ import {
 	type MediaPlayerWithCaptions,
 } from "@/components/composables/media-player";
 import { DEFAULT_HLS_BUFFER_SECONDS, HLS_BUFFER_SECONDS_OPTIONS } from "@/stores/settings";
-import { forgetCorsVerdicts } from "@/util/cors-memory";
+import { forgetCorsVerdicts, rememberedCors } from "@/util/cors-memory";
 import { hlsBufferBudget } from "@/util/hls-buffer";
 import { mountComponent } from "./component-test-utils";
 
@@ -215,6 +215,17 @@ describe("native and HLS player reliability", () => {
 		const get = vi.fn(async (url: string, _init?: RequestInit) => new Response("ASS " + url));
 		vi.stubGlobal("fetch", get);
 		return get;
+	}
+
+	function stubCorsDeniedFetch() {
+		const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+			if (init?.mode === "cors") {
+				throw new TypeError("Failed to fetch");
+			}
+			return new Response(null, { status: 206 });
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		return fetchMock;
 	}
 
 	async function playable(target: Pick<VueWrapper, "get">) {
@@ -1096,7 +1107,7 @@ describe("native and HLS player reliability", () => {
 	});
 
 	it("retries once without crossorigin before offering a local reload after failure", async () => {
-		vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 206 })));
+		stubCorsDeniedFetch();
 		const source: QueueItem = {
 			service: "direct",
 			id: directProps.videoUrl,
@@ -1112,11 +1123,12 @@ describe("native and HLS player reliability", () => {
 		page.roomStore.isPlaying = false;
 		page.roomStore.playbackPosition = 156;
 		// MEDIA_ERR_SRC_NOT_SUPPORTED may only mean the host sends no CORS headers.
-		// Retry without crossorigin first instead of showing a format error.
+		// Probe first, then retry without crossorigin instead of showing a format error.
 		expect(video.getAttribute("crossorigin")).toBe("anonymous");
 		const api = direct.vm.$.exposed as MediaPlayer;
 		expect(api.isVideoEnhancementSupported?.()).toBe(true);
 		await nativeError(direct, 4);
+		await flushPromises();
 		expect(video.hasAttribute("crossorigin")).toBe(false);
 		expect(api.getVideoElement?.()).toBe(video);
 		expect(api.isVideoEnhancementSupported?.()).toBe(false);
@@ -1143,8 +1155,93 @@ describe("native and HLS player reliability", () => {
 		expect(wrapper.emitted("apiready")!.length).toBeGreaterThan(readyCount);
 	});
 
-	it("restores effective volume and mute state when the no-CORS fallback remounts the video", async () => {
+	it("keeps crossorigin when a code 4 failure is not caused by CORS", async () => {
 		vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 206 })));
+		const source: QueueItem = {
+			service: "direct",
+			id: directProps.videoUrl,
+			mime: "video/mp4",
+		};
+		const page = mountComponent(OmniPlayer, { props: { source } });
+		wrapper = page.wrapper;
+		await flushPromises();
+		await nextTick();
+		const direct = wrapper.getComponent(DirectPlayer);
+		const video = direct.get("video").element as HTMLVideoElement;
+		const api = direct.vm.$.exposed as MediaPlayer;
+
+		await nativeError(direct, 4);
+		await flushPromises();
+
+		expect(video.getAttribute("crossorigin")).toBe("anonymous");
+		expect(api.isVideoEnhancementSupported?.()).toBe(true);
+		expect(rememberedCors(source.id)).toBeUndefined();
+		expect(page.appStore.playerStatus).toBe(PlayerStatus.error);
+		expect(wrapper.text()).toContain("无法播放此视频源");
+	});
+
+	it("does not let a session CORS fallback override the server's explicit allow", async () => {
+		stubCorsDeniedFetch();
+		const source: QueueItem = {
+			service: "direct",
+			id: directProps.videoUrl,
+			mime: "video/mp4",
+			cors: true,
+		};
+		const page = mountComponent(OmniPlayer, { props: { source } });
+		wrapper = page.wrapper;
+		page.roomStore.currentSource = source;
+		await flushPromises();
+		await nextTick();
+		const direct = wrapper.getComponent(DirectPlayer);
+		const api = direct.vm.$.exposed as MediaPlayer;
+		const video = direct.get("video").element as HTMLVideoElement;
+		expect(video.getAttribute("crossorigin")).toBe("anonymous");
+		expect(api.isVideoEnhancementSupported?.()).toBe(true);
+
+		await nativeError(direct, 4);
+		await flushPromises();
+		expect(video.hasAttribute("crossorigin")).toBe(false);
+		expect(api.isVideoEnhancementSupported?.()).toBe(false);
+
+		// Once the fallback plays, the session must not remember a denial over the
+		// server's explicit cors: true.
+		await playable(direct);
+		await flushPromises();
+		expect(rememberedCors(source.id)).toBeUndefined();
+
+		const next: QueueItem = { ...source, id: "https://media.example/next.mp4" };
+		page.roomStore.currentSource = next;
+		await wrapper.setProps({ source: next });
+		await flushPromises();
+		await nextTick();
+		expect(direct.props("videoUrl")).toBe(next.id);
+		expect(video.getAttribute("crossorigin")).toBe("anonymous");
+		expect(api.isVideoEnhancementSupported?.()).toBe(true);
+	});
+
+	it("records a CORS fallback only after playback without crossorigin succeeds", async () => {
+		stubCorsDeniedFetch();
+		({ wrapper } = mountComponent(DirectPlayer, { props: directProps }));
+		await flushPromises();
+		await nextTick();
+		const api = wrapper.vm.$.exposed as MediaPlayer;
+		const video = wrapper.get("video").element as HTMLVideoElement;
+		expect(rememberedCors(directProps.videoUrl)).toBeUndefined();
+
+		await nativeError(wrapper, 4);
+		await flushPromises();
+		expect(video.hasAttribute("crossorigin")).toBe(false);
+		// The retry is in flight; a failed fallback must not poison the origin.
+		expect(rememberedCors(directProps.videoUrl)).toBeUndefined();
+
+		await playable(wrapper);
+		expect(rememberedCors(directProps.videoUrl)).toBe(false);
+		expect(api.isVideoEnhancementSupported?.()).toBe(false);
+	});
+
+	it("restores effective volume and mute state when the no-CORS fallback remounts the video", async () => {
+		stubCorsDeniedFetch();
 		const source: QueueItem = {
 			service: "direct",
 			id: directProps.videoUrl,
@@ -1174,7 +1271,7 @@ describe("native and HLS player reliability", () => {
 	});
 
 	it("remounts a muted no-CORS fallback video without unmuting or blasting audio", async () => {
-		vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 206 })));
+		stubCorsDeniedFetch();
 		const source: QueueItem = {
 			service: "direct",
 			id: directProps.videoUrl,
@@ -1250,15 +1347,15 @@ describe("native and HLS player reliability", () => {
 	});
 
 	it("bails out of no-CORS remount error handling when the source changes mid-remount", async () => {
-		vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 206 })));
+		stubCorsDeniedFetch();
 		audioBoostMock.active = true;
 		({ wrapper } = mountComponent(DirectPlayer, { props: directProps }));
 		await playable(wrapper);
 		const api = wrapper.vm.$.exposed as MediaPlayer;
 
-		// Trigger no-CORS error which suspends at await remountSurface().
+		// Trigger no-CORS error; the CORS probe and remount suspend asynchronously.
 		const errPromise = nativeError(wrapper, 4);
-		// Immediately change source before nextTick completes inside remountSurface().
+		// Immediately change source before the fallback settles.
 		await wrapper.setProps({ videoUrl: "https://media.example/replacement.mp4" });
 		await errPromise;
 		await flushPromises();
