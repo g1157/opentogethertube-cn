@@ -848,6 +848,12 @@ async fn try_serve_static_from<B>(
     } else {
         static_dir.join(&rel_path)
     };
+    // `/` resolves to index.html; keep the content type keyed to the resolved file name.
+    let content_type_path = if relative.is_empty() {
+        "index.html"
+    } else {
+        relative
+    };
     let file_metadata = tokio::fs::metadata(&file_path)
         .await
         .ok()
@@ -924,7 +930,7 @@ async fn try_serve_static_from<B>(
                         };
                         let mut builder = Response::builder()
                             .status(StatusCode::OK)
-                            .header("Content-Type", static_content_type(relative))
+                            .header("Content-Type", static_content_type(content_type_path))
                             .header("Content-Encoding", encoding)
                             .header("Vary", "Accept-Encoding")
                             .header("Content-Length", encoded_len);
@@ -944,7 +950,7 @@ async fn try_serve_static_from<B>(
                 };
                 let mut builder = Response::builder()
                     .status(StatusCode::OK)
-                    .header("Content-Type", static_content_type(relative))
+                    .header("Content-Type", static_content_type(content_type_path))
                     .header("Vary", "Accept-Encoding")
                     .header("Content-Length", len);
                 builder = static_security_and_cache_headers(builder, relative);
@@ -964,7 +970,7 @@ async fn try_serve_static_from<B>(
         };
         let mut builder = Response::builder()
             .status(StatusCode::OK)
-            .header("Content-Type", static_content_type(relative))
+            .header("Content-Type", static_content_type(content_type_path))
             .header("Content-Length", len);
         if let Some(encoding) = direct_encoding {
             builder = builder.header("Content-Encoding", encoding);
@@ -2210,7 +2216,23 @@ mod test {
             .await
             .expect("index should be served");
         assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers.get("content-type").unwrap(),
+            "text/html; charset=utf-8"
+        );
         assert_eq!(headers.get("cache-control").unwrap(), "no-store, max-age=0");
+
+        // Root path resolves to index.html with an HTML content type rather than octet-stream.
+        let (status, headers, body) = static_request(&dir, "GET", "/", &[])
+            .await
+            .expect("root should be served");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers.get("content-type").unwrap(),
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(headers.get("cache-control").unwrap(), "no-store, max-age=0");
+        assert_eq!(body, b"<div id=app>index</div>");
 
         // Unknown navigation path falls back to index.html without share-card injection.
         let (status, headers, body) = static_request(&dir, "GET", "/watch/library", &[])
