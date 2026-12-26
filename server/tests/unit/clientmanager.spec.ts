@@ -12,6 +12,7 @@ import {
 	type BalancerConnectionEvents,
 	type MsgM2B,
 	balancerManager,
+	validateB2M,
 } from "../../balancer.js";
 import { BalancerClient, Client, DirectClient } from "../../client.js";
 import WebSocket from "ws";
@@ -23,7 +24,7 @@ import { loadModels } from "../../models/index.js";
 import type { Request } from "express";
 import { loadConfigFile, conf } from "../../ott-config.js";
 import { type M2BInit, UnloadReason, type MsgB2M } from "../../generated.js";
-import { RoomRequestType } from "ott-common/models/messages.js";
+import { type ClientMessage, RoomRequestType } from "ott-common/models/messages.js";
 import tokens, { type SessionInfo } from "../../auth/tokens.js";
 import usermanager from "../../usermanager.js";
 import type { User } from "../../models/user.js";
@@ -49,6 +50,49 @@ class TestClient extends Client {
 async function authenticate(client: Client, token: string, session: SessionInfo) {
 	await tokens.setSessionInfo(token, session);
 	await client.auth(token);
+}
+
+interface SentRoomMessage {
+	clientId: string | undefined;
+	payload: Record<string, unknown>;
+}
+
+function sentRoomMessages(conn: BalancerConnectionMock): SentRoomMessage[] {
+	return conn.sendMock.mock.calls.flatMap(([msg]) => {
+		if (msg.type !== "room_msg") {
+			return [];
+		}
+		const payload = msg.payload.payload as Record<string, unknown> | null;
+		if (!payload || typeof payload !== "object") {
+			return [];
+		}
+		return [{ clientId: msg.payload.client_id, payload }];
+	});
+}
+
+async function joinBalancerClient(
+	conn: BalancerConnectionMock,
+	room: string,
+	clientId: string,
+	token: AuthToken,
+	username: string,
+): Promise<BalancerClient> {
+	await tokens.setSessionInfo(token, { isLoggedIn: false, username });
+	conn.emit("message", {
+		type: "join",
+		payload: { room, client: clientId, token },
+	});
+	await vi.waitFor(() => {
+		expect(clientmanager.getClient(clientId)).toBeInstanceOf(BalancerClient);
+		expect(clientmanager.getClientsInRoom(room).some(client => client.id === clientId)).toBe(
+			true,
+		);
+	});
+	return clientmanager.getClient(clientId) as BalancerClient;
+}
+
+function sendClientMessage(client: BalancerClient, msg: ClientMessage) {
+	client.receiveMessage(msg);
 }
 
 class BalancerConnectionMock extends BalancerConnection {
@@ -294,6 +338,297 @@ describe("ClientManager", () => {
 
 		const joins2 = clientmanager.getClientsInRoom("foo");
 		expect(joins2).toHaveLength(2);
+	});
+
+	it("should honor reconnect from balancer join messages", async () => {
+		const mockBalancerCon = new BalancerConnectionMock();
+		balancerManager.addBalancerConnection(mockBalancerCon);
+		await mockBalancerCon.emitInit();
+		const token = "bal-join-reconnect-token" as AuthToken;
+		await tokens.setSessionInfo(token, { isLoggedIn: false, username: "ReconnectUser" });
+		const ids = ["reconnect-client", "plain-client", "default-client"];
+		const findClient = (id: string) =>
+			clientmanager.getClientsInRoom("foo").find(client => client.id === id);
+		try {
+			mockBalancerCon.emit("message", {
+				type: "join",
+				payload: { room: "foo", client: ids[0], token, reconnect: true },
+			});
+			await vi.waitFor(() => {
+				const client = findClient(ids[0]);
+				expect(client).toBeDefined();
+				expect(client?.isReconnect).toBe(true);
+			});
+
+			mockBalancerCon.emit("message", {
+				type: "join",
+				payload: { room: "foo", client: ids[1], token, reconnect: false },
+			});
+			await vi.waitFor(() => {
+				const client = findClient(ids[1]);
+				expect(client).toBeDefined();
+				expect(client?.isReconnect).toBe(false);
+			});
+
+			mockBalancerCon.emit("message", {
+				type: "join",
+				payload: { room: "foo", client: ids[2], token },
+			});
+			await vi.waitFor(() => {
+				const client = findClient(ids[2]);
+				expect(client).toBeDefined();
+				expect(client?.isReconnect).toBe(false);
+			});
+		} finally {
+			for (const id of ids) {
+				clientmanager.getClient(id)?.kick(OttWebsocketError.AWAY);
+			}
+			await new Promise(resolve => setTimeout(resolve, 0));
+			const index = balancerManager.balancerConnections.indexOf(mockBalancerCon);
+			if (index !== -1) {
+				balancerManager.balancerConnections.splice(index, 1);
+			}
+		}
+	});
+
+	it("routes notes, chat, diagnostics, reactions and reauth through balancer clients", async () => {
+		const mockBalancerCon = new BalancerConnectionMock();
+		balancerManager.addBalancerConnection(mockBalancerCon);
+		await mockBalancerCon.emitInit();
+		const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+		const id1 = `bal-route-1-${suffix}`;
+		const id2 = `bal-route-2-${suffix}`;
+		const token1 = `bal-token-1-${suffix}`;
+		const token2 = `bal-token-2-${suffix}`;
+		const newToken = `bal-token-1-new-${suffix}`;
+		let client1: BalancerClient | undefined;
+		try {
+			client1 = await joinBalancerClient(
+				mockBalancerCon,
+				"foo",
+				id1,
+				token1,
+				`BalancerUser1-${suffix}`,
+			);
+			await vi.waitFor(() => {
+				const notes = sentRoomMessages(mockBalancerCon).find(
+					entry => entry.clientId === id1 && entry.payload.action === "notes",
+				);
+				expect(notes).toBeDefined();
+				expect(Array.isArray(notes?.payload.notes)).toBe(true);
+			});
+
+			sendClientMessage(client1, {
+				action: "req",
+				request: { type: RoomRequestType.ChatRequest, text: "balancer chat line" },
+			});
+			await vi.waitFor(() => {
+				expect(
+					sentRoomMessages(mockBalancerCon).some(
+						entry =>
+							entry.payload.action === "chat" &&
+							entry.payload.text === "balancer chat line",
+					),
+				).toBe(true);
+			});
+
+			await joinBalancerClient(
+				mockBalancerCon,
+				"foo",
+				id2,
+				token2,
+				`BalancerUser2-${suffix}`,
+			);
+			await vi.waitFor(() => {
+				const history = sentRoomMessages(mockBalancerCon).find(
+					entry => entry.clientId === id2 && entry.payload.action === "chat-history",
+				);
+				const messages = history?.payload.messages as Array<{ text?: string }> | undefined;
+				expect(messages?.some(message => message.text === "balancer chat line")).toBe(true);
+			});
+
+			sendClientMessage(client1, {
+				action: "diagnostics",
+				diagnostics: { sampledAt: 123456789 },
+			});
+			const room = (await roommanager.getRoom("foo")).unwrap();
+			await vi.waitFor(() => {
+				expect(room.getUser(id1)?.diagnostics?.sampledAt).toBe(123456789);
+			});
+
+			sendClientMessage(client1, { action: "reaction", reaction: "heart" });
+			await vi.waitFor(() => {
+				expect(
+					sentRoomMessages(mockBalancerCon).some(
+						entry =>
+							entry.payload.action === "reaction" &&
+							entry.payload.reaction === "heart" &&
+							(entry.payload.from as { id?: string } | undefined)?.id === id1,
+					),
+				).toBe(true);
+			});
+
+			const renamed = `BalancerUser1Renamed-${suffix}`;
+			await tokens.setSessionInfo(newToken, { isLoggedIn: false, username: renamed });
+			const syncsBefore = sentRoomMessages(mockBalancerCon).filter(
+				entry => entry.clientId === id1 && entry.payload.action === "sync",
+			).length;
+			sendClientMessage(client1, { action: "reauthenticate", token: newToken });
+			await vi.waitFor(() => {
+				expect(client1?.token).toBe(newToken);
+				expect(client1?.session?.isLoggedIn).toBe(false);
+				if (client1?.session && !client1.session.isLoggedIn) {
+					expect(client1.session.username).toBe(renamed);
+				}
+				expect(room.getUser(id1)?.username).toBe(renamed);
+				const syncs = sentRoomMessages(mockBalancerCon).filter(
+					entry => entry.clientId === id1 && entry.payload.action === "sync",
+				).length;
+				expect(syncs).toBeGreaterThan(syncsBefore);
+			});
+		} finally {
+			for (const id of [id1, id2]) {
+				clientmanager.getClient(id)?.kick(OttWebsocketError.AWAY);
+			}
+			await new Promise(resolve => setTimeout(resolve, 0));
+			const index = balancerManager.balancerConnections.indexOf(mockBalancerCon);
+			if (index !== -1) {
+				balancerManager.balancerConnections.splice(index, 1);
+			}
+		}
+	});
+
+	it("routes voice presence and signals through balancer clients", async () => {
+		const previousVoice = conf.get("voice.enabled");
+		conf.set("voice.enabled", true);
+		const mockBalancerCon = new BalancerConnectionMock();
+		balancerManager.addBalancerConnection(mockBalancerCon);
+		await mockBalancerCon.emitInit();
+		const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+		const idA = `bal-voice-a-${suffix}`;
+		const idB = `bal-voice-b-${suffix}`;
+		const tokenA = `bal-voice-token-a-${suffix}`;
+		const tokenB = `bal-voice-token-b-${suffix}`;
+		try {
+			const clientA = await joinBalancerClient(
+				mockBalancerCon,
+				"foo",
+				idA,
+				tokenA,
+				`VoiceUserA-${suffix}`,
+			);
+			const clientB = await joinBalancerClient(
+				mockBalancerCon,
+				"foo",
+				idB,
+				tokenB,
+				`VoiceUserB-${suffix}`,
+			);
+
+			sendClientMessage(clientA, { action: "voice", joined: true });
+			await vi.waitFor(() => {
+				expect(
+					sentRoomMessages(mockBalancerCon).some(entry => {
+						if (entry.payload.action !== "voice") {
+							return false;
+						}
+						const participants = entry.payload.participants as string[] | undefined;
+						return participants?.includes(idA) ?? false;
+					}),
+				).toBe(true);
+			});
+
+			sendClientMessage(clientB, { action: "voice", joined: true });
+			await vi.waitFor(() => {
+				expect(
+					sentRoomMessages(mockBalancerCon).some(entry => {
+						if (entry.payload.action !== "voice") {
+							return false;
+						}
+						const participants = entry.payload.participants as string[] | undefined;
+						return participants?.includes(idA) === true && participants.includes(idB);
+					}),
+				).toBe(true);
+			});
+
+			sendClientMessage(clientA, {
+				action: "signal",
+				to: idB,
+				signal: { kind: "offer", sdp: "v=0" },
+			});
+			await vi.waitFor(() => {
+				const signal = sentRoomMessages(mockBalancerCon).find(
+					entry =>
+						entry.clientId === idB &&
+						entry.payload.action === "signal" &&
+						entry.payload.from === idA,
+				);
+				expect(signal).toBeDefined();
+				expect(signal?.payload.signal).toEqual({ kind: "offer", sdp: "v=0" });
+			});
+		} finally {
+			for (const id of [idA, idB]) {
+				clientmanager.getClient(id)?.kick(OttWebsocketError.AWAY);
+			}
+			conf.set("voice.enabled", previousVoice);
+			await new Promise(resolve => setTimeout(resolve, 0));
+			const index = balancerManager.balancerConnections.indexOf(mockBalancerCon);
+			if (index !== -1) {
+				balancerManager.balancerConnections.splice(index, 1);
+			}
+		}
+	});
+});
+
+describe("balancer join protocol", () => {
+	it.each([true, false, undefined])("accepts reconnect=%s", reconnect => {
+		expect(
+			validateB2M({
+				type: "join",
+				payload: {
+					room: "foo",
+					client: "client-id",
+					token: "token",
+					...(reconnect === undefined ? {} : { reconnect }),
+				},
+			}),
+		).toBe(true);
+	});
+
+	it("rejects join payloads with invalid reconnect or missing token", () => {
+		expect(
+			validateB2M({
+				type: "join",
+				payload: { room: "foo", client: "client-id", token: "token", reconnect: "true" },
+			}),
+		).toBe(false);
+		expect(
+			validateB2M({
+				type: "join",
+				payload: { room: "foo", client: "client-id", token: "token", reconnect: 1 },
+			}),
+		).toBe(false);
+		expect(
+			validateB2M({
+				type: "join",
+				payload: { room: "foo", client: "client-id" },
+			}),
+		).toBe(false);
+	});
+
+	it("forwards 4006 kick close code and leaves the client", () => {
+		const con = new BalancerConnectionMock();
+		const client = new BalancerClient("foo", "kick-client", con);
+		const disconnect = vi.fn();
+		client.on("disconnect", disconnect);
+
+		client.kick(OttWebsocketError.ROOM_PASSWORD_REQUIRED);
+
+		expect(con.sendMock).toHaveBeenCalledWith({
+			type: "kick",
+			payload: { client_id: "kick-client", reason: 4006 },
+		});
+		expect(disconnect).toHaveBeenCalledOnce();
 	});
 });
 

@@ -51,6 +51,8 @@ export interface B2MJoin {
 	room: RoomName;
 	client: ClientId;
 	token: string;
+	/** True when the client websocket URL carried `?reconnect=true`. */
+	reconnect?: boolean;
 }
 
 export interface B2MLeave {

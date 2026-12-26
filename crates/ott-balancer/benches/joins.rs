@@ -52,6 +52,7 @@ fn send_messages(c: &mut Criterion) {
                         room: room.clone(),
                         edge_region: Default::default(),
                         token: "bar".to_owned(),
+                        reconnect: false,
                     })
                     .await
                     .expect("failed to join");
@@ -93,6 +94,7 @@ fn send_messages(c: &mut Criterion) {
                         room: rooms[i as usize % rooms.len()].clone(),
                         edge_region: Default::default(),
                         token: "bar".to_owned(),
+                        reconnect: false,
                     })
                     .await
                     .expect("failed to join");
@@ -135,6 +137,7 @@ fn send_messages(c: &mut Criterion) {
                         room: rooms[i as usize % rooms.len()].clone(),
                         edge_region: Default::default(),
                         token: "bar".to_owned(),
+                        reconnect: false,
                     })
                     .await
                     .expect("failed to join");
@@ -182,6 +185,7 @@ fn send_messages(c: &mut Criterion) {
                             room: rooms[i as usize % rooms.len()].clone(),
                             edge_region: Default::default(),
                             token: "bar".to_owned(),
+                            reconnect: false,
                         })
                         .await
                         .expect("failed to join");

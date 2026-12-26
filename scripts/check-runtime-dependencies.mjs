@@ -1,5 +1,12 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import {
+	accessSync,
+	constants as fsConstants,
+	existsSync,
+	readFileSync,
+	readdirSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -94,6 +101,7 @@ if (args.includes("--image")) {
 			"common",
 			"client",
 			"scripts",
+			"bin",
 			"LICENSE",
 		],
 		server: [
@@ -204,6 +212,21 @@ if (args.includes("--image")) {
 		throw new Error("server/native/ott-native.node failed runtime ABI verification");
 	}
 	nativeAddonVerified = true;
+
+	const balancerPath = path.join(root, "bin", "ott-balancer-bin");
+	const entrypointPath = path.join(root, "bin", "docker-entrypoint.sh");
+	for (const file of [balancerPath, entrypointPath]) {
+		if (!existsSync(file)) {
+			throw new Error(`The application image is missing ${path.relative(root, file)}`);
+		}
+		accessSync(file, fsConstants.X_OK);
+	}
+	const balancerHelp = spawnSync(balancerPath, ["--help"], { encoding: "utf8" });
+	if (balancerHelp.status !== 0 || !balancerHelp.stdout.includes("--config-path")) {
+		throw new Error(
+			`ott-balancer-bin failed runtime ABI verification: status ${balancerHelp.status}: ${balancerHelp.stderr}`,
+		);
+	}
 }
 
 console.log(

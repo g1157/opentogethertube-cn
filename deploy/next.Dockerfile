@@ -9,10 +9,11 @@ COPY crates ./crates
 ARG TARGETARCH
 RUN --mount=type=cache,id=ott-cargo-registry-${TARGETARCH},target=/usr/local/cargo/registry \
     --mount=type=cache,id=ott-cargo-target-${TARGETARCH},target=/src/target \
-    cargo build --release -p ott-native \
+    cargo build --release -p ott-native -p ott-balancer-bin \
     && mkdir -p /out \
     && cp /src/target/release/libott_native.so /out/ott-native.node \
-    && strip /out/ott-native.node
+    && cp /src/target/release/ott-balancer-bin /out/ott-balancer-bin \
+    && strip /out/ott-native.node /out/ott-balancer-bin
 
 FROM ${NODE_IMAGE} AS dependencies
 
@@ -42,9 +43,13 @@ COPY deploy/import-room-state.mjs server/import-room-state.mjs
 COPY client/dist client/dist
 COPY LICENSE ./
 COPY --from=rust-builder /out/ott-native.node server/native/ott-native.node
+COPY --from=rust-builder /out/ott-balancer-bin bin/ott-balancer-bin
+COPY deploy/docker-entrypoint.sh bin/docker-entrypoint.sh
 # tsc also emits unit tests. Copy this cleaned tree into a fresh runtime layer.
 RUN test -f server/ts-out/server/app.js \
     && test -f server/native/ott-native.node \
+    && chmod 755 bin/ott-balancer-bin bin/docker-entrypoint.sh \
+    && bash -n bin/docker-entrypoint.sh \
     && rm -rf server/ts-out/tests server/ts-out/server/tests common/ts-out/tests .yarn .yarnrc.yml
 
 FROM ${NODE_IMAGE} AS runtime
@@ -68,4 +73,4 @@ LABEL org.opencontainers.image.revision=$SOURCE_COMMIT
 ENV NODE_ENV=production
 ENV OTT_CLIENT_REVISION=$SOURCE_COMMIT
 HEALTHCHECK --interval=30s --timeout=3s --start-period=30s CMD curl -fsS http://localhost:8080/api/status || exit 1
-CMD ["node", "--conditions=lean", "ts-out/server/app.js"]
+CMD ["/app/bin/docker-entrypoint.sh"]

@@ -333,7 +333,7 @@ export class BalancerConnectionReal extends BalancerConnection {
 	}
 }
 
-function validateB2M(message: unknown): message is MsgB2M {
+export function validateB2M(message: unknown): message is MsgB2M {
 	if (typeof message !== "object" || message === null) {
 		return false;
 	}
@@ -346,7 +346,12 @@ function validateB2M(message: unknown): message is MsgB2M {
 	}
 	switch (msg.type) {
 		case "join":
-			return typeof msg.payload.room === "string" && typeof msg.payload.client === "string";
+			return (
+				typeof msg.payload.room === "string" &&
+				typeof msg.payload.client === "string" &&
+				typeof msg.payload.token === "string" &&
+				(msg.payload.reconnect === undefined || typeof msg.payload.reconnect === "boolean")
+			);
 		case "leave":
 			return typeof msg.payload.client === "string";
 		case "client_msg":

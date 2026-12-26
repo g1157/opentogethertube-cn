@@ -1032,6 +1032,7 @@ async function onBalancerMessage(conn: BalancerConnection, message: MsgB2M) {
 		join: async message => {
 			const msg = message.payload;
 			const client = new BalancerClient(msg.room, msg.client, conn);
+			client.isReconnect = msg.reconnect ?? false;
 			addClient(client);
 			await client.auth(msg.token);
 		},
@@ -1040,10 +1041,12 @@ async function onBalancerMessage(conn: BalancerConnection, message: MsgB2M) {
 			const client = connections.find(c => c.id === msg.client);
 			if (client instanceof BalancerClient) {
 				client.leave();
+			} else if (client === undefined) {
+				// A Kick already emits disconnect on the Node side; the matching leave
+				// message from the balancer is expected to arrive for an unknown client.
+				log.debug(`Balancer leave for already-removed client ${msg.client}`);
 			} else {
-				log.error(
-					`Balancer tried to make client leave that does not exist or is not a balancer client`,
-				);
+				log.error(`Balancer tried to make client leave that is not a balancer client`);
 			}
 		},
 		client_msg: async message => {

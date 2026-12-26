@@ -77,6 +77,7 @@ async fn set_up_1m1c(
             room,
             edge_region: Default::default(),
             token: "bar".to_owned(),
+            reconnect: false,
         })
         .await
         .expect("failed to send client");

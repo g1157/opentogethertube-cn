@@ -49,11 +49,14 @@ node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48f
 ```
 
 运行镜像使用非 root 的 `node` 用户，不携带本仓单元测试、测试夹具或上游旧前端资源。
-系统层通过 Debian 签名索引安装 CA 证书、curl、ffmpeg、fontconfig 与 `fonts-wqy-microhei`；
-ffprobe 的 HTTPS 读取使用系统信任链，公开房间分享图的中文渲染依赖该中文字体。
-裸机部署同样需要安装中文字体（例如 `apt install fontconfig fonts-wqy-microhei`），否则动态分享图会回退到静态兜底图。
+系统层通过 Debian 签名索引只安装 CA 证书、curl 与 `fonts-wqy-microhei`；直链媒体探测与分享卡
+栅格化已迁移至 Rust `ott-native.node`，主镜像不再依赖 `ffmpeg` 或 `fontconfig`，中文分享图
+字体仍由该中文字体文件提供。裸机部署同样需要安装中文字体（例如 `apt install fonts-wqy-microhei`），
+否则动态分享图会回退到静态兜底图。镜像同时打包 stripped 的 `ott-native.node`、
+`/app/bin/ott-balancer-bin` 与容器入口脚本 `/app/bin/docker-entrypoint.sh`。
 发布前执行 `scripts/check-runtime-dependencies.mjs --image`，检查安装版本与锁文件一致、
-限流补丁实际生效、旧 DASH parser 不存在以及应用目录边界。锁文件更新会进入新的生产安装树，
+限流补丁实际生效、旧 DASH parser 不存在、原生扩展可加载、`ott-balancer-bin --help` 可运行
+以及应用目录边界。锁文件更新会进入新的生产安装树，
 但不代表所有依赖通告都已消除；剩余项见 [审查完善清单](archive/project-review-2026-11-17.zh-CN.md#6-完善清单剩余事项成本与验收)。
 需要自行修改代码时见 [从源码构建镜像](#从源码构建镜像可选)。
 
@@ -204,6 +207,9 @@ HTTP 调试时才需在 `.env` 中显式设置 `FORCE_INSECURE_COOKIES=true`。
 的反向代理，保持 `FORCE_INSECURE_COOKIES=false`、按实际代理层数设置 `TRUST_PROXY`，并限制外部直接
 访问后端端口，避免绕过代理。参考 [上游 HTTPS 配置](how-to-deploy.md#reverse-proxy)。
 
+启用 `OTT_RUST_GATEWAY=true` 时，上表的 `TRUST_PROXY` 仍填**外部反向代理层数**：入口脚本会自动
+为 Node 增加 `1` 层以信任本机 Rust 网关（`0 → 1`、`1 → 2`），不要手动预加网关这一跳。
+
 ### 健康检查与依赖探测
 
 `GET /api/status` 会探测 Redis（`PING`）和数据库（PostgreSQL `authenticate()`），单项超时 1 秒，
@@ -212,6 +218,46 @@ HTTP 调试时才需在 `.env` 中显式设置 `FORCE_INSECURE_COOKIES=true`。
 主机名或原始错误；详细错误仅写服务端日志。SQLite 部署跳过数据库探测，未初始化 Redis 时标记为
 `skipped`。`deploy/next-compose.yml` 的 `ott` 健康检查用 `fetch` 判断 `r.ok`，因此会随 503 自动
 变为不健康。健康检查不会退出进程，只供编排器摘流或重启；短时抖动由缓存与超时控制。
+
+### 可选：Rust 混合网关（单容器，默认关闭）
+
+`deploy/next.Dockerfile` 自 `v1.7.0` 起包含 `/app/bin/ott-balancer-bin` 与入口脚本
+`/app/bin/docker-entrypoint.sh`。在 `.env` 中设置 `OTT_RUST_GATEWAY=true` 并重建 `ott` 即可
+在同一容器内启用混合网关；保持默认 `false` 时入口脚本直接 `exec` Node 监听 `:8080`，行为与
+旧版本一致，可随时回滚。
+
+开启后的进程布局：
+
+| 进程 / 端口                     | 作用                                                                         |
+| ------------------------------- | ---------------------------------------------------------------------------- |
+| `ott-balancer-bin` `:8080`      | 唯一对外监听端口：静态资源、HTTP 反向代理、WebSocket 边缘校验/限流与延迟探针 |
+| Node `127.0.0.1:8081`           | 原 Express/ws 应用与权威房间状态，启用 `BALANCING_ENABLED=true`              |
+| Node balancing `127.0.0.1:3002` | monolith ↔ balancer 控制 WebSocket（`B2M`/`M2B`）                            |
+
+入口脚本从容器环境生成 `/tmp/ott-balancer.toml`（`port=8080`、`api_key`、
+`hostname`（来自 `OTT_PUBLIC_HOSTNAME`）、`static_dir=/app/client/dist`、monolith
+`127.0.0.1:3002`），并强制 Node 使用 `OTT_BIND_HOST=127.0.0.1`、`PORT=8081`、
+`BALANCING_PORT=3002`、`BALANCING_ENABLED=true`。任一子进程退出时脚本会停止另一个并以非零
+状态退出，交由 Docker `restart: unless-stopped` 拉起。启用前请确认 `ADMIN_API_KEY` 非空
+（compose 已必填）且 `OTT_PUBLIC_HOSTNAME` 是访客实际访问的域名（WebSocket `Origin` 校验
+依赖它和请求 `Host`）。
+
+- **路由行为**：`/api/balancer/health` 是网关自身探活；`/api/status`、`/api/status/metrics`、
+  `/api/status/voice`、`/api/balancing`、`/api/balancing/metrics` 的鉴权与转发规则见
+  [架构文档 §9](architecture.zh-CN.md#9-rust-层混合网关与原生模块)。`/api/room/list` 完整
+  代理到 monolith，保留搜索、分页与未加载永久房。`client/dist` 由 Rust 直接托管（哈希资源
+  `immutable`、`.br`/`.gz` 协商、未知导航路径 SPA fallback 到 `index.html`）；`/api*` 与
+  `/room/:name`、`/rooms/:name`、`/r/:name` 分享卡导航页继续交给 Node 注入 OG 元数据。
+- **`TRUST_PROXY`**：网关会把真实对端 IP 追加到 `X-Forwarded-For` 并设置
+  `X-Forwarded-Proto`；入口脚本自动将 Node 的 `TRUST_PROXY` 设为 `外部配置值 + 1`，使 Express
+  能解析到真实访客 IP。网关先在边缘校验敏感端点的 `apikey` 或 `Authorization: Bearer`，再
+  向上游注入 API key。
+- **验收**：开启后检查 `curl -fsS http://127.0.0.1:8080/api/balancer/health`、
+  `curl -fsS http://127.0.0.1:8080/api/status`、带 `apikey` 的 `/api/status/metrics`（应包含
+  Node 的 `ott_playback_*` 指标）与 `/api/balancing/metrics`（应包含 `balancer_clients`、
+  `balancer_connected_monoliths` 等网关指标）、`/api/room/list?q=` 与
+  WebSocket `?reconnect=true`。异常时将 `.env` 的 `OTT_RUST_GATEWAY` 改回 `false`，执行
+  `sudo docker compose up -d --no-deps --no-build ott` 即回到 Node 直启 `:8080`，无需改数据库。
 
 ### 永久房创建与认领
 
@@ -411,6 +457,9 @@ curl -s 127.0.0.1:18080/api/v1/endpoints/statuses | head -c 400
 | Redis 7       | 容器 192 MiB，数据 maxmemory 128 MB          | 6.891 MiB、0.49% CPU  | AOF 每秒刷盘、noeviction；达到数据限制会拒绝新写入，不能依靠自动淘汰 |
 | 合计          | 内存上限 1,088 MiB（1.0625 GiB）             | 约 121.8 MiB          | 不含宿主机、Docker、Tunnel、其他容器及备份；不是预留内存或峰值实测   |
 
+开启 Rust 混合网关后，`ott` 容器内同时运行 Node 与 `ott-balancer-bin` 两个进程，仍共享
+512 MiB / 1 CPU / 128 pids 的容器上限；上线前应按实际并发观察两个进程的内存与进程数余量。
+
 采样机器为 4 核、约 3.64 GiB 可见内存，只观察三个应用容器的一次低负载快照。
 `docker stats` 的 CPU 百分比按 Docker 口径，不应误解为整台多核主机的固定比例。
 媒体通常由浏览器从原片源加载，应用带宽主要用于页面、控制消息和元信息探测；平台解析、ffprobe、
@@ -440,3 +489,11 @@ Cloudflare 的日请求/数据库免费额度与此处的服务器 CPU、内存�
 主站服务器通常带宽有限（如 3–5 Mbps），不适合中转或转码视频。如果希望把不提供转码的 Emby MKV /
 HEVC / DTS 片源转为全浏览器（含 iOS Safari / Firefox）可播的 HLS，可在另一台大带宽服务器上部署
 [deploy/transcoder](../deploy/transcoder/README.md) 中的独立网关，再由用户在 Emby 弹窗中手动填写自己的网关地址与访问密钥；主程序不内置任何转码地址，主站也不经手视频流量。
+
+仓库同时包含 Rust 版转码网关 `crates/ott-transcoder`。`Publish Transcoder Image` 工作流在推送
+`transcoder-v*` 标签或手动触发时，为 `linux/amd64` 与 `linux/arm64` 构建并发布
+`ghcr.io/g1157/opentogethertube-cn-transcoder:<tag>`（手动触发默认 `preview`）。该镜像内置
+`ott-transcoder` 与 `ffmpeg`，支持 `TRANSCODER_TOKEN`、`PUBLIC_BASE_URL`、`MAX_WORKERS`、
+`MAX_SESSIONS`、`MAX_PROBES`、`CACHE_DIR` 等环境变量；部署发布镜像时无需配置主站转码地址。
+若从源码自行构建，需在仓库根目录执行 `docker build -f deploy/transcoder/Dockerfile -t ott-transcoder .`
+（构建上下文必须包含 `Cargo.toml` 与 `crates/`）。

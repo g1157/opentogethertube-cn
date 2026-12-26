@@ -26,7 +26,7 @@
 给在本仓库工作的 AI 代理的速查手册：**改哪里、怎么跑、有哪些坑**。目标是让新会话不必重新
 调查代码结构。人类可读的完整架构说明见 [architecture.zh-CN.md](./architecture.zh-CN.md)。
 
-**历史版本快照**：`v1.5.17` 的实现（其他并行修复与审查持续合并）。发布身份以 Git 标签与
+**版本快照**：`v1.7.0` 的实现（其他并行修复与审查持续合并）。发布身份以 Git 标签与
 镜像 revision 为准。[本轮审查](archive/project-review-2026-11-17.zh-CN.md)记录已修、剩余事项和实际验证范围。
 **维护规则**：发版或大改后更新本文件（§9 有核查命令）；过期信息比没有信息更糟。
 
@@ -39,14 +39,15 @@
   免注册开房；当前工作重心是**同步边界情况**与**浏览器内画质增强（Anime4K/FSR）**。
 - **形态**：Yarn 4 monorepo（`client`/`server`/`common`/`packages/*`）+ Cargo workspace（`crates/*`）。
 - **技术栈**：Vue 3 + **Pinia** + Tailwind CSS v4 + Reka UI；Express + **原生 `ws`（不是 socket.io）** +
-  Sequelize（PG/SQLite）+ Redis；Rust balancer/collector（**生产未启用**）；Cloudflare Worker 预览版（能力子集）。
+  Sequelize（PG/SQLite）+ Redis；Rust `ott-native` 原生探测/解析/分享卡/Argon2（默认加载）、可选单容器 Rust 混合网关
+  （`OTT_RUST_GATEWAY` 默认关）、独立多实例 balancer/collector 与 `ott-engine` 全量切换未启用；Cloudflare Worker 预览版（能力子集）。
 - **Git 事实**：`origin` = `https://github.com/g1157/opentogethertube-cn.git`；`origin/main` 是主干和发布线。
   `feat/upscale-quality` 已合并进 main，旧实验提交保存在
   `archive/upscale-webgpu-frame-check`。其他 worktree 的本地 main 可能是陈旧指针，操作前核对
   `git status -sb`、`git rev-parse HEAD origin/main` 和 `git worktree list`，不要把某个 worktree 的情况当成全局事实。
 - **语言**：文档、审查记录、版本记录以中文为主；UI 文案 `en.ts` 与 `zh-CN.ts` 必须成对更新。
 - **版本号注意**：`package.json`/`Cargo.toml` 里写的是 `0.14.1`（上游遗留），**发布身份是 git 标签与镜像标签**
-  （当前最新标签 `v1.5.17`），不要去"修正"这些版本号。
+  （当前最新标签 `v1.7.0`），不要去"修正"这些版本号。
 
 ---
 
@@ -54,28 +55,29 @@
 
 环境：Node 22–26（`engines: >=22 <27`，CI 跑 22/24/26，推荐 24）；Yarn 固定 4.1.0（走 `corepack`）。
 
-| 目的                                                         | 命令                                                                                                                                  |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| 安装依赖                                                     | `corepack enable && yarn install --immutable`                                                                                         |
-| 本地开发（后端 3000 + 前端 8080，Vite 代理 `/api`、含 WS）   | `yarn dev`（Windows：`yarn dev-windows`）                                                                                             |
-| 构建全部                                                     | `yarn build`；单包 `yarn workspace ott-{server,client,common} build`                                                                  |
-| Lint（CI 等价，改完代码必跑）                                | `yarn lint-ci`（= `biome ci` + `prettier --check "**/*.vue"` + 各 workspace `lint-ci`）                                               |
-| Lint（自动修复）                                             | `yarn lint`                                                                                                                           |
-| 全部测试                                                     | `NODE_ENV=test yarn test`（各 workspace 依次跑；服务端需要测试环境）                                                                  |
-| 服务端测试                                                   | `NODE_ENV=test yarn workspace ott-server test`（**必须带 NODE_ENV=test**，否则 session_secret 为空）                                  |
-| 单个服务端用例                                               | `NODE_ENV=test yarn workspace ott-server exec vitest run tests/unit/room.spec.ts`                                                     |
-| 客户端测试                                                   | `yarn workspace ott-client test`（脚本自带 `NODE_ENV=test`）；单例 `yarn workspace ott-client exec vitest run tests/unit/foo.spec.ts` |
-| 组件测试                                                     | `yarn test:component`（= 客户端 `test:component`）                                                                                    |
-| common 测试                                                  | `yarn workspace ott-common test`                                                                                                      |
-| Playwright E2E（需先起本地服务或指定 `E2E_BASE_URL`）        | `yarn test:e2e` / `yarn test:e2e:ui`                                                                                                  |
-| 数据库迁移                                                   | `yarn db:migrate`（= `yarn workspace ott-server run sequelize db:migrate`）                                                           |
-| 测试库迁移                                                   | `NODE_ENV=test yarn workspace ott-server run sequelize db:migrate`                                                                    |
-| 回退一个迁移                                                 | `yarn db:migrate:undo`                                                                                                                |
-| typeshare 生成（改过 `crates/ott-balancer-protocol` 后必跑） | `./scripts/codegen.sh`（会重写 `server/generated.ts`；CI 用 `git diff --exit-code` 校验漂移）                                         |
-| Rust 检查（CI 等价）                                         | `cargo fmt --all -- --check`；`cargo clippy --workspace --no-deps --all-features --all-targets -- -D warnings`；`cargo test`          |
-| 启动 balancer（开发）                                        | `cp env/balancer.example.toml env/balancer.toml && cargo run -p ott-balancer-bin -- --config env/balancer.toml`                       |
-| Cloudflare 预览版测试/部署                                   | `yarn workspace ott-edge test`；`yarn workspace ott-edge deploy:preview`（流程见 `docs/deployment-cloudflare.zh-CN.md`）              |
-| 负载测试                                                     | `k6 run tests/load/<script>.js`（部分脚本需手动准备房间）                                                                             |
+| 目的                                                         | 命令                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 安装依赖                                                     | `corepack enable && yarn install --immutable`                                                                                                                                                                                                                                                                   |
+| 本地开发（后端 3000 + 前端 8080，Vite 代理 `/api`、含 WS）   | `yarn dev`（Windows：`yarn dev-windows`）                                                                                                                                                                                                                                                                       |
+| 构建全部                                                     | `yarn build`；单包 `yarn workspace ott-{server,client,common} build`                                                                                                                                                                                                                                            |
+| Lint（CI 等价，改完代码必跑）                                | `yarn lint-ci`（= `biome ci` + `prettier --check "**/*.vue"` + 各 workspace `lint-ci`）                                                                                                                                                                                                                         |
+| Lint（自动修复）                                             | `yarn lint`                                                                                                                                                                                                                                                                                                     |
+| 全部测试                                                     | `NODE_ENV=test yarn test`（各 workspace 依次跑；服务端需要测试环境）                                                                                                                                                                                                                                            |
+| 服务端测试                                                   | `NODE_ENV=test yarn workspace ott-server test`（**必须带 NODE_ENV=test**，否则 session_secret 为空）                                                                                                                                                                                                            |
+| 单个服务端用例                                               | `NODE_ENV=test yarn workspace ott-server exec vitest run tests/unit/room.spec.ts`                                                                                                                                                                                                                               |
+| 客户端测试                                                   | `yarn workspace ott-client test`（脚本自带 `NODE_ENV=test`）；单例 `yarn workspace ott-client exec vitest run tests/unit/foo.spec.ts`                                                                                                                                                                           |
+| 组件测试                                                     | `yarn test:component`（= 客户端 `test:component`）                                                                                                                                                                                                                                                              |
+| common 测试                                                  | `yarn workspace ott-common test`                                                                                                                                                                                                                                                                                |
+| Playwright E2E（需先起本地服务或指定 `E2E_BASE_URL`）        | `yarn test:e2e` / `yarn test:e2e:ui`                                                                                                                                                                                                                                                                            |
+| 数据库迁移                                                   | `yarn db:migrate`（= `yarn workspace ott-server run sequelize db:migrate`）                                                                                                                                                                                                                                     |
+| 测试库迁移                                                   | `NODE_ENV=test yarn workspace ott-server run sequelize db:migrate`                                                                                                                                                                                                                                              |
+| 回退一个迁移                                                 | `yarn db:migrate:undo`                                                                                                                                                                                                                                                                                          |
+| typeshare 生成（改过 `crates/ott-balancer-protocol` 后必跑） | `./scripts/codegen.sh`（会重写 `server/generated.ts`；CI 用 `git diff --exit-code` 校验漂移；本机 `typeshare` 在 `~/.cargo/bin/typeshare`）                                                                                                                                                                     |
+| Rust 检查（CI 等价）                                         | `cargo fmt --all -- --check`；`cargo clippy --workspace --no-deps --all-features --all-targets -- -D warnings -W clippy::uninlined_format_args`；`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features`；`cargo test --workspace --exclude harness --exclude harness-tests --all-features` |
+| 构建原生 addon（开发）                                       | `yarn build:native`（构建 `ott-native` 并复制到 `server/native/ott-native.node`，已 gitignored）                                                                                                                                                                                                                |
+| 启动 balancer（开发）                                        | `cp env/balancer.example.toml env/balancer.toml && cargo run -p ott-balancer-bin -- --config-path env/balancer.toml`（`--validate` 校验配置）                                                                                                                                                                   |
+| Cloudflare 预览版测试/部署                                   | `yarn workspace ott-edge test`；`yarn workspace ott-edge deploy:preview`（流程见 `docs/deployment-cloudflare.zh-CN.md`）                                                                                                                                                                                        |
+| 负载测试                                                     | `k6 run tests/load/<script>.js`（部分脚本需手动准备房间）                                                                                                                                                                                                                                                       |
 
 ---
 
@@ -95,7 +97,7 @@ client/src/
                   room-sidebar,room-invite,room-commands,portrait-chat-viewport,player-state-writer,
                   native-video-player,jassub-subtitles,media-player}.ts
   locales/        en.ts zh-CN.ts de/es/fr/pirate/pt-br/ru（按需加载，非中英普遍缺键）
-client/tests/unit/  155 个 *.spec.ts（含组件用例）+ 3 个旧 .spec.js（当前 skip）
+client/tests/unit/  171 个 *.spec.ts（含组件用例）
 
 server/
   app.ts          入口（无 index.ts）：启动顺序/优雅停机见架构文档 §4.1
@@ -105,17 +107,21 @@ server/
   room.ts room-{buffer-gate,preparation,sponsorblock,projection,permissions,undo,requests}.ts
   queue-admission.ts public-video-source.ts roommanager.ts   房间状态机、投影/权限/准入协作者与规范注册表
   usermanager.ts rate-limit.ts admin.ts   用户/限流/API key
-  infoextractor.ts serviceadapter.ts services/* ffprobe.ts sponsorblock.ts   媒体管线
-  storage.ts storage/*  models/*  migrations/（44 个）   持久化（PG/SQLite）
+  infoextractor.ts serviceadapter.ts services/* ffprobe.ts sponsorblock.ts native-bridge.ts   媒体管线
+  share-card.ts   分享卡 SVG/PNG（Rust resvg 优先）
+  storage.ts storage/*  models/*  migrations/（45 个）   持久化（PG/SQLite）
   redisclient.ts ott-config.ts metrics.ts logger.ts exceptions.ts voice*.ts balancer.ts
-  tests/unit/     104 个 *.spec.ts + 1 个 *.spec-d.ts（fixtures/、redis mock）
+  tests/unit/     117 个 *.spec.ts + 1 个 *.spec-d.ts（fixtures/、redis mock）
   config/config.mjs + .sequelizerc    Sequelize CLI 配置
 
 common/           共享 TS：models/messages.ts（协议）、permissions.ts（30 权限位）、
                   exceptions.ts、timestamp.ts、constants.ts、nicknames.ts、result.ts…
-crates/           7 个 crate：ott-balancer(-bin/-protocol)、ott-collector、ott-common、harness(-tests)
+crates/           15 个 crate：ott-native、ott-media-core、ott-net-guard、ott-share-card、ott-danmaku-wasm、
+                  ott-transcoder、ott-balancer(-bin/-protocol)、ott-collector、ott-common、ott-engine、
+                  ott-protocol、harness(-tests)
 packages/         ott-edge（Cloudflare 预览版）
-deploy/           init.sh、next-compose.yml、next.Dockerfile、next-backup.sh；其余为上游 Fly/Ansible 遗留
+deploy/           init.sh、next-compose.yml、next.Dockerfile、docker-entrypoint.sh、next-backup.sh、transcoder/；
+                  其余为上游 Fly/Ansible 遗留
 docker/           本地开发 compose（含 with-balancer 变体）
 env/              example.toml、balancer.example.toml 等模板；真实 *.toml 全部 gitignored
 scripts/          codegen.sh、anime4k-glsl-to-webgl2.{mjs,sh}、set-version.sh
@@ -132,7 +138,10 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 - **入口**：`app.ts` 的 `main()`；配置先加载（`ott-config.ts`），随后 Redis/限流器初始化，再按
   中间件顺序装配（细节见架构文档 §4.1）；优雅停机 = 踢客户端 → 1s → 卸载房间 flush → 退出。
 - **请求路径**：REST → `api/*.ts` → `room.processUnauthorizedRequest()`；WS → `clientmanager`
-  校验（Zod + 白名单）→ 同一个房间入口。
+  校验（Zod + 白名单）→ 同一个房间入口。开启 `OTT_RUST_GATEWAY` 时公网先经 `ott-balancer-bin`，再代理到 Node。
+- **原生扩展**：`server/native-bridge.ts` 加载 `server/native/ott-native.node`；直链探测优先 10s Rust Range
+  与 CORS/Referer 诊断，失败降级 ffprobe 策略；HLS/DASH 解析、弹幕 SoA、CORS/防盗链探测、分享卡 PNG 与
+  Argon2id 都优先走原生实现，addon 缺失时由 JS 降级接管（`OTT_DISABLE_NATIVE=1` 可强制关闭）。
 - **关键常量**（改动前先知道）：
     - 房间广播 debounce **50ms**（`room.ts` `throttledSync`）；`sync()` 有 Mutex。
     - Redis 快照 debounce **5s**（`saveStateToRedisDebounced`，TTL `room.expire_after`=7200s）。
@@ -211,12 +220,28 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 
 ### 4.4 Rust 层（`crates/`）
 
-- **生产未启用**：`deploy/next-compose.yml` 不含 balancer/collector；只有
-  `docker/with-balancer.docker-compose.yml`（开发）会拉起它们。文档里别写"生产有负载均衡"。
+- **生产形态**：默认由 Node 单进程提供服务；`ott-native.node` 是默认运行路径的一部分（镜像构建时编译并 strip）。
+  单容器混合网关由 `OTT_RUST_GATEWAY=true` 开启（默认 `false`，入口脚本 `deploy/docker-entrypoint.sh`）；
+  独立多实例 balancer/collector 与 `ott-engine` 完整切换仍未部署，文档不要写成"生产多实例负载均衡"。
+- **混合网关布局**：开启时 Node 监听 `127.0.0.1:8081`（`BALANCING_ENABLED=true`、控制端口 3002），
+  `ott-balancer-bin` 监听 `:8080` 并拨入 `127.0.0.1:3002`；入口生成 `/tmp/ott-balancer.toml` 并强制端口/绑定，
+  任一子进程退出容器退出。`TRUST_PROXY` 在 `.env` 仍填外部层数，入口自动为 Node 加 1。
+- **路由与边缘**：`/api/balancer/health` 本地返回 `OK`；`/api/status` 代理 monolith（无 monolith 回
+  `503 {"status":"degraded"}`）；`/api/status/metrics`、`/api/status/voice` 鉴权（Bearer 或 `apikey`）后由边缘
+  注入 API key 代理；`/api/balancing`、`/api/balancing/metrics` 鉴权后本地返回状态/指标；`/api/room/list`
+  完整代理；静态 `client/dist` + SPA fallback，房间分享路由（`/room/:id`、`/rooms/:id`、`/r/:id`）交 Node。
+  WS Origin 校验与 `server/websockets.ts` 对齐，`?reconnect=true` 解析为 `B2MJoin.reconnect`，每连接令牌桶、
+  1/s 应用层 ping、`M2BKick` 关闭码 4006；代理清理 hop-by-hop 头、追加 XFF 并补 XFP，请求体上限 16 MiB
+  （仍全量收集，未流式）。
 - monolith 侧开关：`server/balancer.ts` + `BALANCING_ENABLED`（默认 false）/`BALANCING_PORT`（3002）。
-- 配置样例 `env/balancer.example.toml`；全局配置 `OnceLock`，region 是可变的 `RwLock` 包装
-  （v1.2.6 修复，见 `docs/archive/fix-report-2026-09-30.zh-CN.md` 第六节）。
-- 改动协议类型后必须 `./scripts/codegen.sh`，否则 CI lint 作业漂移检查失败。
+- 配置样例 `env/balancer.example.toml`；命令 `cargo run -p ott-balancer-bin -- --config-path env/balancer.toml`
+  （`-c`/`--validate` 均可）；也支持 `BALANCER_*` 环境变量（`BALANCER_HOSTNAME`、`BALANCER_STATIC_DIR`）。
+  全局配置 `OnceLock`，region 用 `RwLock` 包装。
+- 改动协议类型后必须 `./scripts/codegen.sh`（本机 `typeshare` 位于 `~/.cargo/bin/typeshare`），检查
+  `server/generated.ts` 差异，否则 CI lint 作业漂移检查失败。
+- **原生与转码**：`ott-native`（napi-rs）暴露直链探测、CORS/安全抓取、HLS/DASH/弹幕 SoA、分享卡 resvg、
+  Argon2id 与字体检测；`yarn build:native` 生成开发用 addon。`ott-transcoder` 为独立 Rust 转码网关镜像，
+  由 `publish-transcoder.yml` 发布；`deploy/transcoder/Dockerfile` 构建上下文必须是仓库根目录。
 
 ### 4.5 Cloudflare 预览版（`packages/ott-edge`）
 
@@ -229,14 +254,19 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 ### 4.6 部署与 CI
 
 - 生产：`deploy/init.sh` 生成 `compose.yml`+`.env`；四容器 `migrate`/`ott`/`postgres`/`redis`；
-  `ott` 512m/1CPU、read_only、仅绑 127.0.0.1；升级 = 改 `.env` 里的 `OTT_IMAGE` 再 `up -d`；
-  回退 = 换回旧 tag + `up -d --no-deps`。先 18080 验收、同镜像晋升 8080。
+  `ott` 512m/1CPU、128 pids、read_only、仅绑 127.0.0.1；镜像含 stripped `ott-native.node`、
+  `/app/bin/ott-balancer-bin` 与 `/app/bin/docker-entrypoint.sh`（`CMD` 调入口脚本；不设 `ENTRYPOINT`
+  以免覆盖 `migrate` 的 `command:`）。`OTT_RUST_GATEWAY` 默认 `false` 直启 Node `:8080`；切 `true` 需
+  `ADMIN_API_KEY` 与 `OTT_PUBLIC_HOSTNAME`，Node/Rust 共享 `ott` 容器限额；回滚只需改回 `false` 后
+  `up -d --no-deps --no-build ott`。升级 = 改 `.env` 里的 `OTT_IMAGE` 再 `up -d`；先 18080 验收、同镜像晋升 8080。
 - 发布：推 `vX.Y.Z` 标签 → `publish-image.yml` 复用 `main.yml` 和 `rust.yml`，全部门禁通过后构建推
   GHCR（`ghcr.io/g1157/opentogethertube-cn:<tag>` 与 `:latest`）。镜像按本仓锁文件安装生产依赖，
-  推送前核验依赖、补丁、非 root 身份与应用产物；client revision 必须等于发布提交。
+  推送前用 `check-runtime-dependencies.mjs --image` 核验依赖、补丁、原生 addon ABI、`ott-balancer-bin --help`、
+  入口脚本、非 root 身份与应用产物；client revision 必须等于发布提交。
   发版同时要更新 `docs/version-notes.zh-CN.md`（见 §6 约定）。
 - CI：`main.yml`（Node 24 lint+codegen 漂移、Node 22/24/26 客户端与服务端 SQLite 测试、Postgres 测试、typos）、
-  `rust.yml`（fmt/clippy/doc/test，Rust 1.84）、CodeQL；`docs/**.md` 改动不触发 CI。
+  `rust.yml`（fmt/check/clippy/doc/test，Rust 1.88.0，`--cfg tokio_unstable`；Windows MSVC 排除进程型 harness）、
+  `publish-transcoder.yml`（`transcoder-v*` 或手动，多架构 Rust 转码镜像）、CodeQL；`docs/**.md` 改动不触发 CI。
 
 ---
 
@@ -296,7 +326,9 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 10. **迁移在 `server/migrations/`**；根目录 `db/` 与 `server/db/*.sqlite` 只是本地 SQLite 产物。
 11. **NODE_ENV=test 的两个坑**见 §6；服务端单测不带它会直接报配置错误。
 12. **locale 只补 `en.ts` 或只补 `zh-CN.ts`** 会导致另一语言回退显示英文键；两个都要改。
-13. **balancer 不在生产 compose 里**；改 Rust 后本机没工具链时 CI 会兜底（`rust.yml`），别宣称已验证。
+13. **独立多实例 balancer 不在生产 compose 里，但单容器混合网关可选**：`OTT_RUST_GATEWAY` 默认 `false`；
+    `true` 时同一 `ott` 容器内运行 Node `:8081` + `ott-balancer-bin` `:8080`，共享 512 MiB/1 CPU/128 pids，
+    collector 与 `ott-engine` 全量切换仍未部署；改 Rust 后本机没工具链时 CI 会兜底（`rust.yml`），别宣称已验证。
 14. **各 worktree 的本地 main 可能不同步**；先核实，主干参照 `origin/main`。
 15. **版本号 0.14.1 是上游遗留**；不要全局替换成 vX，发布身份只有 git tag/镜像 tag。
 16. Cypress 用例含上游英文选择器与外部媒体假设，**不在 CI**；改动 UI 别以它绿为准。
@@ -332,10 +364,12 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 - 队列导出已覆盖 `ALL_VIDEO_SERVICES` 的 13 种服务；新增服务时同时补导出 URL 与导入往返测试。
 - Bilibili 官方 iframe 无控制 API，暂停不能直接作用到 iframe，位置为估算；该限制必须在产品里清楚说明。
 - 非中英 locale 仍缺键；移动布局、键盘焦点、屏幕阅读器和字幕 / 语音 / 外部平台还需完整实机矩阵。
-- Rust balancer 的 HTTP body 全量 collect，collector 的入站鉴权与 CORS 需在启用前处理；这些组件当前不在生产 compose。
+- Rust 混合网关的 HTTP 代理请求体仍以 16 MiB 上限全量收集（未流式）；collector 的入站鉴权与 CORS 仍未处理，
+  独立多实例部署与 `ott-engine`/`ott-protocol` 全量房间引擎切换未启用。混合网关默认关闭，开启后需按实际并发观察
+  共享 512 MiB / 1 CPU / 128 pids 的余量，并核对静态/SPA/分享卡路由与 Express 行为差异。
 - SponsorBlock 不再阻塞 tick，Edge probe 已有 AbortController，socket 登录可原地 reauthenticate；这些旧“未修”项已失效。
-- 11-17 的 Rust 1.84 / harness 验证属于历史记录；11-19 Windows / Rust 1.89 MSVC 的 fmt、check、严格 clippy、
-  rustdoc 与非 harness 单测已通过，但完整 harness 在 180s 内未完成，不外推 Linux 或生产结果。
+- CI Rust 门禁固定 1.88.0；Windows MSVC 仍排除进程型 harness（只验证非 harness 单测）。历史记录中的 1.84/1.89
+  与本地 macOS 结果都不能外推到 Linux/Windows 或生产结果。
 
 ---
 
@@ -346,11 +380,11 @@ docs/             中文专题文档（见 §10）；ai-handbook 与 architectur
 ```bash
 git describe --tags --always HEAD          # 版本快照
 git rev-parse HEAD origin/main             # 主干是否同点
-rg --files server/migrations | rg '\.js$' | wc -l   # 44 migrations
-rg --files server/tests | rg '\.spec\.ts$' | wc -l   # 104 runtime specs, plus 1 type spec
-rg --files client/tests | rg '\.spec\.ts$' | wc -l   # 155 runtime specs, plus 3 legacy JS specs
-rg --files common/tests | rg '\.spec\.ts$' | wc -l   # 12 runtime specs, plus 1 type spec
-rg --files tests/e2e/integration | rg '\.spec\.ts$' | wc -l   # 9
+rg --files server/migrations | rg '\.js$' | wc -l   # 45 migrations
+rg --files server/tests | rg '\.spec\.ts$' | wc -l   # 117 runtime specs, plus 1 type spec
+rg --files client/tests | rg '\.spec\.ts$' | wc -l   # 171 runtime specs
+rg --files common/tests | rg '\.spec\.ts$' | wc -l   # 13 runtime specs, plus 1 type spec
+rg --files tests/e2e/integration | rg '\.spec\.ts$' | wc -l   # 4
 rg -n "debounce" server/room.ts
 rg -n "MAX_BEND|HARD_SEEK_DRIFT|CATCHUP_FULL" client/src/util/playback-sync.ts
 ```

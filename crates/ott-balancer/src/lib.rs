@@ -169,6 +169,7 @@ pub async fn run() -> anyhow::Result<()> {
         ctx,
         link: service_link,
         task_handle_tx,
+        peer_addr: None,
     };
 
     // on linux, binding ipv6 will also bind ipv4
@@ -181,7 +182,7 @@ pub async fn run() -> anyhow::Result<()> {
     loop {
         let accept_fut = Box::pin(listener6.accept());
 
-        let (stream, _addr) = tokio::select! {
+        let (stream, addr) = tokio::select! {
             stream = accept_fut.fuse() => {
                 let (stream, addr) = stream?;
                 (stream, addr)
@@ -204,7 +205,8 @@ pub async fn run() -> anyhow::Result<()> {
             }
         };
 
-        let service = service.clone();
+        let mut service = service.clone();
+        service.peer_addr = Some(addr);
         let io = hyper_util::rt::TokioIo::new(stream);
 
         // Spawn a tokio task to serve multiple connections concurrently

@@ -57,6 +57,10 @@ pub struct BalancerConfig {
     /// The API key that clients can use to access restricted endpoints.
     pub api_key: Option<String>,
     pub selection_strategy: Option<MonolithSelectionConfig>,
+    /// Public hostname clients use to reach this balancer (used for WebSocket Origin validation).
+    pub hostname: Option<String>,
+    /// Optional directory of built client assets to serve directly (e.g. `client/dist`).
+    pub static_dir: Option<PathBuf>,
 }
 
 impl Default for BalancerConfig {
@@ -67,6 +71,8 @@ impl Default for BalancerConfig {
             region: RegionSetting::default(),
             api_key: None,
             selection_strategy: None,
+            hostname: None,
+            static_dir: None,
         }
     }
 }

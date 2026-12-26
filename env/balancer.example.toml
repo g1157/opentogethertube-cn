@@ -2,7 +2,7 @@
 #
 # Copy this to env/balancer.toml (which is gitignored, like base.toml) and adjust it:
 #     cp env/balancer.example.toml env/balancer.toml
-#     cargo run -p ott-balancer-bin -- --config env/balancer.toml
+#     cargo run -p ott-balancer-bin -- --config-path env/balancer.toml
 #
 # Every value can also be supplied with a BALANCER_ prefixed environment variable,
 # e.g. BALANCER_PORT or BALANCER_REGION.

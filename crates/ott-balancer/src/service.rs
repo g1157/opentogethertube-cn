@@ -1,12 +1,16 @@
 use std::pin::Pin;
 use std::sync::Arc;
 
+use std::net::SocketAddr;
+use std::path::{Component, Path, PathBuf};
+
 use anyhow::{anyhow, Context};
 use bytes::Bytes;
 use futures_util::{Future, StreamExt};
 use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Full, Limited, StreamBody};
 use hyper::body::Frame;
+use hyper::header::{HeaderMap, HeaderName, HeaderValue};
 use hyper::service::Service;
 use hyper::StatusCode;
 use hyper::{body::Incoming as IncomingBody, Request, Response};
@@ -21,7 +25,6 @@ fn box_infallible_body(body: Full<Bytes>) -> ServiceBody {
     http_body_util::BodyExt::boxed(body.map_err(|never| match never {}))
 }
 use once_cell::sync::Lazy;
-use ott_balancer_protocol::monolith::{RoomMetadata, Visibility};
 use ott_balancer_protocol::{Region, RoomName};
 use ott_common::websocket::{is_websocket_upgrade, upgrade};
 use prometheus::{
@@ -48,11 +51,14 @@ const MAX_PROXY_REQUEST_BYTES: usize = 16 * 1024 * 1024;
 
 static ROUTER: Lazy<Router<&'static str>> = Lazy::new(|| {
     let mut router = Router::new();
-    router.add("/api/status", "health");
-    router.add("/api/balancing", "status");
+    router.add("/api/status", "status");
+    router.add("/api/status/metrics", "status_metrics");
+    router.add("/api/status/voice", "status_voice");
+    router.add("/api/balancer/health", "health");
+    router.add("/api/balancing", "balancing_status");
+    router.add("/api/balancing/metrics", "balancer_metrics");
     router.add("/api/state", "state");
     router.add("/api/state/stream", "state_stream");
-    router.add("/api/status/metrics", "metrics");
     router.add("/api/room/:room_name", "room");
     router.add("/api/room/:room_name/", "room");
     router.add("/api/room/:room_name/*", "room");
@@ -69,6 +75,8 @@ pub struct BalancerService {
     pub(crate) ctx: Arc<RwLock<BalancerContext>>,
     pub(crate) link: BalancerLink,
     pub(crate) task_handle_tx: tokio::sync::mpsc::Sender<JoinHandle<()>>,
+    /// The remote address of the connection this service instance is serving.
+    pub(crate) peer_addr: Option<SocketAddr>,
 }
 
 impl Service<Request<IncomingBody>> for BalancerService {
@@ -105,6 +113,7 @@ impl Service<Request<IncomingBody>> for BalancerService {
         let ctx: Arc<RwLock<BalancerContext>> = self.ctx.clone();
         let link = self.link.clone();
         let task_handle_tx = self.task_handle_tx.clone();
+        let peer_addr = self.peer_addr;
 
         let Ok(route) = ROUTER.recognize(req.uri().path()) else {
             warn!("no route found for {}", req.uri().path());
@@ -113,7 +122,9 @@ impl Service<Request<IncomingBody>> for BalancerService {
         let handler = **route.handler();
         tracing::Span::current().record("handler", handler);
         match handler {
-            "status" | "health" | "metrics" => trace!("inbound request"),
+            "status" | "health" | "balancing_status" | "balancer_metrics" => {
+                trace!("inbound request")
+            }
             _ => info!("inbound request"),
         }
 
@@ -121,6 +132,56 @@ impl Service<Request<IncomingBody>> for BalancerService {
             let res = match handler {
                 "health" => mk_response("OK".to_owned()),
                 "status" => {
+                    let monolith = {
+                        let ctx_read = ctx.read().await;
+                        ctx_read
+                            .random_monolith()
+                            .ok()
+                            .map(|monolith| monolith.proxy_target())
+                    };
+                    match monolith {
+                        Some(monolith) => match proxy_request(req, monolith, peer_addr, None).await
+                        {
+                            Ok(res) => Ok(res),
+                            Err(err) => {
+                                COUNTER_PROXY_REQUEST_ERRORS
+                                    .with_label_values(&["status"])
+                                    .inc();
+                                error!("error proxying status request: {}", err);
+                                Ok(bad_gateway())
+                            }
+                        },
+                        None => Ok(degraded_status()),
+                    }
+                }
+                "status_metrics" | "status_voice" => {
+                    if !is_authorized(&req) {
+                        return Ok(forbidden());
+                    }
+                    let monolith = {
+                        let ctx_read = ctx.read().await;
+                        ctx_read
+                            .random_monolith()
+                            .ok()
+                            .map(|monolith| monolith.proxy_target())
+                    };
+                    if let Some(monolith) = monolith {
+                        let api_key = BalancerConfig::get().api_key.clone();
+                        match proxy_request(req, monolith, peer_addr, api_key.as_deref()).await {
+                            Ok(res) => Ok(res),
+                            Err(err) => {
+                                COUNTER_PROXY_REQUEST_ERRORS
+                                    .with_label_values(&["status"])
+                                    .inc();
+                                error!("error proxying status request: {}", err);
+                                Ok(bad_gateway())
+                            }
+                        }
+                    } else {
+                        Ok(no_monoliths())
+                    }
+                }
+                "balancing_status" => {
                     if !is_authorized(&req) {
                         return Ok(Response::builder()
                             .status(StatusCode::UNAUTHORIZED)
@@ -189,7 +250,13 @@ impl Service<Request<IncomingBody>> for BalancerService {
                             .unwrap())
                     }
                 }
-                "metrics" => {
+                "balancer_metrics" => {
+                    if !is_authorized(&req) {
+                        return Ok(Response::builder()
+                            .status(StatusCode::UNAUTHORIZED)
+                            .body(boxed_full("unauthorized"))
+                            .unwrap());
+                    }
                     let bytes = match gather_metrics() {
                         Ok(bytes) => bytes,
                         Err(e) => {
@@ -201,7 +268,10 @@ impl Service<Request<IncomingBody>> for BalancerService {
                         }
                     };
 
-                    Ok(Response::builder().body(boxed_full(bytes)).unwrap())
+                    Ok(Response::builder()
+                        .header("Content-Type", "text/plain; version=0.0.4")
+                        .body(boxed_full(bytes))
+                        .unwrap())
                 }
                 "room" => {
                     let Some(room_name) = route.params().find("room_name") else {
@@ -209,16 +279,6 @@ impl Service<Request<IncomingBody>> for BalancerService {
                     };
 
                     let room_name: RoomName = room_name.to_owned().into();
-                    if room_name.to_string().eq_ignore_ascii_case("list") {
-                        // special case for listing rooms -- "list" is never a valid room name
-                        return match list_rooms(ctx.clone()).await {
-                            Ok(res) => Ok(res),
-                            Err(e) => {
-                                error!("error listing rooms: {}", e);
-                                Ok(interval_server_error())
-                            }
-                        };
-                    }
 
                     let selected_monolith = {
                         let ctx_read = ctx.read().await;
@@ -243,6 +303,22 @@ impl Service<Request<IncomingBody>> for BalancerService {
                     };
 
                     if is_websocket_upgrade(&req) {
+                        if !is_allowed_websocket_origin(&req) {
+                            let origin = req
+                                .headers()
+                                .get("origin")
+                                .and_then(|value| value.to_str().ok())
+                                .unwrap_or("<invalid>");
+                            warn!(
+                                message = "rejecting websocket upgrade from disallowed origin",
+                                request_id,
+                                room = %room_name,
+                                origin = %origin,
+                                host = ?req.headers().get("host"),
+                            );
+                            return Ok(forbidden());
+                        }
+                        let reconnect = is_reconnect_request(req.uri());
                         let ctx_read = ctx.read().await;
                         if ctx_read.monoliths.is_empty() {
                             debug!(message = "no monoliths", request_id, room = %room_name);
@@ -262,7 +338,8 @@ impl Service<Request<IncomingBody>> for BalancerService {
                             async move {
                                 GAUGE_CLIENTS.inc();
                                 if let Err(e) =
-                                    client_entry(room_name, websocket, link, edge_region).await
+                                    client_entry(room_name, websocket, link, edge_region, reconnect)
+                                        .await
                                 {
                                     error!("Error in websocket connection: {}", e);
                                 }
@@ -284,7 +361,7 @@ impl Service<Request<IncomingBody>> for BalancerService {
                     } else if let Some(monolith) = selected_monolith {
                         info!("proxying request to monolith {}", monolith.id());
                         debug!(event = "proxy", balancer_id = %*BALANCER_ID,  direction = "tx", room = %room_name, node_id = %monolith.id());
-                        match proxy_request(req, monolith).await {
+                        match proxy_request(req, monolith, peer_addr, None).await {
                             Ok(res) => Ok(res),
                             Err(err) => {
                                 COUNTER_PROXY_REQUEST_ERRORS
@@ -300,6 +377,13 @@ impl Service<Request<IncomingBody>> for BalancerService {
                     }
                 }
                 "other" => {
+                    let sensitive_status = is_sensitive_status_path(req.uri().path());
+                    if sensitive_status && !is_authorized(&req) {
+                        return Ok(forbidden());
+                    }
+                    if let Some(response) = try_serve_static(&req).await {
+                        return Ok(response);
+                    }
                     let monolith = {
                         let ctx_read = ctx.read().await;
                         ctx_read
@@ -313,7 +397,12 @@ impl Service<Request<IncomingBody>> for BalancerService {
                             monolith = %monolith.id(),
                         );
                         debug!(event = "proxy", balancer_id = %*BALANCER_ID,  direction = "tx", node_id = %monolith.id());
-                        match proxy_request(req, monolith).await {
+                        let api_key = if sensitive_status {
+                            BalancerConfig::get().api_key.clone()
+                        } else {
+                            None
+                        };
+                        match proxy_request(req, monolith, peer_addr, api_key.as_deref()).await {
                             Ok(res) => Ok(res),
                             Err(err) => {
                                 COUNTER_PROXY_REQUEST_ERRORS
@@ -363,6 +452,21 @@ fn no_monoliths() -> Response<ServiceBody> {
         .expect("failed to build NO_MONOLITHS")
 }
 
+fn forbidden() -> Response<ServiceBody> {
+    Response::builder()
+        .status(StatusCode::FORBIDDEN)
+        .body(boxed_full("Forbidden"))
+        .expect("failed to build FORBIDDEN")
+}
+
+fn degraded_status() -> Response<ServiceBody> {
+    Response::builder()
+        .status(StatusCode::SERVICE_UNAVAILABLE)
+        .header("Content-Type", "application/json")
+        .body(boxed_full(r#"{"status":"degraded"}"#))
+        .expect("failed to build degraded status")
+}
+
 struct ProxyRequestInFlightGuard;
 
 impl ProxyRequestInFlightGuard {
@@ -381,6 +485,8 @@ impl Drop for ProxyRequestInFlightGuard {
 async fn proxy_request(
     in_req: Request<IncomingBody>,
     target: MonolithProxyTarget,
+    peer_addr: Option<SocketAddr>,
+    inject_api_key: Option<&str>,
 ) -> anyhow::Result<Response<ServiceBody>> {
     let request_timer = HISTOGRAM_PROXY_REQUEST_SECONDS
         .with_label_values(&[&target.id().to_string()])
@@ -407,15 +513,19 @@ async fn proxy_request(
             }
         };
         let out_body: reqwest::Body = reqwest::Body::from(body);
+        let mut headers = parts.headers;
+        prepare_proxy_headers(&mut headers, peer_addr, inject_api_key)?;
         let req = client
             .request(parts.method, url)
-            .headers(parts.headers)
+            .headers(headers)
             .body(out_body)
             .build()?;
         let res = client.execute(req).await?;
         let status = res.status();
+        let mut response_headers = res.headers().clone();
+        remove_hop_by_hop_headers(&mut response_headers);
         let mut builder = Response::builder().status(status);
-        for (k, v) in res.headers().iter() {
+        for (k, v) in response_headers.iter() {
             builder = builder.header(k, v);
         }
         // Stream the upstream response body chunk-by-chunk without buffering the full payload.
@@ -438,44 +548,455 @@ async fn proxy_request(
     response
 }
 
-#[derive(serde::Serialize)]
-struct ListedRoom<'a> {
-    name: &'a RoomName,
-    #[serde(flatten)]
-    metadata: &'a RoomMetadata,
-}
-
-async fn list_rooms(ctx: Arc<RwLock<BalancerContext>>) -> anyhow::Result<Response<ServiceBody>> {
-    info!("listing rooms");
-
-    let mut rooms = Vec::new();
-    let ctx_read = ctx.read().await;
-    for monolith in ctx_read.monoliths.values() {
-        let monolith_rooms = monolith.rooms().values();
-        for r in monolith_rooms {
-            if let Some(meta) = r.metadata() {
-                if meta.visibility != Visibility::Public {
-                    continue;
-                }
-                let room = ListedRoom {
-                    name: r.name(),
-                    metadata: meta,
-                };
-                rooms.push(room);
-            }
-        }
-
-        if rooms.len() > 50 {
-            break;
+/// Keep proxy semantics correct when the gateway sits in front of Node: strip hop-by-hop
+/// headers, append the real peer IP to `X-Forwarded-For`, preserve an upstream
+/// `X-Forwarded-Proto` (or default to http), and optionally inject the gateway API key so
+/// the monolith's local-only admin endpoints keep working behind `TRUST_PROXY`.
+fn remove_hop_by_hop_headers(headers: &mut HeaderMap) {
+    let mut connection_tokens = Vec::new();
+    for value in headers.get_all(hyper::header::CONNECTION) {
+        if let Ok(value) = value.to_str() {
+            connection_tokens.extend(
+                value
+                    .split(',')
+                    .map(|token| token.trim().to_ascii_lowercase())
+                    .filter(|token| !token.is_empty()),
+            );
         }
     }
+    for name in [
+        "connection",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+    ] {
+        headers.remove(name);
+    }
+    for token in connection_tokens {
+        if let Ok(name) = HeaderName::from_bytes(token.as_bytes()) {
+            headers.remove(name);
+        }
+    }
+}
 
+fn prepare_proxy_headers(
+    headers: &mut HeaderMap,
+    peer_addr: Option<SocketAddr>,
+    inject_api_key: Option<&str>,
+) -> anyhow::Result<()> {
+    remove_hop_by_hop_headers(headers);
+
+    if let Some(peer_addr) = peer_addr {
+        let mut forwarded: Vec<String> = headers
+            .get_all("x-forwarded-for")
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .map(str::to_owned)
+            .collect();
+        forwarded.push(peer_addr.ip().to_string());
+        let value = HeaderValue::from_str(&forwarded.join(", "))
+            .context("failed to build X-Forwarded-For header")?;
+        headers.insert("x-forwarded-for", value);
+    }
+    if !headers.contains_key("x-forwarded-proto") {
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("http"));
+    }
+    if let Some(api_key) = inject_api_key {
+        let value = HeaderValue::from_str(api_key).context("failed to encode apikey header")?;
+        headers.insert("apikey", value);
+    }
+    Ok(())
+}
+
+/// Matches `server/client-assets.ts` `HASHED_ASSET_PATH`
+/// (`^assets/(?:[^/]+/)*[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9.]+$`). The grammar is simple
+/// enough to implement by hand and avoids pulling a regex engine into the gateway binary.
+fn is_hashed_asset_path(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("assets/") else {
+        return false;
+    };
+    if rest.is_empty() || rest.split('/').any(|segment| segment.is_empty()) {
+        return false;
+    }
+    let file_name = rest.rsplit('/').next().unwrap_or_default();
+    let bytes = file_name.as_bytes();
+    // Find `-` + 8 hash chars + `.` + non-empty extension of alnum/dot characters. The
+    // extension may itself contain dots (e.g. `app-abcdefgh.js.br`), matching the TS regex.
+    for (index, byte) in bytes.iter().enumerate() {
+        if *byte != b'-' || index == 0 || index + 10 >= bytes.len() {
+            continue;
+        }
+        let hash = &bytes[index + 1..index + 9];
+        let hash_ok = hash
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-');
+        if !hash_ok || bytes[index + 9] != b'.' {
+            continue;
+        }
+        let ext = &bytes[index + 10..];
+        if !ext.is_empty() && ext.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'.') {
+            return true;
+        }
+    }
+    false
+}
+
+/// True for the monolith's local-or-admin status endpoints. Checks are intentionally
+/// case-insensitive and ignore trailing/duplicate slashes because Express matches routes
+/// that way; otherwise a variant path could reach the loopback monolith unauthenticated.
+fn is_sensitive_status_path(path: &str) -> bool {
+    let collapsed = path
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect::<Vec<_>>()
+        .join("/")
+        .to_ascii_lowercase();
+    matches!(
+        collapsed.as_str(),
+        "api/status/metrics" | "api/status/voice"
+    )
+}
+
+fn static_content_type(path: &str) -> &'static str {
+    let decoded = path
+        .strip_suffix(".br")
+        .or_else(|| path.strip_suffix(".gz"))
+        .unwrap_or(path);
+    let ext = decoded
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "application/javascript; charset=UTF-8",
+        "css" => "text/css; charset=UTF-8",
+        "json" | "map" | "webmanifest" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "ico" => "image/x-icon",
+        "wasm" => "application/wasm",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "ogg" => "audio/ogg",
+        "mp3" => "audio/mpeg",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "txt" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+fn static_security_and_cache_headers(
+    builder: hyper::http::response::Builder,
+    path: &str,
+) -> hyper::http::response::Builder {
+    let builder = builder
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Referrer-Policy", "strict-origin-when-cross-origin");
+    if is_hashed_asset_path(path) {
+        builder.header("Cache-Control", "public, max-age=31536000, immutable")
+    } else {
+        builder
+            .header("Cache-Control", "no-store, max-age=0")
+            .header("Pragma", "no-cache")
+            .header("Expires", "0")
+    }
+}
+
+/// Accept-Encoding negotiation for precompressed hashed assets. Returns `Some(encoding)`
+/// when the client prefers `br` or `gzip` (and the matching sibling file exists), or
+/// `Some("identity")`, or `None` when all acceptable encodings are rejected.
+fn choose_encoding(accept_encoding: Option<&str>, variants: &[&str]) -> Option<&'static str> {
+    let has_br = variants.contains(&"br");
+    let has_gzip = variants.contains(&"gzip");
+    let header = accept_encoding.unwrap_or("");
+    let mut br_q = None;
+    let mut gzip_q = None;
+    for part in header.split(',') {
+        let mut pieces = part.trim().split(';');
+        let name = pieces
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        let mut q = 1.0_f32;
+        for param in pieces {
+            let param = param.trim();
+            if let Some(value) = param.strip_prefix("q=") {
+                q = value.trim().parse::<f32>().unwrap_or(0.0);
+            }
+        }
+        match name.as_str() {
+            "br" => br_q = Some(q),
+            "gzip" => gzip_q = Some(q),
+            "*" => {
+                if br_q.is_none() {
+                    br_q = Some(q);
+                }
+                if gzip_q.is_none() {
+                    gzip_q = Some(q);
+                }
+            }
+            _ => {}
+        }
+    }
+    let br_allowed = has_br && br_q.unwrap_or(0.0) > 0.0;
+    let gzip_allowed = has_gzip && gzip_q.unwrap_or(0.0) > 0.0;
+    let br_quality = if br_allowed { br_q.unwrap_or(0.0) } else { 0.0 };
+    let gzip_quality = if gzip_allowed {
+        gzip_q.unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    if br_quality > 0.0 && br_quality >= gzip_quality {
+        return Some("br");
+    }
+    if gzip_quality > 0.0 {
+        return Some("gzip");
+    }
+    // Identity is always available. Explicit `identity;q=0` or `*;q=0` rejects it.
+    let mut identity_q = 1.0_f32;
+    for part in header.split(',') {
+        let mut pieces = part.trim().split(';');
+        let name = pieces
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        let mut q = 1.0_f32;
+        for param in pieces {
+            let param = param.trim();
+            if let Some(value) = param.strip_prefix("q=") {
+                q = value.trim().parse::<f32>().unwrap_or(0.0);
+            }
+        }
+        if name == "identity" || (name == "*" && identity_q == 1.0) {
+            identity_q = q;
+        }
+    }
+    if identity_q > 0.0 {
+        Some("identity")
+    } else {
+        None
+    }
+}
+
+fn is_room_share_route(path: &str) -> bool {
+    let segments: Vec<&str> = path
+        .trim_start_matches('/')
+        .trim_end_matches('/')
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    matches!(segments.as_slice(), [first, _] if matches!(first.to_ascii_lowercase().as_str(), "room" | "rooms" | "r"))
+}
+
+async fn read_static_file(path: &Path) -> Option<Vec<u8>> {
+    tokio::fs::read(path).await.ok()
+}
+
+/// Serve built client assets from `static_dir` when configured. Existing files (including
+/// precompressed `.br`/`.gz` variants) are returned directly, and unknown dotless navigation
+/// paths fall back to `index.html` like Express does. `/api`, room share links (where the
+/// monolith injects share-card metadata), and unknown file-like paths stay on the Node
+/// monolith so its route handling remains unchanged.
+async fn try_serve_static<B>(req: &Request<B>) -> Option<Response<ServiceBody>> {
+    let static_dir = BalancerConfig::get().static_dir.as_ref()?;
+    try_serve_static_from(req, static_dir).await
+}
+
+async fn try_serve_static_from<B>(
+    req: &Request<B>,
+    static_dir: &Path,
+) -> Option<Response<ServiceBody>> {
+    if req.method() != hyper::Method::GET && req.method() != hyper::Method::HEAD {
+        return None;
+    }
+    let path = req.uri().path();
+    let lower_path = path.to_ascii_lowercase();
+    if lower_path == "/api" || lower_path.starts_with("/api/") || is_room_share_route(path) {
+        return None;
+    }
+    let head_only = req.method() == hyper::Method::HEAD;
+
+    // Resolve a request path to a file inside static_dir without allowing traversal. Only
+    // plain normal components are accepted; percent-encoded traversal attempts simply miss
+    // and fall through to the monolith.
+    let relative = path.trim_start_matches('/');
+    let mut rel_path = PathBuf::new();
+    if !relative.is_empty() {
+        let candidate = Path::new(relative);
+        for component in candidate.components() {
+            match component {
+                Component::Normal(part) => rel_path.push(part),
+                _ => return None,
+            }
+        }
+    }
+    let file_path = if relative.is_empty() {
+        static_dir.join("index.html")
+    } else {
+        static_dir.join(&rel_path)
+    };
+    let file_metadata = tokio::fs::metadata(&file_path)
+        .await
+        .ok()
+        .filter(|meta| meta.is_file());
+    if let Some(metadata) = file_metadata {
+        let direct_encoding = if is_hashed_asset_path(relative) {
+            if relative.ends_with(".js.br") || relative.ends_with(".css.br") {
+                Some("br")
+            } else if relative.ends_with(".js.gz") || relative.ends_with(".css.gz") {
+                Some("gzip")
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let is_compressible_asset = is_hashed_asset_path(relative)
+            && (relative.ends_with(".js") || relative.ends_with(".css"));
+        if is_compressible_asset {
+            let mut variants: Vec<&'static str> = Vec::new();
+            let accepts_br = tokio::fs::metadata(format!("{}.br", file_path.display()))
+                .await
+                .map(|meta| meta.is_file())
+                .unwrap_or(false);
+            let accepts_gz = tokio::fs::metadata(format!("{}.gz", file_path.display()))
+                .await
+                .map(|meta| meta.is_file())
+                .unwrap_or(false);
+            if accepts_br {
+                variants.push("br");
+            }
+            if accepts_gz {
+                variants.push("gzip");
+            }
+            if !variants.is_empty() {
+                let accept_encoding = if req.headers().get("range").is_some() {
+                    Some("identity")
+                } else {
+                    req.headers()
+                        .get("accept-encoding")
+                        .and_then(|value| value.to_str().ok())
+                };
+                let encoding = match choose_encoding(accept_encoding, &variants) {
+                    Some(encoding) => encoding,
+                    None => {
+                        return Some(
+                            Response::builder()
+                                .status(StatusCode::NOT_ACCEPTABLE)
+                                .header("Vary", "Accept-Encoding")
+                                .body(boxed_full(""))
+                                .expect("failed to build 406 response"),
+                        );
+                    }
+                };
+                if encoding != "identity" {
+                    let encoded_path = format!(
+                        "{}.{}",
+                        file_path.display(),
+                        if encoding == "br" { "br" } else { "gz" }
+                    );
+                    let encoded_len = tokio::fs::metadata(&encoded_path)
+                        .await
+                        .ok()
+                        .filter(|meta| meta.is_file())
+                        .map(|meta| meta.len());
+                    if let Some(encoded_len) = encoded_len {
+                        let bytes = if head_only {
+                            Vec::new()
+                        } else {
+                            match read_static_file(Path::new(&encoded_path)).await {
+                                Some(bytes) => bytes,
+                                None => return None,
+                            }
+                        };
+                        let mut builder = Response::builder()
+                            .status(StatusCode::OK)
+                            .header("Content-Type", static_content_type(relative))
+                            .header("Content-Encoding", encoding)
+                            .header("Vary", "Accept-Encoding")
+                            .header("Content-Length", encoded_len);
+                        builder = static_security_and_cache_headers(builder, relative);
+                        return builder.body(boxed_full(bytes)).ok();
+                    }
+                }
+                let (bytes, len) = if head_only {
+                    (Vec::new(), metadata.len())
+                } else {
+                    let bytes = match read_static_file(&file_path).await {
+                        Some(bytes) => bytes,
+                        None => return None,
+                    };
+                    let len = bytes.len() as u64;
+                    (bytes, len)
+                };
+                let mut builder = Response::builder()
+                    .status(StatusCode::OK)
+                    .header("Content-Type", static_content_type(relative))
+                    .header("Vary", "Accept-Encoding")
+                    .header("Content-Length", len);
+                builder = static_security_and_cache_headers(builder, relative);
+                return builder.body(boxed_full(bytes)).ok();
+            }
+        }
+        let (bytes, len) = if head_only {
+            (Vec::new(), metadata.len())
+        } else {
+            match read_static_file(&file_path).await {
+                Some(bytes) => {
+                    let len = bytes.len() as u64;
+                    (bytes, len)
+                }
+                None => return None,
+            }
+        };
+        let mut builder = Response::builder()
+            .status(StatusCode::OK)
+            .header("Content-Type", static_content_type(relative))
+            .header("Content-Length", len);
+        if let Some(encoding) = direct_encoding {
+            builder = builder.header("Content-Encoding", encoding);
+        }
+        builder = static_security_and_cache_headers(builder, relative);
+        return builder.body(boxed_full(bytes)).ok();
+    }
+
+    // Unknown non-API, non-room navigation path: SPA fallback to index.html, matching
+    // Express `serveBuiltFiles` for routes without share-card metadata.
+    if relative.contains('.') {
+        // File-like unknown paths still fall through to Node so its 404/SPA behavior is
+        // unchanged for missing assets.
+        return None;
+    }
+    let index_path = static_dir.join("index.html");
+    let index_bytes = if head_only {
+        Vec::new()
+    } else {
+        read_static_file(&index_path).await?
+    };
+    let index_len = tokio::fs::metadata(&index_path).await.ok()?.len();
     let builder = Response::builder()
-        .status(200)
-        .header("Content-Type", "application/json");
-
-    let body = serde_json::to_vec(&rooms)?;
-    Ok(builder.body(boxed_full(body)).unwrap())
+        .status(StatusCode::OK)
+        .header("Content-Type", "text/html; charset=utf-8")
+        .header("Content-Length", index_len)
+        .header("Cache-Control", "no-store, max-age=0")
+        .header("Pragma", "no-cache")
+        .header("Expires", "0")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Referrer-Policy", "strict-origin-when-cross-origin");
+    builder.body(boxed_full(index_bytes)).ok()
 }
 
 fn gather_metrics() -> anyhow::Result<Bytes> {
@@ -508,15 +1029,119 @@ fn is_authorized<B>(req: &Request<B>) -> bool {
 }
 
 fn is_authorized_with_key<B>(req: &Request<B>, api_key: Option<&str>) -> bool {
-    if let Some(api_key) = api_key {
-        let headers = req.headers();
-        let auth = headers.get("Authorization");
-        if let Some(auth) = auth {
-            if auth.as_bytes().starts_with(b"Bearer ")
-                && constant_time_eq(&auth.as_bytes()[7..], api_key.as_bytes())
-            {
-                return true;
-            }
+    let Some(api_key) = api_key else {
+        return false;
+    };
+    let headers = req.headers();
+    if let Some(auth) = headers.get("Authorization") {
+        if auth.as_bytes().starts_with(b"Bearer ")
+            && constant_time_eq(&auth.as_bytes()[7..], api_key.as_bytes())
+        {
+            return true;
+        }
+    }
+    if let Some(key) = headers.get("apikey") {
+        if constant_time_eq(key.as_bytes(), api_key.as_bytes()) {
+            return true;
+        }
+    }
+    false
+}
+
+/// WebSocket Origin validation mirroring `server/websockets.ts`: browser sockets must be
+/// same-origin with either the request Host or the configured public hostname. Requests
+/// without an Origin header (non-browser clients) are allowed and still authenticated by
+/// token; malformed, multi-valued, non-http(s), or mismatched origins are rejected.
+fn is_allowed_websocket_origin<B>(req: &Request<B>) -> bool {
+    is_allowed_websocket_origin_with_hostname(req, BalancerConfig::get().hostname.as_deref())
+}
+
+fn is_allowed_websocket_origin_with_hostname<B>(
+    req: &Request<B>,
+    configured_hostname: Option<&str>,
+) -> bool {
+    let values: Vec<&HeaderValue> = req.headers().get_all("origin").iter().collect();
+    if values.is_empty() {
+        return true;
+    }
+    if values.len() > 1 {
+        return false;
+    }
+    let Some(origin) = values[0].to_str().ok() else {
+        return false;
+    };
+    let Ok(parsed) = Url::parse(origin) else {
+        return false;
+    };
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return false;
+    }
+    let Some(origin_host) = parsed.host_str() else {
+        return false;
+    };
+    let Some(origin_port) = parsed.port_or_known_default() else {
+        return false;
+    };
+    let request_host = req
+        .headers()
+        .get("host")
+        .and_then(|value| value.to_str().ok());
+    for host in [request_host, configured_hostname] {
+        let Some(host) = host else {
+            continue;
+        };
+        let Some(allowed_host) = normalize_host_for_origin(host) else {
+            continue;
+        };
+        if parsed.scheme() == "http"
+            && origin_port == allowed_host.http_port
+            && origin_host.eq_ignore_ascii_case(&allowed_host.host)
+        {
+            return true;
+        }
+        if parsed.scheme() == "https"
+            && origin_port == allowed_host.https_port
+            && origin_host.eq_ignore_ascii_case(&allowed_host.host)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+struct OriginHost {
+    host: String,
+    http_port: u16,
+    https_port: u16,
+}
+
+fn normalize_host_for_origin(raw: &str) -> Option<OriginHost> {
+    let candidate = if raw.contains("://") {
+        raw.to_owned()
+    } else {
+        format!("http://{raw}")
+    };
+    let parsed = Url::parse(&candidate).ok()?;
+    let host = parsed.host_str()?.to_owned();
+    // URL parsing strips scheme-default ports (e.g. :80 for http), matching
+    // `new URL(...).host` in server/websockets.ts.
+    let explicit_port = parsed.port();
+    let http_port = explicit_port.unwrap_or(80);
+    let https_port = explicit_port.unwrap_or(443);
+    Some(OriginHost {
+        host,
+        http_port,
+        https_port,
+    })
+}
+
+fn is_reconnect_request(uri: &hyper::Uri) -> bool {
+    let Some(query) = uri.query() else {
+        return false;
+    };
+    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        if key == "reconnect" {
+            return value == "true";
         }
     }
     false
@@ -603,7 +1228,12 @@ static HISTOGRAM_PROXY_REQUEST_SECONDS: Lazy<HistogramVec> = Lazy::new(|| {
 #[cfg(test)]
 mod test {
     use super::*;
+    use crate::balancer::Balancer;
+    use crate::monolith::{BalancerMonolith, NewMonolith};
+    use ott_balancer_protocol::MonolithId;
+    use ott_common::discovery::{ConnectionConfig, HostOrIp};
     use std::future::pending;
+    use std::net::Ipv4Addr;
 
     /// The proxy in-flight gauge is process-wide, so the two tests that reset and read it
     /// must not overlap; the default test harness runs them on separate threads.
@@ -630,15 +1260,40 @@ mod test {
     fn route_rules_status() {
         assert_eq!(
             ROUTER.recognize("/api/status").unwrap().handler(),
-            &&"health"
-        );
-        assert_eq!(
-            ROUTER.recognize("/api/balancing").unwrap().handler(),
             &&"status"
         );
         assert_eq!(
             ROUTER.recognize("/api/status/metrics").unwrap().handler(),
-            &&"metrics"
+            &&"status_metrics"
+        );
+        assert_eq!(
+            ROUTER.recognize("/api/status/voice").unwrap().handler(),
+            &&"status_voice"
+        );
+        assert_eq!(
+            ROUTER.recognize("/api/balancer/health").unwrap().handler(),
+            &&"health"
+        );
+        assert_eq!(
+            ROUTER.recognize("/api/balancing").unwrap().handler(),
+            &&"balancing_status"
+        );
+        assert_eq!(
+            ROUTER
+                .recognize("/api/balancing/metrics")
+                .unwrap()
+                .handler(),
+            &&"balancer_metrics"
+        );
+        assert_eq!(ROUTER.recognize("/api/state").unwrap().handler(), &&"state");
+        assert_eq!(
+            ROUTER.recognize("/api/state/stream").unwrap().handler(),
+            &&"state_stream"
+        );
+        // `/api/room/list` is a room route now; it must be proxied, not handled locally.
+        assert_eq!(
+            ROUTER.recognize("/api/room/list").unwrap().handler(),
+            &&"room"
         );
     }
 
@@ -792,5 +1447,773 @@ mod test {
         let _ = handle.await;
 
         assert_eq!(GAUGE_PROXY_REQUESTS_IN_FLIGHT.get(), 0);
+    }
+
+    async fn response_parts(response: Response<ServiceBody>) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let (parts, body) = response.into_parts();
+        let bytes = body
+            .collect()
+            .await
+            .expect("response body should collect")
+            .to_bytes()
+            .to_vec();
+        (parts.status, parts.headers, bytes)
+    }
+
+    fn add_test_monolith(ctx: &mut BalancerContext, proxy_port: u16) -> MonolithId {
+        let (monolith_outbound_tx, _monolith_outbound_rx) = tokio::sync::mpsc::channel(100);
+        let (client_inbound_tx, _client_inbound_rx) = tokio::sync::mpsc::channel(100);
+        let id = uuid::Uuid::new_v4().into();
+        let monolith = BalancerMonolith::new(
+            NewMonolith {
+                id,
+                region: Default::default(),
+                config: ConnectionConfig {
+                    host: HostOrIp::Ip(Ipv4Addr::LOCALHOST.into()),
+                    port: 3002,
+                },
+                proxy_port,
+            },
+            Arc::new(monolith_outbound_tx),
+            client_inbound_tx,
+        );
+        ctx.add_monolith(monolith);
+        id
+    }
+
+    async fn spawn_gateway(
+        ctx: Arc<RwLock<BalancerContext>>,
+    ) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+        let balancer = Balancer::new(ctx.clone());
+        let link = balancer.new_link();
+        let (task_handle_tx, task_handle_rx) = tokio::sync::mpsc::channel(10);
+        let service = BalancerService {
+            ctx,
+            link,
+            task_handle_tx,
+            peer_addr: None,
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("gateway should bind");
+        let addr = listener.local_addr().expect("gateway addr");
+        let handle = tokio::spawn(async move {
+            // Keep the balancer dispatcher channels and task receiver alive for the test.
+            let _balancer = balancer;
+            let _task_handle_rx = task_handle_rx;
+            loop {
+                let Ok((stream, peer)) = listener.accept().await else {
+                    break;
+                };
+                let mut service = service.clone();
+                service.peer_addr = Some(peer);
+                tokio::spawn(async move {
+                    let io = hyper_util::rt::TokioIo::new(stream);
+                    let serve = hyper_util::server::conn::auto::Builder::new(
+                        hyper_util::rt::TokioExecutor::new(),
+                    );
+                    let _ = serve.serve_connection_with_upgrades(io, service).await;
+                });
+            }
+        });
+        (addr, handle)
+    }
+
+    #[derive(Debug, Clone)]
+    struct CapturedRequest {
+        method: String,
+        path: String,
+        query: Option<String>,
+        headers: HeaderMap,
+        body: Vec<u8>,
+    }
+
+    async fn spawn_upstream() -> (
+        u16,
+        Arc<tokio::sync::Mutex<Vec<CapturedRequest>>>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("upstream should bind");
+        let port = listener.local_addr().expect("upstream addr").port();
+        let captured = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+        let captured_for_task = captured.clone();
+        let handle = tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let captured = captured_for_task.clone();
+                tokio::spawn(async move {
+                    let service = hyper::service::service_fn(move |req: Request<IncomingBody>| {
+                        let captured = captured.clone();
+                        async move {
+                            let (parts, body) = req.into_parts();
+                            let body = body
+                                .collect()
+                                .await
+                                .map(|collected| collected.to_bytes().to_vec())
+                                .unwrap_or_default();
+                            captured.lock().await.push(CapturedRequest {
+                                method: parts.method.to_string(),
+                                path: parts.uri.path().to_owned(),
+                                query: parts.uri.query().map(str::to_owned),
+                                headers: parts.headers,
+                                body,
+                            });
+                            let response = Response::builder()
+                                .status(StatusCode::OK)
+                                .header("content-type", "application/json")
+                                .header("connection", "keep-alive")
+                                .header("x-upstream", "1")
+                                .body(Full::new(Bytes::from_static(b"{\"status\":\"ok\"}")))
+                                .expect("upstream response should build");
+                            Ok::<_, std::convert::Infallible>(response)
+                        }
+                    });
+                    let io = hyper_util::rt::TokioIo::new(stream);
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(io, service)
+                        .await;
+                });
+            }
+        });
+        (port, captured, handle)
+    }
+
+    #[test]
+    fn test_is_authorized_with_apikey_header() {
+        let req = Request::builder()
+            .header("apikey", "YOUR_API_KEY")
+            .body(Full::new(Bytes::new()))
+            .unwrap();
+        assert!(is_authorized_with_key(&req, Some("YOUR_API_KEY")));
+
+        let req = Request::builder()
+            .header("apikey", "INVALID_API_KEY")
+            .body(Full::new(Bytes::new()))
+            .unwrap();
+        assert!(!is_authorized_with_key(&req, Some("YOUR_API_KEY")));
+    }
+
+    #[test]
+    fn sensitive_status_path_detection() {
+        for path in [
+            "/api/status/metrics",
+            "/api/status/metrics/",
+            "/api/status//metrics",
+            "/API/STATUS/METRICS",
+            "/api/status/voice",
+            "/api/status/voice/",
+            "/API/Status/Voice",
+        ] {
+            assert!(is_sensitive_status_path(path), "expected sensitive: {path}");
+        }
+        for path in [
+            "/api/status",
+            "/api/status/metadata",
+            "/api/status/voices",
+            "/api/status/metrics/extra",
+            "/api/statusx/metrics",
+            "/api/room/list",
+        ] {
+            assert!(!is_sensitive_status_path(path), "expected public: {path}");
+        }
+    }
+
+    #[test]
+    fn reconnect_query_parsing() {
+        let parse = |value: &str| value.parse::<hyper::Uri>().unwrap();
+        assert!(is_reconnect_request(&parse("/api/room/foo?reconnect=true")));
+        assert!(is_reconnect_request(&parse(
+            "/api/room/foo?foo=1&reconnect=true"
+        )));
+        assert!(is_reconnect_request(&parse(
+            "/api/room/foo?reconnect=tru%65"
+        )));
+        assert!(!is_reconnect_request(&parse(
+            "/api/room/foo?reconnect=false"
+        )));
+        assert!(!is_reconnect_request(&parse(
+            "/api/room/foo?reconnect=TRUE"
+        )));
+        assert!(!is_reconnect_request(&parse("/api/room/foo")));
+        assert!(!is_reconnect_request(&parse(
+            "/api/room/foo?reconnect=true2"
+        )));
+    }
+
+    #[test]
+    fn websocket_origin_validation_mirrors_node() {
+        fn build(host: Option<&str>, origins: &[&str]) -> Request<Full<Bytes>> {
+            let mut builder = Request::builder().uri("/api/room/foo");
+            if let Some(host) = host {
+                builder = builder.header("host", host);
+            }
+            for origin in origins {
+                builder = builder.header("origin", *origin);
+            }
+            builder.body(Full::new(Bytes::new())).unwrap()
+        }
+
+        // Non-browser clients without Origin are allowed.
+        assert!(is_allowed_websocket_origin_with_hostname(
+            &build(Some("example.com:8080"), &[]),
+            None
+        ));
+        // Same request Host over both http and https with the explicit port.
+        assert!(is_allowed_websocket_origin_with_hostname(
+            &build(Some("example.com:8080"), &["http://example.com:8080"]),
+            None
+        ));
+        assert!(is_allowed_websocket_origin_with_hostname(
+            &build(Some("example.com:8080"), &["https://example.com:8080"]),
+            None
+        ));
+        // Port must match the explicit Host port.
+        assert!(!is_allowed_websocket_origin_with_hostname(
+            &build(Some("example.com:8080"), &["http://example.com"]),
+            None
+        ));
+        assert!(!is_allowed_websocket_origin_with_hostname(
+            &build(Some("example.com:8080"), &["https://example.com"]),
+            None
+        ));
+        // Default ports are implied when Host has no port.
+        assert!(is_allowed_websocket_origin_with_hostname(
+            &build(Some("example.com"), &["http://example.com"]),
+            None
+        ));
+        assert!(is_allowed_websocket_origin_with_hostname(
+            &build(Some("example.com"), &["https://example.com"]),
+            None
+        ));
+        assert!(is_allowed_websocket_origin_with_hostname(
+            &build(Some("example.com"), &["https://example.com:443"]),
+            None
+        ));
+        assert!(!is_allowed_websocket_origin_with_hostname(
+            &build(Some("example.com"), &["https://example.com:8443"]),
+            None
+        ));
+        // Configured public hostname is accepted even when Host was rewritten.
+        assert!(is_allowed_websocket_origin_with_hostname(
+            &build(Some("127.0.0.1:8080"), &["https://app.example.com"]),
+            Some("app.example.com")
+        ));
+        assert!(is_allowed_websocket_origin_with_hostname(
+            &build(Some("127.0.0.1:8080"), &["https://app.example.com:8443"]),
+            Some("https://app.example.com:8443")
+        ));
+        // Hostnames are case-insensitive.
+        assert!(is_allowed_websocket_origin_with_hostname(
+            &build(Some("Example.COM"), &["https://example.com"]),
+            None
+        ));
+        // Invalid / mismatched origins are rejected.
+        for origin in [
+            "https://evil.example",
+            "null",
+            "ftp://example.com",
+            "not a url",
+            "file:///tmp/index.html",
+        ] {
+            assert!(
+                !is_allowed_websocket_origin_with_hostname(
+                    &build(Some("example.com"), &[origin]),
+                    Some("app.example.com")
+                ),
+                "expected origin to be rejected: {origin}"
+            );
+        }
+        // Duplicate Origin headers are rejected as ambiguous.
+        assert!(!is_allowed_websocket_origin_with_hostname(
+            &build(
+                Some("example.com"),
+                &["http://example.com", "https://example.com"]
+            ),
+            None
+        ));
+    }
+
+    #[test]
+    fn prepare_proxy_headers_forwards_peer_and_strips_hop_by_hop() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "connection",
+            HeaderValue::from_static("keep-alive, x-remove-me"),
+        );
+        headers.insert("keep-alive", HeaderValue::from_static("timeout=5"));
+        headers.insert("x-remove-me", HeaderValue::from_static("secret"));
+        headers.insert("proxy-authorization", HeaderValue::from_static("Basic abc"));
+        headers.insert("upgrade", HeaderValue::from_static("websocket"));
+        headers.insert("transfer-encoding", HeaderValue::from_static("chunked"));
+        headers.append("x-forwarded-for", HeaderValue::from_static("198.51.100.7"));
+        headers.append("x-forwarded-for", HeaderValue::from_static("198.51.100.8"));
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+        headers.insert("x-keep", HeaderValue::from_static("yes"));
+
+        prepare_proxy_headers(
+            &mut headers,
+            Some("203.0.113.9:4321".parse().expect("peer addr")),
+            Some("gateway-key"),
+        )
+        .expect("header preparation should succeed");
+
+        for removed in [
+            "connection",
+            "keep-alive",
+            "x-remove-me",
+            "proxy-authorization",
+            "upgrade",
+            "transfer-encoding",
+        ] {
+            assert!(!headers.contains_key(removed), "should strip {removed}");
+        }
+        assert_eq!(headers.get("x-keep").unwrap(), "yes");
+        assert_eq!(
+            headers.get("x-forwarded-for").unwrap(),
+            "198.51.100.7, 198.51.100.8, 203.0.113.9"
+        );
+        assert_eq!(headers.get("x-forwarded-proto").unwrap(), "https");
+        assert_eq!(headers.get("apikey").unwrap(), "gateway-key");
+    }
+
+    #[test]
+    fn prepare_proxy_headers_defaults_forwarded_proto() {
+        let mut headers = HeaderMap::new();
+        prepare_proxy_headers(&mut headers, None, None).expect("header preparation");
+        assert_eq!(headers.get("x-forwarded-proto").unwrap(), "http");
+        assert!(!headers.contains_key("x-forwarded-for"));
+        assert!(!headers.contains_key("apikey"));
+    }
+
+    #[tokio::test]
+    async fn http_health_status_and_sensitive_paths_require_auth() {
+        BalancerConfig::init_default();
+        let ctx = Arc::new(RwLock::new(BalancerContext::new()));
+        let (addr, handle) = spawn_gateway(ctx).await;
+        let base = format!("http://{addr}");
+        let client = reqwest::Client::new();
+
+        let res = client
+            .get(format!("{base}/api/balancer/health"))
+            .send()
+            .await
+            .expect("health request");
+        assert_eq!(res.status(), StatusCode::OK.as_u16());
+        assert_eq!(res.text().await.expect("health body"), "OK");
+
+        let res = client
+            .get(format!("{base}/api/status"))
+            .send()
+            .await
+            .expect("status request");
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE.as_u16());
+        assert_eq!(
+            res.headers()
+                .get("content-type")
+                .and_then(|value| value.to_str().ok()),
+            Some("application/json")
+        );
+        assert_eq!(
+            res.text().await.expect("status body"),
+            r#"{"status":"degraded"}"#
+        );
+
+        for path in [
+            "/api/status/metrics",
+            "/api/status/metrics/",
+            "/api/status//metrics",
+            "/API/STATUS/METRICS",
+            "/api/status/voice",
+            "/api/status/voice/",
+        ] {
+            let res = client
+                .get(format!("{base}{path}"))
+                .header("apikey", "wrong")
+                .send()
+                .await
+                .expect("sensitive status request");
+            assert_eq!(
+                res.status(),
+                StatusCode::FORBIDDEN.as_u16(),
+                "path should be gated: {path}"
+            );
+        }
+
+        let res = client
+            .get(format!("{base}/api/balancing/metrics"))
+            .send()
+            .await
+            .expect("metrics request");
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED.as_u16());
+        let res = client
+            .get(format!("{base}/api/state"))
+            .send()
+            .await
+            .expect("state request");
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED.as_u16());
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn http_websocket_origin_rejected_before_upgrade() {
+        BalancerConfig::init_default();
+        let ctx = Arc::new(RwLock::new(BalancerContext::new()));
+        let (addr, handle) = spawn_gateway(ctx).await;
+        let base = format!("http://{addr}");
+        let client = reqwest::Client::new();
+
+        let upgrade = |res: reqwest::Response| {
+            assert_eq!(res.status(), StatusCode::FORBIDDEN.as_u16());
+        };
+        let res = client
+            .get(format!("{base}/api/room/foo"))
+            .header("host", "example.com:8080")
+            .header("origin", "https://evil.example")
+            .header("connection", "Upgrade")
+            .header("upgrade", "websocket")
+            .header("sec-websocket-version", "13")
+            .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
+            .send()
+            .await
+            .expect("upgrade request");
+        upgrade(res);
+
+        // A matching Origin passes validation and reaches the no-monolith check instead.
+        let res = client
+            .get(format!("{base}/api/room/foo"))
+            .header("host", "example.com:8080")
+            .header("origin", "http://example.com:8080")
+            .header("connection", "Upgrade")
+            .header("upgrade", "websocket")
+            .header("sec-websocket-version", "13")
+            .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
+            .send()
+            .await
+            .expect("upgrade request");
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE.as_u16());
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn http_proxy_forwards_path_query_peer_ip_and_room_list() {
+        BalancerConfig::init_default();
+        let (upstream_port, captured, upstream_handle) = spawn_upstream().await;
+        let ctx = Arc::new(RwLock::new(BalancerContext::new()));
+        {
+            let mut ctx_write = ctx.write().await;
+            add_test_monolith(&mut ctx_write, upstream_port);
+        }
+        let (addr, handle) = spawn_gateway(ctx).await;
+        let base = format!("http://{addr}");
+        let client = reqwest::Client::new();
+
+        let res = client
+            .post(format!("{base}/api/status?foo=bar"))
+            .header("x-test", "yes")
+            .header("x-forwarded-for", "198.51.100.7")
+            .body("hello")
+            .send()
+            .await
+            .expect("status proxy request");
+        assert_eq!(res.status(), StatusCode::OK.as_u16());
+        assert_eq!(res.headers().get("x-upstream").unwrap(), "1");
+        // Hop-by-hop response headers from upstream are filtered out.
+        assert!(!res.headers().contains_key("connection"));
+        assert_eq!(
+            res.text().await.expect("proxied body"),
+            r#"{"status":"ok"}"#
+        );
+
+        let res = client
+            .get(format!("{base}/api/room/list?q=abc"))
+            .send()
+            .await
+            .expect("room list proxy request");
+        assert_eq!(res.status(), StatusCode::OK.as_u16());
+
+        let requests = captured.lock().await;
+        assert_eq!(requests.len(), 2, "both requests should reach monolith");
+        let status_req = &requests[0];
+        assert_eq!(status_req.method, "POST");
+        assert_eq!(status_req.path, "/api/status");
+        assert_eq!(status_req.query.as_deref(), Some("foo=bar"));
+        assert_eq!(status_req.body, b"hello");
+        assert!(!status_req.headers.contains_key("connection"));
+        assert_eq!(status_req.headers.get("x-test").unwrap(), "yes");
+        assert_eq!(status_req.headers.get("x-forwarded-proto").unwrap(), "http");
+        let forwarded = status_req
+            .headers
+            .get("x-forwarded-for")
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(
+            forwarded.starts_with("198.51.100.7, ") && forwarded.ends_with("127.0.0.1"),
+            "unexpected X-Forwarded-For: {forwarded}"
+        );
+        assert!(!status_req.headers.contains_key("apikey"));
+
+        let list_req = &requests[1];
+        assert_eq!(list_req.path, "/api/room/list");
+        assert_eq!(list_req.query.as_deref(), Some("q=abc"));
+
+        drop(requests);
+        handle.abort();
+        upstream_handle.abort();
+    }
+
+    #[test]
+    fn hashed_asset_path_matches_vite_pattern() {
+        for path in [
+            "assets/app-abcdefgh.js",
+            "assets/app-abcdefgh.css",
+            "assets/chunks/app-12345678.js",
+            "assets/app-abc_def1.js",
+            "assets/app-abcdefgh.js.br",
+        ] {
+            assert!(is_hashed_asset_path(path), "expected hashed: {path}");
+        }
+        for path in [
+            "assets/app-abcdefg.js",
+            "assets/app-abcdefghi.js",
+            "assets/app-12345678",
+            "assets/-12345678.js",
+            "assets/app_12345678.js",
+            "other/app-abcdefgh.js",
+            "assets/foo abcdefgh.js",
+        ] {
+            assert!(!is_hashed_asset_path(path), "expected unhashed: {path}");
+        }
+    }
+
+    #[test]
+    fn choose_encoding_negotiates_precompressed_variants() {
+        assert_eq!(
+            choose_encoding(Some("gzip, deflate, br"), &["br", "gzip"]),
+            Some("br")
+        );
+        assert_eq!(choose_encoding(Some("gzip"), &["br", "gzip"]), Some("gzip"));
+        assert_eq!(
+            choose_encoding(Some("br;q=0.5, gzip;q=0.9"), &["br", "gzip"]),
+            Some("gzip")
+        );
+        assert_eq!(
+            choose_encoding(Some("*;q=0.5"), &["br", "gzip"]),
+            Some("br")
+        );
+        assert_eq!(
+            choose_encoding(Some("br;q=0, gzip;q=0"), &["br", "gzip"]),
+            Some("identity")
+        );
+        assert_eq!(choose_encoding(Some("*;q=0"), &["br", "gzip"]), None);
+        assert_eq!(choose_encoding(None, &["br", "gzip"]), Some("identity"));
+        assert_eq!(choose_encoding(Some("gzip"), &["br"]), Some("identity"));
+    }
+
+    struct TempDirGuard(PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    async fn static_request(
+        dir: &Path,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+    ) -> Option<(StatusCode, HeaderMap, Vec<u8>)> {
+        let mut builder = Request::builder().method(method).uri(path);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let req = builder
+            .body(Full::new(Bytes::new()))
+            .expect("static request should build");
+        let response = try_serve_static_from(&req, dir).await?;
+        Some(response_parts(response).await)
+    }
+
+    #[tokio::test]
+    async fn static_serving_hashed_cache_compression_spa_and_routing() {
+        let dir =
+            std::env::temp_dir().join(format!("ott-balancer-static-{}", uuid::Uuid::new_v4()));
+        let _guard = TempDirGuard(dir.clone());
+        std::fs::create_dir_all(dir.join("assets")).expect("create assets dir");
+        std::fs::write(dir.join("index.html"), "<div id=app>index</div>").expect("write index");
+        std::fs::write(dir.join("robots.txt"), "User-agent: *").expect("write robots");
+        std::fs::write(dir.join("assets/app-abcdefgh.js"), "plain-js").expect("write js");
+        std::fs::write(dir.join("assets/app-abcdefgh.js.br"), "br-js").expect("write br");
+        std::fs::write(dir.join("assets/app-abcdefgh.js.gz"), "gz-js").expect("write gz");
+        std::fs::write(dir.join("assets/style-abcdefgh.css"), "body{}").expect("write css");
+
+        // Brotli preferred when accepted.
+        let (status, headers, body) = static_request(
+            &dir,
+            "GET",
+            "/assets/app-abcdefgh.js",
+            &[("accept-encoding", "gzip, deflate, br")],
+        )
+        .await
+        .expect("hashed asset should be served");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get("content-encoding").unwrap(), "br");
+        assert_eq!(headers.get("vary").unwrap(), "Accept-Encoding");
+        assert_eq!(
+            headers.get("cache-control").unwrap(),
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(
+            headers.get("content-type").unwrap(),
+            "application/javascript; charset=UTF-8"
+        );
+        assert_eq!(headers.get("content-length").unwrap(), "5");
+        assert_eq!(body, b"br-js");
+
+        // Gzip fallback.
+        let (status, headers, body) = static_request(
+            &dir,
+            "GET",
+            "/assets/app-abcdefgh.js",
+            &[("accept-encoding", "gzip")],
+        )
+        .await
+        .expect("gzip asset should be served");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get("content-encoding").unwrap(), "gzip");
+        assert_eq!(body, b"gz-js");
+
+        // Identity when no encoding is advertised; cache headers still immutable.
+        let (status, headers, body) = static_request(&dir, "GET", "/assets/app-abcdefgh.js", &[])
+            .await
+            .expect("identity asset should be served");
+        assert_eq!(status, StatusCode::OK);
+        assert!(!headers.contains_key("content-encoding"));
+        assert_eq!(headers.get("vary").unwrap(), "Accept-Encoding");
+        assert_eq!(
+            headers.get("cache-control").unwrap(),
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(body, b"plain-js");
+
+        // Explicitly rejecting every available encoding returns 406.
+        let (status, headers, _) = static_request(
+            &dir,
+            "GET",
+            "/assets/app-abcdefgh.js",
+            &[("accept-encoding", "*;q=0")],
+        )
+        .await
+        .expect("406 should be a static response");
+        assert_eq!(status, StatusCode::NOT_ACCEPTABLE);
+        assert_eq!(headers.get("vary").unwrap(), "Accept-Encoding");
+
+        // Range requests skip compressed variants and fall back to identity.
+        let (status, headers, body) = static_request(
+            &dir,
+            "GET",
+            "/assets/app-abcdefgh.js",
+            &[("accept-encoding", "br"), ("range", "bytes=0-3")],
+        )
+        .await
+        .expect("range asset should be served");
+        assert_eq!(status, StatusCode::OK);
+        assert!(!headers.contains_key("content-encoding"));
+        assert_eq!(body, b"plain-js");
+
+        // HEAD negotiates encoding headers without a body.
+        let (status, headers, body) = static_request(
+            &dir,
+            "HEAD",
+            "/assets/app-abcdefgh.js",
+            &[("accept-encoding", "br")],
+        )
+        .await
+        .expect("head asset should be served");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get("content-encoding").unwrap(), "br");
+        assert_eq!(headers.get("content-length").unwrap(), "5");
+        assert!(body.is_empty());
+
+        // Asset without precompressed siblings still gets immutable caching.
+        let (status, headers, body) = static_request(
+            &dir,
+            "GET",
+            "/assets/style-abcdefgh.css",
+            &[("accept-encoding", "br")],
+        )
+        .await
+        .expect("css asset should be served");
+        assert_eq!(status, StatusCode::OK);
+        assert!(!headers.contains_key("content-encoding"));
+        assert_eq!(
+            headers.get("cache-control").unwrap(),
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(body, b"body{}");
+
+        // Direct .br requests keep Content-Encoding and base content type.
+        let (status, headers, body) =
+            static_request(&dir, "GET", "/assets/app-abcdefgh.js.br", &[])
+                .await
+                .expect("direct br asset should be served");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get("content-encoding").unwrap(), "br");
+        assert_eq!(
+            headers.get("content-type").unwrap(),
+            "application/javascript; charset=UTF-8"
+        );
+        assert_eq!(body, b"br-js");
+
+        // Non-hashed static files are no-store.
+        let (status, headers, _) = static_request(&dir, "GET", "/robots.txt", &[])
+            .await
+            .expect("robots should be served");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get("cache-control").unwrap(), "no-store, max-age=0");
+        assert_eq!(headers.get("pragma").unwrap(), "no-cache");
+        assert_eq!(headers.get("expires").unwrap(), "0");
+
+        let (status, headers, _) = static_request(&dir, "GET", "/index.html", &[])
+            .await
+            .expect("index should be served");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get("cache-control").unwrap(), "no-store, max-age=0");
+
+        // Unknown navigation path falls back to index.html without share-card injection.
+        let (status, headers, body) = static_request(&dir, "GET", "/watch/library", &[])
+            .await
+            .expect("SPA fallback should be served");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get("cache-control").unwrap(), "no-store, max-age=0");
+        assert_eq!(body, b"<div id=app>index</div>");
+
+        // API, room share-card routes, and unknown file-like paths stay on the monolith.
+        for path in [
+            "/api/status",
+            "/api/status/metrics",
+            "/API/room/foo",
+            "/room/foo",
+            "/room/foo/",
+            "/rooms/foo",
+            "/r/foo",
+            "/missing.js",
+            "/assets/missing-abcdefgh.js",
+            "/../secret",
+            "/assets/../../index.html",
+        ] {
+            let result = static_request(&dir, "GET", path, &[]).await;
+            assert!(result.is_none(), "expected proxy fallback for {path}");
+        }
+        // Non-GET/HEAD methods are never served from the static handler.
+        assert!(static_request(&dir, "POST", "/index.html", &[])
+            .await
+            .is_none());
     }
 }

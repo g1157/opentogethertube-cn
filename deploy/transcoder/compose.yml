@@ -1,6 +1,6 @@
 services:
     transcoder:
-        build: .
+        image: ${OTT_TRANSCODER_IMAGE:?set OTT_TRANSCODER_IMAGE, e.g. ghcr.io/g1157/opentogethertube-cn-transcoder:preview}
         restart: unless-stopped
         security_opt:
             - no-new-privileges:true
@@ -21,6 +21,9 @@ services:
             SESSION_TTL_MINUTES: "${SESSION_TTL_MINUTES:-120}"
             X264_PRESET: "${X264_PRESET:-veryfast}"
             X264_CRF: "${X264_CRF:-23}"
+            SEG_SECONDS: "${SEG_SECONDS:-6}"
+            HWACCEL: "${HWACCEL:-}"
+            DEDUP_SESSIONS: "${DEDUP_SESSIONS:-1}"
         volumes:
             - transcoder-cache:/var/cache/ott-transcoder
         ports:

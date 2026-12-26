@@ -216,6 +216,7 @@ impl BalancerContext {
                 room: client.room.clone(),
                 client: client.id,
                 token: client.token.clone(),
+                reconnect: client.reconnect,
             })
             .await
         {
@@ -587,6 +588,7 @@ pub async fn join_client(
             room: client.room.clone(),
             client: client.id,
             token: client.token.clone(),
+            reconnect: client.reconnect,
         })
         .await
     {
@@ -1050,6 +1052,7 @@ mod test {
                 room: room_name.clone(),
                 edge_region: Default::default(),
                 token: "test".into(),
+                reconnect: false,
             },
             client_unicast_tx,
         );
@@ -1128,6 +1131,7 @@ mod test {
                 room: join_room_name.clone(),
                 edge_region: Default::default(),
                 token: "test".into(),
+                reconnect: false,
             },
             client_unicast_tx,
         );
@@ -1377,6 +1381,7 @@ mod test {
                 room: room_name.clone(),
                 edge_region: Default::default(),
                 token: "test".into(),
+                reconnect: false,
             },
             client_link_tx,
         )
@@ -1414,6 +1419,7 @@ mod test {
                 room: room_name.clone(),
                 edge_region: Default::default(),
                 token: "test".into(),
+                reconnect: false,
             },
             client_link_tx,
         )
@@ -1514,6 +1520,7 @@ mod test {
                 room: room_name.clone(),
                 edge_region: Default::default(),
                 token: "test".into(),
+                reconnect: false,
             },
             client_link_tx,
         )
@@ -1567,6 +1574,7 @@ mod test {
                 room: room_name.clone(),
                 edge_region: Default::default(),
                 token: "test".into(),
+                reconnect: false,
             },
             client_link_tx,
         )
@@ -1645,6 +1653,7 @@ mod test {
                     room: room_name.clone(),
                     edge_region: Default::default(),
                     token: "test".into(),
+                    reconnect: false,
                 },
                 client_link_tx,
             )
@@ -1710,6 +1719,7 @@ mod test {
                         room: room_name.clone(),
                         edge_region: Default::default(),
                         token: "test".into(),
+                        reconnect: false,
                     },
                     client_tx.clone(),
                 ),
@@ -1742,5 +1752,108 @@ mod test {
 
         drop(client_rx);
         assert!(task.await.expect("task should complete").is_err());
+    }
+
+    #[tokio::test]
+    async fn join_sends_reconnect_flag_to_monolith() {
+        BalancerConfig::init_default();
+        let room_name = RoomName::from("foo");
+        let mut ctx = BalancerContext::new();
+        let (monolith_outbound_tx, mut monolith_outbound_rx) = tokio::sync::mpsc::channel(100);
+        let (client_inbound_tx, _client_inbound_rx) = tokio::sync::mpsc::channel(100);
+        let monolith_id = uuid::Uuid::new_v4().into();
+        let monolith = BalancerMonolith::new(
+            NewMonolith {
+                id: monolith_id,
+                region: Default::default(),
+                config: ConnectionConfig {
+                    host: HostOrIp::Ip(Ipv4Addr::LOCALHOST.into()),
+                    port: 3002,
+                },
+                proxy_port: 3000,
+            },
+            Arc::new(monolith_outbound_tx),
+            client_inbound_tx,
+        );
+        ctx.add_monolith(monolith);
+        ctx.add_room(room_name.clone(), RoomLocator::new(monolith_id, 0))
+            .expect("failed to add room");
+
+        let client_id = uuid::Uuid::new_v4().into();
+        let (client_unicast_tx, _client_unicast_rx) = tokio::sync::mpsc::channel(100);
+        let client = BalancerClient::new(
+            NewClient {
+                id: client_id,
+                room: room_name.clone(),
+                edge_region: Default::default(),
+                token: "secret-token".into(),
+                reconnect: true,
+            },
+            client_unicast_tx,
+        );
+        ctx.add_client(client, monolith_id)
+            .await
+            .expect("failed to add client");
+
+        let msg = monolith_outbound_rx
+            .recv()
+            .await
+            .expect("join message should be sent");
+        let text = match msg {
+            SocketMessage::Message(Message::Text(text)) => text,
+            other => panic!("unexpected message: {other:?}"),
+        };
+        let parsed: MsgB2M = serde_json::from_str(&text).expect("join message json");
+        match parsed {
+            MsgB2M::Join(join) => {
+                assert_eq!(join.room, room_name);
+                assert_eq!(join.client, client_id);
+                assert_eq!(join.token, "secret-token");
+                assert!(join.reconnect);
+            }
+            other => panic!("unexpected balancer message: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn dispatch_kick_sends_requested_close_code() {
+        BalancerConfig::init_default();
+        let mut ctx = BalancerContext::new();
+        let (client_tx, mut client_rx) = tokio::sync::mpsc::channel(10);
+        let client_id = uuid::Uuid::new_v4().into();
+        ctx.clients.insert(
+            client_id,
+            BalancerClient::new(
+                NewClient {
+                    id: client_id,
+                    room: "foo".into(),
+                    edge_region: Default::default(),
+                    token: "token".into(),
+                    reconnect: false,
+                },
+                client_tx,
+            ),
+        );
+        let ctx = Arc::new(RwLock::new(ctx));
+        let kick: MsgM2B = MsgM2B::Kick(ott_balancer_protocol::monolith::M2BKick {
+            client_id,
+            reason: 4006,
+        });
+        let text = serde_json::to_string(&kick).expect("kick serialization");
+        dispatch_monolith_message(
+            ctx,
+            Context::new(uuid::Uuid::new_v4().into(), Message::Text(text).into()),
+        )
+        .await
+        .expect("kick dispatch should succeed");
+
+        let msg = client_rx.recv().await.expect("close frame should be sent");
+        match msg {
+            SocketMessage::Message(Message::Close(Some(frame))) => {
+                assert_eq!(frame.code, CloseCode::Library(4006));
+                assert!(frame.reason.is_empty());
+            }
+            other => panic!("unexpected client message: {other:?}"),
+        }
     }
 }

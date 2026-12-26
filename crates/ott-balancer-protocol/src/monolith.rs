@@ -36,6 +36,9 @@ pub struct B2MJoin {
     pub room: RoomName,
     pub client: ClientId,
     pub token: String,
+    /// True when the client websocket URL carried `?reconnect=true`.
+    #[serde(default)]
+    pub reconnect: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

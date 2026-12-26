@@ -1,12 +1,12 @@
 # 架构总览
 
-> 2026-12-13 更新：同步至 `v1.5.3` 实现（含 `v1.5.1` 播放同步与架构重构、`v1.5.2` 全量依赖升级与框架现代化、`v1.5.3` 审计修复与发布工具）。
+> 2026-12-26 更新：同步至 `v1.7.0` 实现（在 `v1.5.3` 快照基础上补充可选 Rust 混合网关、`ott-native` 原生探测/弹幕流水线与 v1.6.x–v1.7.x 客户端修复）。
 
 本文描述 OpenTogetherTube 中文版（本仓库）**当前实现**的架构：进程与组件、运行时数据流、
 同步引擎、服务端与客户端内部结构、数据与配置、测试与发布流程。面向想深入代码的贡献者与运维者；
 "改哪里、有哪些坑"的速查版见配套的 [AI 工作手册](./ai-handbook.zh-CN.md)。
 
-**版本快照**：`v1.5.3` 的实现，发布身份以 Git 标签与镜像 revision 为准。
+**版本快照**：`v1.7.0` 的实现，发布身份以 Git 标签与镜像 revision 为准。
 
 ---
 
@@ -21,8 +21,9 @@
 
 - **不托管、不转码、不代理媒体**。播放源是第三方直链（MP4/HLS/DASH/自定义清单）或平台的
   iframe 嵌入；画质增强整条链路在客户端（WebGPU/WebGL2），**服务器不需要 GPU**。
-- **单实例是完整的部署形态**。Rust 多实例组件在本分支生产未启用（§9），
-  多机扩展是"备而不用"的能力。
+- **单实例是完整的部署形态**。默认由单个 Node 进程直接处理公网 HTTP/WebSocket；也可在同一容器内
+  用 `OTT_RUST_GATEWAY=true` 开启可选的 Rust 混合网关（默认关闭，§9），由 `ott-balancer-bin` 承担
+  入口、静态资源、WS 边缘校验与限流。独立多实例 balancer/collector 与 `ott-engine` 全量切换仍未部署。
 - **Cloudflare 预览版是能力子集**：无账号体系、无语音、无 SponsorBlock 等，见 §10。
 
 ---
@@ -35,8 +36,11 @@ flowchart LR
     SPA["Vue 3 SPA<br/>播放器 + 同步纠偏 + 画质增强"]
   end
 
-  SPA -- "REST /api/*" --> Monolith
-  SPA -- "WebSocket /api/room/:name" --> Monolith
+  SPA -- "REST /api/*<br/>WebSocket /api/room/:name" --> Entry{"入口"}
+  Entry -- "OTT_RUST_GATEWAY=true<br/>:8080" --> Gateway["Rust 混合网关<br/>（可选，单容器）"]
+  Entry -. "默认 false：Node 直连 :8080" .-> Monolith
+  Gateway -- "HTTP 代理 127.0.0.1:8081" --> Monolith
+  Gateway -- "B2M 控制 WS（balancer 拨入 :3002）" --> Monolith
 
   subgraph Monolith["Monolith（Node.js / Express + ws）"]
     API["REST 路由"]
@@ -45,22 +49,22 @@ flowchart LR
 
   Monolith -- "房间快照 / 会话 / 限流 / 缓存" --> Redis[("Redis 7")]
   Monolith -- "永久房间 / 用户 / 元数据缓存 / 便签" --> PG[("PostgreSQL 15")]
-  Monolith -. "balancing.enabled（默认关）" .-> Balancer["Rust Balancer（生产未启用）"]
-  Balancer -. "观测" .-> Collector["ott-collector"]
+  Monolith -. "balancing.enabled（默认关；网关模式自动开启）" .-> Gateway
+  Gateway -. "仅独立部署时 /api/state 观测" .-> Collector["ott-collector（独立部署未启用）"]
 
   Edge["Cloudflare 预览版<br/>Worker + Durable Object + D1"] -. "能力子集，独立部署" .-> SPA
 ```
 
 **组件一览：**
 
-| 组件               | 位置                 | 技术栈                                                                                   | 职责                                                    |
-| ------------------ | -------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| 客户端             | `client/`            | Vue 3.5 + **Pinia** + Tailwind CSS v4 + Reka UI + vue-i18n 11 + Vite 8                   | SPA、播放器、同步纠偏、画质增强、聊天/便签/语音 UI      |
-| 服务端（Monolith） | `server/`            | TypeScript 5.9 + Express 4 + Sequelize + `ws` 8 + `smol-toml` + winston + prom-client 15 | REST API、WebSocket 房间、权威时钟、信息提取、持久化    |
-| 共享层             | `common/`            | TypeScript                                                                               | 消息协议与 Zod 校验、权限、异常、时间计算、结果类型     |
-| Rust 层            | `crates/*`           | Rust（hyper/tungstenite/Rocket）                                                         | 负载均衡器、协议、collector、集成测试框架（生产未部署） |
-| 边缘预览           | `packages/ott-edge`  | Cloudflare Worker + Durable Object + D1                                                  | 无服务器子集实现                                        |
-| 部署               | `deploy/`, `docker/` | Docker Compose                                                                           | 镜像构建、迁移、资源限制、备份、TLS                     |
+| 组件               | 位置                 | 技术栈                                                                                   | 职责                                                                   |
+| ------------------ | -------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 客户端             | `client/`            | Vue 3.5 + **Pinia** + Tailwind CSS v4 + Reka UI + vue-i18n 11 + Vite 8                   | SPA、播放器、同步纠偏、画质增强、聊天/便签/语音 UI                     |
+| 服务端（Monolith） | `server/`            | TypeScript 5.9 + Express 4 + Sequelize + `ws` 8 + `smol-toml` + winston + prom-client 15 | REST API、WebSocket 房间、权威时钟、信息提取、持久化                   |
+| 共享层             | `common/`            | TypeScript                                                                               | 消息协议与 Zod 校验、权限、异常、时间计算、结果类型                    |
+| Rust 层            | `crates/*`           | Rust（tokio/hyper/tungstenite/axum/napi-rs、Rocket、resvg）                              | 可选混合网关、原生媒体探测/弹幕/分享卡、转码器、协议/collector/harness |
+| 边缘预览           | `packages/ott-edge`  | Cloudflare Worker + Durable Object + D1                                                  | 无服务器子集实现                                                       |
+| 部署               | `deploy/`, `docker/` | Docker Compose                                                                           | 镜像构建、迁移、资源限制、备份、TLS                                    |
 
 ---
 
@@ -70,10 +74,10 @@ flowchart LR
 client/            Vue 3 前端（Vite；src/{components,stores,util,views,plugins,locales}）
 server/            Express monolith（api/、auth/、services/、storage/、models/、migrations/、tests/）
 common/            前后端共享 TS（models/messages.ts 为消息协议；permissions/exceptions/timestamp…）
-crates/            Rust workspace：ott-balancer(-bin/-protocol)、ott-collector、ott-common、harness(-tests)
+crates/            Rust workspace：ott-balancer(-bin/-protocol)、ott-native、ott-media-core、ott-net-guard、ott-share-card、ott-danmaku-wasm、ott-transcoder、ott-collector、ott-common、ott-engine、ott-protocol、harness(-tests)
 packages/          ott-edge（Cloudflare 预览版）
 db/                仅本地 SQLite 产物；真正的迁移在 server/migrations/
-deploy/            生产部署：init.sh、next-compose.yml、next.Dockerfile、备份脚本、上游遗留的 Fly/Ansible 资产
+deploy/            生产部署：init.sh、next-compose.yml、next.Dockerfile、docker-entrypoint.sh、备份脚本、transcoder/、上游遗留的 Fly/Ansible 资产
 docker/            本地开发 compose（含 with-balancer 变体）与构建用 Dockerfile
 env/               配置模板（example.toml、balancer.example.toml；实际 *.toml 不入库）
 scripts/           codegen.sh（typeshare 生成）、anime4k GLSL 转换器、版本号脚本
@@ -104,6 +108,10 @@ docs/              中文专题文档（本文件所在处）
 
 优雅停机：踢掉全部 WebSocket 客户端 → 等 1s → `roommanager.shutdown()`（卸载全部房间、flush 快照）→ 退出。
 
+可选 Rust 混合网关（`OTT_RUST_GATEWAY=true`）时，公网 `:8080` 先由 `ott-balancer-bin` 接收：静态资源与
+SPA fallback 由 Rust 直接返回，`/api/balancer/health`、`/api/balancing*` 本地处理，`/api/status*` 与其余
+`/api/*`、房间分享路由代理到 Node `127.0.0.1:8081`（§9）。
+
 ### 4.2 WebSocket 连接与加入房间
 
 - 客户端连接 `ws(s)://<host>/api/room/<name>[?reconnect=true]`。
@@ -116,6 +124,11 @@ docs/              中文专题文档（本文件所在处）
 - 应用层延迟探测：客户端每 15s 发 `{action:"ping", t0}`，服务端回 `pong`（每连接限 1 次/秒）。
 - 消息尺寸：`maxPayload = 256 KB`；聊天/标题/描述在 WS 层有独立长度上限。
 - 每连接令牌桶（v1.2.6 加入）：通用 40 突发 / 10 每秒，聊天 5 突发 / 0.5 每秒；超限回 `error` 消息而不掉线。
+- 混合网关模式（`OTT_RUST_GATEWAY=true`）下连接先进入 `ott-balancer-bin`：Origin 校验与
+  `server/websockets.ts` 对齐（缺 Origin 允许；其余须为 http/https 且 host 匹配请求 Host 或配置 `hostname`，
+  非法回 403）；从 `?reconnect=true` 解析 `B2MJoin.reconnect` 传给 Node；每连接在边缘执行与 Node 等价的
+  令牌桶（超限回 `TooManyRequests` 错误帧）与 1s 一次的应用层 `ping` 应答，通过后才以 B2M 转发到 Node；
+  Node 仍负责认证、房间加载与业务分发，`M2BKick` 映射为 `CloseFrame(4006)`。
 
 ### 4.3 一条「暂停」命令的旅程
 
@@ -225,6 +238,11 @@ YouTube / Vimeo / PeerTube 依平台 API seek；Bilibili 无控制 API，只能�
 | `/api/announce` | 全局公告                                                                     | apikey                                    |
 | `/api/dev`      | 测试辅助端点                                                                 | 仅 `env=development` 挂载                 |
 
+混合网关开启时额外提供 `/api/balancer/health`（网关自身探活，纯文本 `OK`）与需鉴权的 `/api/balancing`、
+`/api/balancing/metrics`；`/api/status` 由网关代理到 monolith，无可用 monolith 时返回
+`503 {"status":"degraded"}`；`/api/status/metrics` 与 `/api/status/voice` 在边缘校验 `Authorization: Bearer`
+或 `apikey` 后代理并注入内部 API key（§9）。
+
 ### 6.2 WebSocket 层
 
 - 原生 `ws`（`noServer` + HTTP `upgrade`）+ `server/clientmanager.ts` 路由；帧级 Zod 校验（`server/ws-schemas.ts`）。
@@ -290,9 +308,15 @@ YouTube / Vimeo / PeerTube 依平台 API seek；Bilibili 无控制 API，只能�
 - 防盗链探测（`services/media-access.ts`）：先用本应用 origin 的 Referer 探测首个分片，被拒再试无 Referer，
   实测可播才记录 `referrerPolicy:"no-referrer"`。
 
-### 6.6 直链探测（`server/ffprobe.ts`）
+### 6.6 直链探测（`server/ffprobe.ts` / `ott-native`）
 
-三种策略（`info_extractor.direct.ffprobe_strategy`）：`run`（默认，把 URL 直接交给 ffprobe，Range 读取）、
+直链先走 Rust 原生快速路径（`server/native-bridge.ts` → `probeDirectMediaNative`，10s 截止）：单连接 Range
+读取容器元数据，同时给出 CORS 与防盗链诊断（Referer 策略），由 Rust 完成公网地址校验与 Pinned DNS。
+native addon 缺失、探测失败或超时后降级到原有 ffprobe 策略（下方三种策略与 20s 截止）；`ffprobe_strategy`
+只决定降级路径。`ott-native` 缺失时 HLS/DASH 解析、弹幕 XML 解析、CORS/媒体访问探测、分享卡渲染与
+Argon2id 均由 JS 降级实现接管。
+
+原有 ffprobe 三种策略（`info_extractor.direct.ffprobe_strategy`）：`run`（默认，把 URL 直接交给 ffprobe，Range 读取）、
 `stream`（自行下载字节流入管道）、`disk`（下载到临时文件）。子进程硬截止 20s、ffprobe I/O 12s，启动前解析最多 5 次重定向；
 每次启动前解析的重定向都过公网检查，DNS 与解析请求有 5s 边界，ffprobe 使用最终 `resolvedUri`。
 子进程仍会独立解析 DNS、读取后续 HTTP 资源，完整出站闭环尚未实现，见审查清单。
@@ -323,7 +347,7 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 | `voice:relay-bytes:<YYYY-MM>`  | 语音中继月度用量                         | 62 天                             |
 | `announcement`（pub/sub 频道） | 全局公告扇出                             | —                                 |
 
-**Postgres**（Sequelize；迁移在 `server/migrations/`，当前 27 个）：
+**Postgres**（Sequelize；迁移在 `server/migrations/`，当前 45 个）：
 
 | 模型          | 表             | 关键内容                                                                                               |
 | ------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
@@ -344,6 +368,9 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
   `room.{unload_after,expire_after,enable_create_*}`、`video.sponsorblock`、`balancing.*`、`mail`、`discord`。
 - 指标（prom-client）：HTTP 请求/耗时/错误、DB、Redis、房间数/人数、房间 tick 耗时/跳过、WebSocket 关闭码、
   语音用量；`GET /api/status/metrics` 暴露。
+- 混合网关指标：`/api/balancing/metrics`（`Authorization: Bearer` 或 `apikey` 鉴权）暴露 balancer 的
+  Prometheus 指标（如 `balancer_clients`、`balancer_connected_monoliths`、`balancer_client_rate_limited_total`）；
+  `/api/status/metrics` 经网关时先由边缘鉴权再注入 API key 代理到 monolith，因此两者需分别采集。
 - 日志：winston，命名空间 + 房间上下文，级别可配；v1.2.6 起进程级 `unhandledRejection` 兜底只记日志。
 - 错误：`common/exceptions.ts` 的 `OttException` 为根，服务端另有约 30 个子类（`server/exceptions.ts`）；
   路由各自持 errorHandler，把 `OttException` 映射为 4xx，其余 500 `{name:"Unknown"}`。
@@ -495,25 +522,68 @@ HLS 的主清单与选中变体、DASH 的文字清单各请求限定 2 MiB / 5s
 
 ---
 
-## 9. Rust 层（多实例组件，生产未启用）
+## 9. Rust 层（混合网关与原生模块）
 
-| crate                       | 职责                                                                                     |
-| --------------------------- | ---------------------------------------------------------------------------------------- |
-| `ott-balancer`              | 核心负载均衡器：hyper HTTP + WS 升级、单 dispatcher actor、选点策略、房间路由、HTTP 代理 |
-| `ott-balancer-bin`          | 二进制入口（harness 用它拉起真实进程）                                                   |
-| `ott-balancer-protocol`     | 双端协议类型；`typeshare` 生成 `server/generated.ts`（CI 校验漂移）                      |
-| `ott-common`                | 服务发现（Dns/Fly/Manual/Harness）与 WS 升级工具                                         |
-| `ott-collector`             | Rocket 服务：轮询各 balancer `/api/state` + 订阅事件流，只观测不参与路由                 |
-| `harness` / `harness-tests` | 集成测试框架：真实 balancer 进程 + 模拟 monolith/client，覆盖路由/重复加载/重启/区域优先 |
+Rust workspace 当前包含 15 个 crate。生产默认仍由 Node 单进程服务，但 Rust 已进入默认或可选的运行路径：
+`ott-native.node` 承担服务端媒体探测/解析/分享卡/Argon2，`OTT_RUST_GATEWAY=true` 启用单容器混合网关；
+独立多实例 balancer/collector 与 `ott-engine`/`ott-protocol` 的完整房间引擎切换仍未部署。
 
-- 选点策略：同 region 优先 → `MinRooms`（默认，按房间数）/ `HashRing`（生产配置，粘性）/ `Random`。
-- 房间首访时选点并 `Join`，monolith 自行加载；重复加载用 Redis `load_epoch` 裁决（小者被 `B2MUnload`，大者接管）。
-- Monolith 侧：`server/balancer.ts`，`BALANCING_ENABLED=1` 时监听 `BALANCING_PORT`（默认 3002）。
-- **生产状态**：本分支的 `deploy/next-compose.yml` 不含 balancer/collector；
-  仅在 `docker/with-balancer.docker-compose.yml`（开发/演示）中一起构建运行。
-- 运行方式（参考）：`cp env/balancer.example.toml env/balancer.toml` →
-  `cargo run -p ott-balancer-bin -- --config env/balancer.toml`；配置也支持 `BALANCER_*` 环境变量。
-  v1.2.6 起全局配置用 `OnceLock`，唯一可变的 region 用 `RwLock` 包装。
+| crate                         | 职责                                                                                                                        |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `ott-balancer`                | 混合网关与负载均衡核心：hyper HTTP、路由、静态资源与代理、WS 升级、单 dispatcher actor、选点策略、房间路由、Prometheus 指标 |
+| `ott-balancer-bin`            | 二进制入口；`--config-path <file>`（`-c`），支持 `--validate` 校验配置                                                      |
+| `ott-balancer-protocol`       | B2M/M2B/客户端协议类型；`typeshare` 生成 `server/generated.ts`（CI 校验漂移）                                               |
+| `ott-common`                  | 服务发现（Dns/Fly/Manual/Harness）与 WS 升级工具                                                                            |
+| `ott-collector`               | Rocket 服务：轮询各 balancer `/api/state` + 订阅事件流，只观测不参与路由（独立部署未启用）                                  |
+| `ott-native`                  | napi-rs 原生扩展：直链 Range 探测、CORS/Referer 诊断、公网安全抓取、HLS/DASH/弹幕解析、分享卡 PNG、Argon2id、字体检测       |
+| `ott-media-core`              | 纯 Rust 容器头探测（MP4/MKV/WebM/TS/FLV 等）、流式弹幕 XML 解析与 SoA 编码；被 native/danmaku/transcoder 复用               |
+| `ott-net-guard`               | IPv4/IPv6 内网/保留地址判定、Pinned DNS 与安全出站校验                                                                      |
+| `ott-share-card`              | resvg/tiny-skia 渲染 SVG 分享卡并输出 PNG（替代 sharp/fontconfig）                                                          |
+| `ott-danmaku-wasm`            | 弹幕解析的 wasm32 打包与 SoA 二进制编码（供浏览器 Worker/边缘复用；当前服务端解析走 `ott-native`）                          |
+| `ott-transcoder`              | 独立 Rust VOD HLS 转封装/转码网关（axum + ffmpeg，替代旧 Node 容器镜像）                                                    |
+| `ott-protocol` / `ott-engine` | 统一协议/权限与 Actor 房间引擎基础（基础实现，尚未切换生产流量）                                                            |
+| `harness` / `harness-tests`   | 集成测试框架：真实 balancer 进程 + 模拟 monolith/client，覆盖路由/重复加载/重启/区域优先                                    |
+
+**混合网关（单容器，可选）**：
+
+- 入口脚本 `deploy/docker-entrypoint.sh` 由 `OTT_RUST_GATEWAY` 控制：`false`（默认）直接 `exec` Node 监听
+  `:8080`；`true` 时 Node 监听 `127.0.0.1:8081` 并开启 `BALANCING_ENABLED=true`（控制端口 `3002`），
+  `ott-balancer-bin` 监听 `:8080`，经 manual discovery 拨入 `127.0.0.1:3002`。入口生成 `/tmp/ott-balancer.toml`
+  （`api_key`、`OTT_PUBLIC_HOSTNAME` 非空时的 `hostname`、`static_dir=/app/client/dist`、`region` 与 monolith
+  地址），任一子进程退出则容器退出。
+- **路由**：`/api/balancer/health` 本地返回 `OK`；`/api/status` 代理 monolith，无可用 monolith 返回
+  `503 {"status":"degraded"}`；`/api/status/metrics`、`/api/status/voice` 校验 `Authorization: Bearer` 或
+  `apikey` 后由边缘注入内部 API key 代理 monolith；`/api/balancing`、`/api/balancing/metrics` 鉴权后本地返回
+  状态与指标；`/api/state`、`/api/state/stream` 保留且需鉴权；`/api/room/:name[*]`（含 `/api/room/list`）
+  与普通 `/api/*` 代理 monolith；`/` 与 `*` 进入静态/SPA 路由。
+- **静态资源**：`static_dir` 下已有文件直接返回；哈希 `assets/**` 资源带 `immutable` 缓存并协商 `.br`/`.gz`
+  （`q` 值、`identity`/`*`、`Range` 强制 identity，HEAD 同样协商）；非哈希文件 `no-store`；统一加
+  `X-Content-Type-Options: nosniff` 与 `Referrer-Policy: strict-origin-when-cross-origin`；未知无扩展名导航
+  路径回退 `index.html`；`/api*`、房间分享卡路由（`/room/:id`、`/rooms/:id`、`/r/:id`）与未知含点文件路径
+  交 Node，以保留 `server/share-card.ts` 的 OG 元数据注入。
+- **代理边界**：请求与响应均清理 hop-by-hop 头；追加真实对端 IP 到 `X-Forwarded-For`、缺省
+  `X-Forwarded-Proto: http`；请求体收集上限 16 MiB（未流式），上游响应流式转发。入口脚本把 Node 的
+  `TRUST_PROXY` 自动设为外部配置值 + 1，使 Express 解析到真实访客 IP 而非网关回环地址。
+- **WS 边缘**：Origin 校验与 `server/websockets.ts` 对齐（缺 Origin 允许；其余须为 http/https 且 host 匹配
+  请求 `Host` 或 `hostname`/`BALANCER_HOSTNAME`，非法回 403）；从 `?reconnect=true` 解析
+  `B2MJoin.reconnect`；每连接令牌桶与 Node 等价（general 40 突发 / 10 每秒补满，chat 5 突发 / 0.5 每秒补满，
+  超限回 `TooManyRequests` 错误文本而不掉线）；WS `Message::Ping` 直接回 Pong，应用层
+  `{"action":"ping","t0"}` 在边缘 1/s 应答；`M2BKick` 映射为 `CloseFrame(4006)`，连接结束总通知 monolith
+  释放上下文。
+- **选点策略**：同 region 优先 → `MinRooms`（默认，按房间数）/ `HashRing`（生产配置，粘性）/ `Random`。
+  房间首访时选点并 `Join`，monolith 自行加载；重复加载用 Redis `load_epoch` 裁决（小者被 `B2MUnload`，
+  大者接管）。
+- **运行方式（参考）**：`cp env/balancer.example.toml env/balancer.toml` →
+  `cargo run -p ott-balancer-bin -- --config-path env/balancer.toml`；配置也支持 `BALANCER_*` 环境变量
+  （含 `BALANCER_HOSTNAME`、`BALANCER_STATIC_DIR`）。全局配置用 `OnceLock`，唯一可变的 region 用
+  `RwLock` 包装。
+- **原生模块**：`server/native-bridge.ts` 从 `OTT_NATIVE_ADDON_PATH`、`server/native/ott-native.node` 等候选
+  加载（可用 `OTT_DISABLE_NATIVE=1` 关闭）。直链探测优先 10s Rust Range + CORS/Referer 诊断，失败降级
+  ffprobe（§6.6）；HLS/DASH、弹幕 SoA、CORS/防盗链探测优先 Rust；分享卡用 resvg 渲染 PNG；Argon2id 由
+  原生 addon 提供（开发用 `yarn build:native`，镜像构建时编译并 strip）。
+- **转码网关**：`crates/ott-transcoder` 以独立镜像部署（`deploy/transcoder/Dockerfile`，构建上下文为仓库
+  根目录）；`Publish Transcoder Image` 工作流在 `transcoder-v*` 标签或手动触发时发布 amd64+arm64 的
+  `ghcr.io/g1157/opentogethertube-cn-transcoder:<tag>`。
 
 ---
 
@@ -537,16 +607,16 @@ D1 存身份/房间索引/媒体缓存/限流，`MaintenanceObject` 每 6h 清�
 
 **测试布局**（截至本文快照）：
 
-| 位置                              | 规模                                            | 运行                                                                    |
-| --------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------- |
-| `server/tests/unit/**`            | 85 个 runtime spec + 1 个 type spec（Vitest 5） | `yarn workspace ott-server test`（需 `NODE_ENV=test` 与已迁移的测试库） |
-| `client/tests/unit/**`            | 121 个 `*.spec.ts` + 3 个旧 `.spec.js`（skip）  | `yarn workspace ott-client test`（脚本已带 `NODE_ENV=test`）            |
-| `common/tests/unit/**`            | 11 个 runtime spec + 1 个 type spec             | `yarn workspace ott-common test`                                        |
-| `packages/ott-edge/tests/**`      | 32 个 Node 原生单测                             | `yarn workspace ott-edge test`                                          |
-| `scripts/tests/**`                | 18 个发布策略与转码安全单测                     | `yarn test:tooling`                                                     |
-| `tests/e2e/integration/*.spec.ts` | 9 个 Cypress 用例                               | `yarn cy:run`（本地运行，**不在 CI**；含上游英文选择器）                |
-| `crates/**`                       | Rust 单元 + harness 集成测试                    | `cargo test`                                                            |
-| `tests/load/*.js`                 | 7 个 k6 脚本                                    | `k6 run <script>`（需手动准备房间）                                     |
+| 位置                              | 规模                                             | 运行                                                                    |
+| --------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------- |
+| `server/tests/unit/**`            | 117 个 runtime spec + 1 个 type spec（Vitest 5） | `yarn workspace ott-server test`（需 `NODE_ENV=test` 与已迁移的测试库） |
+| `client/tests/unit/**`            | 171 个 `*.spec.ts`（含组件用例）                 | `yarn workspace ott-client test`（脚本已带 `NODE_ENV=test`）            |
+| `common/tests/unit/**`            | 13 个 runtime spec + 1 个 type spec              | `yarn workspace ott-common test`                                        |
+| `packages/ott-edge/tests/**`      | 40 个 Node 原生单测                              | `yarn workspace ott-edge test`                                          |
+| `scripts/tests/**`                | 18 个发布策略与转码安全单测                      | `yarn test:tooling`                                                     |
+| `tests/e2e/integration/*.spec.ts` | 4 个 Cypress 用例                                | `yarn cy:run`（本地运行，**不在 CI**；含上游英文选择器）                |
+| `crates/**`                       | 15 个 crate 的 Rust 单元 + harness 集成测试      | `cargo test`（Linux/Windows 门禁见下）                                  |
+| `tests/load/*.js`                 | 7 个 k6 脚本                                     | `k6 run <script>`（需手动准备房间）                                     |
 
 单文件用例：`yarn workspace ott-server exec vitest run tests/unit/room.spec.ts`（client/common 同理）。
 
@@ -556,16 +626,19 @@ D1 存身份/房间索引/媒体缓存/限流，`MaintenanceObject` 每 6h 清�
   `scripts/codegen.sh` 后 `git diff --exit-code` 校验 typeshare 生成物漂移；SQLite 与 Postgres 两条测试路径；
   typos；Grafana 插件兼容检查；新增 Windows / Node 22 的全 workspace 构建与 SQLite / 本地 runtime 测试。
   `docs/**`、`env/**`、`*.md` 的改动不触发。
-- `rust.yml`：Rust 1.84，Linux fmt/check/clippy/doc/test；新增 Windows MSVC 的严格静态检查与非 harness 单测。
+- `rust.yml`：Rust 1.88.0（`RUSTFLAGS=--cfg tokio_unstable`），Linux fmt/check/clippy/doc/test；Windows MSVC 的严格静态检查与非 harness 单测。
   Windows 的进程型 harness 仍存在等待问题，明确排除而不宣称已验证。
 - `codeql-analysis.yml`：JS/TS 静态分析。
 - `publish-image.yml`：推送 `v*` 标签触发；通过 `workflow_call` 复用上述 Node / PostgreSQL / typos /
   Grafana / codegen 与 Rust 全部门禁，只有全部成功后才构建并校验 client revision。
-  镜像按本仓 `yarn.lock` 安装服务端生产依赖，核验版本与补丁、非 root 身份和应用目录边界后，
+  镜像按本仓 `yarn.lock` 安装服务端生产依赖，核验版本与补丁、原生 addon ABI、`ott-balancer-bin --help`、
+  `docker-entrypoint.sh`、非 root 身份和应用目录边界后，
   先推 `ghcr.io/g1157/opentogethertube-cn:<tag>`；只有 push 事件触发的最高稳定 semver 标签、
   且标签 commit 属于默认分支历史时才提升 `:latest`。手动运行、旧标签、预发布或其他分支不提升 latest；
   手动分支构建使用 `edge-<commit前12位>`。`scripts/image-release-policy.mjs` 有纯策略与真实 Git 回归测试。
   `packages: write` 仅给 publish job，复用检查只继承 `contents: read`；构建前获取完整分支与标签历史。
+- `publish-transcoder.yml`：`transcoder-v*` 标签或手动触发，先跑 Rust fmt/clippy/test，再构建 amd64+arm64
+  的 `ghcr.io/g1157/opentogethertube-cn-transcoder:<tag>` 多架构镜像（构建上下文为仓库根目录）。
 
 **发布流程**：只提交本批代码与版本记录 → 本地 lint / 测试 / 生产构建通过 → 推送已验证 revision →
 打并推 annotated tag → Actions 镜像 → 备份 / 导入同一镜像 / 独立端口验收 / 正式更新与端到端验证。
@@ -580,14 +653,15 @@ D1 存身份/房间索引/媒体缓存/限流，`MaintenanceObject` 每 6h 清�
 `deploy/init.sh` 生成 `compose.yml`、`backup.sh` 与 `.env`（随机密钥；拒绝覆盖已有 `.env`）。
 `deploy/next-compose.yml` 四容器：
 
-| 服务       | 镜像                   | 限额                                                  | 说明                                        |
-| ---------- | ---------------------- | ----------------------------------------------------- | ------------------------------------------- |
-| `migrate`  | 应用镜像               | —                                                     | 幂等迁移，成功后应用才启动                  |
-| `ott`      | `${OTT_IMAGE}`         | 512m / 1 CPU，read_only，cap_drop ALL，仅绑 127.0.0.1 | Node 堆 384MB；健康检查 `/api/status`       |
-| `postgres` | `postgres:15-bookworm` | 384m                                                  | `shared_buffers=64MB`、`max_connections=50` |
-| `redis`    | `redis:7-alpine`       | 192m                                                  | AOF everysec、`noeviction`、必须密码        |
+| 服务       | 镜像                   | 限额                                                  | 说明                                                                                                  |
+| ---------- | ---------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `migrate`  | 应用镜像               | —                                                     | 幂等迁移，成功后应用才启动                                                                            |
+| `ott`      | `${OTT_IMAGE}`         | 512m / 1 CPU，read_only，cap_drop ALL，仅绑 127.0.0.1 | 入口脚本；默认 Node :8080；`OTT_RUST_GATEWAY=true` 时 Node :8081 + Rust :8080；健康检查 `/api/status` |
+| `postgres` | `postgres:15-bookworm` | 384m                                                  | `shared_buffers=64MB`、`max_connections=50`                                                           |
+| `redis`    | `redis:7-alpine`       | 192m                                                  | AOF everysec、`noeviction`、必须密码                                                                  |
 
-容量起点 2 vCPU / 2 GiB（总内存上限约 1.06 GiB）；备份 `backup.sh`（pg_dump，保留 14 份，systemd 定时器模板）；
+容量起点 2 vCPU / 2 GiB（总内存上限约 1.06 GiB）；混合网关开启时 Node 与 `ott-balancer-bin` 共享 `ott`
+容器的 512 MiB / 1 CPU / 128 pids 限额；备份 `backup.sh`（pg_dump，保留 14 份，systemd 定时器模板）；
 TLS 可选 Cloudflare Tunnel（`TRUST_PROXY=1`）或裸 IP 的 Caddy + ACME shortlived 证书。详见 [deployment.zh-CN.md](deployment.zh-CN.md)。
 
 ---
@@ -610,19 +684,19 @@ TLS 可选 Cloudflare Tunnel（`TRUST_PROXY=1`）或裸 IP 的 Caddy + ACME shor
 
 ## 14. 关键文件索引
 
-| 关注点             | 入口                                                                                                                  |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| 同步引擎（服务端） | `server/room.ts`、`server/roommanager.ts`、`common/models/messages.ts`、`common/timestamp.ts`                         |
-| 同步引擎（客户端） | `client/src/util/playback-sync.ts`、`playback-preparation.ts`、`media-recovery.ts`、`media-seek.ts`、`views/Room.vue` |
-| 延迟补偿           | `client/src/util/connection-latency.ts`、`client/src/plugins/connection.ts`                                           |
-| WS 传输            | `server/websockets.ts`、`server/client.ts`、`server/clientmanager.ts`、`server/ws-schemas.ts`                         |
-| 认证               | `server/auth/*`、`server/usermanager.ts`、`server/admin.ts`                                                           |
-| 视频源             | `server/infoextractor.ts`、`server/serviceadapter.ts`、`server/services/*`、`server/ffprobe.ts`                       |
-| 播放器与增强       | `client/src/components/players/*`、`client/src/util/upscale/*`                                                        |
-| 状态与桥接         | `client/src/store.ts`、`client/src/stores/*`、`client/src/components/composables/room-server-bridge.ts`               |
-| 部署               | `deploy/next-compose.yml`、`deploy/next.Dockerfile`、`deploy/init.sh`、`deployment.zh-CN.md`                          |
-| Rust 层            | `crates/ott-balancer`、`crates/ott-balancer-protocol`、`crates/ott-collector`、`crates/harness`                       |
-| Cloudflare 预览版  | `packages/ott-edge/src/*`、`deployment-cloudflare.zh-CN.md`                                                           |
+| 关注点             | 入口                                                                                                                                      |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| 同步引擎（服务端） | `server/room.ts`、`server/roommanager.ts`、`common/models/messages.ts`、`common/timestamp.ts`                                             |
+| 同步引擎（客户端） | `client/src/util/playback-sync.ts`、`playback-preparation.ts`、`media-recovery.ts`、`media-seek.ts`、`views/Room.vue`                     |
+| 延迟补偿           | `client/src/util/connection-latency.ts`、`client/src/plugins/connection.ts`                                                               |
+| WS 传输            | `server/websockets.ts`、`server/client.ts`、`server/clientmanager.ts`、`server/ws-schemas.ts`                                             |
+| 认证               | `server/auth/*`、`server/usermanager.ts`、`server/admin.ts`                                                                               |
+| 视频源             | `server/infoextractor.ts`、`server/serviceadapter.ts`、`server/services/*`、`server/ffprobe.ts`、`server/native-bridge.ts`                |
+| 播放器与增强       | `client/src/components/players/*`、`client/src/util/upscale/*`                                                                            |
+| 状态与桥接         | `client/src/store.ts`、`client/src/stores/*`、`client/src/components/composables/room-server-bridge.ts`                                   |
+| 部署               | `deploy/next-compose.yml`、`deploy/next.Dockerfile`、`deploy/docker-entrypoint.sh`、`deploy/init.sh`、`deployment.zh-CN.md`               |
+| Rust 层            | `crates/ott-native`、`ott-media-core`、`ott-balancer(-bin/-protocol)`、`ott-transcoder`、`ott-collector`、`harness`；`deploy/transcoder/` |
+| Cloudflare 预览版  | `packages/ott-edge/src/*`、`deployment-cloudflare.zh-CN.md`                                                                               |
 
 ## 15. 文档地图
 
