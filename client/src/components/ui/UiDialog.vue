@@ -20,7 +20,7 @@
 						cn(
 							'ott-dialog-content relative flex max-h-[90dvh] w-full flex-col outline-none',
 							fullscreen && 'h-full max-h-none max-w-none rounded-none',
-							scrollable && 'overflow-hidden',
+							scrollable && 'ott-dialog-scrollable overflow-hidden',
 							contentClass,
 						)
 					"
@@ -168,3 +168,28 @@ watch(isOpen, async open => {
 	}
 });
 </script>
+
+<!-- biome-ignore lint/suspicious/useScopedStyles: dialog content teleports outside component scope -->
+<style>
+.ott-dialog-scrollable > .ott-card {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	max-height: 100%;
+	overflow: hidden;
+}
+
+.ott-dialog-scrollable > .ott-card > .ott-card-title,
+.ott-dialog-scrollable > .ott-card > .ott-dialog-header,
+.ott-dialog-scrollable > .ott-card > .ott-card-actions {
+	flex-shrink: 0;
+}
+
+.ott-dialog-scrollable > .ott-card > .ott-card-text {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	-webkit-overflow-scrolling: touch;
+}
+</style>

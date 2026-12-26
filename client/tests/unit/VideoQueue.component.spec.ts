@@ -5,13 +5,19 @@ import VideoQueue from "@/components/VideoQueue.vue";
 import { i18n } from "@/i18n";
 import { flush, mountComponent } from "./component-test-utils";
 
-const { queueCapabilities } = vi.hoisted(() => ({
+const { queueCapabilities, API } = vi.hoisted(() => ({
 	queueCapabilities: { maxQueueItems: 200, maxQueueImportLines: 200 },
+	API: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
 }));
+
+vi.mock("@/common-http", () => ({ API }));
 
 vi.mock("@/util/backend-status", () => ({
 	getQueueCapabilities: vi.fn(async () => ({ ...queueCapabilities })),
 }));
+
+const NEIGHBOURING_EPISODE = /\/(?:12|13)\.mp4$/;
+const FIVE_NEXT_EPISODES = /\/(?:12|13|14|15|16)\.mp4$/;
 
 function i18nCapacity(count: number, max: number, remaining: number): string {
 	return i18n.global.t("video-queue.capacity", { count, max, remaining });
@@ -33,6 +39,8 @@ describe("VideoQueue component", () => {
 	beforeEach(() => {
 		queueCapabilities.maxQueueItems = 200;
 		queueCapabilities.maxQueueImportLines = 200;
+		API.get.mockReset();
+		API.post.mockReset();
 	});
 
 	it("keeps a continuous prefix across expansion and resets on room change", async () => {
@@ -136,5 +144,79 @@ describe("VideoQueue component", () => {
 		expect(full.wrapper.get('[data-cy="queue-capacity"]').text()).toContain(
 			i18nCapacity(2, 2, 0),
 		);
+	});
+
+	it("probes same-series episodes from a queued direct item's three-dot menu and adds selected", async () => {
+		const url = "https://example.com/anime/11.mp4";
+		API.get.mockImplementation((request: string) => {
+			const input = new URLSearchParams(request.split("?")[1] ?? "").get("input") ?? "";
+			const found = NEIGHBOURING_EPISODE.test(input);
+			return Promise.resolve({
+				data: {
+					success: true,
+					result: found ? [{ service: "direct", id: input, title: input }] : [],
+				},
+			});
+		});
+		API.post.mockResolvedValue({ data: { success: true } });
+		const { wrapper } = mountQueue([
+			{ service: "direct", id: url, title: "Ep 11", description: "", length: 100 },
+		]);
+		await flush();
+
+		await wrapper.get('[data-cy="btn-menu"]').trigger("click");
+		await flush();
+		expect(document.querySelector('[data-cy="menu-btn-probe-series"]')).not.toBeNull();
+		(document.querySelector('[data-cy="menu-btn-probe-series"]') as HTMLElement).click();
+		await vi.waitFor(() => {
+			expect(wrapper.find('[data-cy="same-series"]').exists()).toBe(true);
+		});
+		expect(wrapper.get('[data-cy="same-series"]').text()).toContain(
+			i18n.global.t("add-preview.same-series", { count: 2 }),
+		);
+
+		await wrapper.get('[data-cy="same-series-select-none"]').trigger("click");
+		await flush();
+		const first = wrapper.get('[data-cy="same-series-episode"] input');
+		await first.setValue(true);
+		await first.trigger("input");
+		await flush();
+		await wrapper.get('[data-cy="same-series-add"]').trigger("click");
+		await flush();
+
+		expect(API.post).toHaveBeenCalledTimes(1);
+		expect(API.post.mock.calls[0][1].videos.map((v: { id: string }) => v.id)).toEqual([
+			"https://example.com/anime/12.mp4",
+		]);
+	});
+
+	it("honours configured probe limit and reports empty when no later episodes exist", async () => {
+		const url = "https://example.com/anime/11.mp4";
+		API.get.mockImplementation((request: string) => {
+			const input = new URLSearchParams(request.split("?")[1] ?? "").get("input") ?? "";
+			const found = FIVE_NEXT_EPISODES.test(input);
+			return Promise.resolve({
+				data: {
+					success: true,
+					result: found ? [{ service: "direct", id: input, title: input }] : [],
+				},
+			});
+		});
+		const { wrapper, settingsStore } = mountQueue([
+			{ service: "direct", id: url, title: "Ep 11", description: "", length: 100 },
+		]);
+		settingsStore.seriesProbeLimit = 5;
+		await flush();
+
+		await wrapper.get('[data-cy="btn-menu"]').trigger("click");
+		await flush();
+		(document.querySelector('[data-cy="menu-btn-probe-series"]') as HTMLElement).click();
+		await vi.waitFor(() => {
+			expect(wrapper.find('[data-cy="same-series"]').exists()).toBe(true);
+		});
+		expect(wrapper.get('[data-cy="same-series"]').text()).toContain(
+			i18n.global.t("add-preview.same-series", { count: 5 }),
+		);
+		expect(API.get).toHaveBeenCalledTimes(5);
 	});
 });

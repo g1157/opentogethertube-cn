@@ -439,7 +439,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
 	mdiAccountCircle,
@@ -475,6 +475,8 @@ import {
 } from "@/util/emby-browser";
 import {
 	buildEmbyRawDirectUrl,
+	clearEmbySession,
+	EmbyError,
 	embyItemImageUrl,
 	embyItemToVideoAdd,
 	extractEmbyAudioTracks,
@@ -482,10 +484,14 @@ import {
 	formatEmbyEpisodeCode,
 	formatEmbyRuntime,
 	getEmbyPlaybackInfo,
+	getEmbyViews,
 	isCurrentBrowserLikelyNonChromium,
 	listEmbyItems,
+	loadEmbyMemorySession,
+	loadEmbyPersistedSession,
 	pickDefaultEmbySubtitle,
 	pickPlayableEmbySource,
+	saveEmbySession,
 	summarizeEmbyItemMedia,
 	summarizeEmbyPlaybackMedia,
 	type EmbyAudioTrack,
@@ -747,8 +753,14 @@ async function load(append: boolean): Promise<void> {
 		}
 		items.value = append ? [...items.value, ...result.items] : result.items;
 		total.value = result.total;
+		syncSessionCache();
 	} catch (value) {
 		if (generation === listGeneration) {
+			if (value instanceof EmbyError && value.kind === "unauthorized") {
+				disconnect();
+				error.value = describeEmbyError(value, t);
+				return;
+			}
 			console.error("Emby item request failed:", value);
 			error.value = describeEmbyError(value, t);
 		}
@@ -779,6 +791,83 @@ function clearSearch(): void {
 	reload();
 }
 
+function syncSessionCache(): void {
+	if (!connected.value || !server.value || !token.value || !userId.value) {
+		return;
+	}
+	saveEmbySession({
+		server: server.value,
+		serverName: serverName.value,
+		userName: userName.value,
+		token: token.value,
+		userId: userId.value,
+		selectedView: selectedView.value,
+		views: views.value,
+		items: items.value,
+		total: total.value,
+		search: search.value,
+		seriesContext: seriesContext.value,
+	});
+}
+
+let restoringSession = false;
+
+async function restoreSessionIfAvailable(): Promise<void> {
+	if (connected.value || restoringSession) {
+		return;
+	}
+	const memory = loadEmbyMemorySession();
+	if (memory) {
+		server.value = memory.server;
+		serverName.value = memory.serverName;
+		userName.value = memory.userName;
+		token.value = memory.token;
+		userId.value = memory.userId;
+		views.value = [...memory.views];
+		selectedView.value = memory.selectedView;
+		items.value = [...memory.items];
+		total.value = memory.total;
+		search.value = memory.search;
+		seriesContext.value = memory.seriesContext ? { ...memory.seriesContext } : undefined;
+		connected.value = true;
+		if (items.value.length === 0 && views.value.length > 0) {
+			await load(false);
+		}
+		return;
+	}
+	const persisted = loadEmbyPersistedSession();
+	if (!persisted) {
+		return;
+	}
+	restoringSession = true;
+	loading.value = true;
+	error.value = "";
+	try {
+		const loadedViews = await getEmbyViews(persisted.server, persisted.token, persisted.userId);
+		server.value = persisted.server;
+		serverName.value = persisted.serverName;
+		userName.value = persisted.userName;
+		token.value = persisted.token;
+		userId.value = persisted.userId;
+		views.value = loadedViews;
+		const matchingView = loadedViews.find(view => view.Id === persisted.selectedView);
+		selectedView.value = matchingView?.Id ?? loadedViews[0]?.Id ?? "";
+		connected.value = true;
+		resetLibrary();
+		syncSessionCache();
+		await load(false);
+	} catch (value) {
+		if (value instanceof EmbyError && value.kind === "unauthorized") {
+			clearEmbySession();
+		} else {
+			console.warn("Could not restore saved Emby session:", value);
+		}
+	} finally {
+		restoringSession = false;
+		loading.value = false;
+	}
+}
+
 async function onConnected(payload: EmbyConnectPayload): Promise<void> {
 	error.value = "";
 	server.value = payload.server;
@@ -790,10 +879,12 @@ async function onConnected(payload: EmbyConnectPayload): Promise<void> {
 	selectedView.value = payload.views[0]?.Id ?? "";
 	connected.value = true;
 	resetLibrary();
+	syncSessionCache();
 	await load(false);
 }
 
 function disconnect(): void {
+	clearEmbySession();
 	connected.value = false;
 	token.value = "";
 	userId.value = "";
@@ -1030,8 +1121,12 @@ async function add(playNow: boolean): Promise<void> {
 	}
 }
 
-// Opening the dialog for a second time reuses the in-memory session. A page reload
-// forgets it on purpose: the token never goes to localStorage.
+// Reopen reuses the in-memory session immediately and restores same-tab sessionStorage
+// after a reload, while keeping tokens out of localStorage.
+onMounted(() => {
+	void restoreSessionIfAvailable();
+});
+
 watch(
 	() => props.modelValue,
 	open => {
@@ -1039,6 +1134,9 @@ watch(
 			return;
 		}
 		error.value = "";
+		if (!connected.value) {
+			void restoreSessionIfAvailable();
+		}
 	},
 );
 </script>
@@ -1047,10 +1145,13 @@ watch(
 .emby-card {
 	display: flex;
 	flex-direction: column;
-	max-height: 92vh;
+	min-height: 0;
+	max-height: 100%;
+	overflow: hidden;
 }
 
 .emby-header {
+	flex-shrink: 0;
 	display: flex;
 	align-items: center;
 	gap: 10px;
@@ -1074,6 +1175,11 @@ watch(
 }
 
 .emby-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	-webkit-overflow-scrolling: touch;
 	padding: 20px;
 }
 

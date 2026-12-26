@@ -47,7 +47,7 @@
 					:prepend-icon="mdiServerNetwork"
 					class="emby-open"
 					data-cy="emby-open"
-					@click="showEmby = true"
+					@click="openEmby"
 				>
 					{{ $t("emby-browser.open") }}
 				</UiButton>
@@ -258,7 +258,6 @@
 				:item="highlightedAddPreviewItem"
 				is-preview
 				style="margin-bottom: 20px"
-				@probe-series="runSeriesProbe"
 				@added="onPreviewVideoAdded"
 			/>
 			<h4>{{ $t("add-preview.playlist") }}</h4>
@@ -268,62 +267,9 @@
 			:key="index"
 			:item="itemdata"
 			is-preview
-			@probe-series="runSeriesProbe"
 			@added="onPreviewVideoAdded"
 		/>
-		<div v-if="probingSeries" class="same-series" data-cy="same-series-probing">
-			<div class="same-series-label">
-				<UiSpinner size="14" width="2" indeterminate color="primary" />
-				{{ $t("add-preview.same-series-probing", { count: seriesProbeFound }) }}
-			</div>
-		</div>
-		<div v-else-if="seriesProbeMissed" class="same-series" data-cy="same-series-empty">
-			<div class="same-series-label">{{ $t("add-preview.same-series-empty") }}</div>
-		</div>
-		<div v-if="seriesEpisodes.length > 0" class="same-series" data-cy="same-series">
-			<div class="same-series-label">
-				<span>{{ $t("add-preview.same-series", { count: seriesEpisodes.length }) }}</span>
-				<UiButton
-					size="x-small"
-					variant="text"
-					data-cy="same-series-select-all"
-					@click="selectAllSeries(true)"
-				>
-					{{ $t("add-preview.same-series-select-all") }}
-				</UiButton>
-				<UiButton
-					size="x-small"
-					variant="text"
-					data-cy="same-series-select-none"
-					@click="selectAllSeries(false)"
-				>
-					{{ $t("add-preview.same-series-select-none") }}
-				</UiButton>
-			</div>
-			<div class="same-series-list">
-				<UiCheckbox
-					v-for="video in seriesEpisodes"
-					:key="videoKey(video)"
-					:label="videoTitle(video)"
-					:model-value="seriesSelected.has(videoKey(video))"
-					density="compact"
-					hide-details
-					data-cy="same-series-episode"
-					@update:model-value="setSeriesSelected(video, $event)"
-				/>
-			</div>
-			<UiButton
-				size="small"
-				variant="tonal"
-				:loading="isLoadingAddAll"
-				:disabled="seriesSelected.size === 0"
-				data-cy="same-series-add"
-				@click="addSelectedToQueue"
-			>
-				{{ $t("add-preview.same-series-add-selected", { count: seriesSelected.size }) }}
-			</UiButton>
-		</div>
-		<EmbyBrowser v-if="showEmby" v-model="showEmby" />
+		<EmbyBrowser v-if="hasOpenedEmby" v-model="showEmby" />
 	</div>
 </template>
 
@@ -349,7 +295,6 @@ import VideoQueueItem from "@/components/VideoQueueItem.vue";
 import { ToastStyle } from "@/models/toast";
 import toast from "@/util/toast";
 import type { Video } from "ott-common/models/video";
-import { useVideoTitle } from "@/util/now-playing";
 import type {
 	AddPreviewFailure,
 	OttResponseBody,
@@ -368,7 +313,6 @@ import { parseQueueImportInput, type QueueImportLine } from "ott-common/queueexp
 import { isEdgePreview } from "@/edge-preview";
 import { getQueueCapabilities, getSearchEnabled } from "@/util/backend-status";
 import { serverErrorMessage } from "@/util/server-error";
-import { probeSameSeries, seriesKey } from "@/util/episode-series";
 
 const emit = defineEmits<{ (e: "video-added"): void }>();
 
@@ -381,46 +325,8 @@ const route = useRoute();
 const videos: Ref<Video[]> = ref([]);
 const isLoadingAddPreview = ref(false);
 const isAddPreviewSlow = ref(false);
-
-/** Episodes after the current one, found only when the preview menu asks for them. */
-const seriesEpisodes: Ref<Video[]> = ref([]);
-/** Chosen episodes, keyed by service + id so a later probe's list maps cleanly. */
-const seriesSelected = ref<Set<string>>(new Set());
-const probingSeries = ref(false);
-const seriesProbeFound = ref(0);
-const seriesProbeMissed = ref(false);
-const seriesCache = new Map<string, Video[]>();
-let seriesProbeGeneration = 0;
-
-function videoKey(video: Video): string {
-	return `${video.service}:${video.id}`;
-}
-
-function selectAllSeries(selected: boolean): void {
-	seriesSelected.value = selected
-		? new Set(seriesEpisodes.value.map(video => videoKey(video)))
-		: new Set();
-}
-
-function setSeriesSelected(video: Video, selected: boolean | null): void {
-	const next = new Set(seriesSelected.value);
-	if (selected) {
-		next.add(videoKey(video));
-	} else {
-		next.delete(videoKey(video));
-	}
-	seriesSelected.value = next;
-}
-
-function addSelectedToQueue(): void {
-	const selected = seriesEpisodes.value.filter(video =>
-		seriesSelected.value.has(videoKey(video)),
-	);
-	void addAllToQueue(selected);
-}
 const hasAddPreviewFailed = ref(false);
 const addPreviewFailures = ref<AddPreviewFailure[]>([]);
-const videoTitle = useVideoTitle();
 const inputAddPreview = ref("");
 const searchEnabled = ref(true);
 const queueCapabilities = ref({
@@ -473,17 +379,28 @@ const addAllSummaryText = computed(() => {
 	return summary.canceled ? `${base} ${t("add-preview.messages.add-summary-canceled")}` : base;
 });
 const showEmby = ref(false);
+const hasOpenedEmby = ref(false);
+
+function openEmby() {
+	hasOpenedEmby.value = true;
+	showEmby.value = true;
+}
+
+watch(showEmby, open => {
+	if (open) {
+		hasOpenedEmby.value = true;
+	}
+});
 
 // Expose programmatic entry points for the command palette and chat video-link clicks.
 defineExpose({
-	openEmby: () => (showEmby.value = true),
+	openEmby,
 	setAddPreviewText,
 });
 const videosLoadFailureText = ref("");
 const selectedTestVideo = ref<string | undefined>(undefined);
 const selectedAdapter = ref<string | null>(null);
 const PREVIEW_TIMEOUT_MS = 45_000;
-const HTTP_URL = /^https?:\/\//i;
 let previewRequest: AbortController | null = null;
 let previewTimeout: ReturnType<typeof setTimeout> | undefined;
 let previewSlowTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -900,69 +817,14 @@ async function requestAddPreviewExplicit() {
 	highlightedAddPreviewItem.value = undefined;
 	await requestAddPreview();
 }
-async function fetchPreviewQuiet(input: string): Promise<Video[] | null> {
-	try {
-		const res = await API.get<OttResponseBody<OttApiResponseAddPreview>>(
-			`/data/previewAdd?input=${encodeURIComponent(input)}&verify=1`,
-			{ timeout: 20_000 },
-		);
-		return res.data.success ? res.data.result : null;
-	} catch {
-		// Probing is a suggestion; a miss must not surface anywhere.
-		return null;
-	}
-}
-
-/**
- * Look for later episodes only when someone asks for it (the preview item's three-dot
- * menu). The walk is forward only and bounded by the client setting, and the server
- * verifies each candidate before it counts as a hit.
- */
-async function runSeriesProbe(url: string): Promise<void> {
-	const generation = ++seriesProbeGeneration;
-	seriesEpisodes.value = [];
-	seriesSelected.value = new Set();
-	seriesProbeMissed.value = false;
-	seriesProbeFound.value = 0;
-	if (isEdgePreview || !HTTP_URL.test(url)) {
-		return;
-	}
-	const cached = seriesCache.get(seriesKey(url));
-	if (cached) {
-		seriesEpisodes.value = cached;
-		seriesSelected.value = new Set(cached.map(video => videoKey(video)));
-		return;
-	}
-	probingSeries.value = true;
-	try {
-		const found = await probeSameSeries(url, fetchPreviewQuiet, {
-			limit: settingsStore.seriesProbeLimit,
-			isAborted: () => generation !== seriesProbeGeneration,
-			onProgress: count => {
-				if (generation === seriesProbeGeneration) {
-					seriesProbeFound.value = count;
-				}
-			},
-		});
-		if (generation !== seriesProbeGeneration) {
-			return;
-		}
-		seriesEpisodes.value = found;
-		seriesSelected.value = new Set(found.map(video => videoKey(video)));
-		seriesProbeMissed.value = found.length === 0;
-		if (found.length > 0) {
-			seriesCache.set(seriesKey(url), found);
-		}
-	} finally {
-		if (generation === seriesProbeGeneration) {
-			probingSeries.value = false;
-		}
-	}
-}
 
 function onPreviewVideoAdded() {
 	inputAddPreview.value = "";
 	emit("video-added");
+}
+
+function videoKey(video: Video): string {
+	return `${video.service}:${video.id}`;
 }
 
 function removePreviewItems(keys: Set<string>) {
@@ -970,12 +832,6 @@ function removePreviewItems(keys: Set<string>) {
 		return;
 	}
 	videos.value = videos.value.filter(video => !keys.has(videoKey(video)));
-	seriesEpisodes.value = seriesEpisodes.value.filter(video => !keys.has(videoKey(video)));
-	const nextSelected = new Set(seriesSelected.value);
-	for (const key of keys) {
-		nextSelected.delete(key);
-	}
-	seriesSelected.value = nextSelected;
 }
 
 function cancelAddAll() {
@@ -1134,13 +990,6 @@ function onInputAddPreviewChange() {
 		addAllFailure.value = "";
 		addedToQueueKeys.clear();
 	}
-	// A new link invalidates the episodes probed for the previous one.
-	seriesProbeGeneration++;
-	seriesEpisodes.value = [];
-	seriesSelected.value = new Set();
-	probingSeries.value = false;
-	seriesProbeFound.value = 0;
-	seriesProbeMissed.value = false;
 	if (!inputAddPreview.value || trim(inputAddPreview.value).length === 0) {
 		videos.value = [];
 		highlightedAddPreviewItem.value = undefined;
@@ -1294,7 +1143,7 @@ function setAddPreviewText(text: string) {
 
 .add-preview-sheet {
 	display: flex;
-	align-items: flex-start;
+	align-items: flex-end;
 	flex-wrap: wrap;
 	gap: 8px;
 	:deep(.ott-field) {
@@ -1304,17 +1153,18 @@ function setAddPreviewText(text: string) {
 }
 .add-source-actions {
 	display: flex;
-	align-items: center;
+	align-items: flex-end;
 	flex-wrap: wrap;
 	gap: 8px;
-	min-height: 48px;
 	max-width: 100%;
 }
 .adapter-select {
 	width: 180px;
 }
-.emby-open {
+.video-add .emby-open {
 	color: var(--foreground);
+	height: 41px;
+	min-height: 41px;
 }
 @container room-tools (max-width: 540px) {
 	.add-preview-sheet :deep(.ott-field) {
@@ -1331,38 +1181,5 @@ function setAddPreviewText(text: string) {
 	.emby-open {
 		padding-inline: 8px;
 	}
-}
-/* A quiet suggestion of the neighbouring episodes of the link that was just resolved. */
-.same-series {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 6px;
-	margin-top: 12px;
-	padding: 12px 0;
-	border-top: 1px solid var(--line);
-}
-
-.same-series-label {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
-	font-size: 0.8125rem;
-	font-weight: 600;
-}
-
-.same-series-list {
-	width: 100%;
-	max-height: 220px;
-	overflow-y: auto;
-	font-size: 0.75rem;
-	line-height: 1.5;
-	opacity: 0.9;
-}
-
-.same-series-list :deep(.v-label) {
-	font-size: 0.8125rem;
-	opacity: 1;
 }
 </style>

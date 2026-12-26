@@ -15,6 +15,26 @@ import {
 export const EMBY_SERVER_STORAGE_KEY = "ott-emby-server";
 export const EMBY_USERNAME_STORAGE_KEY = "ott-emby-username";
 export const EMBY_DEVICE_STORAGE_KEY = "ott-emby-device-id";
+export const EMBY_SESSION_STORAGE_KEY = "ott-emby-session";
+
+export interface EmbyPersistedSession {
+	server: string;
+	serverName: string;
+	userName: string;
+	token: string;
+	userId: string;
+	selectedView: string;
+}
+
+export interface EmbyMemorySession extends EmbyPersistedSession {
+	views: EmbyView[];
+	items: EmbyItem[];
+	total: number;
+	search: string;
+	seriesContext?: { id: string; name: string };
+}
+
+let activeEmbySession: EmbyMemorySession | null = null;
 
 const EMBY_REQUEST_TIMEOUT_MS = 20_000;
 const EMBY_ITEM_LIMIT = 60;
@@ -222,6 +242,76 @@ export function rememberEmbyServer(server: string): void {
 
 export function rememberEmbyUsername(username: string): void {
 	storageSet(EMBY_USERNAME_STORAGE_KEY, username);
+}
+
+/**
+ * Keeps the active Emby session in memory across dialog closes/tab switches and mirrors the
+ * login token to sessionStorage (never localStorage) so a same-tab refresh reconnects
+ * automatically while closing the tab still clears credentials.
+ */
+export function saveEmbySession(session: EmbyMemorySession): void {
+	activeEmbySession = {
+		...session,
+		views: [...session.views],
+		items: [...session.items],
+		seriesContext: session.seriesContext ? { ...session.seriesContext } : undefined,
+	};
+	try {
+		const persisted: EmbyPersistedSession = {
+			server: session.server,
+			serverName: session.serverName,
+			userName: session.userName,
+			token: session.token,
+			userId: session.userId,
+			selectedView: session.selectedView,
+		};
+		sessionStorage.setItem(EMBY_SESSION_STORAGE_KEY, JSON.stringify(persisted));
+	} catch {
+		// Blocked storage must not break in-memory session reuse.
+	}
+}
+
+export function loadEmbyMemorySession(): EmbyMemorySession | null {
+	return activeEmbySession;
+}
+
+export function loadEmbyPersistedSession(): EmbyPersistedSession | null {
+	try {
+		const raw = sessionStorage.getItem(EMBY_SESSION_STORAGE_KEY);
+		if (!raw) {
+			return null;
+		}
+		const parsed = JSON.parse(raw) as Partial<EmbyPersistedSession>;
+		if (
+			typeof parsed.server === "string" &&
+			parsed.server.length > 0 &&
+			typeof parsed.token === "string" &&
+			parsed.token.length > 0 &&
+			typeof parsed.userId === "string" &&
+			parsed.userId.length > 0
+		) {
+			return {
+				server: parsed.server,
+				serverName: typeof parsed.serverName === "string" ? parsed.serverName : "",
+				userName: typeof parsed.userName === "string" ? parsed.userName : "",
+				token: parsed.token,
+				userId: parsed.userId,
+				selectedView: typeof parsed.selectedView === "string" ? parsed.selectedView : "",
+			};
+		}
+	} catch {
+		// Corrupted or unavailable sessionStorage simply falls back to the connect form.
+	}
+	return null;
+}
+
+export function clearEmbySession(): void {
+	activeEmbySession = null;
+	try {
+		sessionStorage.removeItem(EMBY_SESSION_STORAGE_KEY);
+	} catch {
+		// Ignore storage restrictions.
+	}
 }
 
 function authorizationHeader(deviceId: string): string {

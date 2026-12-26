@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RoomRequestType } from "ott-common/models/messages";
 import EmbyBrowser from "@/components/EmbyBrowser.vue";
+import { clearEmbySession } from "@/util/emby";
 import { flush, mountComponent } from "./component-test-utils";
 
 const { API } = vi.hoisted(() => ({
@@ -101,6 +102,8 @@ async function connect() {
 describe("EmbyBrowser component", () => {
 	beforeEach(() => {
 		vi.stubGlobal("localStorage", memoryStorage());
+		vi.stubGlobal("sessionStorage", memoryStorage());
+		clearEmbySession();
 		vi.clearAllMocks();
 		API.post.mockResolvedValue({ data: { success: true } });
 	});
@@ -743,5 +746,34 @@ describe("EmbyBrowser component", () => {
 			.at(-1)!;
 		expect(lastItemsCall).toContain("ParentId=view-2");
 		expect(lastItemsCall).not.toContain("ParentId=series-1");
+	});
+
+	it("restores an active Emby session on remount without reconnecting and clears on disconnect", async () => {
+		const fetchMock = installFetch({
+			Container: "mp4",
+			DirectStreamUrl: "/videos/1/original.mp4?api_key=token-1",
+		});
+		const first = mountComponent(EmbyBrowser, { props: { modelValue: true } });
+		await flush();
+		await connect();
+		await vi.waitFor(() => {
+			expect(document.body.textContent).toContain("The Film");
+		});
+		const callsAfterLogin = fetchMock.mock.calls.length;
+		first.wrapper.unmount();
+
+		// Remounting (e.g. closing/reopening or switching tabs) reuses the cached session
+		// with zero additional authentication requests.
+		const second = mountComponent(EmbyBrowser, { props: { modelValue: true } });
+		await flush();
+		expect(document.querySelector('[data-cy="emby-connect-form"]')).toBeNull();
+		expect(document.body.textContent).toContain("The Film");
+		expect(fetchMock.mock.calls.length).toBe(callsAfterLogin);
+
+		// Explicit disconnect clears the session and returns to the connect form.
+		document.querySelector<HTMLElement>('[data-cy="emby-disconnect"]')!.click();
+		await flush();
+		expect(document.querySelector('[data-cy="emby-connect-form"]')).not.toBeNull();
+		second.wrapper.unmount();
 	});
 });

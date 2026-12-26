@@ -7,7 +7,7 @@
 		:width="280"
 		:min-width="0"
 		:max-width="280"
-		:max-height="360"
+		:max-height="menuMaxHeight"
 		:close-on-content-click="false"
 		scroll-strategy="reposition"
 		content-class="danmaku-settings-overlay"
@@ -39,8 +39,8 @@
 </template>
 
 <script lang="ts" setup>
-import { ref } from "vue";
-import { useMediaQuery } from "@vueuse/core";
+import { computed, ref } from "vue";
+import { useMediaQuery, useWindowSize } from "@vueuse/core";
 import { mdiTuneVariant } from "@mdi/js";
 import { usePlayerControlsActivity } from "@/util/player-controls";
 import { DanmakuSettingsPanel } from "./lazy-danmaku-settings";
@@ -56,6 +56,10 @@ withDefaults(
 
 const isMenuOpen = ref(false);
 const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
+const { height: viewportHeight } = useWindowSize({ type: "visual" });
+const menuMaxHeight = computed(() =>
+	Math.max(240, Math.min(480, Math.floor((viewportHeight.value || 720) * 0.72))),
+);
 // The menu counts as player activity, so the control bar does not hide out from under it.
 usePlayerControlsActivity(isMenuOpen);
 </script>

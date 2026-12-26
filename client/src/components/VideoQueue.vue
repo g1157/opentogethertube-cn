@@ -86,8 +86,79 @@
 				:compact="compact"
 				:shared-host="sharedHost"
 				@moving-down="revealDestination"
+				@probe-series="runSeriesProbe"
 				role="listitem"
 			/>
+		</div>
+		<div v-if="probingSeries" class="same-series" data-cy="same-series-probing">
+			<div class="same-series-label">
+				<UiSpinner size="14" width="2" indeterminate color="primary" />
+				{{ $t("add-preview.same-series-probing", { count: seriesProbeFound }) }}
+			</div>
+		</div>
+		<div v-else-if="seriesProbeMissed" class="same-series" data-cy="same-series-empty">
+			<div class="same-series-label">
+				<span>{{ $t("add-preview.same-series-empty") }}</span>
+				<UiButton
+					size="x-small"
+					variant="text"
+					data-cy="same-series-dismiss"
+					@click="clearSeriesProbe"
+				>
+					{{ $t("common.close") }}
+				</UiButton>
+			</div>
+		</div>
+		<div v-if="seriesEpisodes.length > 0" class="same-series" data-cy="same-series">
+			<div class="same-series-label">
+				<span>{{ $t("add-preview.same-series", { count: seriesEpisodes.length }) }}</span>
+				<UiButton
+					size="x-small"
+					variant="text"
+					data-cy="same-series-select-all"
+					@click="selectAllSeries(true)"
+				>
+					{{ $t("add-preview.same-series-select-all") }}
+				</UiButton>
+				<UiButton
+					size="x-small"
+					variant="text"
+					data-cy="same-series-select-none"
+					@click="selectAllSeries(false)"
+				>
+					{{ $t("add-preview.same-series-select-none") }}
+				</UiButton>
+				<UiButton
+					size="x-small"
+					variant="text"
+					data-cy="same-series-dismiss"
+					@click="clearSeriesProbe"
+				>
+					{{ $t("common.close") }}
+				</UiButton>
+			</div>
+			<div class="same-series-list">
+				<UiCheckbox
+					v-for="video in seriesEpisodes"
+					:key="videoKey(video)"
+					:label="videoTitle(video)"
+					:model-value="seriesSelected.has(videoKey(video))"
+					density="compact"
+					hide-details
+					data-cy="same-series-episode"
+					@update:model-value="setSeriesSelected(video, $event)"
+				/>
+			</div>
+			<UiButton
+				size="small"
+				variant="tonal"
+				:loading="isAddingSeries"
+				:disabled="seriesSelected.size === 0"
+				data-cy="same-series-add"
+				@click="addSelectedSeries"
+			>
+				{{ $t("add-preview.same-series-add-selected", { count: seriesSelected.size }) }}
+			</UiButton>
 		</div>
 		<div v-if="visibleQueue.length < roomStore.queue.length" ref="more">
 			<UiButton variant="text" data-cy="queue-more" @click="showMore"
@@ -103,21 +174,38 @@ import { mdiPlus, mdiShuffleVariant, mdiExportVariant } from "@mdi/js";
 import { ref, computed, onBeforeUnmount, onMounted, watch } from "vue";
 import { useMediaQuery, useIntersectionObserver } from "@vueuse/core";
 import Sortable, { type SortableEvent } from "sortablejs";
-import { videoHost } from "@/util/now-playing";
+import { videoHost, useVideoTitle } from "@/util/now-playing";
 import { PHONE_MAX_QUERY } from "@/util/breakpoints";
 import VideoQueueItem from "@/components/VideoQueueItem.vue";
-import { useRoomStore } from "@/store";
+import { useRoomStore, useSettingsStore } from "@/store";
 import { useConnection } from "@/plugins/connection";
 import { useRoomApi } from "@/util/roomapi";
 import { exportQueue } from "ott-common/queueexport";
-import { DEFAULT_MAX_QUEUE_IMPORT_LINES, DEFAULT_MAX_QUEUE_ITEMS } from "ott-common/constants";
+import {
+	DEFAULT_MAX_QUEUE_IMPORT_LINES,
+	DEFAULT_MAX_QUEUE_ITEMS,
+	MAX_QUEUE_ADD_BATCH,
+} from "ott-common/constants";
+import type { OttApiResponseAddPreview, OttResponseBody } from "ott-common/models/rest-api";
+import type { Video } from "ott-common/models/video";
+import { API } from "@/common-http";
+import { isEdgePreview } from "@/edge-preview";
+import { ToastStyle } from "@/models/toast";
+import toast from "@/util/toast";
+import { serverErrorMessage } from "@/util/server-error";
+import { probeSameSeries, seriesKey } from "@/util/episode-series";
 import { getQueueCapabilities } from "@/util/backend-status";
 import { useCopyFromTextbox } from "./composables";
 import { useGrants } from "./composables/grants";
+import { useI18n } from "vue-i18n";
+import axios from "axios";
 
 defineEmits(["switchtab"]);
 
 const roomStore = useRoomStore();
+const settingsStore = useSettingsStore();
+const { t } = useI18n();
+const videoTitle = useVideoTitle();
 // A continuous prefix keeps Sortable indices identical to server queue indices.
 const PAGE_SIZE = 16;
 function revealDestination(index: number) {
@@ -248,6 +336,153 @@ const {
 	copySuccess: copyExportSuccess,
 	copyError: copyExportError,
 } = useCopyFromTextbox(exportedQueue, exportTextBox);
+
+const HTTP_URL = /^https?:\/\//i;
+const seriesEpisodes = ref<Video[]>([]);
+const seriesSelected = ref<Set<string>>(new Set());
+const probingSeries = ref(false);
+const seriesProbeFound = ref(0);
+const seriesProbeMissed = ref(false);
+const isAddingSeries = ref(false);
+const seriesCache = new Map<string, Video[]>();
+let seriesProbeGeneration = 0;
+
+function videoKey(video: Video): string {
+	return `${video.service}:${video.id}`;
+}
+
+function clearSeriesProbe(): void {
+	seriesProbeGeneration++;
+	probingSeries.value = false;
+	seriesEpisodes.value = [];
+	seriesSelected.value = new Set();
+	seriesProbeMissed.value = false;
+	seriesProbeFound.value = 0;
+}
+
+watch(
+	() => roomStore.name,
+	() => {
+		clearSeriesProbe();
+	},
+);
+
+function selectAllSeries(selected: boolean): void {
+	seriesSelected.value = selected
+		? new Set(seriesEpisodes.value.map(video => videoKey(video)))
+		: new Set();
+}
+
+function setSeriesSelected(video: Video, selected: boolean | null): void {
+	const next = new Set(seriesSelected.value);
+	if (selected) {
+		next.add(videoKey(video));
+	} else {
+		next.delete(videoKey(video));
+	}
+	seriesSelected.value = next;
+}
+
+async function fetchPreviewQuiet(input: string): Promise<Video[] | null> {
+	try {
+		const res = await API.get<OttResponseBody<OttApiResponseAddPreview>>(
+			`/data/previewAdd?input=${encodeURIComponent(input)}&verify=1`,
+			{ timeout: 20_000 },
+		);
+		return res.data.success ? res.data.result : null;
+	} catch {
+		return null;
+	}
+}
+
+function filterNotAlreadyQueued(candidates: Video[]): Video[] {
+	const existing = new Set<string>(roomStore.queue.map(item => `${item.service}:${item.id}`));
+	if (roomStore.currentSource) {
+		existing.add(`${roomStore.currentSource.service}:${roomStore.currentSource.id}`);
+	}
+	return candidates.filter(video => !existing.has(videoKey(video)));
+}
+
+/**
+ * Look for later episodes when requested from a queued direct item's three-dot menu.
+ */
+async function runSeriesProbe(url: string): Promise<void> {
+	const generation = ++seriesProbeGeneration;
+	seriesEpisodes.value = [];
+	seriesSelected.value = new Set();
+	seriesProbeMissed.value = false;
+	seriesProbeFound.value = 0;
+	if (isEdgePreview || !HTTP_URL.test(url)) {
+		return;
+	}
+	const cached = seriesCache.get(seriesKey(url));
+	if (cached) {
+		const fresh = filterNotAlreadyQueued(cached);
+		seriesEpisodes.value = fresh;
+		seriesSelected.value = new Set(fresh.map(video => videoKey(video)));
+		seriesProbeMissed.value = fresh.length === 0;
+		return;
+	}
+	probingSeries.value = true;
+	try {
+		const found = await probeSameSeries(url, fetchPreviewQuiet, {
+			limit: settingsStore.seriesProbeLimit,
+			isAborted: () => generation !== seriesProbeGeneration,
+			onProgress: count => {
+				if (generation === seriesProbeGeneration) {
+					seriesProbeFound.value = count;
+				}
+			},
+		});
+		if (generation !== seriesProbeGeneration) {
+			return;
+		}
+		if (found.length > 0) {
+			seriesCache.set(seriesKey(url), found);
+		}
+		const fresh = filterNotAlreadyQueued(found);
+		seriesEpisodes.value = fresh;
+		seriesSelected.value = new Set(fresh.map(video => videoKey(video)));
+		seriesProbeMissed.value = fresh.length === 0;
+	} finally {
+		if (generation === seriesProbeGeneration) {
+			probingSeries.value = false;
+		}
+	}
+}
+
+async function addSelectedSeries(): Promise<void> {
+	const chosen = seriesEpisodes.value.filter(video => seriesSelected.value.has(videoKey(video)));
+	if (chosen.length === 0 || isAddingSeries.value) {
+		return;
+	}
+	isAddingSeries.value = true;
+	try {
+		for (let i = 0; i < chosen.length; i += MAX_QUEUE_ADD_BATCH) {
+			const batch = chosen.slice(i, i + MAX_QUEUE_ADD_BATCH).map(video => ({
+				service: video.service,
+				id: video.id,
+			}));
+			await API.post(`/room/${roomStore.name}/queue`, { videos: batch });
+		}
+		toast.add({
+			style: ToastStyle.Success,
+			content: t("video-queue-item.messages.video-added"),
+			duration: 4000,
+		});
+		clearSeriesProbe();
+	} catch (e) {
+		toast.add({
+			style: ToastStyle.Error,
+			content: serverErrorMessage(
+				axios.isAxiosError(e) ? e.response?.data?.error : undefined,
+			),
+			duration: 6000,
+		});
+	} finally {
+		isAddingSeries.value = false;
+	}
+}
 </script>
 
 <style lang="scss" scoped>
@@ -334,5 +569,30 @@ const {
 		padding-inline: 5px;
 		min-width: 44px;
 	}
+}
+.same-series {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	margin-top: 12px;
+	padding: 12px 0;
+	border-top: 1px solid var(--line);
+}
+.same-series-label {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	font-size: 0.8125rem;
+	font-weight: 600;
+}
+.same-series-list {
+	width: 100%;
+	max-height: 220px;
+	overflow-y: auto;
+	font-size: 0.75rem;
+	line-height: 1.5;
+	opacity: 0.9;
 }
 </style>

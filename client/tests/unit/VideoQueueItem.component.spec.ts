@@ -412,7 +412,7 @@ describe("VideoQueueItem component", () => {
 		expect(document.querySelector('[data-cy="menu-btn-move-down"]')).toBeNull();
 	});
 
-	it("offers the series probe for direct previews and emits the URL", async () => {
+	it("offers the series probe for queued direct items and emits the URL", async () => {
 		const directItem = {
 			...video,
 			service: "direct" as const,
@@ -423,7 +423,7 @@ describe("VideoQueueItem component", () => {
 			setup: () => () =>
 				h(VideoQueueItem, {
 					item: directItem,
-					isPreview: true,
+					isPreview: false,
 					onProbeSeries: (url: string) => probed.push(url),
 				}),
 		});
@@ -436,9 +436,16 @@ describe("VideoQueueItem component", () => {
 		expect(probed).toEqual([directItem.id]);
 	});
 
-	it("does not offer the series probe for non-direct previews", async () => {
-		const { wrapper } = mountItem({ isPreview: true });
+	it("does not offer the series probe for previews or non-direct items", async () => {
+		const directPreview = mountItem({
+			isPreview: true,
+			item: { ...video, service: "direct", id: "https://example.com/anime/11.mp4" },
+		});
+		await openMenu(directPreview.wrapper);
+		expect(document.querySelector('[data-cy="menu-btn-probe-series"]')).toBeNull();
+		directPreview.wrapper.unmount();
 
+		const { wrapper } = mountItem({ isPreview: false });
 		await openMenu(wrapper);
 		expect(document.querySelector('[data-cy="menu-btn-probe-series"]')).toBeNull();
 	});

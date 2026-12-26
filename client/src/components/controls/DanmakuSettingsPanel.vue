@@ -125,7 +125,7 @@
 						multiple
 						density="compact"
 						color="primary"
-						class="danmaku-chips"
+						class="danmaku-chips danmaku-block-grid"
 					>
 						<UiButton value="scroll" size="x-small" data-cy="danmaku-block-scroll">
 							{{ $t("room.danmaku.block-scroll") }}
@@ -254,10 +254,8 @@ const blockedTypes = computed({
 		flex-direction: column;
 		/* The rows keep a small gap so adjacent chip groups never look merged. */
 		gap: 6px;
-		min-height: 304px;
-		max-height: min(392px, 64vh);
-		overflow-y: auto;
-		overscroll-behavior: contain;
+		min-height: 0;
+		padding-bottom: 6px;
 	}
 
 	.danmaku-row {
@@ -332,6 +330,20 @@ const blockedTypes = computed({
 
 		.danmaku-chips {
 			justify-content: flex-start;
+		}
+
+		.danmaku-block-grid {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			width: 100%;
+			gap: 4px;
+			padding: 4px;
+
+			.ott-btn {
+				width: 100%;
+				min-width: 0;
+				justify-content: center;
+			}
 		}
 	}
 
@@ -483,6 +495,8 @@ const blockedTypes = computed({
 	}
 
 	.danmaku-search-view {
+		min-height: 304px;
+		max-height: min(392px, 64vh);
 		overflow: hidden;
 
 		.danmaku-search-view-head {

@@ -169,7 +169,11 @@
 						</UiListItem>
 						<UiListItem
 							class="button-with-icon"
-							v-if="isPreview && item.service === 'direct'"
+							v-if="
+								!isPreview &&
+								item.service === 'direct' &&
+								granted('manage-queue.add')
+							"
 							@click="requestSeriesProbe"
 							data-cy="menu-btn-probe-series"
 						>
@@ -333,6 +337,7 @@ const emit = defineEmits<{
 const { item, index } = toRefs(props);
 
 function requestSeriesProbe() {
+	menuOpen.value = false;
 	emit("probe-series", item.value.id);
 }
 const settingsStore = useSettingsStore();

@@ -638,9 +638,9 @@ function isTouchPrimaryDevice(): boolean {
 	);
 }
 
-// Mobile keyboards carry their own emoji, so the panel is for pointer devices; it stays
-// available whenever the composer is open.
-const emojiMenuAvailable = computed(() => !isTouchPrimaryDevice());
+// Keep the emoji panel available on both pointer and touch devices so mobile users can pick
+// multiple emojis directly inside the composer.
+const emojiMenuAvailable = computed(() => true);
 
 // A native fullscreen element renders only its own subtree, so the panel has to open inside
 // the player while it is fullscreen or it never appears; otherwise it teleports to the body.
@@ -658,22 +658,30 @@ function chatInputElement(): HTMLInputElement | null {
  */
 function insertEmojiText(emoji: string): void {
 	const input = chatInputElement();
+	const isTouch = isTouchPrimaryDevice();
+	const useSelection =
+		input &&
+		input.selectionStart !== null &&
+		input.selectionEnd !== null &&
+		(!isTouch || document.activeElement === input);
 	const result = insertEmoji(
 		inputValue.value,
 		emoji,
-		input && input.selectionStart !== null && input.selectionEnd !== null
-			? { start: input.selectionStart, end: input.selectionEnd }
-			: null,
+		useSelection ? { start: input.selectionStart!, end: input.selectionEnd! } : null,
 		MAX_CHAT_MESSAGE_LENGTH,
 	);
 	inputValue.value = result.value;
-	void nextTick().then(() => {
-		if (disposed || !activated.value) {
-			return;
-		}
-		input?.setSelectionRange(result.caret, result.caret);
-		focusChatInput();
-	});
+	if (!isTouch || document.activeElement === input) {
+		void nextTick().then(() => {
+			if (disposed || !activated.value) {
+				return;
+			}
+			input?.setSelectionRange(result.caret, result.caret);
+			if (!isTouch) {
+				focusChatInput();
+			}
+		});
+	}
 }
 
 function sendMessage(): void {

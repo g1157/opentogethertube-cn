@@ -258,16 +258,27 @@ describe("Chat component", () => {
 		expect(document.activeElement).toBe(input.element);
 	});
 
-	it("offers the emoji panel on pointer devices only", async () => {
+	it("offers the emoji panel on both pointer and touch devices and allows picking multiple emojis", async () => {
 		const { wrapper } = mountComponent(Chat);
 		await wrapper.get('[data-cy="chat-activate"]').trigger("click");
 		expect(wrapper.find('[data-cy="chat-emoji"]').exists()).toBe(true);
 
-		// A mobile keyboard already carries its own emoji, so a button would only take space.
 		stubTouchDevice(true);
 		const mobile = mountComponent(Chat);
 		await mobile.wrapper.get('[data-cy="chat-activate"]').trigger("click");
-		expect(mobile.wrapper.find('[data-cy="chat-emoji"]').exists()).toBe(false);
+		expect(mobile.wrapper.find('[data-cy="chat-emoji"]').exists()).toBe(true);
+
+		await mobile.wrapper.get('[data-cy="chat-emoji"]').trigger("click");
+		await flush();
+		const buttons = document.querySelectorAll<HTMLButtonElement>('[data-cy="chat-emoji-item"]');
+		expect(buttons.length).toBeGreaterThan(1);
+		buttons[0].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		buttons[1].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		await flush();
+		const mobileInput = mobile.wrapper.get('[data-cy="chat-input"] input');
+		expect((mobileInput.element as HTMLInputElement).value).toBe(
+			`${EMOJI_GROUPS[0].emoji[0]}${EMOJI_GROUPS[0].emoji[1]}`,
+		);
 	});
 
 	it("opens the emoji panel inside the player while fullscreen is up", async () => {
