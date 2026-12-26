@@ -67,11 +67,23 @@ async fn sample_http(ctx: &mut TestRunner) {
     );
     m.show().await;
 
-    reqwest::get(ctx.http_url("/"))
-        .await
-        .expect("http request failed")
-        .error_for_status()
-        .expect("bad http status");
+    // show() returns once the monolith handshake starts, but the balancer may not have
+    // registered the monolith for routing yet. Retry briefly to avoid a startup race.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let response = reqwest::get(ctx.http_url("/"))
+            .await
+            .expect("http request failed");
+        if response.status().is_success() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "bad http status: {}",
+            response.status()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
 }
 
 fn main() {}

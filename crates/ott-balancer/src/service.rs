@@ -1000,6 +1000,13 @@ async fn try_serve_static_from<B>(
 }
 
 fn gather_metrics() -> anyhow::Result<Bytes> {
+    // Register zero-valued gauges even before the first client or discovery cycle so
+    // scrapers and startup checks see a stable metric surface.
+    Lazy::force(&GAUGE_CLIENTS);
+    Lazy::force(&GAUGE_DISCOVERY_COMPLETED);
+    Lazy::force(&GAUGE_DISCOVERED_MONOLITHS);
+    Lazy::force(&GAUGE_CONNECTED_MONOLITHS);
+    Lazy::force(&GAUGE_HEALTHY);
     let mut buffer = vec![];
     let encoder = TextEncoder::new();
     let metric_families = prometheus::gather();
@@ -1386,6 +1393,22 @@ mod test {
         reset_readiness_metrics();
 
         assert_eq!(GAUGE_HEALTHY.get(), 0);
+    }
+
+    #[test]
+    fn gather_metrics_includes_readiness_gauges_before_discovery() {
+        let _lock = READINESS_METRIC_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let metrics = gather_metrics().expect("gather metrics");
+        let text = String::from_utf8(metrics.to_vec()).expect("utf8 metrics");
+        for name in [
+            "balancer_clients",
+            "balancer_connected_monoliths",
+            "balancer_readiness_healthy",
+        ] {
+            assert!(text.contains(name), "metrics missing {name}");
+        }
     }
 
     #[test]
