@@ -193,7 +193,8 @@ import { isEdgePreview } from "@/edge-preview";
 import { ToastStyle } from "@/models/toast";
 import toast from "@/util/toast";
 import { serverErrorMessage } from "@/util/server-error";
-import { probeSameSeries, seriesKey } from "@/util/episode-series";
+import { probeSameSeries } from "@/util/episode-series";
+import { toQueueAddVideo } from "@/util/video-metadata";
 import { getQueueCapabilities } from "@/util/backend-status";
 import { useCopyFromTextbox } from "./composables";
 import { useGrants } from "./composables/grants";
@@ -415,7 +416,7 @@ async function runSeriesProbe(url: string): Promise<void> {
 	if (isEdgePreview || !HTTP_URL.test(url)) {
 		return;
 	}
-	const cached = seriesCache.get(seriesKey(url));
+	const cached = seriesCache.get(url);
 	if (cached) {
 		const fresh = filterNotAlreadyQueued(cached);
 		seriesEpisodes.value = fresh;
@@ -438,7 +439,9 @@ async function runSeriesProbe(url: string): Promise<void> {
 			return;
 		}
 		if (found.length > 0) {
-			seriesCache.set(seriesKey(url), found);
+			// Cache per source link: another episode of the same series starts from a
+			// different point and must probe its own following episodes.
+			seriesCache.set(url, found);
 		}
 		const fresh = filterNotAlreadyQueued(found);
 		seriesEpisodes.value = fresh;
@@ -459,10 +462,7 @@ async function addSelectedSeries(): Promise<void> {
 	isAddingSeries.value = true;
 	try {
 		for (let i = 0; i < chosen.length; i += MAX_QUEUE_ADD_BATCH) {
-			const batch = chosen.slice(i, i + MAX_QUEUE_ADD_BATCH).map(video => ({
-				service: video.service,
-				id: video.id,
-			}));
+			const batch = chosen.slice(i, i + MAX_QUEUE_ADD_BATCH).map(toQueueAddVideo);
 			await API.post(`/room/${roomStore.name}/queue`, { videos: batch });
 		}
 		toast.add({

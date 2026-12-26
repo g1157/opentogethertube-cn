@@ -97,7 +97,7 @@ client/src/
                   room-sidebar,room-invite,room-commands,portrait-chat-viewport,player-state-writer,
                   native-video-player,jassub-subtitles,media-player}.ts
   locales/        en.ts zh-CN.ts de/es/fr/pirate/pt-br/ru（按需加载，非中英普遍缺键）
-client/tests/unit/  171 个 *.spec.ts（含组件用例）
+client/tests/unit/  172 个 *.spec.ts（含组件用例）
 
 server/
   app.ts          入口（无 index.ts）：启动顺序/优雅停机见架构文档 §4.1
@@ -382,7 +382,7 @@ git describe --tags --always HEAD          # 版本快照
 git rev-parse HEAD origin/main             # 主干是否同点
 rg --files server/migrations | rg '\.js$' | wc -l   # 45 migrations
 rg --files server/tests | rg '\.spec\.ts$' | wc -l   # 117 runtime specs, plus 1 type spec
-rg --files client/tests | rg '\.spec\.ts$' | wc -l   # 171 runtime specs
+rg --files client/tests | rg '\.spec\.ts$' | wc -l   # 172 runtime specs
 rg --files common/tests | rg '\.spec\.ts$' | wc -l   # 13 runtime specs, plus 1 type spec
 rg --files tests/e2e/integration | rg '\.spec\.ts$' | wc -l   # 4
 rg -n "debounce" server/room.ts

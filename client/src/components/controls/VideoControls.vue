@@ -35,7 +35,7 @@
 				<div class="grow"><!-- Spacer --></div>
 				<ClosedCaptionsSwitcher v-if="!compact" :controls-height="barHeight" />
 				<DanmakuSwitcher :disabled="!hasSource" />
-				<DanmakuSettingsMenu v-if="!condensed" />
+				<DanmakuSettingsMenu v-if="!condensed" :controls-height="barHeight" />
 				<QualitySwitcher v-if="!condensed" />
 				<PlaybackRateSwitcher v-if="!condensed" :disabled="!hasSource" />
 				<VideoSettings

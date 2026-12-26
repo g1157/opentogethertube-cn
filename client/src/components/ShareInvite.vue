@@ -54,6 +54,7 @@ import { useRoomStore, useAppStore } from "@/store";
 import { useCopyFromTextbox } from "./composables";
 import {
 	canShareInviteData,
+	configuredPublicOrigin,
 	inviteLink as buildInviteLink,
 	shareInviteLink,
 	type InviteShareData,
@@ -74,7 +75,12 @@ function selectLink() {
 defineExpose({ selectLink });
 
 function getInviteLink() {
-	return buildInviteLink(window.location.href, roomStore.name, appStore.shortUrl);
+	return buildInviteLink(
+		window.location.href,
+		roomStore.name,
+		appStore.shortUrl,
+		configuredPublicOrigin(),
+	);
 }
 const inviteLink = computed(getInviteLink);
 

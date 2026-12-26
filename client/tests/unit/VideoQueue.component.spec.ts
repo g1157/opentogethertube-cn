@@ -219,4 +219,70 @@ describe("VideoQueue component", () => {
 		);
 		expect(API.get).toHaveBeenCalledTimes(5);
 	});
+
+	it("probes each queued episode link independently and adds preview metadata", async () => {
+		const episodes = [11, 12, 13, 14, 15].map(n => `https://example.com/anime/${n}.mp4`);
+		API.get.mockImplementation((request: string) => {
+			const input = new URLSearchParams(request.split("?")[1] ?? "").get("input") ?? "";
+			return Promise.resolve({
+				data: {
+					success: true,
+					result: episodes.includes(input)
+						? [
+								{
+									service: "direct",
+									id: input,
+									title: `Episode ${input}`,
+									mime: "video/mp4",
+								},
+							]
+						: [],
+				},
+			});
+		});
+		API.post.mockResolvedValue({ data: { success: true } });
+		const { wrapper } = mountQueue([
+			{ service: "direct", id: episodes[0], title: "Ep 11", description: "", length: 100 },
+			{ service: "direct", id: episodes[1], title: "Ep 12", description: "", length: 100 },
+		]);
+		await flush();
+
+		await wrapper.findAll('[data-cy="btn-menu"]')[0].trigger("click");
+		await flush();
+		(document.querySelector('[data-cy="menu-btn-probe-series"]') as HTMLElement).click();
+		await vi.waitFor(() => {
+			expect(wrapper.get('[data-cy="same-series"]').text()).toContain(
+				i18n.global.t("add-preview.same-series", { count: 3 }),
+			);
+		});
+		const firstProbeCalls = API.get.mock.calls.length;
+
+		await wrapper.findAll('[data-cy="btn-menu"]')[1].trigger("click");
+		await flush();
+		(document.querySelector('[data-cy="menu-btn-probe-series"]') as HTMLElement).click();
+		await vi.waitFor(() => {
+			expect(API.get.mock.calls.length).toBeGreaterThan(firstProbeCalls);
+		});
+		await vi.waitFor(() => {
+			expect(wrapper.get('[data-cy="same-series"]').text()).toContain(
+				i18n.global.t("add-preview.same-series", { count: 3 }),
+			);
+		});
+
+		await wrapper.get('[data-cy="same-series-select-none"]').trigger("click");
+		await flush();
+		const first = wrapper.get('[data-cy="same-series-episode"] input');
+		await first.setValue(true);
+		await first.trigger("input");
+		await flush();
+		await wrapper.get('[data-cy="same-series-add"]').trigger("click");
+		await flush();
+
+		expect(API.post).toHaveBeenCalledTimes(1);
+		expect(API.post.mock.calls[0][1].videos[0]).toMatchObject({
+			service: "direct",
+			id: episodes[2],
+			metadata: { title: `Episode ${episodes[2]}`, mime: "video/mp4" },
+		});
+	});
 });

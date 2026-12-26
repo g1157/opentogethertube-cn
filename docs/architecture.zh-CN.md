@@ -610,7 +610,7 @@ D1 存身份/房间索引/媒体缓存/限流，`MaintenanceObject` 每 6h 清�
 | 位置                              | 规模                                             | 运行                                                                    |
 | --------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------- |
 | `server/tests/unit/**`            | 117 个 runtime spec + 1 个 type spec（Vitest 5） | `yarn workspace ott-server test`（需 `NODE_ENV=test` 与已迁移的测试库） |
-| `client/tests/unit/**`            | 171 个 `*.spec.ts`（含组件用例）                 | `yarn workspace ott-client test`（脚本已带 `NODE_ENV=test`）            |
+| `client/tests/unit/**`            | 172 个 `*.spec.ts`（含组件用例）                 | `yarn workspace ott-client test`（脚本已带 `NODE_ENV=test`）            |
 | `common/tests/unit/**`            | 13 个 runtime spec + 1 个 type spec              | `yarn workspace ott-common test`                                        |
 | `packages/ott-edge/tests/**`      | 40 个 Node 原生单测                              | `yarn workspace ott-edge test`                                          |
 | `scripts/tests/**`                | 18 个发布策略与转码安全单测                      | `yarn test:tooling`                                                     |

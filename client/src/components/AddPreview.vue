@@ -313,6 +313,7 @@ import { parseQueueImportInput, type QueueImportLine } from "ott-common/queueexp
 import { isEdgePreview } from "@/edge-preview";
 import { getQueueCapabilities, getSearchEnabled } from "@/util/backend-status";
 import { serverErrorMessage } from "@/util/server-error";
+import { toQueueAddVideo } from "@/util/video-metadata";
 
 const emit = defineEmits<{ (e: "video-added"): void }>();
 
@@ -911,7 +912,7 @@ async function addAllToQueue(list: Video[] = videos.value) {
 					error?: { name?: string; message?: string };
 				}>(
 					`/room/${route.params.roomId}/queue`,
-					{ videos: batch },
+					{ videos: batch.map(toQueueAddVideo) },
 					{ signal: controller.signal },
 				);
 				if (res?.data && res.data.success === false) {
@@ -1156,6 +1157,12 @@ function setAddPreviewText(text: string) {
 	align-items: flex-end;
 	flex-wrap: wrap;
 	gap: 8px;
+	/* Align the action buttons with the textarea box below its floating label, not with
+	   the label row. Firefox renders the textarea box a fraction taller, so matching the
+	   bottom edge keeps the Emby button centred in both engines. */
+	align-self: flex-end;
+	min-height: 41px;
+	height: auto;
 	max-width: 100%;
 }
 .adapter-select {
@@ -1173,6 +1180,9 @@ function setAddPreviewText(text: string) {
 	.add-source-actions {
 		width: 100%;
 		justify-content: space-between;
+		align-self: auto;
+		height: auto;
+		min-height: 40px;
 	}
 	.adapter-select {
 		flex: 1 1 130px;

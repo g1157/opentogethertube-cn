@@ -110,6 +110,8 @@ export interface SeriesProbeOptions {
 	limit?: number;
 	/** Consecutive misses that end the walk. */
 	misses?: number;
+	/** Maximum candidate lookups running at the same time. */
+	concurrency?: number;
 	/** Stop early, for example when the input has changed since the probe started. */
 	isAborted?: () => boolean;
 	/** Called after every hit, so the UI can show progress while probing. */
@@ -119,12 +121,18 @@ export interface SeriesProbeOptions {
 /** Matches the default of the client setting; callers normally pass their own limit. */
 const SERIES_PROBE_LIMIT = 10;
 const SERIES_PROBE_MISSES = 2;
+const SERIES_PROBE_CONCURRENCY = 5;
 
 /**
  * Episodes after `url` in the same series. A folder keeps its season under one path, so
  * bumping the episode number is enough; the walk is forward only, bounded by `limit`, and
  * ends at two consecutive misses. The first token choice that yields anything wins, and a
  * folder layout such as ".../show/1/playlist.m3u8" falls back to the number before it.
+ *
+ * Candidate lookups overlap in small windows once the first next episode is confirmed,
+ * so a ten-episode series takes three round trips instead of ten. The first lookup stays
+ * single so an aborted probe or a wrong series does not fan out, and a window with one
+ * miss already counted only requests one more candidate so the two-miss stop stays exact.
  */
 export async function probeSameSeries<T>(
 	url: string,
@@ -133,6 +141,7 @@ export async function probeSameSeries<T>(
 ): Promise<T[]> {
 	const limit = Math.max(1, Math.floor(options.limit ?? SERIES_PROBE_LIMIT));
 	const maxMisses = options.misses ?? SERIES_PROBE_MISSES;
+	const concurrency = Math.max(1, Math.floor(options.concurrency ?? SERIES_PROBE_CONCURRENCY));
 	const seen = new Set<string>([url]);
 	for (const token of episodeTokenChoices(url)) {
 		if (options.isAborted?.()) {
@@ -140,22 +149,49 @@ export async function probeSameSeries<T>(
 		}
 		const found: T[] = [];
 		let misses = 0;
-		for (let step = 1; step <= limit && misses < maxMisses; step++) {
+		let step = 1;
+		let firstBatch = true;
+		while (step <= limit && misses < maxMisses) {
 			if (options.isAborted?.()) {
 				return [];
 			}
-			const candidate = shiftToken(url, token, step);
-			if (candidate === url || seen.has(candidate)) {
+			const remaining = limit - step + 1;
+			let windowSize = Math.min(concurrency, remaining);
+			if (firstBatch) {
+				windowSize = 1;
+			} else if (misses > 0) {
+				windowSize = Math.min(windowSize, maxMisses - misses);
+			}
+			const batch: { candidate: string }[] = [];
+			while (batch.length < windowSize && step <= limit) {
+				const candidate = shiftToken(url, token, step);
+				step++;
+				if (candidate === url || seen.has(candidate)) {
+					continue;
+				}
+				batch.push({ candidate });
+			}
+			if (batch.length === 0) {
 				continue;
 			}
-			const preview = await lookup(candidate);
-			if (preview && preview.length > 0) {
-				seen.add(candidate);
-				found.push(preview[0]);
-				misses = 0;
-				options.onProgress?.(found.length);
-			} else {
-				misses++;
+			const previews = await Promise.all(batch.map(item => lookup(item.candidate)));
+			if (options.isAborted?.()) {
+				return [];
+			}
+			firstBatch = false;
+			for (let index = 0; index < batch.length; index++) {
+				const preview = previews[index];
+				if (preview && preview.length > 0) {
+					seen.add(batch[index].candidate);
+					found.push(preview[0]);
+					misses = 0;
+					options.onProgress?.(found.length);
+				} else {
+					misses++;
+					if (misses >= maxMisses) {
+						break;
+					}
+				}
 			}
 		}
 		if (found.length > 0) {
