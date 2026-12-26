@@ -110,7 +110,44 @@ jobs:
               env:
                   NODE_ENV: test
 
+    build-native-linux:
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions-rust-lang/setup-rust-toolchain@v1
+              with:
+                  toolchain: 1.88.0
+            - uses: Swatinem/rust-cache@v2
+            - name: Build ott-native.node (linux-x64)
+              run: node scripts/build-native.mjs
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: ott-native-linux-x64
+                  path: server/native/ott-native.node
+                  retention-days: 1
+                  if-no-files-found: error
+
+    build-native-windows:
+        runs-on: windows-latest
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions-rust-lang/setup-rust-toolchain@v1
+              with:
+                  toolchain: 1.88.0
+            - uses: Swatinem/rust-cache@v2
+            - name: Build ott-native.node (win32-x64)
+              run: node scripts/build-native.mjs
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: ott-native-win32-x64
+                  path: server/native/ott-native.node
+                  retention-days: 1
+                  if-no-files-found: error
+
     test-server:
+        needs: [build-native-linux]
         runs-on: ubuntu-latest
         strategy:
             matrix:
@@ -118,6 +155,10 @@ jobs:
             fail-fast: true
         steps:
             - uses: actions/checkout@v4
+            - uses: actions/download-artifact@v4
+              with:
+                  name: ott-native-linux-x64
+                  path: server/native
             - name: Use Node.js ${{ matrix.node-version }}
               uses: actions/setup-node@v4
               with:
@@ -164,12 +205,17 @@ jobs:
                   NODE_ENV: test
 
     test-windows-runtime-server:
+        needs: [build-native-windows]
         runs-on: windows-latest
         timeout-minutes: 20
         env:
             DB_MODE: sqlite
         steps:
             - uses: actions/checkout@v4
+            - uses: actions/download-artifact@v4
+              with:
+                  name: ott-native-win32-x64
+                  path: server/native
             - name: Use Node.js 22
               uses: actions/setup-node@v4
               with:
@@ -216,6 +262,7 @@ jobs:
                   NODE_ENV: test
 
     test-postgres:
+        needs: [build-native-linux]
         runs-on: ubuntu-latest
         strategy:
             matrix:
@@ -242,6 +289,10 @@ jobs:
             DATABASE_URL: postgres://ott:ott@localhost:5432/ott
         steps:
             - uses: actions/checkout@v4
+            - uses: actions/download-artifact@v4
+              with:
+                  name: ott-native-linux-x64
+                  path: server/native
             - name: Use Node.js ${{ matrix.node-version }}
               uses: actions/setup-node@v4
               with:

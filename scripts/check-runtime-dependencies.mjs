@@ -100,6 +100,7 @@ if (args.includes("--image")) {
 			"package.json",
 			"node_modules",
 			"ts-out",
+			"native",
 			"config",
 			"migrations",
 			".sequelizerc",
@@ -153,7 +154,18 @@ for (const [name, minimum] of Object.entries(minimums)) {
 	}
 }
 
-for (const name of ["xmldom", "@liveinstantly/dash-mpd-parser"]) {
+for (const replaced of ["sharp", "argon2", "m3u8-parser", "saxes"]) {
+	if (replaced in manifest.dependencies) {
+		throw new Error(`Replaced dependency ${replaced} must not remain in server/package.json`);
+	}
+}
+
+const forbiddenRuntimePackages = [
+	"xmldom",
+	"@liveinstantly/dash-mpd-parser",
+	...(args.includes("--image") ? ["sharp", "argon2", "m3u8-parser", "saxes"] : []),
+];
+for (const name of forbiddenRuntimePackages) {
 	try {
 		require.resolve(name);
 	} catch (error) {
@@ -162,7 +174,31 @@ for (const name of ["xmldom", "@liveinstantly/dash-mpd-parser"]) {
 		}
 		throw error;
 	}
-	throw new Error(`Obsolete DASH parser remains in the runtime: ${name}`);
+	throw new Error(`Obsolete or replaced dependency remains in the runtime: ${name}`);
+}
+
+let nativeAddonVerified = false;
+const nativeAddonPath = path.join(root, "server", "native", "ott-native.node");
+if (args.includes("--image")) {
+	if (!existsSync(nativeAddonPath)) {
+		throw new Error("The application image is missing server/native/ott-native.node");
+	}
+	const addon = require(nativeAddonPath);
+	if (
+		typeof addon.isPrivateAddress !== "function" ||
+		typeof addon.renderShareCardPng !== "function" ||
+		typeof addon.probeDirectMediaJson !== "function" ||
+		typeof addon.parseDanmakuXmlJson !== "function" ||
+		typeof addon.parseHlsManifestJson !== "function" ||
+		typeof addon.parseDashMetadataJson !== "function" ||
+		typeof addon.argon2Hash !== "function" ||
+		typeof addon.argon2Verify !== "function" ||
+		addon.isPrivateAddress("127.0.0.1") !== true ||
+		addon.isPrivateAddress("8.8.8.8") !== false
+	) {
+		throw new Error("server/native/ott-native.node failed runtime ABI verification");
+	}
+	nativeAddonVerified = true;
 }
 
 console.log(
@@ -171,6 +207,7 @@ console.log(
 		uid: process.getuid?.(),
 		lockSha256: createHash("sha256").update(lock).digest("hex"),
 		patchedRateLimiter: true,
+		nativeAddonVerified,
 		runtimeFiles,
 		versions,
 	}),

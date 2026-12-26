@@ -1,0 +1,12 @@
+[package]
+name = "ott-protocol"
+version = "0.14.1"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+bitflags.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

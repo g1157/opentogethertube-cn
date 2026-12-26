@@ -6,7 +6,8 @@ import {
 	DANMAKU_MAX_TEXT_LENGTH,
 	DANMAKU_MAX_XML_BYTES,
 } from "ott-common/danmaku";
-import { parseDanmakuXml, type DanmakuItem, type DanmakuMode } from "./parse";
+import { type DanmakuItem, type DanmakuMode } from "./parse";
+import { parseDanmakuOffThread } from "./parse-async";
 
 const VALID_MODES = new Set<DanmakuMode>(["scroll", "top", "bottom"]);
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -138,9 +139,9 @@ async function fetchDanmaku(
 		const body = await readBoundedText(response, DANMAKU_MAX_XML_BYTES, controller.signal);
 		const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
 		if (contentType.includes("application/json") || body.trimStart().startsWith("{")) {
-			return parseDanmakuJson(body);
+			return await parseDanmakuOffThread("json", body, parseDanmakuJson);
 		}
-		return parseDanmakuXml(body);
+		return await parseDanmakuOffThread("xml", body, parseDanmakuJson);
 	} catch {
 		// Failure or admission pressure leaves the layer empty and may be retried later.
 		return null;

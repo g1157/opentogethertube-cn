@@ -7,6 +7,7 @@ import { ROOM_NAME_REGEX } from "ott-common/constants.js";
 import { Visibility } from "ott-common/models/types.js";
 import type { Video } from "ott-common/models/video.js";
 import { getLogger } from "./logger.js";
+import { getNativeAddon } from "./native-bridge.js";
 import { conf } from "./ott-config.js";
 import { sanitizePublicVideoSource } from "./public-video-source.js";
 import type { Room } from "./room.js";
@@ -16,6 +17,8 @@ import type { RoomShareCardRecord } from "./storage/room.js";
 
 const log = getLogger("share-card");
 const execFileAsync = promisify(execFile);
+
+export type ShareCardLocale = "zh-CN" | "en";
 
 export const SHARE_METADATA_CACHE_TTL_MS = 30_000;
 export const SHARE_IMAGE_CACHE_TTL_MS = 60_000;
@@ -28,19 +31,146 @@ const MAX_META_DESCRIPTION_LENGTH = 180;
 const MAX_SVG_BYTES = 64 * 1024;
 const MAX_PNG_BYTES = 1_500_000;
 const MAX_CACHE_ENTRIES = 256;
-const DEFAULT_TITLE = "一起看 · OpenTogetherTube 中文版";
-const DEFAULT_DESCRIPTION =
-	"免注册创建观影房间，分享链接即可与好友实时同步播放视频、聊天、排片与管理权限。";
-const DEFAULT_SVG_TITLE = "和朋友一起同步看视频";
-const DEFAULT_SVG_TEXT = "开个房间，分享链接即可实时同步播放、聊天与排片";
-const DEFAULT_SVG_META_PILLS = ["免注册开房", "浏览器即可使用"];
+
+interface ShareCopy {
+	defaultTitle: string;
+	defaultDescription: string;
+	defaultSvgTitle: string;
+	defaultSvgText: string;
+	defaultSvgMetaPills: string[];
+	roomFallbackTitle: string;
+	brandSuffix: string;
+	brandTag: string;
+	nowWatchingPrefix: string;
+	nowPlayingPrefix: string;
+	sourcePrefix: string;
+	onlineCount: (count: number) => string;
+	emptyRoom: string;
+	waitingForVideo: string;
+	fallbackDescription: string;
+	stageLive: string;
+	stageInvite: string;
+	stageDefault: string;
+	stageSubtitleDefault: string;
+	stageRightWaiting: string;
+	stageRightDefault: string;
+	featureSync: string;
+	featureChat: string;
+	featureQueue: string;
+	footerRoom: string;
+	footerDefault: string;
+	ariaRoom: string;
+	ariaDefault: string;
+	directLabel: string;
+	hlsLabel: string;
+	dashLabel: string;
+	bilibiliLabel: string;
+}
+
+const SHARE_COPY: Record<ShareCardLocale, ShareCopy> = {
+	"zh-CN": {
+		defaultTitle: "一起看 · OpenTogetherTube 中文版",
+		defaultDescription:
+			"免注册创建观影房间，分享链接即可与好友实时同步播放视频、聊天、排片与管理权限。",
+		defaultSvgTitle: "和朋友一起同步看视频",
+		defaultSvgText: "开个房间，分享链接即可实时同步播放、聊天与排片",
+		defaultSvgMetaPills: ["免注册开房", "浏览器即可使用"],
+		roomFallbackTitle: "一起看房间",
+		brandSuffix: "一起看",
+		brandTag: "一起看",
+		nowWatchingPrefix: "正在看：",
+		nowPlayingPrefix: "正在播放：",
+		sourcePrefix: "片源：",
+		onlineCount: count => `${count} 人在线`,
+		emptyRoom: "还没有人加入",
+		waitingForVideo: "等待添加视频",
+		fallbackDescription: "和朋友一起实时同步看视频、聊天与排片。",
+		stageLive: "同步放映中",
+		stageInvite: "邀请加入放映室",
+		stageDefault: "实时同步观影",
+		stageSubtitleDefault: "同步进度 · 弹幕聊天 · 共同排片",
+		stageRightWaiting: "等待加入",
+		stageRightDefault: "免注册开房",
+		featureSync: "毫秒同步",
+		featureChat: "弹幕聊天",
+		featureQueue: "共同排片",
+		footerRoom: "打开链接即可加入房间，与好友实时同步观影",
+		footerDefault: "免注册开房，分享链接即可与好友一起同步观影",
+		ariaRoom: "一起看房间分享卡片",
+		ariaDefault: "一起看分享卡片",
+		directLabel: "直链视频",
+		hlsLabel: "HLS 流",
+		dashLabel: "DASH 流",
+		bilibiliLabel: "哔哩哔哩",
+	},
+	en: {
+		defaultTitle: "OpenTogetherTube · Watch Videos Together",
+		defaultDescription:
+			"Create a room without signing up and watch videos in sync with friends, complete with chat, shared queues and room controls.",
+		defaultSvgTitle: "Watch Videos in Sync Together",
+		defaultSvgText: "Create a room and share the link to sync playback, chat and queue",
+		defaultSvgMetaPills: ["No Sign-Up", "Runs in Browser"],
+		roomFallbackTitle: "Watch Room",
+		brandSuffix: "OpenTogetherTube",
+		brandTag: "Watch Together",
+		nowWatchingPrefix: "Now watching: ",
+		nowPlayingPrefix: "Now playing: ",
+		sourcePrefix: "Source: ",
+		onlineCount: count => `${count} ${count === 1 ? "viewer" : "viewers"} online`,
+		emptyRoom: "No viewers yet",
+		waitingForVideo: "Waiting for a video",
+		fallbackDescription: "Watch videos in real-time sync with friends, chat and shared queues.",
+		stageLive: "Live Watch Party",
+		stageInvite: "Join Screening Room",
+		stageDefault: "Real-Time Sync",
+		stageSubtitleDefault: "Synced Playback · Live Chat · Shared Queue",
+		stageRightWaiting: "Waiting",
+		stageRightDefault: "No Sign-Up",
+		featureSync: "Frame Sync",
+		featureChat: "Live Chat",
+		featureQueue: "Shared Queue",
+		footerRoom: "Open the link to join the room and watch in sync",
+		footerDefault: "Create a room in seconds and watch together in your browser",
+		ariaRoom: "OpenTogetherTube room share card",
+		ariaDefault: "OpenTogetherTube share card",
+		directLabel: "Direct Video",
+		hlsLabel: "HLS Stream",
+		dashLabel: "DASH Stream",
+		bilibiliLabel: "Bilibili",
+	},
+};
+
+/** Resolve share-card language from explicit query param or Accept-Language header (defaults to zh-CN). */
+export function resolveShareCardLocale(
+	acceptLanguage?: string | null,
+	explicitLang?: string | null,
+): ShareCardLocale {
+	const explicit = (explicitLang ?? "").trim().toLowerCase();
+	if (explicit) {
+		if (explicit.startsWith("zh")) {
+			return "zh-CN";
+		}
+		if (explicit.startsWith("en")) {
+			return "en";
+		}
+	}
+	const header = (acceptLanguage ?? "").trim().toLowerCase();
+	if (!header) {
+		return "zh-CN";
+	}
+	const firstPrimary = header.split(",")[0]?.split(";")[0]?.trim() ?? "";
+	if (firstPrimary.startsWith("zh")) {
+		return "zh-CN";
+	}
+	if (firstPrimary.startsWith("en")) {
+		return "en";
+	}
+	return "zh-CN";
+}
 
 const SERVICE_LABELS: Record<string, string> = {
 	youtube: "YouTube",
 	vimeo: "Vimeo",
-	direct: "直链视频",
-	hls: "HLS 流",
-	dash: "DASH 流",
 	tubi: "Tubi",
 	reddit: "Reddit",
 	googledrive: "Google Drive",
@@ -48,7 +178,6 @@ const SERVICE_LABELS: Record<string, string> = {
 	pluto: "Pluto TV",
 	invidious: "Invidious",
 	odysee: "Odysee",
-	bilibili: "哔哩哔哩",
 };
 
 const CJK_FONT_PATHS = [
@@ -105,8 +234,6 @@ const metadataCache = new Map<string, MetadataCacheEntry>();
 const metadataPending = new Map<string, Promise<RoomShareInfo | null>>();
 const cardCache = new Map<string, CardCacheEntry>();
 
-type SharpFactory = typeof import("sharp").default;
-let sharpLoader: Promise<SharpFactory | null> | null = null;
 let defaultPngPromise: Promise<Buffer> | null = null;
 let cjkFontPromise: Promise<boolean> | null = null;
 let cjkFontProbe: () => Promise<boolean> = detectCjkFont;
@@ -278,26 +405,39 @@ export async function resolveRoomShareInfo(roomName: string): Promise<RoomShareI
 	return lookup;
 }
 
-function serviceLabel(service: string | null): string {
+function serviceLabel(service: string | null, locale: ShareCardLocale): string {
 	if (!service) {
 		return "";
 	}
-	return SERVICE_LABELS[service] ?? truncateText(service, 20);
+	const copy = SHARE_COPY[locale];
+	switch (service) {
+		case "direct":
+			return copy.directLabel;
+		case "hls":
+			return copy.hlsLabel;
+		case "dash":
+			return copy.dashLabel;
+		case "bilibili":
+			return copy.bilibiliLabel;
+		default:
+			return SERVICE_LABELS[service] ?? truncateText(service, 20);
+	}
 }
 
-function shareDescription(info: RoomShareInfo): string {
+function shareDescription(info: RoomShareInfo, locale: ShareCardLocale): string {
+	const copy = SHARE_COPY[locale];
 	const parts: string[] = [];
 	if (info.description) {
 		parts.push(info.description);
 	}
 	if (info.videoTitle) {
-		parts.push(`正在看：${info.videoTitle}`);
+		parts.push(`${copy.nowWatchingPrefix}${info.videoTitle}`);
 	}
 	if (info.users > 0) {
-		parts.push(`${info.users} 人在线`);
+		parts.push(copy.onlineCount(info.users));
 	}
 	if (parts.length === 0) {
-		parts.push("和朋友一起实时同步看视频、聊天与排片。");
+		parts.push(copy.fallbackDescription);
 	}
 	return truncateText(normalizeText(parts.join(" · ")), MAX_META_DESCRIPTION_LENGTH);
 }
@@ -348,25 +488,29 @@ export interface RoomShareHtmlOptions {
 	roomName: string;
 	info: RoomShareInfo | null;
 	siteOrigin: string;
+	locale?: ShareCardLocale;
 }
 
 /** Render index.html with escaped Open Graph and Twitter card metadata for a room link. */
 export function renderRoomShareHtml(html: string, options: RoomShareHtmlOptions): string {
-	const { roomName, info, siteOrigin } = options;
+	const { roomName, info, siteOrigin, locale = "zh-CN" } = options;
+	const copy = SHARE_COPY[locale];
 	const encodedName = encodeURIComponent(roomName);
 	const pageUrl = `${siteOrigin}/room/${encodedName}`;
+	const langSuffix = locale === "en" ? "?lang=en" : "";
 	let title: string;
 	let description: string;
 	let imageUrl: string;
 	if (info) {
 		const roomTitle =
-			truncateText(normalizeText(info.title), MAX_META_TITLE_LENGTH) || "一起看房间";
-		title = `${roomTitle} · 一起看`;
-		description = shareDescription(info);
-		imageUrl = `${siteOrigin}/api/room/${encodedName}/og-image.png`;
+			truncateText(normalizeText(info.title), MAX_META_TITLE_LENGTH) ||
+			copy.roomFallbackTitle;
+		title = `${roomTitle} · ${copy.brandSuffix}`;
+		description = shareDescription(info, locale);
+		imageUrl = `${siteOrigin}/api/room/${encodedName}/og-image.png${langSuffix}`;
 	} else {
-		title = DEFAULT_TITLE;
-		description = DEFAULT_DESCRIPTION;
+		title = copy.defaultTitle;
+		description = copy.defaultDescription;
 		imageUrl = `${siteOrigin}/og-default.png`;
 	}
 	let result = setTitle(html, title);
@@ -391,7 +535,12 @@ export function renderRoomShareHtml(html: string, options: RoomShareHtmlOptions)
 export async function renderSpaHtml(
 	html: string,
 	requestPath: string,
-	options: { baseUrl?: string; siteOrigin?: string } = {},
+	options: {
+		baseUrl?: string;
+		siteOrigin?: string;
+		acceptLanguage?: string;
+		locale?: ShareCardLocale;
+	} = {},
 ): Promise<string> {
 	const baseUrl = options.baseUrl ?? conf.get("base_url");
 	const roomName = roomNameFromPath(requestPath, baseUrl);
@@ -399,10 +548,12 @@ export async function renderSpaHtml(
 		return html;
 	}
 	const info = await resolveRoomShareInfo(roomName);
+	const locale = options.locale ?? resolveShareCardLocale(options.acceptLanguage);
 	return renderRoomShareHtml(html, {
 		roomName,
 		info,
 		siteOrigin: options.siteOrigin ?? publicSiteOrigin(),
+		locale,
 	});
 }
 
@@ -454,22 +605,26 @@ function wrapVisualText(text: string, maxUnits: number, maxLines: number): strin
 	return lines;
 }
 
-function statusLines(info: RoomShareInfo | null): { title: string; meta: string[] } {
+function statusLines(
+	info: RoomShareInfo | null,
+	locale: ShareCardLocale,
+): { title: string; meta: string[] } {
+	const copy = SHARE_COPY[locale];
 	if (!info) {
 		return {
-			title: DEFAULT_SVG_TEXT,
-			meta: DEFAULT_SVG_META_PILLS,
+			title: copy.defaultSvgText,
+			meta: copy.defaultSvgMetaPills,
 		};
 	}
 	const meta: string[] = [];
-	meta.push(info.users > 0 ? `${info.users} 人在线` : "还没有人加入");
-	const service = serviceLabel(info.service);
+	meta.push(info.users > 0 ? copy.onlineCount(info.users) : copy.emptyRoom);
+	const service = serviceLabel(info.service, locale);
 	if (service) {
-		meta.push(`片源：${service}`);
+		meta.push(`${copy.sourcePrefix}${service}`);
 	}
 	const video = info.videoTitle
-		? `正在播放：${truncateText(info.videoTitle, 60)}`
-		: "等待添加视频";
+		? `${copy.nowPlayingPrefix}${truncateText(info.videoTitle, 60)}`
+		: copy.waitingForVideo;
 	return { title: video, meta };
 }
 
@@ -479,12 +634,16 @@ function badgeWidth(text: string, fontSize: number, padX: number): number {
 }
 
 /** Render the 1200x630 SVG share image. All dynamic text is XML-escaped and truncated. */
-export function renderRoomShareSvg(info: RoomShareInfo | null): string {
+export function renderRoomShareSvg(
+	info: RoomShareInfo | null,
+	locale: ShareCardLocale = "zh-CN",
+): string {
+	const copy = SHARE_COPY[locale];
 	const title = info
-		? truncateText(normalizeText(info.title), MAX_META_TITLE_LENGTH) || "一起看房间"
-		: DEFAULT_SVG_TITLE;
+		? truncateText(normalizeText(info.title), MAX_META_TITLE_LENGTH) || copy.roomFallbackTitle
+		: copy.defaultSvgTitle;
 	const titleLines = wrapVisualText(title, 28, 2);
-	const status = statusLines(info);
+	const status = statusLines(info, locale);
 	const statusTitle = wrapVisualText(status.title, 46, 1)[0];
 	const metaBadges = status.meta.map(item => wrapVisualText(item, 28, 1)[0]);
 	const titleStartY = titleLines.length === 1 ? 276 : 244;
@@ -519,23 +678,21 @@ export function renderRoomShareSvg(info: RoomShareInfo | null): string {
 
 	const stageBadgeText = info
 		? info.users > 0
-			? "同步放映中"
-			: "邀请加入放映室"
-		: "实时同步观影";
+			? copy.stageLive
+			: copy.stageInvite
+		: copy.stageDefault;
 	const stageBadgeW = badgeWidth(stageBadgeText, 18, 18) + 14;
 	const stageBadgeX = 1120 - stageBadgeW;
 	const stageSubtitle = info?.videoTitle
 		? wrapVisualText(info.videoTitle, 40, 1)[0]
-		: "同步进度 · 弹幕聊天 · 共同排片";
+		: copy.stageSubtitleDefault;
 	const stageRightLabel = info
 		? info.users > 0
-			? `${info.users} 人在线`
-			: "等待加入"
-		: "免注册开房";
-	const footerCopy = info
-		? "打开链接即可加入房间，与好友实时同步观影"
-		: "免注册开房，分享链接即可与好友一起同步观影";
-	const label = info ? "一起看房间分享卡片" : "一起看分享卡片";
+			? copy.onlineCount(info.users)
+			: copy.stageRightWaiting
+		: copy.stageRightDefault;
+	const footerCopy = info ? copy.footerRoom : copy.footerDefault;
+	const label = info ? copy.ariaRoom : copy.ariaDefault;
 
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${SHARE_IMAGE_WIDTH}" height="${SHARE_IMAGE_HEIGHT}" viewBox="0 0 ${SHARE_IMAGE_WIDTH} ${SHARE_IMAGE_HEIGHT}" role="img" aria-label="${escapeXml(label)}">
@@ -587,7 +744,7 @@ export function renderRoomShareSvg(info: RoomShareInfo | null): string {
     <path d="m45.42 83.96c-14.641 12.159-27.819 20.389-40.356 30.885-3.2427 2.741-5.0614 0.89044-5.0614-2.0901l0.098499-64.296c-0.004827-3.3706 1.101-4.2348 4.3683-1.6944 14.406 11.201 26.348 19.689 40.754 30.89 2.6849 1.987 2.6903 4.32 0.197 6.3054z" fill="#ffb300"/>
   </g>
   <text x="134" y="106" font-family="${SVG_FONT_FAMILY}" font-size="26" font-weight="700" fill="#eef1f7">OpenTogetherTube</text>
-  <text x="384" y="106" font-family="${SVG_FONT_FAMILY}" font-size="22" font-weight="500" fill="#82c4c4">一起看</text>
+  <text x="384" y="106" font-family="${SVG_FONT_FAMILY}" font-size="22" font-weight="500" fill="#82c4c4">${escapeXml(copy.brandTag)}</text>
 
   <!-- Top-right Live Status Pill -->
   <rect x="${stageBadgeX}" y="76" width="${stageBadgeW}" height="38" rx="19" fill="#151923" stroke="#82c4c4" stroke-opacity="0.35" stroke-width="1"/>
@@ -623,15 +780,15 @@ export function renderRoomShareSvg(info: RoomShareInfo | null): string {
     <!-- Bottom Feature Chips inside Stage Card -->
     <rect x="16" y="228" width="100" height="48" rx="10" fill="#191d29" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
     <circle cx="34" cy="252" r="4" fill="#82c4c4"/>
-    <text x="46" y="257" font-family="${SVG_FONT_FAMILY}" font-size="14" font-weight="500" fill="#d8dfec">毫秒同步</text>
+    <text x="46" y="257" font-family="${SVG_FONT_FAMILY}" font-size="14" font-weight="500" fill="#d8dfec">${escapeXml(copy.featureSync)}</text>
 
     <rect x="126" y="228" width="100" height="48" rx="10" fill="#191d29" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
     <circle cx="144" cy="252" r="4" fill="#ffb300"/>
-    <text x="156" y="257" font-family="${SVG_FONT_FAMILY}" font-size="14" font-weight="500" fill="#d8dfec">弹幕聊天</text>
+    <text x="156" y="257" font-family="${SVG_FONT_FAMILY}" font-size="14" font-weight="500" fill="#d8dfec">${escapeXml(copy.featureChat)}</text>
 
     <rect x="236" y="228" width="100" height="48" rx="10" fill="#191d29" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
     <circle cx="254" cy="252" r="4" fill="#7d4aef"/>
-    <text x="266" y="257" font-family="${SVG_FONT_FAMILY}" font-size="14" font-weight="500" fill="#d8dfec">共同排片</text>
+    <text x="266" y="257" font-family="${SVG_FONT_FAMILY}" font-size="14" font-weight="500" fill="#d8dfec">${escapeXml(copy.featureQueue)}</text>
   </g>
 
   <!-- Footer Divider & Bar -->
@@ -665,34 +822,14 @@ function clientFileCandidates(filename: string): string[] {
 	return [...new Set(candidates)];
 }
 
-async function loadSharp(): Promise<SharpFactory | null> {
-	if (!sharpLoader) {
-		sharpLoader = (async () => {
-			try {
-				const module = await import("sharp");
-				return module.default ?? (module as unknown as SharpFactory);
-			} catch (error) {
-				log.warn(
-					`Share card rasterizer unavailable, using the static image: ${
-						error instanceof Error ? error.message : String(error)
-					}`,
-				);
-				return null;
-			}
-		})();
-	}
-	return sharpLoader;
-}
-
 async function rasterizeSvg(svg: string): Promise<Buffer | null> {
 	try {
-		const sharp = await loadSharp();
-		if (!sharp) {
+		const native = getNativeAddon();
+		if (!native) {
+			log.warn("Rust share-card rasterizer unavailable, using the static image");
 			return null;
 		}
-		const png = await sharp(Buffer.from(svg, "utf8"), { density: 72 })
-			.png({ compressionLevel: 9 })
-			.toBuffer();
+		const png = await native.renderShareCardPng(svg);
 		if (png.length === 0 || png.length > MAX_PNG_BYTES) {
 			return null;
 		}
@@ -717,6 +854,10 @@ async function fileExists(filename: string): Promise<boolean> {
 }
 
 async function detectCjkFont(): Promise<boolean> {
+	const native = getNativeAddon();
+	if (native) {
+		return native.hasCjkFont();
+	}
 	for (const filename of CJK_FONT_PATHS) {
 		if (await fileExists(filename)) {
 			return true;
@@ -799,17 +940,20 @@ function cachedCard(key: string): CardCacheEntry | undefined {
 }
 
 /** Render or read the cached SVG for a room; non-public rooms receive the default card. */
-export async function getRoomShareCardSvg(roomName: string): Promise<string> {
+export async function getRoomShareCardSvg(
+	roomName: string,
+	locale: ShareCardLocale = "zh-CN",
+): Promise<string> {
 	const info = await resolveRoomShareInfo(roomName);
 	if (!info) {
-		return renderRoomShareSvg(null);
+		return renderRoomShareSvg(null, locale);
 	}
-	const key = roomName.toLowerCase();
+	const key = `${roomName.toLowerCase()}:${locale}`;
 	const cached = cachedCard(key);
 	if (cached) {
 		return cached.svg;
 	}
-	const svg = renderRoomShareSvg(info);
+	const svg = renderRoomShareSvg(info, locale);
 	if (Buffer.byteLength(svg, "utf8") <= MAX_SVG_BYTES) {
 		rememberCard(key, { expiresAt: Date.now() + SHARE_IMAGE_CACHE_TTL_MS, svg });
 	}
@@ -844,15 +988,18 @@ async function pngForEntry(entry: CardCacheEntry): Promise<Buffer> {
 }
 
 /** Render or read the cached PNG for a room; falls back to the static default image. */
-export async function getRoomShareCardPng(roomName: string): Promise<Buffer> {
+export async function getRoomShareCardPng(
+	roomName: string,
+	locale: ShareCardLocale = "zh-CN",
+): Promise<Buffer> {
 	const info = await resolveRoomShareInfo(roomName);
 	if (!info) {
 		return getDefaultSharePng();
 	}
-	const key = roomName.toLowerCase();
+	const key = `${roomName.toLowerCase()}:${locale}`;
 	let entry = cachedCard(key);
 	if (!entry) {
-		const svg = renderRoomShareSvg(info);
+		const svg = renderRoomShareSvg(info, locale);
 		if (Buffer.byteLength(svg, "utf8") > MAX_SVG_BYTES) {
 			return getDefaultSharePng();
 		}
@@ -869,7 +1016,6 @@ export function clearShareCardCachesForTests(): void {
 	defaultPngPromise = null;
 	cjkFontPromise = null;
 	cjkFontProbe = detectCjkFont;
-	sharpLoader = null;
 }
 
 export function setShareCardFontProbeForTests(probe: (() => Promise<boolean>) | null): void {

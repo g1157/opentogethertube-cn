@@ -1,12 +1,12 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
+use futures_util::{future::join_all, StreamExt};
 use once_cell::sync::Lazy;
 use ott_balancer_protocol::{collector::BalancerState, RoomName};
 use ott_common::discovery::{ConnectionConfig, ServiceDiscoveryMsg};
-use rocket::futures::{future::join_all, StreamExt};
 use serde::Deserialize;
 use tokio::sync::Mutex;
-use tracing::{error, warn};
+use tracing::{debug, error, info, warn};
 use tungstenite::handshake::client::{generate_key, Request};
 use uuid::Uuid;
 

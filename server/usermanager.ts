@@ -1,6 +1,6 @@
 import { getLogger } from "./logger.js";
 import _ from "lodash";
-import * as argon2 from "argon2";
+import { passwordHasher } from "./util/argon2.js";
 import { getArgon2HashOptions } from "./util/argon2-options.js";
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import passport from "passport";
@@ -605,14 +605,17 @@ async function verifyUserPassword(user: User, password: string): Promise<boolean
 	const salt = user.salt;
 	const hash = user.hash.toString().replace(TRAILING_NULL_BYTES_REGEX, "");
 	const result = await withPasswordHashSlot(() =>
-		argon2.verify(hash, Buffer.concat([salt, Buffer.from(password)])),
+		passwordHasher.verify(hash, Buffer.concat([salt, Buffer.from(password)])),
 	);
 
-	if (result && argon2.needsRehash(hash, getArgon2HashOptions())) {
+	if (result && passwordHasher.needsRehash(hash, getArgon2HashOptions())) {
 		log.debug(`User ${user.username} (${user.id}): Hash is valid, needs rehash`);
 		user.hash = Buffer.from(
 			await withPasswordHashSlot(() =>
-				argon2.hash(Buffer.concat([salt, Buffer.from(password)]), getArgon2HashOptions()),
+				passwordHasher.hash(
+					Buffer.concat([salt, Buffer.from(password)]),
+					getArgon2HashOptions(),
+				),
 			),
 		);
 		await user.save();
@@ -740,7 +743,10 @@ async function registerUser({ email, username, password }): Promise<User> {
 	const salt = crypto.randomBytes(128);
 	const hash = Buffer.from(
 		await withPasswordHashSlot(() =>
-			argon2.hash(Buffer.concat([salt, Buffer.from(password)]), getArgon2HashOptions()),
+			passwordHasher.hash(
+				Buffer.concat([salt, Buffer.from(password)]),
+				getArgon2HashOptions(),
+			),
 		),
 	);
 
@@ -1115,7 +1121,10 @@ async function changeUserPassword(
 	const newSalt = crypto.randomBytes(128);
 	const hash = Buffer.from(
 		await withPasswordHashSlot(() =>
-			argon2.hash(Buffer.concat([newSalt, Buffer.from(newPassword)]), getArgon2HashOptions()),
+			passwordHasher.hash(
+				Buffer.concat([newSalt, Buffer.from(newPassword)]),
+				getArgon2HashOptions(),
+			),
 		),
 	);
 	user.hash = hash;

@@ -329,10 +329,20 @@ describe("dynamic share card images", () => {
 		expect(first.subarray(0, 8).equals(PNG_MAGIC)).toBe(true);
 		expect(second).toBe(first);
 
-		const sharp = (await import("sharp")).default;
-		const metadata = await sharp(first).metadata();
-		expect(metadata.width).toBe(1200);
-		expect(metadata.height).toBe(630);
+		// Verify PNG IHDR dimensions directly without depending on sharp/libvips.
+		expect(first.subarray(12, 16).toString("ascii")).toBe("IHDR");
+		expect(first.readUInt32BE(16)).toBe(1200);
+		expect(first.readUInt32BE(20)).toBe(630);
+
+		// Verify English locale consistency for share card SVG/PNG.
+		const enSvg = await getRoomShareCardSvg("cinema", "en");
+		expect(enSvg).toContain("Watch Together");
+		expect(enSvg).toContain("Now playing: Film");
+		expect(enSvg).toContain("Source: Direct Video");
+		const enPng = await getRoomShareCardPng("cinema", "en");
+		expect(enPng.subarray(0, 8).equals(PNG_MAGIC)).toBe(true);
+		expect(enPng.readUInt32BE(16)).toBe(1200);
+		expect(enPng.readUInt32BE(20)).toBe(630);
 	}, 15_000);
 
 	it("falls back to the static default image for private rooms and missing fonts", async () => {

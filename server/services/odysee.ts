@@ -6,11 +6,10 @@ import { getLogger } from "../logger.js";
 import { ServiceAdapter } from "../serviceadapter.js";
 import { InvalidVideoIdException, OdyseeUnavailableVideo } from "../exceptions.js";
 import type { Video, VideoMetadata, VideoService } from "ott-common/models/video.js";
-import { Parser as M3U8Parser } from "m3u8-parser";
-import type { Manifest } from "m3u8-parser";
 import { getMimeType } from "../mime.js";
 import { assertPublicMediaUrl } from "../ffprobe.js";
 import { fetchManifestText } from "./parsing/manifest-fetch.js";
+import { parseHlsManifest } from "./parsing/hls-metadata.js";
 
 const log = getLogger("odysee");
 
@@ -492,31 +491,24 @@ async function pickBestHlsVariant(masterUrl: string): Promise<string> {
 			accept: "application/vnd.apple.mpegurl,application/x-mpegurl,*/*",
 		});
 
-		const parser = new M3U8Parser();
-		parser.push(r.data);
-		parser.end();
-
-		const manifest: Manifest = parser.manifest;
-		const playlists = Array.isArray(manifest.playlists) ? manifest.playlists : [];
+		const manifest = parseHlsManifest(String(r.data ?? ""));
+		const playlists = [...manifest.variants];
 		if (!playlists.length) {
 			return masterUrl;
 		}
 
 		playlists.sort((a, b) => {
-			const bwDiff = (b.attributes?.BANDWIDTH ?? 0) - (a.attributes?.BANDWIDTH ?? 0);
+			const bwDiff = b.bandwidth - a.bandwidth;
 			if (bwDiff !== 0) {
 				return bwDiff;
 			}
-			const hA = a.attributes?.RESOLUTION?.height ?? 0;
-			const hB = b.attributes?.RESOLUTION?.height ?? 0;
-			return hB - hA;
+			return (b.height ?? 0) - (a.height ?? 0);
 		});
 
 		const best = playlists[0];
-		const bestUri = best.uri ?? best.attributes?.URI;
-		if (bestUri) {
+		if (best.uri) {
 			const baseUrl = new URL(masterUrl);
-			const abs = resolveRelativeUrl(baseUrl, bestUri);
+			const abs = resolveRelativeUrl(baseUrl, best.uri);
 			log.debug?.(`HLS: selected best variant ${abs}`);
 			return abs;
 		}

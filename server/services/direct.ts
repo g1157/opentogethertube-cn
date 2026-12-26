@@ -17,6 +17,7 @@ import {
 	StreamFfprobe,
 } from "../ffprobe.js";
 import { getLogger } from "../logger.js";
+import { probeDirectMediaNative } from "../native-bridge.js";
 import type { MediaAccess, Video } from "ott-common/models/video.js";
 import { conf } from "../ott-config.js";
 import { CustomMediaManifestSchema } from "ott-common/models/zod-schemas.js";
@@ -190,27 +191,62 @@ export default class DirectVideoAdapter extends ServiceAdapter {
 		// Reject private/non-public destinations before entering the fallback catch below so
 		// extension-matched URLs (e.g. http://127.0.0.1/a.mp4) can never slip into the queue.
 		await assertPublicMediaUrl(link);
-		const accessPromise = probeMediaAccess(link, appOrigin);
+
+		// Fast path: single-connection Rust Range container probe + CORS/Referer diagnosis
+		// (zero ffprobe process fork, pinned DNS SSRF closure).
+		let usedNativeProbe = false;
 		try {
-			const [info, access] = await Promise.all([
-				probeMediaInfo(this.ffprobe, link),
-				accessPromise,
-			]);
-			fileInfo = info;
-			cors = access.cors;
-			mediaAccess = access.mediaAccess;
-		} catch (e) {
-			if (!mime || !isSupportedMimeType(mime)) {
-				// Without a probed container there is no way to tell what this is.
-				throw e;
+			const nativeOutcome = await probeDirectMediaNative(link, appOrigin, 10_000);
+			if (nativeOutcome?.metadata) {
+				usedNativeProbe = true;
+				const meta = nativeOutcome.metadata;
+				fileInfo = {
+					format: {
+						format_name: meta.formatName,
+						duration: meta.duration,
+						tags: meta.title ? { title: meta.title } : undefined,
+					},
+					streams: meta.streams.map(stream => ({
+						codec_type: stream.codecType,
+						codec_name: stream.codecName,
+						width: stream.width,
+						height: stream.height,
+						duration: stream.duration,
+						disposition: { attached_pic: stream.attachedPic ? 1 : 0 },
+					})),
+				};
+				cors = nativeOutcome.cors;
+				mediaAccess = nativeOutcome.mediaAccess;
 			}
-			// A slow or probe-hostile source must not block queueing: degrade to a video
-			// with unknown length instead of failing the whole add. The player streams
-			// the file directly, so playback does not depend on the probe result.
-			log.warn(`ffprobe failed for ${link}, queueing with unknown metadata: ${String(e)}`);
-			const access = await accessPromise;
-			cors = access.cors;
-			mediaAccess = access.mediaAccess;
+		} catch (e) {
+			log.debug(`Rust fast probe skipped/failed for ${link}: ${String(e)}`);
+		}
+
+		if (!usedNativeProbe) {
+			const accessPromise = probeMediaAccess(link, appOrigin);
+			try {
+				const [info, access] = await Promise.all([
+					probeMediaInfo(this.ffprobe, link),
+					accessPromise,
+				]);
+				fileInfo = info;
+				cors = access.cors;
+				mediaAccess = access.mediaAccess;
+			} catch (e) {
+				if (!mime || !isSupportedMimeType(mime)) {
+					// Without a probed container there is no way to tell what this is.
+					throw e;
+				}
+				// A slow or probe-hostile source must not block queueing: degrade to a video
+				// with unknown length instead of failing the whole add. The player streams
+				// the file directly, so playback does not depend on the probe result.
+				log.warn(
+					`ffprobe failed for ${link}, queueing with unknown metadata: ${String(e)}`,
+				);
+				const access = await accessPromise;
+				cors = access.cors;
+				mediaAccess = access.mediaAccess;
+			}
 		}
 		const hasVideo = fileInfo?.streams?.some(isVideoStream) ?? false;
 		const hasAudio =

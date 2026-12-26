@@ -266,6 +266,7 @@ pub async fn client_entry<'r>(
     }
 
     let mut already_sent_close = false;
+    let mut last_edge_pong_at: Option<tokio::time::Instant> = None;
     loop {
         tokio::select! {
             msg = client_link.outbound_recv() => {
@@ -311,6 +312,18 @@ pub async fn client_entry<'r>(
                             break;
                         }
                         continue;
+                    }
+
+                    // Answer application-level latency probes (`{"action":"ping","t0":...}`) right at
+                    // the Rust edge (rate-limited to 1/s) to eliminate Node.js GC jitter from RTT estimates.
+                    if let Message::Text(ref text) = msg {
+                        if let Some(pong_payload) = try_edge_pong(text, &mut last_edge_pong_at) {
+                            if let Err(err) = stream.send(Message::Text(pong_payload)).await {
+                                error!("Error sending edge pong to client: {:?}", err);
+                                break;
+                            }
+                            continue;
+                        }
                     }
 
                     debug!(event = "ws", balancer_id = %*BALANCER_ID,  node_id = %client_id, room = %room_name, direction = "rx");
@@ -388,6 +401,41 @@ where
         .with_label_values(&[&code.to_string()])
         .inc();
     Ok(())
+}
+
+/// Fast-path edge responder for client latency probes (`{"action":"ping","t0":123456}`).
+/// Rate-limited to at most 1 pong/sec per connection to match `server/clientmanager.ts`.
+fn try_edge_pong(text: &str, last_pong_at: &mut Option<tokio::time::Instant>) -> Option<String> {
+    if text.len() > 256 || !text.contains("\"ping\"") {
+        return None;
+    }
+    let val: serde_json::Value = serde_json::from_str(text).ok()?;
+    if val.get("action")?.as_str()? != "ping" {
+        return None;
+    }
+    let t0 = val.get("t0")?.as_f64()?;
+    if !t0.is_finite() {
+        return None;
+    }
+    let now = tokio::time::Instant::now();
+    if let Some(prev) = *last_pong_at {
+        if now.duration_since(prev) < Duration::from_secs(1) {
+            return None;
+        }
+    }
+    *last_pong_at = Some(now);
+    let server_time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    Some(
+        serde_json::json!({
+            "action": "pong",
+            "t0": t0,
+            "serverTime": server_time,
+        })
+        .to_string(),
+    )
 }
 
 static COUNTER_WS_CLOSE_CODES: Lazy<IntCounterVec> = Lazy::new(|| {

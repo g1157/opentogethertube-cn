@@ -18,6 +18,7 @@
 		"start": "yarn workspace ott-server start",
 		"serve": "yarn workspace ott-client serve",
 		"build": "yarn workspaces foreach --all --exclude ott-edge --topological-dev --parallel --interlaced run build && yarn workspace ott-edge run build",
+		"build:native": "node scripts/build-native.mjs",
 		"lint": "biome check --write && prettier --write \"**/*.vue\" && yarn workspaces foreach --all run lint",
 		"lint-ci": "biome ci && prettier --check \"**/*.vue\" && yarn workspaces foreach --all --parallel --interlaced run lint-ci",
 		"test": "yarn test:tooling && yarn workspaces foreach --all run test",

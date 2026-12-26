@@ -225,7 +225,7 @@ impl BalancerMonolith {
     }
 
     pub fn remove_client(&mut self, client_id: ClientId) {
-        for (_, room) in self.rooms.iter_mut() {
+        for room in self.rooms.values_mut() {
             room.remove_client(client_id);
         }
     }

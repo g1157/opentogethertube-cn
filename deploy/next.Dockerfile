@@ -1,8 +1,23 @@
 ARG NODE_IMAGE=node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
+ARG RUST_IMAGE=rust:1.88-bookworm
+
+FROM ${RUST_IMAGE} AS rust-builder
+
+WORKDIR /src
+COPY Cargo.toml Cargo.lock .cargo ./
+COPY crates ./crates
+ARG TARGETARCH
+RUN --mount=type=cache,id=ott-cargo-registry-${TARGETARCH},target=/usr/local/cargo/registry \
+    --mount=type=cache,id=ott-cargo-target-${TARGETARCH},target=/src/target \
+    cargo build --release -p ott-native \
+    && mkdir -p /out \
+    && cp /src/target/release/libott_native.so /out/ott-native.node \
+    && strip /out/ott-native.node
+
 FROM ${NODE_IMAGE} AS dependencies
 
 WORKDIR /app
-# argon2 ships Linux N-API binaries; no compiler toolchain is needed in this stage.
+# All native code (Argon2, direct probe, share-card resvg, HLS/DASH/danmaku) ships in ott-native.node.
 COPY package.json yarn.lock .yarnrc.yml ./
 COPY .yarn/releases/yarn-4.1.0.cjs .yarn/releases/yarn-4.1.0.cjs
 COPY .yarn/patches .yarn/patches
@@ -26,18 +41,21 @@ COPY server/.sequelizerc server/.sequelizerc
 COPY deploy/import-room-state.mjs server/import-room-state.mjs
 COPY client/dist client/dist
 COPY LICENSE ./
+COPY --from=rust-builder /out/ott-native.node server/native/ott-native.node
 # tsc also emits unit tests. Copy this cleaned tree into a fresh runtime layer.
 RUN test -f server/ts-out/server/app.js \
+    && test -f server/native/ott-native.node \
     && rm -rf server/ts-out/tests server/ts-out/server/tests common/ts-out/tests .yarn .yarnrc.yml
 
 FROM ${NODE_IMAGE} AS runtime
 
 WORKDIR /app
 ARG DEBIAN_MIRROR=http://deb.debian.org
-# Bootstrap the system CA store through Debian's signed package indexes.
+# Pure-Rust direct probing + resvg share-card rasterization eliminate both `ffmpeg` and
+# `fontconfig` from the main runtime image; only CA certs, curl, and the CJK+Latin font file remain.
 RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
     && apt-get -o APT::Update::Error-Mode=any update \
-    && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg fontconfig fonts-wqy-microhei \
+    && apt-get install -y --no-install-recommends ca-certificates curl fonts-wqy-microhei \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=application --chown=node:node /app /app
 USER node
@@ -48,8 +66,6 @@ LABEL org.opencontainers.image.version=$OTT_VERSION
 LABEL org.opencontainers.image.source="https://github.com/g1157/opentogethertube-cn"
 LABEL org.opencontainers.image.revision=$SOURCE_COMMIT
 ENV NODE_ENV=production
-ENV FFPROBE_STRATEGY=run
-ENV FFPROBE_PATH=/usr/bin/ffprobe
 ENV OTT_CLIENT_REVISION=$SOURCE_COMMIT
 HEALTHCHECK --interval=30s --timeout=3s --start-period=30s CMD curl -fsS http://localhost:8080/api/status || exit 1
 CMD ["node", "--conditions=lean", "ts-out/server/app.js"]

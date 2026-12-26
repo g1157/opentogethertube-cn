@@ -64,6 +64,46 @@ interface NextMediaPrefetchOptions {
  * switch does not pay for DNS, TLS and the first range request in front of everyone.
  * Nothing here starts playback or loads a whole file.
  */
+/** Maximum bytes read from an HLS playlist to locate its init map and first segment. */
+const PREFETCH_PLAYLIST_BYTES = 64 * 1024;
+const HLS_LINE_SPLIT_RE = /\r?\n/;
+const HLS_MAP_URI_RE = /\bURI="([^"]+)"/i;
+
+function extractHlsFirstTargets(playlistText: string, baseUrl: string): string[] {
+	const targets: string[] = [];
+	let expectSegment = false;
+	for (const rawLine of playlistText.split(HLS_LINE_SPLIT_RE)) {
+		const line = rawLine.trim();
+		if (!line) {
+			continue;
+		}
+		if (line.startsWith("#")) {
+			if (line.startsWith("#EXT-X-MAP:")) {
+				const match = HLS_MAP_URI_RE.exec(line);
+				if (match) {
+					try {
+						targets.push(new URL(match[1], baseUrl).href);
+					} catch {
+						// ignore malformed relative URI
+					}
+				}
+			} else if (line.startsWith("#EXTINF:")) {
+				expectSegment = true;
+			}
+			continue;
+		}
+		if (expectSegment) {
+			try {
+				targets.push(new URL(line, baseUrl).href);
+			} catch {
+				// ignore malformed relative URI
+			}
+			break;
+		}
+	}
+	return targets;
+}
+
 export function createNextMediaPrefetch(options: NextMediaPrefetchOptions) {
 	const fetchImpl: typeof fetch = options.fetchImpl ?? fetch;
 	let attemptedKey: string | null = null;
@@ -107,6 +147,48 @@ export function createNextMediaPrefetch(options: NextMediaPrefetchOptions) {
 				return;
 			}
 			ok = true;
+			if (candidate.service === "hls") {
+				// Read the leading playlist bytes and warm the init map + first segment (e.g., triggering
+				// transcoder segment 0 generation before the episode switches so playback starts instantly).
+				reader = response.body.getReader();
+				const chunks: Uint8Array[] = [];
+				let playlistBytes = 0;
+				while (playlistBytes < PREFETCH_PLAYLIST_BYTES && !signal.aborted) {
+					const chunk = await reader.read();
+					if (chunk.done) {
+						break;
+					}
+					chunks.push(chunk.value);
+					playlistBytes += chunk.value.byteLength;
+				}
+				await reader.cancel().catch(() => undefined);
+				if (playlistBytes > 0 && !signal.aborted) {
+					const merged = new Uint8Array(playlistBytes);
+					let offset = 0;
+					for (const part of chunks) {
+						merged.set(part, offset);
+						offset += part.byteLength;
+					}
+					const playlistText = new TextDecoder().decode(merged);
+					const targets = extractHlsFirstTargets(playlistText, candidate.url);
+					for (const targetUrl of targets) {
+						if (signal.aborted) {
+							break;
+						}
+						try {
+							const segResp = await fetchImpl(targetUrl, {
+								headers: { Range: `bytes=0-${PREFETCH_BYTES - 1}` },
+								...(policy ? { referrerPolicy: policy } : {}),
+								signal,
+							});
+							await segResp.body?.cancel().catch(() => undefined);
+						} catch {
+							// best-effort warm-up
+						}
+					}
+				}
+				return;
+			}
 			if (candidate.service !== "direct" && candidate.service !== "googledrive") {
 				// A manifest is fetched again by the real player; headers already warmed DNS/TLS.
 				await response.body.cancel().catch(() => undefined);

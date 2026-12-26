@@ -4,7 +4,8 @@
 **/.env.*
 **/tests
 **/fixtures
-crates
+target
+server/native/*.node
 packages
 docs
 .yarn/*

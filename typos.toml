@@ -21,6 +21,10 @@ aknowledge = "aknowledge"
 Ody = "Ody"
 # The Discord music bot the voice docs cite by name
 Rythm = "Rythm"
+# ISO BMFF (MP4) fourcc box identifiers in crates/ott-media-core/src/mp4.rs
+trak = "trak"
+soun = "soun"
+vide = "vide"
 
 [type.css]
 extend-glob = ["*.css"]

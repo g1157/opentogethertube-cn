@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import argon2 from "argon2";
+import { passwordHasher } from "../../../util/argon2.js";
 import { verifyRoomPassword } from "../../../room-password.js";
 
 describe("room password hashing boundary", () => {
@@ -10,7 +10,7 @@ describe("room password hashing boundary", () => {
 	it("bounds concurrent argon2 verifications", async () => {
 		let active = 0;
 		let maxActive = 0;
-		vi.spyOn(argon2, "verify").mockImplementation(async () => {
+		vi.spyOn(passwordHasher, "verify").mockImplementation(async () => {
 			active++;
 			maxActive = Math.max(maxActive, active);
 			await new Promise(resolve => setTimeout(resolve, 5));
@@ -30,7 +30,7 @@ describe("room password hashing boundary", () => {
 
 	it("releases a slot when a verification rejects", async () => {
 		let calls = 0;
-		vi.spyOn(argon2, "verify").mockImplementation(async () => {
+		vi.spyOn(passwordHasher, "verify").mockImplementation(async () => {
 			calls++;
 			if (calls === 1) {
 				throw new Error("bad hash");

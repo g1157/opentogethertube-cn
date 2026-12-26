@@ -5,8 +5,8 @@ import axios from "axios";
 import maxBy from "lodash/maxBy.js";
 import { getLogger } from "../logger.js";
 import { ServiceAdapter } from "../serviceadapter.js";
-import { Parser as M3U8Parser } from "m3u8-parser";
 import { parseDashMetadata } from "./parsing/dash-metadata.js";
+import { parseHlsManifest } from "./parsing/hls-metadata.js";
 import { fetchManifestText } from "./parsing/manifest-fetch.js";
 import { conf } from "../ott-config.js";
 import type { Video, VideoMetadata, VideoService } from "ott-common/models/video.js";
@@ -413,25 +413,16 @@ export default class InvidiousAdapter extends ServiceAdapter {
 					topRes: metadata.topResolution,
 				};
 			} else {
-				// Parse HLS master playlist via m3u8-parser; master formats differ across encodes and instance rewrites. – YouTube/Invidious variability
-				const parser = new M3U8Parser();
-				parser.push(text);
-				parser.end();
-				const manifest: any = parser.manifest || {};
-				const playlists: any[] = manifest.playlists || [];
+				const manifest = parseHlsManifest(String(text ?? ""));
 				let topBw = 0;
 				let topRes: string | undefined;
-				for (const pl of playlists) {
-					const attrs = pl?.attributes || {};
-					const bw = Number(attrs.BANDWIDTH || 0);
-					if (bw > topBw) {
-						topBw = bw;
-						const res = attrs.RESOLUTION;
-						if (res?.width && res?.height) {
-							topRes = `${res.width}x${res.height}`;
-						} else {
-							topRes = undefined;
-						}
+				for (const variant of manifest.variants) {
+					if (variant.bandwidth > topBw) {
+						topBw = variant.bandwidth;
+						topRes =
+							variant.width && variant.height
+								? `${variant.width}x${variant.height}`
+								: undefined;
 					}
 				}
 				return { kind: "hls" as const, url, topKbps: Math.round(topBw / 1000), topRes };

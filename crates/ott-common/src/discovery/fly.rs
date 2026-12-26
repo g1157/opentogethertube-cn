@@ -32,7 +32,7 @@ impl FlyServiceDiscoverer {
             "Creating FlyServiceDiscoverer, fly app: {}",
             &config.fly_app
         );
-        let query = format!("global.{}.internal", &config.fly_app);
+        let query = format!("global.{}.internal", config.fly_app);
         Self { config, query }
     }
 }

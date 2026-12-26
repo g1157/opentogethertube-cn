@@ -238,7 +238,11 @@ export async function main() {
 			const contents = await fs.promises.readFile("../client/dist/index.html");
 			let html = contents.toString();
 			try {
-				html = await renderSpaHtml(html, req.path);
+				const acceptLanguage =
+					typeof req.headers["accept-language"] === "string"
+						? req.headers["accept-language"]
+						: undefined;
+				html = await renderSpaHtml(html, req.path, { acceptLanguage });
 			} catch (error) {
 				log.error(
 					`Failed to render share page for ${req.path}: ${

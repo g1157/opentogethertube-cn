@@ -1,0 +1,82 @@
+import type { DanmakuItem } from "./parse";
+import { parseDanmakuXml } from "./parse";
+
+interface PendingJob {
+	resolve: (items: DanmakuItem[] | null) => void;
+	reject: (error: Error) => void;
+}
+
+let worker: Worker | null | undefined;
+let nextJobId = 1;
+const pending = new Map<number, PendingJob>();
+
+function getParseWorker(): Worker | null {
+	if (worker !== undefined) {
+		return worker;
+	}
+	if (typeof Worker === "undefined") {
+		worker = null;
+		return null;
+	}
+	try {
+		const created = new Worker(new URL("./parse-worker.ts", import.meta.url), {
+			type: "module",
+		});
+		created.onmessage = (
+			event: MessageEvent<{ id: number; ok: boolean; items?: DanmakuItem[]; error?: string }>,
+		) => {
+			const job = pending.get(event.data.id);
+			if (!job) {
+				return;
+			}
+			pending.delete(event.data.id);
+			if (event.data.ok) {
+				job.resolve(event.data.items ?? null);
+			} else {
+				job.reject(new Error(event.data.error ?? "Worker danmaku parse failed"));
+			}
+		};
+		created.onerror = () => {
+			for (const job of pending.values()) {
+				job.reject(new Error("Danmaku worker crashed"));
+			}
+			pending.clear();
+			created.terminate();
+			worker = null;
+		};
+		worker = created;
+		return worker;
+	} catch {
+		worker = null;
+		return null;
+	}
+}
+
+/**
+ * Offloads large danmaku XML/JSON parsing to a dedicated Web Worker so video playback and
+ * WebGPU/WebGL2 upscaling never drop frames during 100k-comment track loads.
+ * Falls back cleanly to synchronous parsing in non-Worker environments or mixed-CDATA XML.
+ */
+export async function parseDanmakuOffThread(
+	kind: "xml" | "json",
+	body: string,
+	fallbackJson: (text: string) => DanmakuItem[] | null,
+): Promise<DanmakuItem[] | null> {
+	// Mixed CDATA/comment XML keeps DOMParser semantics when `<!` appears in browser context.
+	if (kind === "xml" && body.includes("<!")) {
+		return parseDanmakuXml(body);
+	}
+	// Small payloads (< 64 KiB) parse in < 1ms without postMessage cloning overhead.
+	if (body.length < 64 * 1024) {
+		return kind === "json" ? fallbackJson(body) : parseDanmakuXml(body);
+	}
+	const w = getParseWorker();
+	if (!w) {
+		return kind === "json" ? fallbackJson(body) : parseDanmakuXml(body);
+	}
+	const id = nextJobId++;
+	return new Promise<DanmakuItem[] | null>((resolve, reject) => {
+		pending.set(id, { resolve, reject });
+		w.postMessage({ id, kind, body });
+	});
+}

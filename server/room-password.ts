@@ -1,4 +1,4 @@
-import argon2 from "argon2";
+import { passwordHasher } from "./util/argon2.js";
 import { getArgon2HashOptions } from "./util/argon2-options.js";
 import crypto from "node:crypto";
 import {
@@ -78,7 +78,9 @@ export async function setRoomPassword(room: Room, password: string | null): Prom
 	const hash =
 		password === null
 			? null
-			: await withPasswordHashSlot(() => argon2.hash(password, getArgon2HashOptions()));
+			: await withPasswordHashSlot(() =>
+					passwordHasher.hash(password, getArgon2HashOptions()),
+				);
 	if (!room.isTemporary) {
 		const updated = await storage.updateRoomPassword(room.name, hash);
 		if (!updated) {
@@ -110,7 +112,9 @@ export async function verifyRoomPassword(room: Room, password: string): Promise<
 		return true;
 	}
 	try {
-		return await withPasswordHashSlot(() => argon2.verify(room.passwordHash!, password));
+		return await withPasswordHashSlot(() =>
+			passwordHasher.verify(room.passwordHash!, password),
+		);
 	} catch (e) {
 		log.error(`Failed to verify the room password: ${e}`);
 		return false;

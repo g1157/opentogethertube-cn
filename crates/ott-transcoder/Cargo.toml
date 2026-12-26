@@ -1,0 +1,27 @@
+[package]
+name = "ott-transcoder"
+version = "0.14.1"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+bytes.workspace = true
+dashmap.workspace = true
+futures-util.workspace = true
+notify.workspace = true
+ott-media-core.workspace = true
+ott-net-guard.workspace = true
+prometheus.workspace = true
+rand.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true

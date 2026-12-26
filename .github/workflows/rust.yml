@@ -26,7 +26,7 @@ jobs:
             - uses: actions-rust-lang/setup-rust-toolchain@v1
               with:
                   components: rustfmt, clippy
-                  toolchain: 1.84.0
+                  toolchain: 1.88.0
                   rustflags: -D warnings --cfg tokio_unstable
             - uses: Swatinem/rust-cache@v2
             - name: Check format
@@ -48,7 +48,7 @@ jobs:
             - uses: actions-rust-lang/setup-rust-toolchain@v1
               with:
                   components: rustfmt, clippy
-                  toolchain: 1.84.0
+                  toolchain: 1.88.0
                   # Must match the Linux job. `setup-rust-toolchain` replaces RUSTFLAGS
                   # instead of appending, so omitting `--cfg tokio_unstable` here dropped the
                   # cfg that .cargo/config.toml sets, and `tokio::task::Builder` — used by the

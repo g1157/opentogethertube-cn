@@ -1,13 +1,11 @@
-use rocket::{
-    futures::{SinkExt, StreamExt},
-    Shutdown, State,
-};
+use axum::extract::ws::{Message, WebSocket};
+use futures_util::{SinkExt, StreamExt};
 use tokio::sync::broadcast::error::RecvError;
+use tracing::{error, info, warn};
 
-/// Handles all the raw events being streamed from balancers and parses and filters them into only the events we care about.
+/// Handles all the raw events being streamed from balancers and fans them out to subscribers.
 pub struct EventBus {
     events_rx: tokio::sync::mpsc::Receiver<String>,
-
     bus_tx: tokio::sync::broadcast::Sender<EventBusEvent>,
 }
 
@@ -26,15 +24,8 @@ impl EventBus {
     }
 
     pub async fn run(&mut self) {
-        loop {
-            tokio::select! {
-                Some(event) = self.events_rx.recv() => {
-                    self.handle_event(event);
-                }
-                else => {
-                    break;
-                }
-            }
+        while let Some(event) = self.events_rx.recv().await {
+            self.handle_event(event);
         }
     }
 
@@ -44,12 +35,8 @@ impl EventBus {
             return;
         }
         match self.bus_tx.send(event) {
-            Ok(count) => {
-                info!("Event sent to {count} subscribers");
-            }
-            Err(err) => {
-                error!("Error sending event to subscribers: {}", err);
-            }
+            Ok(count) => info!("Event sent to {count} subscribers"),
+            Err(err) => error!("Error sending event to subscribers: {}", err),
         }
     }
 
@@ -60,7 +47,8 @@ impl EventBus {
 
 type EventBusEvent = String;
 
-/// Enables subscriptions to the event bus
+/// Enables subscriptions to the event bus.
+#[derive(Clone)]
 pub struct EventBusSubscriber {
     bus_tx: tokio::sync::broadcast::Sender<EventBusEvent>,
 }
@@ -75,70 +63,48 @@ impl EventBusSubscriber {
     }
 }
 
-#[get("/state/stream")]
-pub fn event_stream(
-    ws: rocket_ws::WebSocket,
-    event_bus: &State<EventBusSubscriber>,
-    mut shutdown: Shutdown,
-) -> rocket_ws::Channel<'static> {
+pub async fn handle_event_socket(socket: WebSocket, event_bus: EventBusSubscriber) {
     let mut bus_rx = event_bus.subscribe();
-    ws.channel(move |mut stream| {
-        Box::pin(async move {
-            loop {
-                tokio::select! {
-                    result = bus_rx.recv() => {
-                        let event = match result {
-                            Ok(event) => event,
-                            Err(RecvError::Lagged(_)) => {
-                                warn!("Event bus lagging");
-                                continue;
-                            }
-                            Err(RecvError::Closed) => {
-                                info!("Event bus closed");
-                                break;
-                            }
-                        };
-                        if let Err(err) = stream.send(rocket_ws::Message::text(event)).await {
-                            error!("Error sending event to Event bus WebSocket: {}", err);
+    let (mut sink, mut stream) = socket.split();
+
+    loop {
+        tokio::select! {
+            result = bus_rx.recv() => {
+                let event = match result {
+                    Ok(event) => event,
+                    Err(RecvError::Lagged(_)) => {
+                        warn!("Event bus lagging");
+                        continue;
+                    }
+                    Err(RecvError::Closed) => {
+                        info!("Event bus closed");
+                        break;
+                    }
+                };
+                if let Err(err) = sink.send(Message::Text(event.into())).await {
+                    error!("Error sending event to Event bus WebSocket: {}", err);
+                    break;
+                }
+            }
+            msg = stream.next() => {
+                match msg {
+                    None | Some(Ok(Message::Close(_))) => {
+                        info!("Event bus WebSocket closed");
+                        break;
+                    }
+                    Some(Ok(Message::Ping(ping))) => {
+                        if let Err(err) = sink.send(Message::Pong(ping)).await {
+                            error!("Error sending Pong to Event bus WebSocket: {}", err);
                             break;
                         }
                     }
-                    msg = stream.next() => {
-                        match msg {
-                            None => {
-                                info!("Event bus WebSocket stream ended");
-                                break;
-                            }
-                            Some(Ok(rocket_ws::Message::Close(_))) => {
-                                info!("Event bus WebSocket closed");
-                                break;
-                            }
-                            Some(Ok(rocket_ws::Message::Ping(ping))) => {
-                                if let Err(err) = stream.send(rocket_ws::Message::Pong(ping)).await {
-                                    error!("Error sending Pong to Event bus WebSocket: {}", err);
-                                    break;
-                                }
-                            }
-                            Some(Err(rocket_ws::result::Error::Io(err))) if err.kind() == std::io::ErrorKind::BrokenPipe => {
-                                warn!("Event bus WebSocket connection broken");
-                                break;
-                            }
-                            Some(Err(err)) => {
-                                error!("Error receiving message from Event bus WebSocket: {}", err);
-                                break;
-                            }
-                            Some(msg) => {
-                                warn!("Unexpected message from Event bus WebSocket: {:?}", msg);
-                            }
-                        }
-                    }
-                    _ = &mut shutdown => {
-                        info!("Event bus WebSocket shutting down");
+                    Some(Err(err)) => {
+                        error!("Error receiving message from Event bus WebSocket: {}", err);
                         break;
                     }
+                    Some(Ok(_)) => {}
                 }
             }
-            Ok(())
-        })
-    })
+        }
+    }
 }

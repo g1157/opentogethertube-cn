@@ -11,6 +11,7 @@ import express from "express";
 import { z } from "zod";
 import { assertPublicMediaUrl } from "../ffprobe.js";
 import { getLogger } from "../logger.js";
+import { getNativeAddon } from "../native-bridge.js";
 import { consumeRateLimitPoints } from "../rate-limit.js";
 import { asyncHandler } from "../util/async-handler.js";
 
@@ -457,7 +458,10 @@ router.get(
 		let items: DanmakuComment[] | null = null;
 		if (track.body !== null) {
 			try {
-				items = parseDanmakuXmlText(track.body);
+				const native = getNativeAddon();
+				items = native
+					? (JSON.parse(native.parseDanmakuXmlJson(track.body)) as DanmakuComment[])
+					: parseDanmakuXmlText(track.body);
 			} catch {
 				items = null;
 			}

@@ -1,0 +1,20 @@
+[package]
+name = "ott-media-core"
+version = "0.14.1"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+
+[features]
+default = ["network"]
+network = ["dep:ott-net-guard", "dep:reqwest", "dep:tokio", "dep:futures-util", "dep:url", "dep:bytes"]
+
+[dependencies]
+bytes = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
+ott-net-guard = { path = "../ott-net-guard", optional = true }
+quick-xml = "0.37"
+reqwest = { workspace = true, optional = true }
+serde.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, optional = true }
+url = { workspace = true, optional = true }

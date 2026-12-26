@@ -1,10 +1,9 @@
 import { fetchManifestText } from "./parsing/manifest-fetch.js";
+import { parseHlsManifest } from "./parsing/hls-metadata.js";
 import URL from "node:url";
-import axios from "axios";
 import { assertPublicMediaUrl } from "../ffprobe.js";
 import { corsFromHeaders } from "./cors-probe.js";
 import { appOriginFromHostname, probeMediaAccess, type MediaAccessProbe } from "./media-access.js";
-import { Parser as M3u8Parser, type PlaylistItem } from "m3u8-parser";
 import { OttException } from "ott-common/exceptions.js";
 import type { Video } from "ott-common/models/video.js";
 import { LocalFileException, UnsupportedMimeTypeException } from "../exceptions.js";
@@ -55,93 +54,62 @@ export default class HlsVideoAdapter extends ServiceAdapter {
 	}
 
 	async handleM3u8(url: URL.UrlWithStringQuery): Promise<Video> {
-		const parser = new M3u8Parser();
 		const appOrigin = appOriginFromHostname(conf.get("hostname"));
 		// Manifest URLs are user supplied; never follow redirects that could land on an
 		// intranet address and only fetch hosts that resolve publicly.
 		await assertPublicMediaUrl(url.href);
 		const resp = await fetchManifestText(url.href, {
-			http: axios,
 			accept: HLS_MANIFEST_ACCEPT,
 			origin: appOrigin,
 		});
 		const cors = corsFromHeaders(resp.headers as Record<string, unknown>, appOrigin);
-		parser.push(resp.data);
-		parser.end();
-		const manifest = parser.manifest;
-		// log.silly(`Got m3u8 manifest with ${JSON.stringify(manifest)}`);
+		const manifest = parseHlsManifest(String(resp.data ?? ""));
 
 		let duration = 0;
 		let title: string | undefined;
 		let width: number | undefined;
 		let height: number | undefined;
 		let isLive = false;
-		let selectedPlaylist = String(resp.data ?? "");
 		// The media playlist lists the segments the browser will actually fetch; remember
 		// where it lives so relative segment URLs can be resolved against it.
 		const mediaPlaylist = { url: url.href, segments: manifest.segments };
 
 		// The m3u8 manifest can be a master playlist containing other playlists or a media playlist containing segments.
-		// If it has playlists, we find the lowest bitrate one and extract the duration from it.
+		// If it has variants, we find the lowest bitrate one and extract the duration from it.
 		// Otherwise, we assume it's a media playlist and calculate the duration from its segments.
-		if (manifest.playlists && manifest.playlists?.length > 0) {
-			// Advertised variant dimensions describe the source quality; keep the largest.
-			for (const playlist of manifest.playlists) {
-				// The parser types do not cover every attribute it forwards.
-				const resolution = (playlist.attributes as Record<string, unknown> | undefined)
-					?.RESOLUTION;
-				const dimensions =
-					typeof resolution === "object" && resolution !== null
-						? (resolution as { width?: unknown; height?: unknown })
-						: undefined;
-				const [candidateWidth, candidateHeight] =
-					typeof resolution === "string"
-						? resolution.split("x").map(Number)
-						: [Number(dimensions?.width), Number(dimensions?.height)];
+		if (manifest.variants.length > 0) {
+			for (const variant of manifest.variants) {
 				if (
-					Number.isFinite(candidateWidth) &&
-					Number.isFinite(candidateHeight) &&
-					candidateWidth > 0 &&
-					candidateHeight > 0 &&
-					(!width || candidateWidth > width)
+					variant.width &&
+					variant.height &&
+					variant.width > 0 &&
+					variant.height > 0 &&
+					(!width || variant.width > width)
 				) {
-					width = candidateWidth;
-					height = candidateHeight;
+					width = variant.width;
+					height = variant.height;
 				}
 			}
-			const lowestBitratePlaylist = manifest.playlists.reduce(
-				(acc, cur) => {
-					if ((cur.attributes?.BANDWIDTH ?? 0) < (acc.attributes?.BANDWIDTH ?? 0)) {
-						return cur;
-					} else {
-						return acc;
-					}
-				},
-				{ attributes: { BANDWIDTH: Infinity } } as PlaylistItem,
+			const lowestBitrateVariant = manifest.variants.reduce((acc, cur) =>
+				cur.bandwidth < acc.bandwidth ? cur : acc,
 			);
-			const playlistUrl = URL.resolve(url.href, lowestBitratePlaylist.uri);
+			const playlistUrl = URL.resolve(url.href, lowestBitrateVariant.uri);
 			log.silly(`new playlist path ${playlistUrl}`);
 			await assertPublicMediaUrl(playlistUrl);
 			const respStreams = await fetchManifestText(playlistUrl, {
-				http: axios,
 				accept: HLS_MANIFEST_ACCEPT,
 				origin: appOrigin,
 			});
-			const parser2 = new M3u8Parser();
-			parser2.push(respStreams.data);
-			parser2.end();
-			const manifest2 = parser2.manifest;
-			// log.silly(`Got m3u8 manifest with ${JSON.stringify(manifest2)}`);
-			duration = manifest2.segments.reduce((acc, cur) => acc + cur.duration, 0);
+			const manifest2 = parseHlsManifest(String(respStreams.data ?? ""));
+			duration = manifest2.totalDuration;
 			title = manifest2.segments[0]?.title;
-			selectedPlaylist = String(respStreams.data ?? "");
-			isLive = !selectedPlaylist.includes("#EXT-X-ENDLIST");
+			isLive = manifest2.isLive;
 			mediaPlaylist.url = playlistUrl;
 			mediaPlaylist.segments = manifest2.segments;
 		} else {
-			duration = manifest.segments.reduce((acc, cur) => acc + cur.duration, 0);
+			duration = manifest.totalDuration;
 			title = manifest.segments[0]?.title;
-			isLive = !selectedPlaylist.includes("#EXT-X-ENDLIST");
+			isLive = manifest.isLive;
 		}
 
 		if (duration === 0) {

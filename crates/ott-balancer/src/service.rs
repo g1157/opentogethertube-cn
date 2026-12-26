@@ -3,11 +3,23 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, Context};
 use bytes::Bytes;
-use futures_util::Future;
-use http_body_util::{BodyExt, Full, Limited};
+use futures_util::{Future, StreamExt};
+use http_body_util::combinators::BoxBody;
+use http_body_util::{BodyExt, Full, Limited, StreamBody};
+use hyper::body::Frame;
 use hyper::service::Service;
 use hyper::StatusCode;
 use hyper::{body::Incoming as IncomingBody, Request, Response};
+
+type ServiceBody = BoxBody<Bytes, hyper::Error>;
+
+fn boxed_full(bytes: impl Into<Bytes>) -> ServiceBody {
+    http_body_util::BodyExt::boxed(Full::new(bytes.into()).map_err(|never| match never {}))
+}
+
+fn box_infallible_body(body: Full<Bytes>) -> ServiceBody {
+    http_body_util::BodyExt::boxed(body.map_err(|never| match never {}))
+}
 use once_cell::sync::Lazy;
 use ott_balancer_protocol::monolith::{RoomMetadata, Visibility};
 use ott_balancer_protocol::{Region, RoomName};
@@ -60,7 +72,7 @@ pub struct BalancerService {
 }
 
 impl Service<Request<IncomingBody>> for BalancerService {
-    type Response = Response<Full<Bytes>>;
+    type Response = Response<ServiceBody>;
     type Error = hyper::Error;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
@@ -86,8 +98,8 @@ impl Service<Request<IncomingBody>> for BalancerService {
         )
         .entered();
 
-        fn mk_response(s: String) -> anyhow::Result<Response<Full<Bytes>>, hyper::Error> {
-            Ok(Response::builder().body(Full::new(Bytes::from(s))).unwrap())
+        fn mk_response(s: String) -> anyhow::Result<Response<ServiceBody>, hyper::Error> {
+            Ok(Response::builder().body(boxed_full(s)).unwrap())
         }
 
         let ctx: Arc<RwLock<BalancerContext>> = self.ctx.clone();
@@ -112,7 +124,7 @@ impl Service<Request<IncomingBody>> for BalancerService {
                     if !is_authorized(&req) {
                         return Ok(Response::builder()
                             .status(StatusCode::UNAUTHORIZED)
-                            .body(Full::new("unauthorized".into()))
+                            .body(boxed_full("unauthorized"))
                             .unwrap());
                     }
                     let ctx_read = ctx.read().await;
@@ -129,7 +141,7 @@ impl Service<Request<IncomingBody>> for BalancerService {
                     if !is_authorized(&req) {
                         return Ok(Response::builder()
                             .status(StatusCode::UNAUTHORIZED)
-                            .body(Full::new("unauthorized".into()))
+                            .body(boxed_full("unauthorized"))
                             .unwrap());
                     }
                     let ctx_read = ctx.read().await;
@@ -141,14 +153,14 @@ impl Service<Request<IncomingBody>> for BalancerService {
                     Ok(Response::builder()
                         .status(StatusCode::OK)
                         .header("Content-Type", "application/json")
-                        .body(Full::new(body.into()))
+                        .body(boxed_full(body))
                         .unwrap())
                 }
                 "state_stream" => {
                     if !is_authorized(&req) {
                         return Ok(Response::builder()
                             .status(StatusCode::UNAUTHORIZED)
-                            .body(Full::new("unauthorized".into()))
+                            .body(boxed_full("unauthorized"))
                             .unwrap());
                     }
                     if is_websocket_upgrade(&req) {
@@ -169,11 +181,11 @@ impl Service<Request<IncomingBody>> for BalancerService {
                         });
                         let _ = task_handle_tx.send(handle).await;
 
-                        Ok(response)
+                        Ok(response.map(box_infallible_body))
                     } else {
                         Ok(Response::builder()
                             .status(StatusCode::BAD_REQUEST)
-                            .body(Full::new("expected websocket connection".into()))
+                            .body(boxed_full("expected websocket connection"))
                             .unwrap())
                     }
                 }
@@ -184,15 +196,12 @@ impl Service<Request<IncomingBody>> for BalancerService {
                             error!("error gathering metrics: {}", e);
                             return Ok(Response::builder()
                                 .status(StatusCode::INTERNAL_SERVER_ERROR)
-                                .body(Full::new(Bytes::from(format!(
-                                    "error gathering metrics: {}",
-                                    e
-                                ))))
+                                .body(boxed_full(format!("error gathering metrics: {}", e)))
                                 .unwrap());
                         }
                     };
 
-                    Ok(Response::builder().body(Full::new(bytes)).unwrap())
+                    Ok(Response::builder().body(boxed_full(bytes)).unwrap())
                 }
                 "room" => {
                     let Some(room_name) = route.params().find("room_name") else {
@@ -271,7 +280,7 @@ impl Service<Request<IncomingBody>> for BalancerService {
                         }
 
                         // Return the response so the spawned future can continue.
-                        Ok(response)
+                        Ok(response.map(box_infallible_body))
                     } else if let Some(monolith) = selected_monolith {
                         info!("proxying request to monolith {}", monolith.id());
                         debug!(event = "proxy", balancer_id = %*BALANCER_ID,  direction = "tx", room = %room_name, node_id = %monolith.id());
@@ -326,33 +335,31 @@ impl Service<Request<IncomingBody>> for BalancerService {
 }
 
 /// HTTP status code 404
-fn not_found() -> Response<Full<Bytes>> {
+fn not_found() -> Response<ServiceBody> {
     Response::builder()
         .status(StatusCode::NOT_FOUND)
-        .body(Full::new(NOTFOUND.into()))
+        .body(boxed_full(NOTFOUND))
         .unwrap()
 }
 
-fn interval_server_error() -> Response<Full<Bytes>> {
+fn interval_server_error() -> Response<ServiceBody> {
     Response::builder()
         .status(StatusCode::INTERNAL_SERVER_ERROR)
-        .body(Full::new("internal server error".into()))
+        .body(boxed_full("internal server error"))
         .unwrap()
 }
 
-fn bad_gateway() -> Response<Full<Bytes>> {
+fn bad_gateway() -> Response<ServiceBody> {
     Response::builder()
         .status(StatusCode::BAD_GATEWAY)
-        .body(Full::new("error proxying request".into()))
+        .body(boxed_full("error proxying request"))
         .unwrap()
 }
 
-fn no_monoliths() -> Response<Full<Bytes>> {
+fn no_monoliths() -> Response<ServiceBody> {
     Response::builder()
         .status(StatusCode::SERVICE_UNAVAILABLE)
-        .body(Full::new(
-            "No monoliths available to handle request.".into(),
-        ))
+        .body(boxed_full("No monoliths available to handle request."))
         .expect("failed to build NO_MONOLITHS")
 }
 
@@ -374,7 +381,7 @@ impl Drop for ProxyRequestInFlightGuard {
 async fn proxy_request(
     in_req: Request<IncomingBody>,
     target: MonolithProxyTarget,
-) -> anyhow::Result<Response<Full<Bytes>>> {
+) -> anyhow::Result<Response<ServiceBody>> {
     let request_timer = HISTOGRAM_PROXY_REQUEST_SECONDS
         .with_label_values(&[&target.id().to_string()])
         .start_timer();
@@ -389,15 +396,13 @@ async fn proxy_request(
             .map_err(|_| anyhow!("failed to set proxy request port to monolith proxy port"))?;
         url.set_path(parts.uri.path());
         url.set_query(parts.uri.query());
-        // TODO: update X-Forwarded-For header
-        // TODO: stream the body instead of loading it all into memory?
 
         let body: Bytes = match Limited::new(body, MAX_PROXY_REQUEST_BYTES).collect().await {
             Ok(collected) => collected.to_bytes(),
             Err(_) => {
                 return Ok(Response::builder()
                     .status(StatusCode::PAYLOAD_TOO_LARGE)
-                    .body(Full::new(Bytes::from_static(b"request body too large")))
+                    .body(boxed_full(Bytes::from_static(b"request body too large")))
                     .expect("failed to build payload-too-large response"));
             }
         };
@@ -413,9 +418,19 @@ async fn proxy_request(
         for (k, v) in res.headers().iter() {
             builder = builder.header(k, v);
         }
-        let body = res.bytes().await?;
+        // Stream the upstream response body chunk-by-chunk without buffering the full payload.
+        let upstream_stream = res.bytes_stream().filter_map(|chunk| async move {
+            match chunk {
+                Ok(bytes) => Some(Ok(Frame::data(bytes))),
+                Err(err) => {
+                    warn!("upstream proxy stream terminated early: {err}");
+                    None
+                }
+            }
+        });
+        let streamed_body = http_body_util::BodyExt::boxed(StreamBody::new(upstream_stream));
         builder
-            .body(Full::new(body))
+            .body(streamed_body)
             .context("failed to build proxied response")
     }
     .await;
@@ -430,7 +445,7 @@ struct ListedRoom<'a> {
     metadata: &'a RoomMetadata,
 }
 
-async fn list_rooms(ctx: Arc<RwLock<BalancerContext>>) -> anyhow::Result<Response<Full<Bytes>>> {
+async fn list_rooms(ctx: Arc<RwLock<BalancerContext>>) -> anyhow::Result<Response<ServiceBody>> {
     info!("listing rooms");
 
     let mut rooms = Vec::new();
@@ -460,7 +475,7 @@ async fn list_rooms(ctx: Arc<RwLock<BalancerContext>>) -> anyhow::Result<Respons
         .header("Content-Type", "application/json");
 
     let body = serde_json::to_vec(&rooms)?;
-    Ok(builder.body(Full::new(body.into())).unwrap())
+    Ok(builder.body(boxed_full(body)).unwrap())
 }
 
 fn gather_metrics() -> anyhow::Result<Bytes> {

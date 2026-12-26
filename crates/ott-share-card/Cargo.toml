@@ -1,0 +1,12 @@
+[package]
+name = "ott-share-card"
+version = "0.14.1"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+png = "0.17"
+resvg = "0.45"
+thiserror.workspace = true
+tiny-skia = "0.11"
+usvg = "0.45"

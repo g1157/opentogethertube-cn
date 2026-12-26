@@ -9,6 +9,10 @@ fn default_collect_interval() -> Duration {
     Duration::from_secs(5)
 }
 
+fn default_bind_addr() -> String {
+    "127.0.0.1:8000".to_owned()
+}
+
 #[derive(Debug, Deserialize)]
 pub struct CollectorConfig {
     #[serde(default)]
@@ -17,6 +21,16 @@ pub struct CollectorConfig {
     #[serde(with = "humantime_serde")]
     pub collect_interval: Duration,
     pub balancer_api_key: String,
+    /// Optional dedicated inbound API key for `/state` and `/state/stream`.
+    /// Falls back to `balancer_api_key` when omitted so endpoints are never exposed anonymously.
+    #[serde(default)]
+    pub collector_api_key: Option<String>,
+    /// Explicit CORS origin allowlist. Empty by default (cross-origin browser requests denied).
+    #[serde(default)]
+    pub allowed_origins: Vec<String>,
+    /// Bind address for the Axum HTTP/WS server.
+    #[serde(default = "default_bind_addr")]
+    pub bind_addr: String,
 }
 
 impl Default for CollectorConfig {
@@ -25,6 +39,9 @@ impl Default for CollectorConfig {
             discovery: Default::default(),
             collect_interval: default_collect_interval(),
             balancer_api_key: "".to_owned(),
+            collector_api_key: None,
+            allowed_origins: Vec::new(),
+            bind_addr: default_bind_addr(),
         }
     }
 }
@@ -39,6 +56,17 @@ impl CollectorConfig {
             "collect_interval must be greater than zero"
         );
         Ok(config)
+    }
+
+    pub fn effective_inbound_api_key(&self) -> Option<&str> {
+        self.collector_api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                let b = self.balancer_api_key.trim();
+                (!b.is_empty()).then_some(b)
+            })
     }
 }
 
@@ -60,6 +88,7 @@ mod tests {
         });
         let conf = serde_json::from_value::<CollectorConfig>(json).expect("failed to parse json");
         assert_eq!(conf.collect_interval, Duration::from_secs(10));
+        assert_eq!(conf.effective_inbound_api_key(), Some("test"));
     }
 
     #[test]
@@ -69,5 +98,6 @@ mod tests {
         });
         let conf = serde_json::from_value::<CollectorConfig>(json).expect("failed to parse json");
         assert_eq!(conf.collect_interval, Duration::from_secs(5));
+        assert!(conf.allowed_origins.is_empty());
     }
 }

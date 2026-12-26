@@ -14,6 +14,7 @@ import { tmpdir as systemTempDirectory } from "node:os";
 import { pipeline } from "node:stream/promises";
 import { Counter } from "prom-client";
 import { FfprobeError, FfprobeTimeoutError } from "./exceptions.js";
+import { getNativeAddon } from "./native-bridge.js";
 import { conf } from "./ott-config.js";
 const log = getLogger("infoextract/ffprobe");
 
@@ -108,6 +109,10 @@ function parseIpv6ToBigInt(address: string): bigint | null {
 
 /** Reject private, loopback, link-local and other non-public targets for user supplied URLs. */
 export function isPrivateAddress(address: string): boolean {
+	const native = getNativeAddon();
+	if (native) {
+		return native.isPrivateAddress(address);
+	}
 	const bare = address.trim().replace(IPV6_HOST_BRACKETS, "").split("%")[0];
 	if (net.isIPv4(bare)) {
 		const [a, b, c] = bare.split(".").map(Number);
@@ -989,8 +994,7 @@ export class StreamFfprobe extends FfprobeStrategy {
 		await assertPublicMediaUrl(uri);
 		log.debug(`Grabbing file info from ${uri}`);
 
-		const httpAgent = new http.Agent({ keepAlive: false });
-		const httpsAgent = new https.Agent({ keepAlive: false });
+		const { httpAgent, httpsAgent } = createPublicMediaAgents();
 		const controller = new AbortController();
 		try {
 			const resp = await safeMediaDownload(uri, {
