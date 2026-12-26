@@ -57,17 +57,33 @@ pub struct DirectProbeOutcome {
     pub bytes_downloaded: u64,
 }
 
+fn normalize_origin(raw: &str) -> Option<String> {
+    let url = Url::parse(raw.trim()).ok()?;
+    let origin = url.origin().ascii_serialization();
+    if origin == "null" {
+        None
+    } else {
+        Some(origin)
+    }
+}
+
 fn cors_from_headers(headers: &HeaderMap, app_origin: Option<&str>) -> Option<bool> {
-    let raw = headers
-        .get("access-control-allow-origin")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())?;
+    let raw = match headers.get("access-control-allow-origin") {
+        Some(v) => v.to_str().ok().map(str::trim).unwrap_or(""),
+        None => return Some(false),
+    };
+    if raw.is_empty() {
+        return Some(false);
+    }
     if raw == "*" {
         return Some(true);
     }
     match app_origin {
-        Some(origin) => Some(raw.eq_ignore_ascii_case(origin)),
+        Some(origin) => {
+            let allowed = normalize_origin(raw);
+            let expected = normalize_origin(origin);
+            Some(allowed.is_some() && allowed == expected)
+        }
         None => Some(true),
     }
 }
@@ -394,4 +410,137 @@ pub async fn probe_direct_media(
         media_access,
         bytes_downloaded: downloaded,
     })
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaAccessProbeOutcome {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media_access: Option<MediaAccessDiagnosis>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cors: Option<bool>,
+}
+
+async fn send_header_probe(
+    client: &SafeHttpClient,
+    uri: &str,
+    request_origin: Option<&str>,
+    referer: Option<&str>,
+    timeout: Duration,
+) -> Option<(StatusCode, HeaderMap)> {
+    let mut headers = HeaderMap::new();
+    headers.insert(RANGE, HeaderValue::from_static("bytes=0-0"));
+    if let Some(origin) = request_origin {
+        if let Ok(val) = HeaderValue::from_str(origin) {
+            headers.insert(ORIGIN, val);
+        }
+    }
+    if let Some(ref_val) = referer {
+        if let Ok(val) = HeaderValue::from_str(ref_val) {
+            headers.insert(REFERER, val);
+        }
+    }
+    let (_, resp) = client
+        .send_checked(Method::GET, uri, headers, 0, Some(timeout))
+        .await
+        .ok()?;
+    let status = resp.status();
+    let resp_headers = resp.headers().clone();
+    drop(resp);
+    Some((status, resp_headers))
+}
+
+/// Probes CORS and Referer policy on a media URL using pinned DNS and zero redirects.
+pub async fn probe_media_access(
+    client: &SafeHttpClient,
+    uri: &str,
+    app_origin: &str,
+    timeout: Duration,
+) -> MediaAccessProbeOutcome {
+    let referer = format!("{app_origin}/");
+    let as_browser =
+        send_header_probe(client, uri, Some(app_origin), Some(&referer), timeout).await;
+    if let Some((status, headers)) = &as_browser {
+        if status.is_success() {
+            let mismatch = has_container_mismatch(headers);
+            return MediaAccessProbeOutcome {
+                cors: cors_from_headers(headers, Some(app_origin)),
+                media_access: mismatch.then_some(MediaAccessDiagnosis {
+                    container_mismatch: Some(true),
+                    ..MediaAccessDiagnosis::default()
+                }),
+            };
+        }
+    }
+
+    let without_referer = send_header_probe(client, uri, Some(app_origin), None, timeout).await;
+    if let Some((status, headers)) = &without_referer {
+        if status.is_success() {
+            let mismatch = has_container_mismatch(headers);
+            return MediaAccessProbeOutcome {
+                cors: cors_from_headers(headers, Some(app_origin)),
+                media_access: Some(MediaAccessDiagnosis {
+                    referrer_policy: Some("no-referrer".to_owned()),
+                    container_mismatch: mismatch.then_some(true),
+                    ..MediaAccessDiagnosis::default()
+                }),
+            };
+        }
+    }
+
+    if let Some((status, _)) = as_browser {
+        if is_access_denied(status) {
+            return MediaAccessProbeOutcome {
+                cors: None,
+                media_access: Some(MediaAccessDiagnosis {
+                    requires_origin_referer: Some(true),
+                    ..MediaAccessDiagnosis::default()
+                }),
+            };
+        }
+    }
+
+    MediaAccessProbeOutcome::default()
+}
+
+/// Probes whether a media URL allows cross-origin reading via ranged GET without redirects.
+pub async fn probe_cors(
+    client: &SafeHttpClient,
+    uri: &str,
+    request_origin: Option<&str>,
+    timeout: Duration,
+) -> Option<bool> {
+    let (status, headers) = send_header_probe(client, uri, request_origin, None, timeout).await?;
+    if status.as_u16() >= 200 && status.as_u16() < 400 {
+        cors_from_headers(&headers, request_origin)
+    } else {
+        None
+    }
+}
+
+/// Checks HTTP existence status using `HEAD` (falling back to ranged `GET` on 405/501)
+/// through pinned DNS and zero redirects.
+pub async fn media_file_status(
+    client: &SafeHttpClient,
+    uri: &str,
+    timeout: Duration,
+) -> Option<u16> {
+    let (_, resp) = client
+        .send_checked(Method::HEAD, uri, HeaderMap::new(), 0, Some(timeout))
+        .await
+        .ok()?;
+    let status = resp.status();
+    drop(resp);
+    if status == StatusCode::METHOD_NOT_ALLOWED || status == StatusCode::NOT_IMPLEMENTED {
+        let mut headers = HeaderMap::new();
+        headers.insert(RANGE, HeaderValue::from_static("bytes=0-0"));
+        let (_, get_resp) = client
+            .send_checked(Method::GET, uri, headers, 0, Some(timeout))
+            .await
+            .ok()?;
+        let get_status = get_resp.status();
+        drop(get_resp);
+        return Some(get_status.as_u16());
+    }
+    Some(status.as_u16())
 }

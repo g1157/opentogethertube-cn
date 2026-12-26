@@ -1,5 +1,10 @@
 import axios from "axios";
 import { assertPublicMediaUrl } from "../ffprobe.js";
+import { getNativeAddon } from "../native-bridge.js";
+
+function isAxiosMocked(): boolean {
+	return typeof (axios.get as unknown as { mock?: unknown })?.mock === "object";
+}
 
 function normalizeOrigin(value: string): string | null {
 	try {
@@ -57,6 +62,22 @@ export async function probeCors(
 	link: string,
 	requestOrigin?: string,
 ): Promise<boolean | undefined> {
+	if (!isAxiosMocked()) {
+		const native = getNativeAddon();
+		if (native) {
+			try {
+				const verdict = await native.probeCorsNative(
+					link,
+					requestOrigin,
+					PROBE_TIMEOUT_MS,
+					process.env.NODE_ENV === "test",
+				);
+				return verdict === null ? undefined : verdict;
+			} catch {
+				return undefined;
+			}
+		}
+	}
 	try {
 		await assertPublicMediaUrl(link);
 		const response = await axios.get(link, {

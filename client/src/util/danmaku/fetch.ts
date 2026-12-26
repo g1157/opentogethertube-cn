@@ -1,4 +1,4 @@
-import { readBoundedText } from "ott-common/response-body";
+import { readBoundedBytes, readBoundedText } from "ott-common/response-body";
 import {
 	DANMAKU_CACHE_MAX_BYTES,
 	DANMAKU_MAX_COMMENTS,
@@ -6,8 +6,9 @@ import {
 	DANMAKU_MAX_TEXT_LENGTH,
 	DANMAKU_MAX_XML_BYTES,
 } from "ott-common/danmaku";
+import { DANMAKU_SOA_MIME } from "ott-common/danmaku-soa";
 import { type DanmakuItem, type DanmakuMode } from "./parse";
-import { parseDanmakuOffThread } from "./parse-async";
+import { parseDanmakuOffThread, parseDanmakuSoaOffThread } from "./parse-async";
 
 const VALID_MODES = new Set<DanmakuMode>(["scroll", "top", "bottom"]);
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -129,15 +130,29 @@ async function fetchDanmaku(
 	activeDownloads++;
 	const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 	try {
-		const response = await fetch(url, { signal: controller.signal });
+		const isSameOriginProxy = url.startsWith("/api/danmaku/");
+		const response = await fetch(url, {
+			signal: controller.signal,
+			...(isSameOriginProxy
+				? { headers: { Accept: `${DANMAKU_SOA_MIME}, application/json;q=0.9, */*;q=0.8` } }
+				: {}),
+		});
 		if (!response.ok) {
 			void response.body?.cancel().catch(() => {
 				// Cancellation is best effort and must not mask the response failure.
 			});
 			return null;
 		}
-		const body = await readBoundedText(response, DANMAKU_MAX_XML_BYTES, controller.signal);
 		const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+		if (contentType.includes(DANMAKU_SOA_MIME)) {
+			const bytes = await readBoundedBytes(
+				response,
+				DANMAKU_MAX_XML_BYTES,
+				controller.signal,
+			);
+			return await parseDanmakuSoaOffThread(bytes);
+		}
+		const body = await readBoundedText(response, DANMAKU_MAX_XML_BYTES, controller.signal);
 		if (contentType.includes("application/json") || body.trimStart().startsWith("{")) {
 			return await parseDanmakuOffThread("json", body, parseDanmakuJson);
 		}

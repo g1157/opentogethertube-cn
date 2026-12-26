@@ -1,3 +1,4 @@
+import { decodeDanmakuSoaBinary } from "ott-common/danmaku-soa";
 import type { DanmakuItem } from "./parse";
 import { parseDanmakuXml } from "./parse";
 
@@ -78,5 +79,28 @@ export async function parseDanmakuOffThread(
 	return new Promise<DanmakuItem[] | null>((resolve, reject) => {
 		pending.set(id, { resolve, reject });
 		w.postMessage({ id, kind, body });
+	});
+}
+
+/**
+ * Decodes a compact binary SoA danmaku payload (`application/x-ott-danmaku-soa`) emitted by
+ * Rust `ott-native`, transferring the `ArrayBuffer` zero-copy to the Web Worker for large tracks.
+ */
+export async function parseDanmakuSoaOffThread(bytes: Uint8Array): Promise<DanmakuItem[] | null> {
+	if (bytes.byteLength < 64 * 1024) {
+		return decodeDanmakuSoaBinary(bytes);
+	}
+	const w = getParseWorker();
+	if (!w) {
+		return decodeDanmakuSoaBinary(bytes);
+	}
+	const buffer =
+		bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+			? bytes.buffer
+			: bytes.slice().buffer;
+	const id = nextJobId++;
+	return new Promise<DanmakuItem[] | null>((resolve, reject) => {
+		pending.set(id, { resolve, reject });
+		w.postMessage({ id, kind: "soa", buffer }, [buffer]);
 	});
 }

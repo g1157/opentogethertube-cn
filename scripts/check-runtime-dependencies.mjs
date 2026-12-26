@@ -188,7 +188,12 @@ if (args.includes("--image")) {
 		typeof addon.isPrivateAddress !== "function" ||
 		typeof addon.renderShareCardPng !== "function" ||
 		typeof addon.probeDirectMediaJson !== "function" ||
+		typeof addon.probeMediaAccessJson !== "function" ||
+		typeof addon.mediaFileStatusNative !== "function" ||
+		typeof addon.probeCorsNative !== "function" ||
 		typeof addon.parseDanmakuXmlJson !== "function" ||
+		typeof addon.parseDanmakuXmlJsonBuffer !== "function" ||
+		typeof addon.parseDanmakuXmlSoaBinary !== "function" ||
 		typeof addon.parseHlsManifestJson !== "function" ||
 		typeof addon.parseDashMetadataJson !== "function" ||
 		typeof addon.argon2Hash !== "function" ||

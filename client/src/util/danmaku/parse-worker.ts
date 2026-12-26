@@ -5,12 +5,19 @@ import {
 	type DanmakuComment,
 	type DanmakuMode,
 } from "ott-common/danmaku";
+import { decodeDanmakuSoaBinary } from "ott-common/danmaku-soa";
 
-interface ParseWorkerRequest {
-	id: number;
-	kind: "xml" | "json";
-	body: string;
-}
+type ParseWorkerRequest =
+	| {
+			id: number;
+			kind: "xml" | "json";
+			body: string;
+	  }
+	| {
+			id: number;
+			kind: "soa";
+			buffer: ArrayBuffer;
+	  };
 
 interface ParseWorkerResponse {
 	id: number;
@@ -58,17 +65,19 @@ function parseDanmakuJsonInWorker(text: string): DanmakuComment[] | null {
 }
 
 self.onmessage = (event: MessageEvent<ParseWorkerRequest>) => {
-	const { id, kind, body } = event.data;
+	const msg = event.data;
 	try {
 		const items =
-			kind === "json"
-				? (parseDanmakuJsonInWorker(body) ?? [])
-				: parseDanmakuXmlText(body.replaceAll("\r\n", "\n").replaceAll("\r", "\n"));
-		const response: ParseWorkerResponse = { id, ok: true, items };
+			msg.kind === "soa"
+				? decodeDanmakuSoaBinary(msg.buffer)
+				: msg.kind === "json"
+					? (parseDanmakuJsonInWorker(msg.body) ?? [])
+					: parseDanmakuXmlText(msg.body.replaceAll("\r\n", "\n").replaceAll("\r", "\n"));
+		const response: ParseWorkerResponse = { id: msg.id, ok: true, items };
 		self.postMessage(response);
 	} catch (error) {
 		const response: ParseWorkerResponse = {
-			id,
+			id: msg.id,
 			ok: false,
 			error: error instanceof Error ? error.message : String(error),
 		};

@@ -342,6 +342,36 @@ pub fn parse_danmaku_xml_soa(xml: &str) -> Result<DanmakuSoa, DanmakuParseError>
     })
 }
 
+/// Encodes parsed danmaku comments into a single contiguous little-endian binary SoA buffer:
+/// `[count: u32][text_blob_len: u32][times: f32*N][colors: u32*N][text_offsets: u32*(N+1)][modes: u8*N][text_blob: u8*M]`
+pub fn encode_danmaku_soa_binary(xml: &str) -> Result<(u32, Vec<u8>), DanmakuParseError> {
+    let soa = parse_danmaku_xml_soa(xml)?;
+    let count = soa.len() as u32;
+    let blob_len = soa.text_blob.len() as u32;
+    let total = 8
+        + soa.times.len() * 4
+        + soa.colors.len() * 4
+        + soa.text_offsets.len() * 4
+        + soa.modes.len()
+        + soa.text_blob.len();
+
+    let mut out = Vec::with_capacity(total);
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&blob_len.to_le_bytes());
+    for t in &soa.times {
+        out.extend_from_slice(&t.to_le_bytes());
+    }
+    for c in &soa.colors {
+        out.extend_from_slice(&c.to_le_bytes());
+    }
+    for off in &soa.text_offsets {
+        out.extend_from_slice(&off.to_le_bytes());
+    }
+    out.extend_from_slice(&soa.modes);
+    out.extend_from_slice(&soa.text_blob);
+    Ok((count, out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

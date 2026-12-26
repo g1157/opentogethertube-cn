@@ -14,12 +14,12 @@ function checkAborted(signal?: AbortSignal): void {
 	}
 }
 
-/** Count decoded response bytes, including responses without a trustworthy Content-Length. */
-export async function readBoundedText(
+/** Count response bytes, including responses without a trustworthy Content-Length. */
+export async function readBoundedBytes(
 	response: Response,
 	maxBytes: number,
 	signal?: AbortSignal,
-): Promise<string> {
+): Promise<Uint8Array> {
 	if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
 		throw new RangeError("Response byte limit must be a non-negative safe integer");
 	}
@@ -37,7 +37,7 @@ export async function readBoundedText(
 		throw new Error("Response body exceeds byte limit");
 	}
 	if (!response.body) {
-		return "";
+		return new Uint8Array(0);
 	}
 
 	const reader = response.body.getReader();
@@ -54,7 +54,7 @@ export async function readBoundedText(
 			checkAborted(signal);
 			if (done) {
 				complete = true;
-				return new TextDecoder().decode(buffer.subarray(0, bytes));
+				return buffer.slice(0, bytes);
 			}
 			const nextBytes = bytes + value.byteLength;
 			if (nextBytes > maxBytes) {
@@ -81,4 +81,14 @@ export async function readBoundedText(
 		}
 		reader.releaseLock();
 	}
+}
+
+/** Count decoded response bytes, including responses without a trustworthy Content-Length. */
+export async function readBoundedText(
+	response: Response,
+	maxBytes: number,
+	signal?: AbortSignal,
+): Promise<string> {
+	const bytes = await readBoundedBytes(response, maxBytes, signal);
+	return new TextDecoder().decode(bytes);
 }

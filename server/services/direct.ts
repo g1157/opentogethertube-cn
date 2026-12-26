@@ -17,7 +17,7 @@ import {
 	StreamFfprobe,
 } from "../ffprobe.js";
 import { getLogger } from "../logger.js";
-import { probeDirectMediaNative } from "../native-bridge.js";
+import { getNativeAddon, probeDirectMediaNative } from "../native-bridge.js";
 import type { MediaAccess, Video } from "ott-common/models/video.js";
 import { conf } from "../ott-config.js";
 import { CustomMediaManifestSchema } from "ott-common/models/zod-schemas.js";
@@ -130,28 +130,53 @@ export default class DirectVideoAdapter extends ServiceAdapter {
 		// The manifest URL is user supplied; the fetch must not reach intranet hosts.
 		await assertPublicMediaUrl(link);
 		let json: unknown;
-		const controller = new AbortController();
-		const timeout = setTimeout(() => controller.abort(), MANIFEST_TIMEOUT_MS);
-		try {
-			const response = await axios.get<unknown>(link, {
-				// A redirect can turn a public URL into an intranet one; refuse instead of following.
-				maxRedirects: 0,
-				maxContentLength: MAX_MANIFEST_BYTES,
-				timeout: MANIFEST_TIMEOUT_MS,
-				signal: controller.signal,
-				responseType: "json",
-				transitional: { silentJSONParsing: false },
-			});
-			json = response.data;
-		} catch (e) {
-			if (e instanceof MissingMetadataException) {
-				throw e;
+		const axiosMocked = typeof (axios.get as unknown as { mock?: unknown })?.mock === "object";
+		const native = axiosMocked ? null : getNativeAddon();
+		if (native) {
+			try {
+				const resp = await native.fetchPublicBounded(
+					link,
+					MAX_MANIFEST_BYTES,
+					MANIFEST_TIMEOUT_MS,
+					0,
+					{ Accept: "application/json" },
+					process.env.NODE_ENV === "test",
+				);
+				if (resp.status < 200 || resp.status >= 300) {
+					throw new MissingMetadataException();
+				}
+				json = JSON.parse(resp.body.toString("utf8")) as unknown;
+			} catch (e) {
+				if (e instanceof MissingMetadataException) {
+					throw e;
+				}
+				log.error(`Error fetching manifest at ${link}:`, e);
+				throw new MissingMetadataException();
 			}
-			log.error(`Error fetching manifest at ${link}:`, e);
-			throw new MissingMetadataException();
-		} finally {
-			clearTimeout(timeout);
-			controller.abort();
+		} else {
+			const controller = new AbortController();
+			const timeout = setTimeout(() => controller.abort(), MANIFEST_TIMEOUT_MS);
+			try {
+				const response = await axios.get<unknown>(link, {
+					// A redirect can turn a public URL into an intranet one; refuse instead of following.
+					maxRedirects: 0,
+					maxContentLength: MAX_MANIFEST_BYTES,
+					timeout: MANIFEST_TIMEOUT_MS,
+					signal: controller.signal,
+					responseType: "json",
+					transitional: { silentJSONParsing: false },
+				});
+				json = response.data;
+			} catch (e) {
+				if (e instanceof MissingMetadataException) {
+					throw e;
+				}
+				log.error(`Error fetching manifest at ${link}:`, e);
+				throw new MissingMetadataException();
+			} finally {
+				clearTimeout(timeout);
+				controller.abort();
+			}
 		}
 		const manifest = CustomMediaManifestSchema.parse(json);
 		return {

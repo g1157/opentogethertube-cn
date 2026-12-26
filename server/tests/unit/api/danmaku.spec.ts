@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import express from "express";
 import request from "supertest";
 import danmaku, { girigiriTrackPath } from "../../../api/danmaku.js";
+import { DANMAKU_SOA_MIME, decodeDanmakuSoaBinary } from "ott-common/danmaku-soa.js";
 import { buildRateLimiter } from "../../../rate-limit.js";
 
 const app = express();
@@ -448,4 +449,41 @@ describe("girigiri resource admission and cache budgets", () => {
 			.expect(200);
 		expect(fetchMock).toHaveBeenCalledTimes(8);
 	}, 15000);
+
+	it("serves compact binary SoA danmaku when requested via Accept header and converts cleanly to JSON", async () => {
+		const episode = "https://ani.girigirilove.com/soa-test/01.mp4";
+		const sampleXml =
+			'<i><d p="12.5,5,25,16711680,0,0,0,0">顶部</d><d p="1.5,1,25,16777215,0,0,0,0">滚动弹幕</d></i>';
+		fetchMock.mockImplementation(async input =>
+			String(input).includes("/Vod/get_detail") ? detail(`01$${episode}`) : xml(sampleXml),
+		);
+
+		const soaRes = await request(app)
+			.get("/api/danmaku/girigiri/track")
+			.query({ page: "/playGV990202-1-1/" })
+			.set("Accept", DANMAKU_SOA_MIME)
+			.buffer(true)
+			.parse((res, cb) => {
+				const chunks: Buffer[] = [];
+				res.on("data", chunk => chunks.push(Buffer.from(chunk)));
+				res.on("end", () => cb(null, Buffer.concat(chunks)));
+			})
+			.expect(200);
+		expect(soaRes.headers["content-type"]).toContain(DANMAKU_SOA_MIME);
+		expect(decodeDanmakuSoaBinary(soaRes.body)).toEqual([
+			{ time: 1.5, mode: "scroll", color: "#ffffff", text: "滚动弹幕" },
+			{ time: 12.5, mode: "top", color: "#ff0000", text: "顶部" },
+		]);
+
+		// Subsequent JSON request reuses the cached track without hitting upstream again.
+		const jsonRes = await request(app)
+			.get("/api/danmaku/girigiri/track")
+			.query({ page: "/playGV990202-1-1/" })
+			.expect(200);
+		expect(jsonRes.body.items).toEqual([
+			{ time: 1.5, mode: "scroll", color: "#ffffff", text: "滚动弹幕" },
+			{ time: 12.5, mode: "top", color: "#ff0000", text: "顶部" },
+		]);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
 });

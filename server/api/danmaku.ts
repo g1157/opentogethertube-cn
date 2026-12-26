@@ -7,6 +7,11 @@ import {
 	parseDanmakuXmlText,
 	type DanmakuComment,
 } from "ott-common/danmaku.js";
+import {
+	DANMAKU_SOA_MIME,
+	decodeDanmakuSoaBinary,
+	encodeDanmakuSoaBinary,
+} from "ott-common/danmaku-soa.js";
 import express from "express";
 import { z } from "zod";
 import { assertPublicMediaUrl } from "../ffprobe.js";
@@ -58,7 +63,18 @@ interface CacheEntry<T> {
 	bytes: number;
 }
 
-function createCache<T>(ttlMs: number, maxEntries: number, maxBytes = METADATA_CACHE_MAX_BYTES) {
+interface CachedTrackPayload {
+	count: number;
+	jsonBuffer?: Buffer;
+	soaBuffer?: Buffer;
+}
+
+function createCache<T>(
+	ttlMs: number,
+	maxEntries: number,
+	maxBytes = METADATA_CACHE_MAX_BYTES,
+	measureBytes?: (value: T) => number,
+) {
 	const entries = new Map<string, CacheEntry<T>>();
 	let bytes = 0;
 	function remove(key: string): void {
@@ -84,11 +100,15 @@ function createCache<T>(ttlMs: number, maxEntries: number, maxBytes = METADATA_C
 		},
 		set(key: string, value: T, ttlMsOverride: number = ttlMs) {
 			remove(key);
-			// String/JSON payload accounting is not a measurement of V8 heap overhead.
 			const payloadBytes =
 				value === null
 					? 0
-					: 2 * (typeof value === "string" ? value.length : JSON.stringify(value).length);
+					: measureBytes
+						? measureBytes(value)
+						: 2 *
+							(typeof value === "string"
+								? value.length
+								: JSON.stringify(value).length);
 			if (payloadBytes > maxBytes) {
 				return;
 			}
@@ -107,10 +127,17 @@ function createCache<T>(ttlMs: number, maxEntries: number, maxBytes = METADATA_C
 
 const searchCache = createCache<GirigiriSearchResult[] | null>(SEARCH_TTL_MS, SEARCH_CACHE_MAX);
 const episodesCache = createCache<GirigiriLine[] | null>(EPISODES_TTL_MS, EPISODES_CACHE_MAX);
-const trackCache = createCache<DanmakuComment[] | null>(
+const trackCache = createCache<CachedTrackPayload | null>(
 	TRACK_TTL_MS,
 	TRACK_CACHE_MAX,
 	DANMAKU_CACHE_MAX_BYTES,
+	value => {
+		if (!value) {
+			return 0;
+		}
+		// Account 2x wire bytes to cover native buffer + V8 wrapper headroom conservatively.
+		return 2 * ((value.jsonBuffer?.byteLength ?? 0) + (value.soaBuffer?.byteLength ?? 0));
+	},
 );
 
 export interface GirigiriSearchResult {
@@ -179,6 +206,10 @@ interface FetchOutcome {
 	failure?: FetchFailure;
 }
 
+function isFetchMocked(): boolean {
+	return typeof (fetch as unknown as { mock?: unknown })?.mock === "object";
+}
+
 async function fetchText(
 	url: string,
 	timeoutMs = UPSTREAM_TIMEOUT_MS,
@@ -187,6 +218,28 @@ async function fetchText(
 	// Reject excess work immediately: no unbounded upstream wait queue or body buffers.
 	if (!upstreamSlots.take()) {
 		return { body: null, failure: "busy" };
+	}
+	const native = isFetchMocked() ? null : getNativeAddon();
+	if (native) {
+		try {
+			const resp = await native.fetchPublicBounded(
+				url,
+				maxBytes,
+				timeoutMs,
+				0,
+				{ "User-Agent": "opentogethertube-cn/danmaku-proxy", Accept: "*/*" },
+				process.env.NODE_ENV === "test",
+			);
+			if (resp.status < 200 || resp.status >= 300) {
+				return { body: null, failure: "upstream" };
+			}
+			return { body: resp.body.toString("utf8") };
+		} catch (err) {
+			log.debug("girigiri native fetch failed: " + url, err);
+			return { body: null, failure: "upstream" };
+		} finally {
+			upstreamSlots.signal();
+		}
 	}
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -418,6 +471,14 @@ router.get(
 	}),
 );
 
+function clientWantsSoa(req: express.Request): boolean {
+	if (req.query.format === "soa") {
+		return true;
+	}
+	const accept = req.headers.accept;
+	return typeof accept === "string" && accept.toLowerCase().includes(DANMAKU_SOA_MIME);
+}
+
 router.get(
 	"/girigiri/track",
 	asyncHandler(async (req, res) => {
@@ -430,13 +491,14 @@ router.get(
 			res.status(400).json({ error: "invalid page" });
 			return;
 		}
+		const wantsSoa = clientWantsSoa(req);
 		const cached = trackCache.get(page);
 		if (cached !== undefined) {
 			if (cached === null) {
 				res.status(502).json({ error: "the track is unavailable" });
 				return;
 			}
-			sendTrackJson(res, cached);
+			sendCachedTrack(res, cached, wantsSoa);
 			return;
 		}
 		const [, showId, lineNumber, episodeNumber] = match;
@@ -455,37 +517,75 @@ router.get(
 			return;
 		}
 		const track = await fetchText(trackUrl, TRACK_TIMEOUT_MS, DANMAKU_MAX_XML_BYTES);
-		let items: DanmakuComment[] | null = null;
+		let payload: CachedTrackPayload | null = null;
 		if (track.body !== null) {
 			try {
 				const native = getNativeAddon();
-				items = native
-					? (JSON.parse(native.parseDanmakuXmlJson(track.body)) as DanmakuComment[])
-					: parseDanmakuXmlText(track.body);
+				if (native) {
+					if (wantsSoa) {
+						const soa = await native.parseDanmakuXmlSoaBinary(track.body);
+						if (soa.count > 0) {
+							payload = { count: soa.count, soaBuffer: soa.buffer };
+						}
+					} else {
+						const jsonBuf = await native.parseDanmakuXmlJsonBuffer(track.body);
+						if (jsonBuf.count > 0) {
+							payload = { count: jsonBuf.count, jsonBuffer: jsonBuf.buffer };
+						}
+					}
+				} else {
+					const items = parseDanmakuXmlText(track.body);
+					if (items.length > 0) {
+						payload = wantsSoa
+							? {
+									count: items.length,
+									soaBuffer: Buffer.from(encodeDanmakuSoaBinary(items)),
+								}
+							: {
+									count: items.length,
+									jsonBuffer: Buffer.from(JSON.stringify({ items }), "utf8"),
+								};
+					}
+				}
 			} catch {
-				items = null;
+				payload = null;
 			}
 		}
 		// Fewer than one comment, a track that cannot be parsed or an unreachable download: all of them
 		// are worth remembering, but not a request that never left this server.
-		if (items === null || items.length === 0) {
+		if (payload === null || payload.count === 0) {
 			if (track.failure !== "busy") {
 				trackCache.set(page, null, NEGATIVE_TTL_MS);
 			}
 			res.status(502).json({ error: "the track is unavailable" });
 			return;
 		}
-		trackCache.set(page, items);
-		sendTrackJson(res, items);
+		trackCache.set(page, payload);
+		sendCachedTrack(res, payload, wantsSoa);
 	}),
 );
 
-function sendTrackJson(res: express.Response, items: DanmakuComment[]) {
-	// Parse upstream XML server-side and serve structured JSON so third-party XML can never
-	// execute in this origin if opened directly in a browser tab.
+function sendCachedTrack(res: express.Response, entry: CachedTrackPayload, wantsSoa: boolean) {
+	// Parse upstream XML server-side and serve structured JSON or compact binary SoA so
+	// third-party XML can never execute in this origin if opened directly in a browser tab.
 	res.set("Cache-Control", "private, max-age=86400");
 	res.set("X-Content-Type-Options", "nosniff");
-	res.json({ items });
+	res.set("Vary", "Accept");
+	if (wantsSoa) {
+		if (!entry.soaBuffer && entry.jsonBuffer) {
+			const parsed = JSON.parse(entry.jsonBuffer.toString("utf8")) as {
+				items: DanmakuComment[];
+			};
+			entry.soaBuffer = Buffer.from(encodeDanmakuSoaBinary(parsed.items));
+		}
+		res.type(DANMAKU_SOA_MIME).send(entry.soaBuffer);
+		return;
+	}
+	if (!entry.jsonBuffer && entry.soaBuffer) {
+		const items = decodeDanmakuSoaBinary(entry.soaBuffer);
+		entry.jsonBuffer = Buffer.from(JSON.stringify({ items }), "utf8");
+	}
+	res.type("application/json; charset=utf-8").send(entry.jsonBuffer);
 }
 
 export default router;

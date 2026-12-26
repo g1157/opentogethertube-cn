@@ -9,10 +9,14 @@ use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, Salt
 use argon2::{Algorithm, Argon2, Params, Version};
 use napi::bindgen_prelude::{Buffer, Uint32Array, Uint8Array};
 use napi_derive::napi;
-use ott_media_core::danmaku::{parse_danmaku_xml_soa, parse_danmaku_xml_str};
+use ott_media_core::danmaku::{
+    encode_danmaku_soa_binary, parse_danmaku_xml_soa, parse_danmaku_xml_str,
+};
 use ott_media_core::dash::parse_dash_metadata;
 use ott_media_core::hls::parse_hls_manifest;
-use ott_media_core::probe::probe_direct_media;
+use ott_media_core::probe::{
+    media_file_status, probe_cors, probe_direct_media, probe_media_access,
+};
 use ott_net_guard::{SafeHttpClient, SafeHttpConfig};
 use rand::RngCore;
 
@@ -149,6 +153,47 @@ pub async fn probe_direct_media_json(
     serde_json::to_string(&outcome).map_err(|e| napi::Error::from_reason(e.to_string()))
 }
 
+/// Probes CORS and Referer access policy using pinned DNS and zero redirects.
+#[napi]
+pub async fn probe_media_access_json(
+    uri: String,
+    app_origin: String,
+    timeout_ms: Option<u32>,
+    allow_loopback: Option<bool>,
+) -> napi::Result<String> {
+    let client = get_http_client(allow_loopback.unwrap_or(false))?;
+    let timeout = Duration::from_millis(u64::from(timeout_ms.unwrap_or(5_000)));
+    let outcome = probe_media_access(client, &uri, &app_origin, timeout).await;
+    serde_json::to_string(&outcome).map_err(|e| napi::Error::from_reason(e.to_string()))
+}
+
+/// Checks media HTTP status via `HEAD` (falling back to ranged `GET` on 405/501) with pinned DNS.
+#[napi]
+pub async fn media_file_status_native(
+    uri: String,
+    timeout_ms: Option<u32>,
+    allow_loopback: Option<bool>,
+) -> napi::Result<Option<u32>> {
+    let client = get_http_client(allow_loopback.unwrap_or(false))?;
+    let timeout = Duration::from_millis(u64::from(timeout_ms.unwrap_or(5_000)));
+    Ok(media_file_status(client, &uri, timeout)
+        .await
+        .map(u32::from))
+}
+
+/// Probes cross-origin media readability via ranged `GET` with pinned DNS and zero redirects.
+#[napi]
+pub async fn probe_cors_native(
+    uri: String,
+    request_origin: Option<String>,
+    timeout_ms: Option<u32>,
+    allow_loopback: Option<bool>,
+) -> napi::Result<Option<bool>> {
+    let client = get_http_client(allow_loopback.unwrap_or(false))?;
+    let timeout = Duration::from_millis(u64::from(timeout_ms.unwrap_or(5_000)));
+    Ok(probe_cors(client, &uri, request_origin.as_deref(), timeout).await)
+}
+
 /// Returns `true` if a CJK-capable font is present in the cached in-memory font database.
 #[napi]
 pub fn has_cjk_font() -> bool {
@@ -163,6 +208,51 @@ pub async fn render_share_card_png(svg: String) -> napi::Result<Buffer> {
         .map_err(|e| napi::Error::from_reason(format!("render task panicked: {e}")))?
         .map_err(|e| napi::Error::from_reason(e.to_string()))?;
     Ok(Buffer::from(bytes))
+}
+
+#[napi(object)]
+pub struct NativeDanmakuPayload {
+    pub count: u32,
+    pub buffer: Buffer,
+}
+
+/// Parses Bilibili danmaku XML on a blocking worker thread and emits a pre-wrapped
+/// `{"items":[...]}` UTF-8 Buffer directly (eliminating Node JSON parse/stringify passes).
+#[napi]
+pub async fn parse_danmaku_xml_json_buffer(xml: String) -> napi::Result<NativeDanmakuPayload> {
+    tokio::task::spawn_blocking(move || {
+        let comments =
+            parse_danmaku_xml_str(&xml).map_err(|e| napi::Error::from_reason(e.to_string()))?;
+        let count = comments.len() as u32;
+        #[derive(serde::Serialize)]
+        struct Envelope {
+            items: Vec<ott_media_core::danmaku::DanmakuComment>,
+        }
+        let bytes = serde_json::to_vec(&Envelope { items: comments })
+            .map_err(|e| napi::Error::from_reason(e.to_string()))?;
+        Ok(NativeDanmakuPayload {
+            count,
+            buffer: Buffer::from(bytes),
+        })
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("danmaku json task panicked: {e}")))?
+}
+
+/// Parses Bilibili danmaku XML on a blocking worker thread into a compact little-endian
+/// Structure-of-Arrays binary Buffer (`application/x-ott-danmaku-soa`).
+#[napi]
+pub async fn parse_danmaku_xml_soa_binary(xml: String) -> napi::Result<NativeDanmakuPayload> {
+    tokio::task::spawn_blocking(move || {
+        let (count, bytes) =
+            encode_danmaku_soa_binary(&xml).map_err(|e| napi::Error::from_reason(e.to_string()))?;
+        Ok(NativeDanmakuPayload {
+            count,
+            buffer: Buffer::from(bytes),
+        })
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("danmaku soa task panicked: {e}")))?
 }
 
 /// Parses Bilibili danmaku XML using streaming `quick-xml` and returns JSON array of comments.

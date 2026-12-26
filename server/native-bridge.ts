@@ -49,6 +49,16 @@ export interface NativeFetchResponse {
 	body: Buffer;
 }
 
+export interface NativeDanmakuPayload {
+	count: number;
+	buffer: Buffer;
+}
+
+export interface NativeMediaAccessProbeOutcome {
+	mediaAccess?: NativeMediaAccessDiagnosis;
+	cors?: boolean;
+}
+
 export interface OttNativeAddon {
 	isPrivateAddress(address: string): boolean;
 	assertPublicMediaUrl(uri: string, allowLoopback?: boolean): Promise<void>;
@@ -67,9 +77,28 @@ export interface OttNativeAddon {
 		timeoutMs?: number,
 		allowLoopback?: boolean,
 	): Promise<string>;
+	probeMediaAccessJson(
+		uri: string,
+		appOrigin: string,
+		timeoutMs?: number,
+		allowLoopback?: boolean,
+	): Promise<string>;
+	mediaFileStatusNative(
+		uri: string,
+		timeoutMs?: number,
+		allowLoopback?: boolean,
+	): Promise<number | null>;
+	probeCorsNative(
+		uri: string,
+		requestOrigin?: string,
+		timeoutMs?: number,
+		allowLoopback?: boolean,
+	): Promise<boolean | null>;
 	hasCjkFont(): boolean;
 	renderShareCardPng(svg: string): Promise<Buffer>;
 	parseDanmakuXmlJson(xml: string): string;
+	parseDanmakuXmlJsonBuffer(xml: string): Promise<NativeDanmakuPayload>;
+	parseDanmakuXmlSoaBinary(xml: string): Promise<NativeDanmakuPayload>;
 	parseHlsManifestJson(text: string): string;
 	parseDashMetadataJson(xml: string): Promise<string>;
 	argon2Hash(

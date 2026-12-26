@@ -4,7 +4,9 @@
 //! encoding so browser Web Workers and Cloudflare Workers can transfer 100k+ comments with
 //! zero main-thread stalls and exact byte accounting.
 
-use ott_media_core::danmaku::{parse_danmaku_xml_soa, parse_danmaku_xml_str, DanmakuParseError};
+use ott_media_core::danmaku::{
+    encode_danmaku_soa_binary as core_encode_soa_binary, parse_danmaku_xml_str, DanmakuParseError,
+};
 
 /// Encodes `DanmakuSoa` into a single contiguous little-endian binary buffer suitable for
 /// zero-copy `ArrayBuffer` transfer between WASM / Web Worker / main thread:
@@ -18,31 +20,7 @@ use ott_media_core::danmaku::{parse_danmaku_xml_soa, parse_danmaku_xml_str, Danm
 /// - `modes`: `count` bytes (`u8`: 0=scroll, 1=top, 2=bottom)
 /// - `text_blob`: `text_blob_len` bytes (UTF-8)
 pub fn encode_danmaku_soa_binary(xml: &str) -> Result<Vec<u8>, DanmakuParseError> {
-    let soa = parse_danmaku_xml_soa(xml)?;
-    let count = soa.len() as u32;
-    let blob_len = soa.text_blob.len() as u32;
-    let total = 8
-        + soa.times.len() * 4
-        + soa.colors.len() * 4
-        + soa.text_offsets.len() * 4
-        + soa.modes.len()
-        + soa.text_blob.len();
-
-    let mut out = Vec::with_capacity(total);
-    out.extend_from_slice(&count.to_le_bytes());
-    out.extend_from_slice(&blob_len.to_le_bytes());
-    for t in &soa.times {
-        out.extend_from_slice(&t.to_le_bytes());
-    }
-    for c in &soa.colors {
-        out.extend_from_slice(&c.to_le_bytes());
-    }
-    for off in &soa.text_offsets {
-        out.extend_from_slice(&off.to_le_bytes());
-    }
-    out.extend_from_slice(&soa.modes);
-    out.extend_from_slice(&soa.text_blob);
-    Ok(out)
+    core_encode_soa_binary(xml).map(|(_, buf)| buf)
 }
 
 /// Parses danmaku XML into JSON string (for simple JS/edge interop).

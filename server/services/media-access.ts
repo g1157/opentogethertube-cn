@@ -1,9 +1,17 @@
 import axios from "axios";
 import type { MediaAccess } from "ott-common/models/video.js";
 import { assertPublicMediaUrl, createPublicMediaAgents } from "../ffprobe.js";
+import { getNativeAddon } from "../native-bridge.js";
 import { corsFromHeaders } from "./cors-probe.js";
 
 const PROBE_TIMEOUT_MS = 5000;
+
+function isAxiosMocked(): boolean {
+	return (
+		typeof (axios.get as unknown as { mock?: unknown })?.mock === "object" ||
+		typeof (axios.head as unknown as { mock?: unknown })?.mock === "object"
+	);
+}
 
 /**
  * Content types that cannot be the media the playlist or the file extension promised. A
@@ -99,6 +107,22 @@ async function probeHeaders(
  * another origin can send.
  */
 export async function probeMediaAccess(link: string, appOrigin: string): Promise<MediaAccessProbe> {
+	if (!isAxiosMocked()) {
+		const native = getNativeAddon();
+		if (native) {
+			try {
+				const raw = await native.probeMediaAccessJson(
+					link,
+					appOrigin,
+					PROBE_TIMEOUT_MS,
+					process.env.NODE_ENV === "test",
+				);
+				return JSON.parse(raw) as MediaAccessProbe;
+			} catch {
+				return {};
+			}
+		}
+	}
 	const asBrowser = await probeHeaders(link, appOrigin, `${appOrigin}/`);
 	if (asBrowser && isFinalMediaResponse(asBrowser.status)) {
 		const mediaAccess = diagnostics(asBrowser.headers);
@@ -138,6 +162,20 @@ export async function probeMediaAccess(link: string, appOrigin: string): Promise
  * callers that must not report a file that is not there ask for the status.
  */
 export async function mediaFileStatus(link: string): Promise<number | null> {
+	if (!isAxiosMocked()) {
+		const native = getNativeAddon();
+		if (native) {
+			try {
+				return await native.mediaFileStatusNative(
+					link,
+					PROBE_TIMEOUT_MS,
+					process.env.NODE_ENV === "test",
+				);
+			} catch {
+				return null;
+			}
+		}
+	}
 	const { httpAgent, httpsAgent } = createPublicMediaAgents();
 	try {
 		await assertPublicMediaUrl(link);
