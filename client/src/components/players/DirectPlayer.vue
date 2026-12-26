@@ -114,6 +114,15 @@ let activeMediaUrl = "";
 let sourceGeneration = 0;
 let loadedSourceKey = "";
 let sourceLoadingInTick = false;
+let disposed = false;
+let surfaceQueue: Promise<void> = Promise.resolve();
+
+/** Serializes element teardown/remount/load so two source changes never share one element. */
+function enqueueSurfaceTask(task: () => Promise<void>): Promise<void> {
+	const run = surfaceQueue.then(task, task);
+	surfaceQueue = run.catch(() => undefined);
+	return run;
+}
 
 function currentLoadKey() {
 	return `${videoUrl.value}\0${videoMime.value}\0${referrerPolicy.value ?? ""}`;
@@ -361,11 +370,14 @@ watch(volume.isMuted, muted => {
 });
 
 /** Replaces the video element and waits for the new one to be bound before it is used. */
-async function remountSurface() {
+async function remountSurfaceNow() {
 	subtitles.destroy();
 	native.teardownMediaElement();
 	surfaceGeneration.value++;
 	await nextTick();
+	if (disposed) {
+		return;
+	}
 	if (videoElem.value) {
 		videoElem.value.referrerPolicy = referrerPolicyValue(referrerPolicy.value) ?? "";
 		// A fresh element starts at 100% and unmuted; restore the room's effective volume so
@@ -375,20 +387,29 @@ async function remountSurface() {
 	native.loadingState.reattach();
 }
 
-async function loadVideoSource() {
-	if (!videoElem.value) {
+function remountSurface() {
+	return enqueueSurfaceTask(remountSurfaceNow);
+}
+
+function loadVideoSource() {
+	const generation = ++sourceGeneration;
+	manifestRequest?.abort();
+	return enqueueSurfaceTask(() => loadVideoSourceNow(generation));
+}
+
+async function loadVideoSourceNow(generation: number) {
+	if (!videoElem.value || disposed || generation !== sourceGeneration) {
 		return;
 	}
 	// A media element routed through Web Audio cannot be un-routed; a no-CORS source needs a
 	// fresh element or it would play silently.
 	if (!sourceAllowsCors.value && native.audioBoost.hasActiveGraph()) {
-		await remountSurface();
+		await remountSurfaceNow();
 	}
-	if (!videoElem.value) {
+	if (disposed || generation !== sourceGeneration || !videoElem.value) {
 		return;
 	}
 	loadedSourceKey = currentLoadKey();
-	sourceGeneration++;
 	captionsDisabled = false;
 	native.loadingState.reset();
 	manifestRequest?.abort();
@@ -408,7 +429,7 @@ async function loadVideoSource() {
 	emit("buffering");
 	// The control API can accept play/pause/seek while a manifest is still loading.
 	emit("apiready");
-	await resolveVideoSource(sourceGeneration);
+	await resolveVideoSource(generation);
 }
 
 async function resolveVideoSource(generation: number) {
@@ -569,6 +590,7 @@ watch(subtitleUrl, async () => {
 });
 
 onBeforeUnmount(() => {
+	disposed = true;
 	subtitles.dispose();
 	sourceGeneration++;
 	manifestRequest?.abort();

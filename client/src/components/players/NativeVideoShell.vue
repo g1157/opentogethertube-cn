@@ -52,7 +52,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import { useSettingsStore } from "@/store";
 import { useVideoCaptions } from "../composables/video-captions";
 import { enhancementLayerMode } from "@/stores/settings";
@@ -101,6 +101,20 @@ const effectiveUpscaleMode = computed(() =>
 const captionText = useVideoCaptions(videoElem, () => effectiveUpscaleMode.value !== "off");
 const fillMode = computed(() => settingsStore.videoFillMode);
 const mirror = computed(() => settingsStore.videoMirror);
+
+// Fallback for players that do not dispose their native controller before unmount: a
+// removed audio-routed element must be muted, paused and unloaded instead of being left
+// to drain its Web Audio tail.
+onBeforeUnmount(() => {
+	const video = videoElem.value;
+	if (!video) {
+		return;
+	}
+	video.muted = true;
+	video.pause();
+	video.removeAttribute("src");
+	video.load();
+});
 
 defineExpose({
 	videoElem,

@@ -43,6 +43,42 @@ export interface UseNativeVideoPlayerOptions {
 
 const AVAILABLE_PLAYBACK_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
+interface AudioTrackLike {
+	enabled: boolean;
+}
+
+interface MediaElementWithAudioTracks extends HTMLVideoElement {
+	audioTracks?: {
+		length: number;
+		[index: number]: AudioTrackLike | undefined;
+	};
+}
+
+/**
+ * Some browsers leave every audio track of a multi-track source enabled at once, mixing
+ * them together on playback. Keep the first enabled track and turn the duplicates off.
+ */
+function enforceSingleAudioTrack(video: HTMLVideoElement | undefined) {
+	const tracks = (video as MediaElementWithAudioTracks | undefined)?.audioTracks;
+	if (!tracks || tracks.length <= 1) {
+		return;
+	}
+	let kept = false;
+	for (let i = 0; i < tracks.length; i++) {
+		const track = tracks[i];
+		if (!track) {
+			continue;
+		}
+		if (!kept && track.enabled) {
+			kept = true;
+			continue;
+		}
+		if (track.enabled) {
+			track.enabled = false;
+		}
+	}
+}
+
 /**
  * Shared HTML5 `<video>` driver controller for Direct, HLS, and DASH players.
  *
@@ -145,6 +181,7 @@ export function useNativeVideoPlayer(options: UseNativeVideoPlayerOptions) {
 	}
 
 	function onLoadedMetadata() {
+		enforceSingleAudioTrack(videoElem.value);
 		recovery.restoreMetadata();
 	}
 
@@ -163,6 +200,7 @@ export function useNativeVideoPlayer(options: UseNativeVideoPlayerOptions) {
 		) {
 			return;
 		}
+		enforceSingleAudioTrack(videoElem.value);
 		events.onPlaying();
 	}
 
@@ -232,6 +270,9 @@ export function useNativeVideoPlayer(options: UseNativeVideoPlayerOptions) {
 		if (!video) {
 			return;
 		}
+		// Mute before load(): an element torn down while audio is routed through Web Audio
+		// can otherwise flush a burst of DSP tail state into the speakers.
+		video.muted = true;
 		video.pause();
 		video.removeAttribute("src");
 		video.load();

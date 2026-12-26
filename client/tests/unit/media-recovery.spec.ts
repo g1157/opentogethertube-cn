@@ -363,6 +363,39 @@ describe("media error recovery", () => {
 		expect(restart).not.toHaveBeenCalled();
 	});
 
+	it("does not trigger recovery when playback resumes after a long pause", async () => {
+		recovery.dispose();
+		recovery = createMediaRecovery({
+			media: () => media,
+			restart,
+			onError,
+			onRecovering,
+			allowRefillSeek: () => true,
+		});
+		media.currentTime = 22;
+		Object.defineProperties(media, {
+			paused: { configurable: true, value: true },
+			readyState: { configurable: true, value: 2 },
+			buffered: {
+				configurable: true,
+				value: { length: 1, start: () => 0, end: () => 25 },
+			},
+		});
+		recovery.canPlay();
+
+		// Simulate a long paused stretch whose interval ticks never ran (throttled background tab).
+		vi.setSystemTime(Date.now() + 60_000);
+		recovery.pause();
+
+		const seekTo = vi.spyOn(media, "currentTime", "set");
+		Object.defineProperty(media, "paused", { configurable: true, value: false });
+		await recovery.play();
+		await vi.advanceTimersByTimeAsync(1000);
+
+		expect(seekTo).not.toHaveBeenCalled();
+		expect(restart).not.toHaveBeenCalled();
+	});
+
 	it("accepts current data and cancels recovery timeout without waiting for future frames", async () => {
 		recovery.handleError({ type: "network" });
 		await vi.advanceTimersByTimeAsync(1000);

@@ -825,9 +825,12 @@ export function useRoomPlaybackController(options: UseRoomPlaybackControllerOpti
 						return;
 					}
 				} else {
-					void playbackSync.requestSeek("room-sync", {
+					await playbackSync.requestSeek("room-sync", {
 						tolerateSmallDrift: true,
 					});
+					if (disposed || seq !== syncSeq) {
+						return;
+					}
 				}
 			}
 			clearPendingLocalSeek();

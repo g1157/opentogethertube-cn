@@ -141,6 +141,53 @@ describe("useRoomPlaybackController onSyncMsg race guard", () => {
 		wrapper.unmount();
 	});
 
+	it("waits for a passive room-sync seek before applying playback", async () => {
+		const { wrapper, roomStore, currentSource, play, setPosition, controller } = setup();
+		const srcA: QueueItem = {
+			service: "direct",
+			id: "https://media.example/a.mp4",
+			mime: "video/mp4",
+			length: 600,
+		};
+		currentSource.value = srcA;
+		roomStore.currentSource = srcA;
+		roomStore.isPlaying = true;
+		roomStore.playbackPosition = 0;
+		await controller.onSyncMsg({
+			action: "sync",
+			name: "room-1",
+			currentSource: srcA,
+			playbackPosition: 0,
+			isPlaying: true,
+		});
+		await nextTick();
+		play.mockClear();
+		setPosition.mockClear();
+
+		let resolveSeek!: () => void;
+		setPosition.mockImplementationOnce(
+			() =>
+				new Promise<void>(resolve => {
+					resolveSeek = resolve;
+				}),
+		);
+		roomStore.isPlaying = true;
+		roomStore.playbackPosition = 42;
+		const pending = controller.onSyncMsg({
+			action: "sync",
+			playbackPosition: 42,
+			isPlaying: true,
+		});
+		await vi.waitFor(() => expect(setPosition).toHaveBeenCalledWith(42));
+
+		// play() must not start before the corrective seek has landed.
+		expect(play).not.toHaveBeenCalled();
+		resolveSeek();
+		await pending;
+		expect(play).toHaveBeenCalled();
+		wrapper.unmount();
+	});
+
 	it("exits cleanly when superseded while awaiting pauseFirst applyIsPlaying()", async () => {
 		vi.useFakeTimers({ toFake: ["Date"] });
 		vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));

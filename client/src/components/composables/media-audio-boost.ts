@@ -49,14 +49,39 @@ export function useMediaAudioBoost(
 	const setupFailed = ref(false);
 	let desiredBoost = MIN_AUDIO_BOOST;
 	let desiredEq: AudioEqPreset = "off";
+	// A MediaElementAudioSourceNode stays bound to its element forever; creating a second one
+	// for the same element throws InvalidStateError, so every element is routed at most once.
+	const routedElements = new WeakSet<HTMLMediaElement>();
+	let watchedElement: HTMLMediaElement | undefined;
 
-	function resumeContext() {
+	function resumeIfSuspended() {
 		const audioContext = context.value;
-		if (audioContext && audioContext.state === "suspended") {
+		if (audioContext && audioContext.state !== "running" && audioContext.state !== "closed") {
 			void audioContext.resume().catch(err => {
 				console.warn("Failed to resume media audio context", err);
 			});
 		}
+	}
+
+	/**
+	 * Browsers suspend an AudioContext after a long pause. Nothing else resumes it before the
+	 * element plays again, which leaves amplified media silent until the next settings change.
+	 */
+	function onMediaPlayback() {
+		if (isConnected.value) {
+			resumeIfSuspended();
+		}
+	}
+
+	function watchElement(element: HTMLMediaElement | undefined) {
+		if (watchedElement === element) {
+			return;
+		}
+		watchedElement?.removeEventListener("play", onMediaPlayback);
+		watchedElement?.removeEventListener("playing", onMediaPlayback);
+		watchedElement = element;
+		watchedElement?.addEventListener("play", onMediaPlayback);
+		watchedElement?.addEventListener("playing", onMediaPlayback);
 	}
 
 	function buildGraph(element: HTMLMediaElement, audioContext: AudioContext): boolean {
@@ -81,6 +106,7 @@ export function useMediaAudioBoost(
 			preampNode.connect(gainNode);
 
 			const sourceNode = audioContext.createMediaElementSource(element);
+			routedElements.add(element);
 			sourceNode.connect(eqNodes[0]);
 			gainNode.connect(audioContext.destination);
 
@@ -121,6 +147,12 @@ export function useMediaAudioBoost(
 			audioEqSourceBlocked.value = true;
 			return false;
 		}
+		if (routedElements.has(element)) {
+			// The element was already routed through a previous graph. A second
+			// createMediaElementSource call would throw and silence it.
+			setupFailed.value = true;
+			return false;
+		}
 		context.value ??= createContext();
 		return buildGraph(element, context.value);
 	}
@@ -159,7 +191,7 @@ export function useMediaAudioBoost(
 		}
 		applyBoost();
 		applyEq();
-		resumeContext();
+		resumeIfSuspended();
 	}
 
 	function disconnectGraph() {
@@ -201,12 +233,18 @@ export function useMediaAudioBoost(
 
 	// A replaced element needs its own graph: the nodes stay bound to the element they
 	// were created from, and the old element is on its way out anyway.
-	watch(mediaElement, () => {
+	watchElement(mediaElement.value);
+	watch(mediaElement, (element, previous) => {
+		watchElement(element);
+		if (element === previous) {
+			return;
+		}
 		disconnectGraph();
 		applyDesiredState();
 	});
 
 	onBeforeUnmount(() => {
+		watchElement(undefined);
 		disconnectGraph();
 		const audioContext = context.value;
 		context.value = undefined;

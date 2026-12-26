@@ -264,6 +264,31 @@ describe("useMediaAudioBoost", () => {
 		expect(context.close).toHaveBeenCalledTimes(1);
 	});
 
+	it("resumes a suspended context when the element starts playing again", async () => {
+		const fake = makeContext();
+		const context = fake.context as unknown as {
+			state: AudioContextState;
+			resume: ReturnType<typeof vi.fn>;
+		};
+		context.resume.mockImplementation(async () => {
+			context.state = "running";
+		});
+		const { api, video } = mountComposable(() => fake.context);
+		await settle();
+
+		api.setBoost(200);
+		expect(context.resume).not.toHaveBeenCalled();
+
+		// Browsers suspend an idle AudioContext after a long pause; the next play must wake it.
+		context.state = "suspended";
+		video().dispatchEvent(new Event("play"));
+		expect(context.resume).toHaveBeenCalledTimes(1);
+
+		// Already running on the follow-up event: no duplicate resume call.
+		video().dispatchEvent(new Event("playing"));
+		expect(context.resume).toHaveBeenCalledTimes(1);
+	});
+
 	it("fails gracefully and stops retrying until reset", () => {
 		const { context } = makeContext({ throwOnSource: true });
 		const { api } = mountComposable(() => context);

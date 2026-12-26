@@ -376,6 +376,14 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 	function play(userInitiated = false): void | Promise<void> {
 		desiredPlaying = true;
 		const media = options.media();
+		// Resuming after a long pause must start a fresh stall clock: the previous pump may
+		// have been stale for minutes, which would trigger an immediate refill seek or reload
+		// before the element has had a chance to decode the first resumed frame.
+		refill = "idle";
+		lastStallProgressAt = Date.now();
+		if (media && Number.isFinite(media.currentTime)) {
+			lastStallPosition = media.currentTime;
+		}
 		const hasSource = !!(media?.currentSrc || media?.getAttribute("src") || media?.srcObject);
 		// Mobile browsers may ignore preload until play() is called. Start an attached source
 		// in the caller's user gesture and let autoplay rejections reach the room's unblock UI.
