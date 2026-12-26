@@ -106,7 +106,10 @@ impl TestRunner {
         println!("waiting for balancer to start");
         loop {
             match client
-                .get(format!("http://localhost:{}/api/status", opts.port))
+                .get(format!(
+                    "http://localhost:{}/api/balancer/health",
+                    opts.port
+                ))
                 .send()
                 .await
             {
@@ -189,7 +192,7 @@ impl TestRunner {
     /// # #[test_context(TestRunner)]
     /// # #[tokio::test]
     /// # async fn sample_test(ctx: &mut TestRunner) {
-    /// reqwest::get(ctx.http_url("/api/status")).await.expect("http request failed");
+    /// reqwest::get(ctx.http_url("/api/balancer/health")).await.expect("http request failed");
     /// }
     /// ````
     #[must_use]
@@ -279,7 +282,7 @@ mod test {
             .build()
             .expect("failed to build request client");
         let response = client
-            .get(format!("http://localhost:{port}/api/status"))
+            .get(format!("http://localhost:{port}/api/balancer/health"))
             .send()
             .await
             .expect("failed to send request");
@@ -288,7 +291,7 @@ mod test {
         ctx.restart_balancer().await;
 
         let response = client
-            .get(format!("http://localhost:{port}/api/status"))
+            .get(format!("http://localhost:{port}/api/balancer/health"))
             .send()
             .await
             .expect("failed to send request");

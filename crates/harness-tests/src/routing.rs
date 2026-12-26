@@ -95,8 +95,8 @@ async fn route_http_room_list(ctx: &mut TestRunner) {
     let reqs1 = m1.collect_mock_http();
     let reqs2 = m2.collect_mock_http();
 
-    // no requests should be made because the room list should be collected from metadata stored in the balancer
-    assert_eq!(reqs1.len() + reqs2.len(), 0);
+    // The room list is proxied to exactly one monolith instead of being built from balancer metadata.
+    assert_eq!(reqs1.len() + reqs2.len(), 1);
 }
 
 #[test_context(TestRunner)]
