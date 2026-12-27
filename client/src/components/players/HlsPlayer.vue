@@ -87,6 +87,7 @@ const settingsStore = useSettingsStore();
 const roomStore = useRoomStore();
 let hls: Hls | undefined;
 let audioOnly = false;
+let quotaPressureLevel = 0;
 
 const {
 	externalVttUrl,
@@ -226,9 +227,19 @@ function applyBufferBudget(engine = hls) {
 		currentHlsBitrate(engine),
 		document.hidden,
 	);
-	engine.config.maxBufferLength = budget.forwardSeconds;
-	engine.config.maxMaxBufferLength = budget.maxForwardSeconds;
-	engine.config.backBufferLength = budget.backSeconds;
+	// When the browser's MSE SourceBuffer throws QuotaExceededError, shrink back-buffer
+	// first and cap forward target so the browser evicts watched data and resumes prefetch.
+	const scale = quotaPressureLevel > 0 ? Math.max(0.35, 0.7 ** quotaPressureLevel) : 1;
+	const backSeconds =
+		quotaPressureLevel > 0
+			? Math.min(budget.backSeconds, Math.max(10, Math.round(30 / quotaPressureLevel)))
+			: budget.backSeconds;
+	engine.config.maxBufferLength = Math.max(12, budget.forwardSeconds * scale);
+	engine.config.maxMaxBufferLength = Math.max(
+		engine.config.maxBufferLength,
+		budget.maxForwardSeconds * scale,
+	);
+	engine.config.backBufferLength = backSeconds;
 }
 
 function applyVisibleBufferTarget() {
@@ -253,6 +264,7 @@ function attachSource() {
 
 	const previous = hls;
 	hls = undefined;
+	quotaPressureLevel = 0;
 	if (previous) {
 		rememberHlsBandwidthEstimate(previous.bandwidthEstimate);
 	}
@@ -283,6 +295,28 @@ function attachSource() {
 		maxMaxBufferLength: initialBudget.maxForwardSeconds,
 		maxBufferSize: bufferMaxBytes,
 		backBufferLength: initialBudget.backSeconds,
+		// Bridge common 0.5-1.0s remuxed TS/fMP4 PTS gaps and prefetch the next segment
+		// early so segment boundaries don't stutter.
+		maxBufferHole: 1.0,
+		nudgeOffset: 0.2,
+		nudgeMaxRetry: 6,
+		startFragPrefetch: true,
+		fragLoadPolicy: {
+			default: {
+				maxTimeToFirstByteMs: 20_000,
+				maxLoadTimeMs: 120_000,
+				timeoutRetry: {
+					maxNumRetry: 6,
+					retryDelayMs: 1000,
+					maxRetryDelayMs: 8000,
+				},
+				errorRetry: {
+					maxNumRetry: 6,
+					retryDelayMs: 1000,
+					maxRetryDelayMs: 8000,
+				},
+			},
+		},
 		capLevelToPlayerSize: true,
 		autoStartLoad: false,
 		...(startPosition !== null ? { startPosition } : {}),
@@ -319,8 +353,27 @@ function attachSource() {
 		native.loadingState.refresh();
 	});
 
+	engine.on(Hls.Events.BUFFER_APPENDED, () => {
+		if (hls === engine) {
+			native.reportBuffer(false);
+		}
+	});
+
+	engine.on(Hls.Events.FRAG_BUFFERED, () => {
+		if (hls === engine) {
+			native.reportBuffer(false);
+		}
+	});
+
 	engine.on(Hls.Events.ERROR, (_, data) => {
-		if (hls !== engine || !data.fatal) {
+		if (hls !== engine) {
+			return;
+		}
+		if (!data.fatal) {
+			if (data.details === Hls.ErrorDetails.BUFFER_FULL_ERROR && quotaPressureLevel < 4) {
+				quotaPressureLevel++;
+				applyBufferBudget(engine);
+			}
 			return;
 		}
 		console.warn("HlsPlayer: fatal media error:", data.type, data.details);
@@ -371,6 +424,7 @@ onBeforeUnmount(() => {
 	subtitles.dispose();
 	const previous = hls;
 	hls = undefined;
+	quotaPressureLevel = 0;
 	if (previous) {
 		rememberHlsBandwidthEstimate(previous.bandwidthEstimate);
 	}

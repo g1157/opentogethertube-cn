@@ -429,11 +429,16 @@ function loadVideoSource(resumePosition: number | null = null, resetRecovery = t
 
 	dash.value.updateSettings({
 		streaming: {
+			gaps: {
+				jumpGaps: true,
+				jumpLargeGaps: true,
+				smallGapLimit: 1.5,
+			},
 			buffer: {
 				fastSwitchEnabled: true,
 				syntheticStallEvents: { enabled: syntheticStalls, ignoreReadyState: false },
 				...forwardBufferSettings(),
-				bufferToKeep: 180,
+				bufferToKeep: 60,
 			},
 			abr: {
 				rules: {
@@ -504,11 +509,17 @@ function loadVideoSource(resumePosition: number | null = null, resetRecovery = t
 		}
 		applyPendingPosition();
 		native.loadingState.refresh();
+		native.reportBuffer(false);
 		if (!holdingClock()) {
 			reconcileRate();
 			if (!native.recovery.isFailed()) {
 				emit("ready");
 			}
+		}
+	});
+	dash.value.on(MediaPlayer.events.FRAGMENT_LOADING_COMPLETED, () => {
+		if (generation === sourceGeneration) {
+			native.reportBuffer(false);
 		}
 	});
 	dash.value.on(MediaPlayer.events.QUALITY_CHANGE_RENDERED, () => {

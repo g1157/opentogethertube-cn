@@ -41,11 +41,15 @@ vi.mock("hls.js", () => ({
 		static isSupported = () => hlsMock.supported;
 		static Events = {
 			MANIFEST_PARSED: "manifest",
+			BUFFER_CREATED: "bufferCreated",
+			BUFFER_APPENDED: "bufferAppended",
+			FRAG_BUFFERED: "fragBuffered",
 			ERROR: "error",
 			INIT_PTS_FOUND: "pts",
 			LEVEL_SWITCHED: "level",
 		};
 		static ErrorTypes = { NETWORK_ERROR: "networkError", MEDIA_ERROR: "mediaError" };
+		static ErrorDetails = { BUFFER_FULL_ERROR: "bufferFullError" };
 		levels = [{ width: 1280, height: 720 }];
 		subtitleTracks = [];
 		subtitleTrack = -1;
@@ -905,15 +909,19 @@ describe("native and HLS player reliability", () => {
 		const engine = hlsMock.instances[0];
 		const initialBudget = hlsBufferBudget(
 			DEFAULT_HLS_BUFFER_SECONDS,
-			256 * 1024 * 1024,
+			128 * 1024 * 1024,
 			5_000_000,
-			180,
+			60,
 		);
-		expect(engine.config).toEqual({
+		expect(engine.config).toMatchObject({
 			maxBufferLength: initialBudget.forwardSeconds,
 			maxMaxBufferLength: initialBudget.maxForwardSeconds,
-			maxBufferSize: 256 * 1024 * 1024,
+			maxBufferSize: 128 * 1024 * 1024,
 			backBufferLength: initialBudget.backSeconds,
+			maxBufferHole: 1,
+			nudgeOffset: 0.2,
+			nudgeMaxRetry: 6,
+			startFragPrefetch: true,
 			// Level selection follows the size the picture is drawn at, not the source ladder.
 			capLevelToPlayerSize: true,
 			// Loading starts where playback begins, not at zero.
@@ -932,9 +940,15 @@ describe("native and HLS player reliability", () => {
 		)!;
 		page.settingsStore.update({ hlsBufferSeconds: changed });
 		await nextTick();
-		const changedBudget = hlsBufferBudget(changed, 256 * 1024 * 1024, 5_000_000, 180);
+		const changedBudget = hlsBufferBudget(changed, 128 * 1024 * 1024, 5_000_000, 60);
 		expect(engine.config.maxBufferLength).toBe(changedBudget.forwardSeconds);
 		expect(engine.config.maxMaxBufferLength).toBe(changedBudget.maxForwardSeconds);
+		// A non-fatal BUFFER_FULL_ERROR shrinks backBufferLength to free MSE quota.
+		engine.listeners.get(Hls.Events.ERROR)?.(Hls.Events.ERROR, {
+			fatal: false,
+			details: Hls.ErrorDetails.BUFFER_FULL_ERROR,
+		});
+		expect(engine.config.backBufferLength).toBeLessThanOrEqual(30);
 		expect(hlsMock.instances).toHaveLength(1);
 	});
 

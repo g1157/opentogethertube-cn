@@ -1,5 +1,6 @@
 import type { Ref } from "vue";
 import type { AudioEqPreset } from "@/stores/settings";
+import { sameTimeRanges, snapshotTimeRanges } from "@/util/media-buffer";
 import { createMediaLoadingState, type MediaLoadingState } from "@/util/media-loading-state";
 import { createMediaRecovery, nativeMediaError } from "@/util/media-recovery";
 import { isUsableDuration } from "@/util/video-length";
@@ -42,6 +43,7 @@ export interface UseNativeVideoPlayerOptions {
 }
 
 const AVAILABLE_PLAYBACK_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+const BUFFER_POLL_INTERVAL_MS = 1000;
 
 interface AudioTrackLike {
 	enabled: boolean;
@@ -89,6 +91,67 @@ function enforceSingleAudioTrack(video: HTMLVideoElement | undefined) {
 export function useNativeVideoPlayer(options: UseNativeVideoPlayerOptions) {
 	const { videoElem, events } = options;
 	const audioBoost = useMediaAudioBoost(videoElem);
+	let lastReportedSpans: TimeRanges | null = null;
+	let lastReportedPercent: number | null = null;
+	let bufferPollTimer: ReturnType<typeof setInterval> | undefined;
+
+	function reportBuffer(force = false) {
+		const video = videoElem.value;
+		if (!video) {
+			return;
+		}
+		const snapshot = snapshotTimeRanges(video.buffered);
+		const duration = video.duration;
+		let bufferedTotal = 0;
+		for (let i = 0; i < snapshot.length; i++) {
+			bufferedTotal += snapshot.end(i) - snapshot.start(i);
+		}
+		const bufferedPercentage =
+			Number.isFinite(duration) && duration > 0 ? Math.min(1, bufferedTotal / duration) : 0;
+		const spansChanged = force || !sameTimeRanges(lastReportedSpans, snapshot);
+		const percentChanged =
+			force ||
+			lastReportedPercent === null ||
+			Math.abs(lastReportedPercent - bufferedPercentage) > 0.002;
+		if (!spansChanged && !percentChanged) {
+			return;
+		}
+		lastReportedSpans = snapshot;
+		lastReportedPercent = bufferedPercentage;
+		events.onBufferSpans(snapshot);
+		events.onBufferProgress(bufferedPercentage);
+	}
+
+	function onFullscreenChange() {
+		reportBuffer(true);
+	}
+
+	function ensureBufferPoll() {
+		if (bufferPollTimer !== undefined) {
+			return;
+		}
+		if (typeof document !== "undefined") {
+			document.addEventListener("fullscreenchange", onFullscreenChange);
+		}
+		bufferPollTimer = setInterval(() => {
+			if (typeof document !== "undefined" && document.hidden) {
+				return;
+			}
+			reportBuffer(false);
+		}, BUFFER_POLL_INTERVAL_MS);
+	}
+
+	function stopBufferPoll() {
+		if (bufferPollTimer !== undefined) {
+			clearInterval(bufferPollTimer);
+			bufferPollTimer = undefined;
+		}
+		if (typeof document !== "undefined") {
+			document.removeEventListener("fullscreenchange", onFullscreenChange);
+		}
+		lastReportedSpans = null;
+		lastReportedPercent = null;
+	}
 
 	const loadingState = createMediaLoadingState({
 		media: () => videoElem.value,
@@ -181,16 +244,20 @@ export function useNativeVideoPlayer(options: UseNativeVideoPlayerOptions) {
 	}
 
 	function onLoadedMetadata() {
+		ensureBufferPoll();
 		enforceSingleAudioTrack(videoElem.value);
 		recovery.restoreMetadata();
+		reportBuffer(true);
 	}
 
 	function onReady() {
+		ensureBufferPoll();
 		options.beforeCanPlay?.();
 		if (recovery.canPlay()) {
 			options.onReadyAccepted?.();
 			events.onReady();
 		}
+		reportBuffer(false);
 	}
 
 	function onPlaying() {
@@ -200,8 +267,10 @@ export function useNativeVideoPlayer(options: UseNativeVideoPlayerOptions) {
 		) {
 			return;
 		}
+		ensureBufferPoll();
 		enforceSingleAudioTrack(videoElem.value);
 		events.onPlaying();
+		reportBuffer(false);
 	}
 
 	function onPaused() {
@@ -224,28 +293,18 @@ export function useNativeVideoPlayer(options: UseNativeVideoPlayerOptions) {
 	}
 
 	function onProgress() {
+		ensureBufferPoll();
 		if (recovery.isRecovering() || recovery.isSeeking() || options.isPendingReady?.()) {
 			onReady();
 		}
-		const video = videoElem.value;
-		if (!video) {
-			return;
-		}
-		const buffered = video.buffered;
-		events.onBufferSpans(buffered);
-		const duration = video.duration;
-		let bufferedTotal = 0;
-		for (let i = 0; i < buffered.length; i++) {
-			bufferedTotal += buffered.end(i) - buffered.start(i);
-		}
-		const bufferedPercentage = duration > 0 ? bufferedTotal / duration : 0;
-		events.onBufferProgress(bufferedPercentage);
+		reportBuffer(false);
 	}
 
 	function onDurationChange() {
 		const duration = videoElem.value?.duration;
 		if (isUsableDuration(duration)) {
 			events.onDuration(duration);
+			reportBuffer(true);
 		}
 	}
 
@@ -279,6 +338,7 @@ export function useNativeVideoPlayer(options: UseNativeVideoPlayerOptions) {
 	}
 
 	function dispose() {
+		stopBufferPoll();
 		loadingState.dispose();
 		recovery.dispose();
 		teardownMediaElement();
@@ -288,6 +348,7 @@ export function useNativeVideoPlayer(options: UseNativeVideoPlayerOptions) {
 		audioBoost,
 		loadingState,
 		recovery,
+		reportBuffer,
 		play,
 		pause,
 		setVolume,

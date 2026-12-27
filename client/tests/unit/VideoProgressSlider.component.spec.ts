@@ -225,4 +225,31 @@ describe("video progress slider length and pointer interactions", () => {
 			request: { value: 150 },
 		});
 	});
+
+	it("renders buffer segments from snapshots and falls back to percent when spans are empty", async () => {
+		const { wrapper, appStore, roomStore } = mountSlider();
+		roomStore.applySync({
+			currentSource: { service: "hls", id: "stream.m3u8", length: 200 },
+		});
+		appStore.setPlaybackBufferSpans({
+			length: 0,
+			start: () => 0,
+			end: () => 0,
+		});
+		appStore.setPlaybackBuffer(0.4);
+		await nextTick();
+		expect(wrapper.findAll(".scrubber-buffer")).toHaveLength(1);
+		expect(wrapper.get(".scrubber-buffer").attributes("style")).toContain("width: 40%");
+
+		appStore.setPlaybackBufferSpans({
+			length: 2,
+			start: (i: number) => (i === 0 ? 0 : 100),
+			end: (i: number) => (i === 0 ? 50 : 150),
+		});
+		await nextTick();
+		const segs = wrapper.findAll(".scrubber-buffer");
+		expect(segs).toHaveLength(2);
+		expect(segs[0].attributes("style")).toContain("width: 25%");
+		expect(segs[1].attributes("style")).toContain("left: 50%");
+	});
 });

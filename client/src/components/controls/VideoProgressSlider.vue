@@ -75,7 +75,7 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, computed, inject, watch, onMounted, onBeforeUnmount } from "vue";
+import { ref, computed, inject, nextTick, watch, onMounted, onBeforeUnmount } from "vue";
 import { useI18n } from "vue-i18n";
 import { useSettingsStore, useRoomStore, useAppStore } from "@/store";
 import { secondsToTimestamp } from "@/util/timestamp";
@@ -215,15 +215,20 @@ const bufferSegments = computed(() => {
 	const length = effectiveLength.value;
 	const spans = appStore.playerBufferSpans;
 	const out: Array<{ start: number; width: number }> = [];
-	if (spans) {
-		for (let i = 0; i < spans.length; i++) {
-			const start = clamp01(spans.start(i) / length) * 100;
-			const end = clamp01(spans.end(i) / length) * 100;
-			if (end > start) {
-				out.push({ start, width: end - start });
+	if (spans && spans.length > 0) {
+		try {
+			for (let i = 0; i < spans.length; i++) {
+				const start = clamp01(spans.start(i) / length) * 100;
+				const end = clamp01(spans.end(i) / length) * 100;
+				if (end > start) {
+					out.push({ start, width: end - start });
+				}
 			}
+		} catch {
+			// Guard against detached host TimeRanges instances.
 		}
-	} else if (appStore.playerBufferPercent) {
+	}
+	if (out.length === 0 && appStore.playerBufferPercent) {
 		const width = clamp01(appStore.playerBufferPercent) * 100;
 		if (width > 0) {
 			out.push({ start: 0, width });
@@ -394,6 +399,14 @@ function cancelPreview() {
 	finishDrag();
 }
 
+watch(
+	() => appStore.fullscreen,
+	() => {
+		cachedRect = null;
+		void nextTick(refreshRect);
+	},
+);
+
 // Metadata updates are not a new video. Cancel even a transient source or grant change
 // before another pointer event can commit against the new timeline.
 watch(
@@ -518,7 +531,8 @@ defineExpose({
 }
 
 .scrubber-buffer {
-	background: rgb(255 255 255 / 0.32);
+	min-width: 2px;
+	background: rgb(255 255 255 / 0.48);
 }
 
 .scrubber-hover {

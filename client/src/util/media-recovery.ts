@@ -11,6 +11,15 @@ const RECOVERY_TIMEOUT_MS = 30000;
  */
 const STALL_TRIGGER_MS = 8000;
 const STALL_CHECK_INTERVAL_MS = 1000;
+/**
+ * When the playhead freezes right at a buffered-range edge with valid buffered media
+ * waiting across a short gap (common in remuxed HLS/DASH/MP4 streams), jump cleanly into
+ * the next buffered range after 1.5s instead of freezing for 16-24s on the full ladder.
+ */
+const HOLE_JUMP_STALL_MS = 1500;
+const HOLE_EDGE_AHEAD_MAX_SECONDS = 0.25;
+const HOLE_MAX_GAP_SECONDS = 3.0;
+const HOLE_LANDING_OFFSET_SECONDS = 0.05;
 const REFILL_LOW_SECONDS = 1;
 const REFILL_RESUME_SECONDS = 2.5;
 const REFILL_STALL_MS = 2000;
@@ -69,6 +78,8 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 	let lastStallProgressAt = 0;
 	let stallAnchor: number | null = null;
 	let stallAttemptsAtAnchor = 0;
+	let lastHoleJumpTarget: number | null = null;
+	let lastHoleJumpAt = 0;
 
 	function clearTimer() {
 		if (timer !== undefined) {
@@ -97,6 +108,8 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 		refill = "idle";
 		stallAnchor = null;
 		stallAttemptsAtAnchor = 0;
+		lastHoleJumpTarget = null;
+		lastHoleJumpAt = 0;
 		networkAttempts = 0;
 		decodeAttempts = 0;
 		lastError = { type: "network" };
@@ -241,6 +254,57 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 	 * Playback that stops advancing is the one failure an error handler never sees: the
 	 * element keeps "playing" a buffered range it cannot decode, or one with a hole.
 	 */
+	/**
+	 * If playback has frozen right on the edge of a buffered hole while valid buffered frames
+	 * are already waiting across the gap, hop straight into the next buffered range instead
+	 * of stalling for 16-24 seconds. Returns `"waiting"` when a hole is present but the
+	 * grace period has not elapsed yet so callers do not reset the stall timer.
+	 */
+	function checkBufferHole(media: HTMLVideoElement): "none" | "waiting" | "jumped" {
+		if (
+			!desiredPlaying ||
+			media.paused ||
+			media.seeking ||
+			media.error ||
+			media.ended ||
+			media.playbackRate <= 0 ||
+			seek.pending()
+		) {
+			return "none";
+		}
+		const win = mediaBufferWindow(media);
+		if (
+			win.ahead === null ||
+			win.ahead > HOLE_EDGE_AHEAD_MAX_SECONDS ||
+			win.gap === null ||
+			win.gap <= 0 ||
+			win.gap > HOLE_MAX_GAP_SECONDS ||
+			win.nextStart === null
+		) {
+			return "none";
+		}
+		const now = Date.now();
+		if (now - lastStallProgressAt < HOLE_JUMP_STALL_MS) {
+			return "waiting";
+		}
+		const target = win.nextStart + HOLE_LANDING_OFFSET_SECONDS;
+		if (
+			lastHoleJumpTarget !== null &&
+			Math.abs(target - lastHoleJumpTarget) < 0.25 &&
+			now - lastHoleJumpAt < STALL_TRIGGER_MS
+		) {
+			return "none";
+		}
+		lastHoleJumpTarget = target;
+		lastHoleJumpAt = now;
+		noteStallProgress(media);
+		seek.seek(target);
+		if (!seek.pending()) {
+			Promise.resolve(media.play()).catch(() => undefined);
+		}
+		return "jumped";
+	}
+
 	function startStallWatch() {
 		if (stallWatch !== undefined) {
 			return;
@@ -259,12 +323,22 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 				noteStallProgress(current);
 				return;
 			}
-			if (current.paused || current.seeking || current.readyState >= 3) {
+			if (current.paused || current.seeking) {
 				noteStallProgress(current);
 				return;
 			}
 			if (Math.abs(current.currentTime - lastStallPosition) > 0.05) {
 				noteStallProgress(current);
+			}
+			// Even when the browser still reports readyState >= 3, a playhead stuck right
+			// before a real buffer hole with buffered data across the gap needs a fast hop.
+			const holeState = checkBufferHole(current);
+			if (holeState !== "none") {
+				return;
+			}
+			if (current.readyState >= 3) {
+				noteStallProgress(current);
+				return;
 			}
 			if (tryRefilledFrame(current)) {
 				return;

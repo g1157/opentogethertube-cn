@@ -268,6 +268,41 @@ describe("media error recovery", () => {
 		expect(restart).toHaveBeenCalledWith({ type: "decode" }, false);
 	});
 
+	it("hops quickly across a short buffer hole when buffered media is already waiting ahead", async () => {
+		recovery.dispose();
+		recovery = createMediaRecovery({
+			media: () => media,
+			restart,
+			onError,
+			onRecovering,
+			stallFirstResponse: () => "wait",
+		});
+		const spans = [
+			[0, 120.0],
+			[120.8, 240.0],
+		];
+		Object.defineProperties(media, {
+			paused: { configurable: true, value: false },
+			readyState: { configurable: true, value: 3 },
+			buffered: {
+				configurable: true,
+				value: {
+					length: spans.length,
+					start: (i: number) => spans[i][0],
+					end: (i: number) => spans[i][1],
+				},
+			},
+		});
+		media.currentTime = 120.0;
+		await recovery.play();
+		recovery.canPlay();
+
+		// Freezes at the 0.8s buffer hole boundary; hops cleanly to 120.85s within 2s without reload.
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(media.currentTime).toBeCloseTo(120.85, 2);
+		expect(restart).not.toHaveBeenCalled();
+	});
+
 	it("completes restore when a seek snaps to a keyframe without re-issuing the seek", () => {
 		media.currentTime = 100;
 		recovery.handleError({ type: "network" });

@@ -3,6 +3,8 @@ import {
 	HIDDEN_TAB_BUFFER_SECONDS,
 	mediaBufferWindow,
 	readBufferWindow,
+	sameTimeRanges,
+	snapshotTimeRanges,
 	visibleBufferSeconds,
 } from "@/util/media-buffer";
 
@@ -31,9 +33,42 @@ describe("live media buffer", () => {
 	};
 
 	it("measures both directions across adjacent ranges but stops at a real gap", () => {
-		expect(readBufferWindow(ranges, 15)).toEqual({ ahead: 3, behind: 15, gap: 2 });
-		expect(readBufferWindow(ranges, 19)).toEqual({ ahead: 0, behind: null, gap: 1 });
-		expect(readBufferWindow(ranges, 35)).toEqual({ ahead: 0, behind: null, gap: null });
+		expect(readBufferWindow(ranges, 15)).toEqual({
+			ahead: 3,
+			behind: 15,
+			gap: 2,
+			nextStart: 20,
+		});
+		expect(readBufferWindow(ranges, 19)).toEqual({
+			ahead: 0,
+			behind: null,
+			gap: 1,
+			nextStart: 20,
+		});
+		expect(readBufferWindow(ranges, 35)).toEqual({
+			ahead: 0,
+			behind: null,
+			gap: null,
+			nextStart: null,
+		});
+	});
+
+	it("snapshots TimeRanges immutably and compares within epsilon", () => {
+		const live = [[0, 12]];
+		const liveRanges: TimeRanges = {
+			get length() {
+				return live.length;
+			},
+			start: (i: number) => live[i][0],
+			end: (i: number) => live[i][1],
+		};
+		const snap1 = snapshotTimeRanges(liveRanges);
+		live.push([15, 40]);
+		const snap2 = snapshotTimeRanges(liveRanges);
+		expect(snap1.length).toBe(1);
+		expect(snap2.length).toBe(2);
+		expect(sameTimeRanges(snap1, snap2)).toBe(false);
+		expect(sameTimeRanges(snap2, snapshotTimeRanges(liveRanges))).toBe(true);
 	});
 
 	it("accounts for playback without a progress event and tolerates a detached source", () => {

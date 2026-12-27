@@ -51,11 +51,14 @@ export function hlsBufferBudget(
 	};
 }
 
-/** The representation bitrate describes the bytes stored per second. Throughput is only an
- * ABR signal: a fast network must never shorten the buffer for the same film. */
+/**
+ * Chromium caps MSE video SourceBuffer around ~150 MiB regardless of system RAM.
+ * Staying safely under that ceiling prevents QuotaExceededError (`BUFFER_FULL_ERROR`)
+ * from choking forward buffering on high-bitrate streams while still giving generous runway.
+ */
 export function mediaBufferBytes(): number {
 	const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-	return (typeof memory === "number" && memory <= 4 ? 96 : 256) * 1024 * 1024;
+	return (typeof memory === "number" && memory <= 4 ? 72 : 128) * 1024 * 1024;
 }
 
 export function streamBufferBudget(target: number, bitrate: number, hidden: boolean) {
@@ -63,7 +66,7 @@ export function streamBufferBudget(target: number, bitrate: number, hidden: bool
 		visibleBufferSeconds(target, hidden),
 		mediaBufferBytes(),
 		bitrate,
-		180,
+		60,
 		hidden,
 	);
 }
