@@ -14,9 +14,11 @@
 
 ## 运行环境
 
-需要 Docker Engine、Compose v2 和 Git（只用来取部署文件）。发布镜像是 **linux/amd64**，适配常见
-云服务器；`docker compose pull` 从公开的 `ghcr.io/g1157/opentogethertube-cn` 拉取，不需要登录
-（部分网络访问 ghcr.io 可能缓慢或超时；可配置可用代理，或在其他机器 `docker save` 后传输导入）。
+需要 Docker Engine、Compose v2 和 Git（只用来取部署文件）。发布镜像原生提供 **linux/amd64** 与
+**linux/arm64** 双架构版本，适配常见 x86 云服务器、ARM 云主机（如 Oracle Cloud Ampere）、树莓派 4/5
+及支持 Docker 的 x86/ARM NAS；`docker compose pull` 从公开的 `ghcr.io/g1157/opentogethertube-cn`
+拉取，不需要登录（部分网络访问 ghcr.io 可能缓慢或超时；可配置可用代理、使用国内镜像，或在其他机器
+`docker save` 后传输导入）。
 
 国内服务器常见的问题是 **只在 blob 阶段卡住**：`ghcr.io` 的 API 与 manifest 正常，层却走
 `pkg-containers.githubusercontent.com` —— 2026-11-22 在腾讯云实测直连该 CDN 只有 13.8 KB/s
@@ -172,7 +174,7 @@ cd ..
 首页“查看源码”默认指向本分支的 GitHub 仓库；需要指向镜像内的源码包时，再给前端构建设置
 `VITE_SOURCE_URL`（源码包必须在前端编译之后生成，编译会清空 `client/dist`，且只包含已提交的
 文件）。把 `.env` 的 `OTT_IMAGE` 指向 `:local` 标签即可；
-`--platform linux/amd64` 与发布镜像保持一致（Apple 芯片机器上必须加）。
+`--platform` 按目标部署机架构指定（`linux/amd64` 或 `linux/arm64`；例如在 Apple 芯片机器上为 x86 服务器构建时需显式加 `--platform linux/amd64`）。
 
 ## 备份
 
@@ -216,8 +218,9 @@ HTTP 调试时才需在 `.env` 中显式设置 `FORCE_INSECURE_COOKIES=true`。
 结果缓存约 3 秒。任一依赖不可用时返回 HTTP 503，响应只包含粗粒度的
 `dependencies.redis` / `dependencies.database` 状态（`ok` / `down` / `skipped`），不返回连接串、
 主机名或原始错误；详细错误仅写服务端日志。SQLite 部署跳过数据库探测，未初始化 Redis 时标记为
-`skipped`。`deploy/next-compose.yml` 的 `ott` 健康检查用 `fetch` 判断 `r.ok`，因此会随 503 自动
-变为不健康。健康检查不会退出进程，只供编排器摘流或重启；短时抖动由缓存与超时控制。
+`skipped`。`deploy/next-compose.yml` 的 `ott` 健康检查通过
+`curl -fsS --max-time 4 http://127.0.0.1:8080/api/status` 探测，返回非 2xx（如 503）时自动
+判为不健康。健康检查不会退出进程，只供编排器摘流或重启；短时抖动由缓存与超时控制。
 
 ### 可选：Rust 混合网关（单容器，默认关闭）
 
@@ -447,18 +450,26 @@ curl -s 127.0.0.1:18080/api/v1/endpoints/statuses | head -c 400
 把 Node.js 站点放到 Cloudflare Tunnel 后面仍然需要服务器；与本文不同的纯 Cloudflare 运行方式见
 [两版对照](deployment-options.zh-CN.md)。
 
-建议从 **2 vCPU / 2 GiB 内存**起步，并为操作系统、Docker、HTTPS 入口和其他服务留余量。
-这不是并发保证，构建前端也可能需要比稳定运行更多的内存，可在开发机或 CI 构建后上传产物。
+- **入门可运行**：**1 vCPU / 1 GiB 内存 + 1–2 GiB Swap**（小规模自用 / 朋友看片可用，切勿在服务器本地编译源码，直接拉取预构建镜像）。
+- **推荐起步**：**2 vCPU / 2 GiB 内存**（为操作系统、Docker、HTTPS 入口、迁移短时峰值与监控留出充分余量）。
+- **适用机型**：任意能跑 Docker Compose 的 Linux x86_64 或 ARM64 机器——国内外轻量云 / VPS、Oracle Cloud 免费 ARM（Ampere）、树莓派 4/5（2G+）、以及群晖 / 飞牛 fnOS / 绿联等 NAS 均可。
 
-| 服务          | Compose 配置上限                             | 2026-09-10 低负载采样 | 额外说明                                                             |
-| ------------- | -------------------------------------------- | --------------------- | -------------------------------------------------------------------- |
-| Node.js 应用  | 512 MiB、1 CPU，Node heap 上限 384 MiB       | 64.31 MiB、0.46% CPU  | 原生库、ffprobe 和缓冲区也占容器内存，不只有 JS heap                 |
-| PostgreSQL 15 | 384 MiB，shared_buffers 64 MB，连接数最多 50 | 50.56 MiB、0.00% CPU  | 数据卷随账号、永久房及索引增长；未单独设置 CPU 上限                  |
-| Redis 7       | 容器 192 MiB，数据 maxmemory 128 MB          | 6.891 MiB、0.49% CPU  | AOF 每秒刷盘、noeviction；达到数据限制会拒绝新写入，不能依靠自动淘汰 |
-| 合计          | 内存上限 1,088 MiB（1.0625 GiB）             | 约 121.8 MiB          | 不含宿主机、Docker、Tunnel、其他容器及备份；不是预留内存或峰值实测   |
+以上不是并发保证，构建前端也可能需要比稳定运行更多的内存，可在开发机或 CI 构建后上传产物。
 
-开启 Rust 混合网关后，`ott` 容器内同时运行 Node 与 `ott-balancer-bin` 两个进程，仍共享
-512 MiB / 1 CPU / 128 pids 的容器上限；上线前应按实际并发观察两个进程的内存与进程数余量。
+| 服务          | Compose 配置上限                             | 低负载实测采样                                                   | 额外说明                                                             |
+| ------------- | -------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 应用容器 `ott` | 512 MiB、1 CPU，Node heap 上限 384 MiB       | 纯 Node：约 `64 MiB`；开启 Rust 混合网关（`v1.7.8`）：约 `95 MiB` | 原生扩展 `ott-native`、可选 `ott-balancer-bin` 与缓冲区均计入容器内存 |
+| PostgreSQL 15 | 384 MiB，shared_buffers 64 MB，连接数最多 50 | 约 `30–51 MiB`                                                   | 数据卷随账号、永久房及索引增长；未单独设置 CPU 上限                  |
+| Redis 7       | 容器 192 MiB，数据 maxmemory 128 MB          | 约 `7–15 MiB`                                                    | AOF 每秒刷盘、noeviction；达到数据限制会拒绝新写入，不能依靠自动淘汰 |
+| 合计          | 内存上限 1,088 MiB（1.0625 GiB）             | 约 `120–170 MiB`                                                 | 不含宿主机、Docker、Caddy/Tunnel（各约 20–50 MiB）、迁移短时峰值及备份 |
+
+开启 Rust 混合网关（`OTT_RUST_GATEWAY=true`）后，`ott` 容器内同时运行 Node 与 `ott-balancer-bin`
+两个进程，仍共享 `512 MiB / 1 CPU / 128 pids` 的容器上限；`v1.7.8` 线上低负载实测合计约
+`94.6 MiB`，上线前仍建议按实际并发观察内存与进程数余量。
+
+如额外独立部署转码网关（[deploy/transcoder](../deploy/transcoder/README.md)）：仅用 `remux` 转封装约需
+额外 `150–300 MiB` 内存与数 GB 磁盘缓存，主要受限于出口带宽；开启软件 `transcode`（x264）时每路
+活跃并发需预留 `2–4 核 CPU` 与 `500 MiB–1.5 GiB` 内存（或启用硬件加速）。
 
 采样机器为 4 核、约 3.64 GiB 可见内存，只观察三个应用容器的一次低负载快照。
 `docker stats` 的 CPU 百分比按 Docker 口径，不应误解为整台多核主机的固定比例。

@@ -18,13 +18,13 @@
 -   🎞️ **画质**：四档增强 —— 清晰化 / 影视 / AI 超分 / AI 超分极致，**服务器不需要 GPU**
 -   💬 **一起用**：聊天 · 追加式房间便签 · P2P 语音（可选 Cloudflare TURN 中继）
 -   📱 **中文与手机**：中文输入法不误发送 · 竖屏精简控件 · 手势与长按 2×
--   🚀 **部署**：镜像在 GHCR 预构建 · `deploy/init.sh` 一条命令 · 升级只改一行
+-   🚀 **部署**：GHCR 预构建 `amd64 / arm64` 多架构镜像 · `deploy/init.sh` 一条命令 · 可选单容器 Rust 混合网关 · 升级只改一行
 
 ## 🚀 快速开始
 
 ### 🐳 方式一：Docker（推荐，功能完整）
 
-任意 Linux 服务器，建议 **2 vCPU / 2 GiB** 起步：
+任意 Linux 设备（x86_64 / ARM64，云服务器、NAS、树莓派均可），**1 vCPU / 1 GiB（配 Swap）即可运行**，推荐 **2 vCPU / 2 GiB** 起步：
 
 ```sh
 git clone https://github.com/g1157/opentogethertube-cn.git source
@@ -33,8 +33,9 @@ bash source/deploy/init.sh          # 生成 compose.yml 与 .env
 sudo docker compose up -d           # 拉取镜像、迁移数据库、启动应用
 ```
 
-> 💡 镜像来自 `ghcr.io/g1157/opentogethertube-cn`，服务器只拉取、不编译。升级 = 改 `OTT_IMAGE`
-> 里的版本号再 `docker compose pull && up -d`。
+> 💡 镜像在 `ghcr.io/g1157/opentogethertube-cn` 预构建（原生支持 `linux/amd64` 与 `linux/arm64`），服务器只拉取、不编译。
+> 全套三件套（应用 + PostgreSQL + Redis）低负载实测常驻约 **140–170 MiB**（容器硬上限合计 `1,088 MiB`；开启单容器 Rust 混合网关 `OTT_RUST_GATEWAY=true` 时应用约 `95 MiB`）。
+> 升级 = 改 `OTT_IMAGE` 里的版本号再 `docker compose pull && up -d`；资源预算与国内镜像拉取方法见[部署文档](docs/deployment.zh-CN.md)。
 
 ### ☁️ 方式二：Cloudflare 预览版（不需要服务器）
 

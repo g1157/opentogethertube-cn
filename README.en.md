@@ -18,13 +18,13 @@ Simplified Chinese by default · No sign-up to open a room · Self-hosted or ser
 -   🎞️ **Picture**: four enhancement tiers — sharpen / film / AI upscale / AI upscale ultra, **no GPU on the server**
 -   💬 **Together**: chat · append-only room notes · peer-to-peer voice (optional Cloudflare TURN relay)
 -   📱 **Chinese-first & mobile**: IME-safe chat · slim portrait controls · gestures and hold for room-wide 2×
--   🚀 **Deploy**: image prebuilt on GHCR · one `deploy/init.sh` command · upgrade is one line
+-   🚀 **Deploy**: prebuilt `amd64 / arm64` images on GHCR · one `deploy/init.sh` command · optional single-container Rust hybrid gateway · upgrade is one line
 
 ## 🚀 Quick start
 
 ### 🐳 Option 1: Docker (recommended, full feature set)
 
-Any Linux server, **2 vCPU / 2 GiB** as a starting point:
+Any Linux machine (`linux/amd64` or `linux/arm64`: VPS, ARM cloud server, NAS, or Raspberry Pi 4/5). Runs on **1 vCPU / 1 GiB RAM (+ Swap)** for small groups; **2 vCPU / 2 GiB** recommended:
 
 ```sh
 git clone https://github.com/g1157/opentogethertube-cn.git source
@@ -33,8 +33,9 @@ bash source/deploy/init.sh          # writes compose.yml and .env
 sudo docker compose up -d           # pulls the image, migrates the database, starts the app
 ```
 
-> 💡 The image comes from `ghcr.io/g1157/opentogethertube-cn`, so the server only pulls and never
-> compiles. Upgrading = change the version in `OTT_IMAGE`, then `docker compose pull && up -d`.
+> 💡 Multi-arch images (`linux/amd64` & `linux/arm64`) are prebuilt on `ghcr.io/g1157/opentogethertube-cn`, so the server only pulls and never compiles.
+> The full 3-container stack (app + PostgreSQL + Redis) idles around **140–170 MiB** (total container limits `1,088 MiB`; the app container sits around `95 MiB` even with the optional single-container Rust hybrid gateway `OTT_RUST_GATEWAY=true`).
+> Upgrading = change the version in `OTT_IMAGE`, then `docker compose pull && up -d`. See [Deployment](docs/deployment.zh-CN.md) for sizing and mirror pulls.
 
 ### ☁️ Option 2: Cloudflare preview (no server)
 
@@ -85,6 +86,7 @@ Enter address, port and account, then browse and search:
 -   🔍 Search finds the **series itself**; open it and episodes are listed by season, not as an unidentifiable wall of single episodes.
 -   🏷️ Every tile is labelled **direct / Chrome·Edge direct / needs transcoding / unverified / unsupported** with codec compatibility warnings and ASS/VTT subtitle selection.
 -   🔁 **MKV is not a dead end**: uses Emby's HLS transcode stream when available, falls back to zero-server-bandwidth MKV direct play on desktop/Android Chrome & Edge, and supports an optional **user-supplied external HLS transcode gateway** (standalone template in [deploy/transcoder](deploy/transcoder/README.md); nothing is hardcoded in the app).
+-   🔗 **`.strm`-backed libraries can still be tried**: Emby often cannot report container/codec metadata for `.strm` pointers; instead of marking them unplayable up front, they are handed to the player with a "try direct play" tag and play normally when pointing to MP4/MKV.
 -   🔒 The OTT server never proxies video and never stores the password; direct links carry the Emby token, while routing through your own transcode gateway keeps the Emby token out of the room URL.
 
 ## 💬 Together
@@ -132,7 +134,7 @@ licenses in the [font sources](client/src/assets/fonts/vendor/LICENSES.md).
     CAS in the Sharpen and Film tiers are ported from `ffx_fsr1.h`.
 -   **[hls.js](https://github.com/video-dev/hls.js) / [dash.js](https://github.com/Dash-Industry-Forum/dash.js)** —
     HLS / DASH playback, buffering and ABR.
--   **[Vue 3](https://github.com/vuejs/core) / [Vuetify](https://github.com/vuetifyjs/vuetify) / [MDI](https://github.com/Templarian/MaterialDesign)** —
+-   **[Vue 3](https://github.com/vuejs/core) / [Tailwind CSS v4](https://tailwindcss.com/) / [Reka UI](https://reka-ui.com/) / [MDI](https://github.com/Templarian/MaterialDesign)** —
     UI, components and icons; plus [PostgreSQL](https://www.postgresql.org/), [Redis](https://redis.io/),
     [Caddy](https://caddyserver.com/), [Docker](https://www.docker.com/),
     [sponsorblock-api](https://github.com/ajayyy/SponsorBlock) and the
