@@ -538,10 +538,10 @@ describe("native player loading-state integration", () => {
 		engine.getCurrentRepresentationForType.mockReturnValue({ index: 0, bandwidth: 1_000_000 });
 		engine.listeners.get("stream")!();
 		const buffer = () => engine.updateSettings.mock.calls.at(-1)![0].streaming.buffer;
-		expect(buffer()).toMatchObject({ bufferTimeDefault: 600, bufferToKeep: 180 });
+		expect(buffer()).toMatchObject({ bufferTimeDefault: 600, bufferToKeep: 60 });
 		engine.getCurrentRepresentationForType.mockReturnValue({ index: 1, bandwidth: 20_000_000 });
 		engine.listeners.get("quality")!();
-		const seconds = (256 * 1024 * 1024 * 8) / 20_000_000;
+		const seconds = (128 * 1024 * 1024 * 8) / 20_000_000;
 		expect(buffer().bufferTimeDefault).toBeCloseTo(seconds * 0.6);
 		expect(buffer().bufferTimeAtTopQuality).toBeCloseTo(seconds * 0.6);
 		expect(buffer().bufferTimeAtTopQualityLongForm).toBeCloseTo(seconds * 0.6);

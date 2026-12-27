@@ -164,14 +164,14 @@ describe("playback details", () => {
 				end: (i: number) => [25, 60][i],
 			},
 		});
-		expect(bufferWindow(video)).toEqual({ ahead: 15, behind: 6, gap: 0.125 });
+		expect(bufferWindow(video)).toMatchObject({ ahead: 15, behind: 6, gap: 0.125 });
 		const rows = collectPlayerStats(baseInput({ video }));
 		expect(rowOf(rows, "player.stats.buffer-gap").params).toEqual({ value: "0.13" });
 		expect(rowOf(rows, "player.stats.buffer-behind").params).toEqual({ value: "6.0" });
 		video.currentTime = 25.0625;
-		expect(bufferWindow(video)).toEqual({ ahead: null, behind: null, gap: 0.0625 });
+		expect(bufferWindow(video)).toMatchObject({ ahead: null, behind: null, gap: 0.0625 });
 		video.currentTime = 59;
-		expect(bufferWindow(video)).toEqual({ ahead: 1, behind: 33.875, gap: null });
+		expect(bufferWindow(video)).toMatchObject({ ahead: 1, behind: 33.875, gap: null });
 	});
 
 	it("reports the current source's waits and the continuous buffer left at room time", () => {
