@@ -62,8 +62,13 @@ impl PinnedLoopbackProxy {
                         break;
                     }
                     accepted = listener.accept() => {
-                        let Ok((stream, _peer)) = accepted else {
-                            break;
+                        let (stream, _peer) = match accepted {
+                            Ok(pair) => pair,
+                            Err(err) => {
+                                warn!("PinnedLoopbackProxy accept error (retrying): {err}");
+                                tokio::time::sleep(Duration::from_millis(50)).await;
+                                continue;
+                            }
                         };
                         let resolver = resolver.clone();
                         let expected_auth = expected_auth.clone();
@@ -200,13 +205,18 @@ async fn handle_proxy_request(
         };
 
         tokio::spawn(async move {
-            match hyper::upgrade::on(req).await {
-                Ok(upgraded) => {
+            match tokio::time::timeout(Duration::from_secs(10), hyper::upgrade::on(req)).await {
+                Ok(Ok(upgraded)) => {
                     let mut client_io = TokioIo::new(upgraded);
                     let mut upstream = upstream;
-                    let _ = tokio::io::copy_bidirectional(&mut client_io, &mut upstream).await;
+                    let _ = tokio::time::timeout(
+                        Duration::from_secs(6 * 3600),
+                        tokio::io::copy_bidirectional(&mut client_io, &mut upstream),
+                    )
+                    .await;
                 }
-                Err(err) => debug!("CONNECT upgrade error: {err}"),
+                Ok(Err(err)) => debug!("CONNECT upgrade error: {err}"),
+                Err(_) => debug!("CONNECT upgrade timed out"),
             }
         });
 
@@ -255,15 +265,27 @@ async fn handle_proxy_request(
         .version(parts.version);
 
     for (name, value) in &parts.headers {
-        if name == PROXY_AUTHORIZATION || name.as_str().eq_ignore_ascii_case("proxy-connection") {
+        let lower = name.as_str().to_ascii_lowercase();
+        if name == PROXY_AUTHORIZATION
+            || name == hyper::header::HOST
+            || matches!(
+                lower.as_str(),
+                "connection"
+                    | "keep-alive"
+                    | "proxy-authenticate"
+                    | "proxy-connection"
+                    | "te"
+                    | "trailer"
+                    | "transfer-encoding"
+                    | "upgrade"
+            )
+        {
             continue;
         }
         out_req_builder = out_req_builder.header(name, value);
     }
-    if !parts.headers.contains_key(hyper::header::HOST) {
-        let host_header = format_host_header(&parsed);
-        out_req_builder = out_req_builder.header(hyper::header::HOST, host_header);
-    }
+    let host_header = format_host_header(&parsed);
+    out_req_builder = out_req_builder.header(hyper::header::HOST, host_header);
 
     let out_req = match out_req_builder.body(body) {
         Ok(r) => r,
@@ -271,18 +293,24 @@ async fn handle_proxy_request(
     };
 
     let io = TokioIo::new(upstream);
-    let (mut sender, conn) = match hyper::client::conn::http1::handshake(io).await {
-        Ok(pair) => pair,
-        Err(_) => return Ok(text_response(StatusCode::BAD_GATEWAY, "Upstream failed")),
+    let (mut sender, conn) = match tokio::time::timeout(
+        Duration::from_secs(10),
+        hyper::client::conn::http1::handshake(io),
+    )
+    .await
+    {
+        Ok(Ok(pair)) => pair,
+        _ => return Ok(text_response(StatusCode::BAD_GATEWAY, "Upstream failed")),
     };
     tokio::spawn(async move {
         let _ = conn.await;
     });
 
-    let upstream_resp = match sender.send_request(out_req).await {
-        Ok(r) => r,
-        Err(_) => return Ok(text_response(StatusCode::BAD_GATEWAY, "Upstream error")),
-    };
+    let upstream_resp =
+        match tokio::time::timeout(Duration::from_secs(30), sender.send_request(out_req)).await {
+            Ok(Ok(r)) => r,
+            _ => return Ok(text_response(StatusCode::BAD_GATEWAY, "Upstream error")),
+        };
 
     let (resp_parts, resp_body) = upstream_resp.into_parts();
     if resp_parts.status.is_redirection() {

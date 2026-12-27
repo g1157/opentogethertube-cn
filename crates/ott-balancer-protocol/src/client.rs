@@ -14,7 +14,8 @@ pub enum ClientMessage {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ClientMessageAuth {
-    pub token: String,
+    #[serde(default)]
+    pub token: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

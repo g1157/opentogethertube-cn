@@ -121,10 +121,17 @@ pub async fn fetch_public_bounded(
         .await
         .map_err(|e| napi::Error::from_reason(e.to_string()))?;
 
-    let mut out_headers = HashMap::new();
+    let mut out_headers: HashMap<String, String> = HashMap::new();
     for (k, v) in &resp.headers {
         if let Ok(s) = v.to_str() {
-            out_headers.insert(k.as_str().to_ascii_lowercase(), s.to_owned());
+            let key = k.as_str().to_ascii_lowercase();
+            out_headers
+                .entry(key)
+                .and_modify(|existing| {
+                    existing.push_str(", ");
+                    existing.push_str(s);
+                })
+                .or_insert_with(|| s.to_owned());
         }
     }
 
@@ -333,17 +340,20 @@ pub async fn argon2_hash(
     time_cost: Option<u32>,
     parallelism: Option<u32>,
 ) -> napi::Result<String> {
-    let bytes = input.to_vec();
+    let mut bytes = input.to_vec();
     tokio::task::spawn_blocking(move || {
         let argon = build_argon2(memory_cost, time_cost, parallelism)?;
         let mut salt_bytes = [0u8; 16];
         rand::thread_rng().fill_bytes(&mut salt_bytes);
         let salt = SaltString::encode_b64(&salt_bytes)
             .map_err(|e| napi::Error::from_reason(e.to_string()))?;
-        argon
+        let res = argon
             .hash_password(&bytes, &salt)
             .map(|h| h.to_string())
-            .map_err(|e| napi::Error::from_reason(e.to_string()))
+            .map_err(|e| napi::Error::from_reason(e.to_string()));
+        bytes.fill(0);
+        std::hint::black_box(&bytes);
+        res
     })
     .await
     .map_err(|e| napi::Error::from_reason(format!("argon2 hash task panicked: {e}")))?
@@ -352,11 +362,15 @@ pub async fn argon2_hash(
 /// Verifies an Argon2 PHC hash (supports Argon2id, Argon2i, and Argon2d legacy hashes) off-thread.
 #[napi]
 pub async fn argon2_verify(hash: String, input: Buffer) -> napi::Result<bool> {
-    let bytes = input.to_vec();
+    let mut bytes = input.to_vec();
     tokio::task::spawn_blocking(move || {
-        let parsed =
-            PasswordHash::new(&hash).map_err(|e| napi::Error::from_reason(e.to_string()))?;
-        Ok(Argon2::default().verify_password(&bytes, &parsed).is_ok())
+        let ok = match PasswordHash::new(&hash) {
+            Ok(parsed) => Argon2::default().verify_password(&bytes, &parsed).is_ok(),
+            Err(_) => false,
+        };
+        bytes.fill(0);
+        std::hint::black_box(&bytes);
+        Ok(ok)
     })
     .await
     .map_err(|e| napi::Error::from_reason(format!("argon2 verify task panicked: {e}")))?
@@ -379,8 +393,17 @@ pub fn argon2_needs_rehash(
 
     let alg_ok = parsed.algorithm.as_str() == "argon2id";
     let ver_ok = parsed.version == Some(0x13);
-    let m_ok = parsed.params.get_decimal("m") == Some(target_m);
-    let t_ok = parsed.params.get_decimal("t") == Some(target_t);
-    let p_ok = parsed.params.get_decimal("p") == Some(target_p);
+    let m_ok = parsed
+        .params
+        .get_decimal("m")
+        .is_some_and(|v| v >= target_m);
+    let t_ok = parsed
+        .params
+        .get_decimal("t")
+        .is_some_and(|v| v >= target_t);
+    let p_ok = parsed
+        .params
+        .get_decimal("p")
+        .is_some_and(|v| v >= target_p);
     !(alg_ok && ver_ok && m_ok && t_ok && p_ok)
 }

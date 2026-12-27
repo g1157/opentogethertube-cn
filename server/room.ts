@@ -2976,7 +2976,10 @@ export class Room implements RoomState {
 		}
 		this.currentSource = videoToPlay;
 		this.markDirty("queue");
-		this.playbackPosition = 0;
+		this.playbackPosition =
+			"startAt" in videoToPlay && typeof videoToPlay.startAt === "number"
+				? videoToPlay.startAt
+				: 0;
 		this._playbackStart = dayjs();
 		this.videoSegments = [];
 		if (this.canHoldPlaybackForPreparation()) {

@@ -1,16 +1,45 @@
 //! Pinned-DNS HTTP client with explicit redirect validation and bounded streaming reads.
 
+use std::error::Error as StdError;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use futures_util::StreamExt;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, LOCATION, USER_AGENT};
+use reqwest::header::{
+    HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, COOKIE, LOCATION, PROXY_AUTHORIZATION,
+    USER_AGENT,
+};
 use reqwest::redirect::Policy;
 use reqwest::{Client, Method, Response, StatusCode};
 use url::Url;
 
 use crate::resolver::{validate_url, NetGuardError, PinnedPublicResolver};
+
+fn extract_net_guard_rejection(err: &reqwest::Error) -> Option<NetGuardError> {
+    let mut source: Option<&(dyn StdError + 'static)> = err.source();
+    while let Some(cur) = source {
+        if let Some(guard_err) = cur.downcast_ref::<NetGuardError>() {
+            return match guard_err {
+                NetGuardError::PrivateIp => Some(NetGuardError::PrivateIp),
+                NetGuardError::PrivateHostname => Some(NetGuardError::PrivateHostname),
+                NetGuardError::UnsupportedProtocol => Some(NetGuardError::UnsupportedProtocol),
+                NetGuardError::EmbeddedCredentials => Some(NetGuardError::EmbeddedCredentials),
+                NetGuardError::InvalidUrl => Some(NetGuardError::InvalidUrl),
+                NetGuardError::MalformedUrl => Some(NetGuardError::MalformedUrl),
+                _ => None,
+            };
+        }
+        source = cur.source();
+    }
+    None
+}
+
+fn same_origin(a: &Url, b: &Url) -> bool {
+    a.scheme() == b.scheme()
+        && a.host_str() == b.host_str()
+        && a.port_or_known_default() == b.port_or_known_default()
+}
 
 pub const DEFAULT_BROWSER_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -108,9 +137,14 @@ impl SafeHttpClient {
         fallback_on_network_error: bool,
     ) -> Result<Url, NetGuardError> {
         let limit = max_redirects.unwrap_or(self.config.max_redirects);
+        let deadline = Instant::now() + self.config.request_timeout;
         let mut current = self.assert_public_url(raw).await?;
 
         for hop in 0..=limit {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(NetGuardError::Http("request timed out".to_owned()));
+            }
             let mut req = if use_head {
                 self.client.request(Method::HEAD, current.clone())
             } else {
@@ -118,11 +152,16 @@ impl SafeHttpClient {
                     .request(Method::GET, current.clone())
                     .header("Range", "bytes=0-0")
             };
-            req = req.header(USER_AGENT, &self.config.user_agent);
+            req = req
+                .header(USER_AGENT, &self.config.user_agent)
+                .timeout(remaining);
 
             let resp = match req.send().await {
                 Ok(resp) => resp,
                 Err(err) => {
+                    if let Some(guard_err) = extract_net_guard_rejection(&err) {
+                        return Err(guard_err);
+                    }
                     if fallback_on_network_error {
                         return Ok(current);
                     }
@@ -159,13 +198,19 @@ impl SafeHttpClient {
         &self,
         method: Method,
         raw: &str,
-        headers: HeaderMap,
+        mut headers: HeaderMap,
         max_redirects: usize,
         timeout_override: Option<Duration>,
     ) -> Result<(Url, Response), NetGuardError> {
+        let total_timeout = timeout_override.unwrap_or(self.config.request_timeout);
+        let deadline = Instant::now() + total_timeout;
         let mut current = self.assert_public_url(raw).await?;
 
         for hop in 0..=max_redirects {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(NetGuardError::Http("request timed out".to_owned()));
+            }
             let mut req = self.client.request(method.clone(), current.clone());
             if !headers.contains_key(USER_AGENT) {
                 req = req.header(USER_AGENT, &self.config.user_agent);
@@ -173,14 +218,12 @@ impl SafeHttpClient {
             for (k, v) in &headers {
                 req = req.header(k, v);
             }
-            if let Some(t) = timeout_override {
-                req = req.timeout(t);
-            }
+            req = req.timeout(remaining);
 
-            let resp = req
-                .send()
-                .await
-                .map_err(|err| NetGuardError::Http(err.to_string()))?;
+            let resp = req.send().await.map_err(|err| {
+                extract_net_guard_rejection(&err)
+                    .unwrap_or_else(|| NetGuardError::Http(err.to_string()))
+            })?;
 
             if resp.status().is_redirection() && max_redirects > 0 {
                 let location = resp
@@ -198,7 +241,13 @@ impl SafeHttpClient {
                     return Err(NetGuardError::TooManyRedirects);
                 }
                 let next = current.join(loc).map_err(|_| NetGuardError::MalformedUrl)?;
-                current = self.assert_public_url(next.as_str()).await?;
+                let validated = self.assert_public_url(next.as_str()).await?;
+                if !same_origin(&current, &validated) {
+                    headers.remove(AUTHORIZATION);
+                    headers.remove(COOKIE);
+                    headers.remove(PROXY_AUTHORIZATION);
+                }
+                current = validated;
                 continue;
             }
 

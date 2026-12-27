@@ -1,7 +1,7 @@
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::broadcast::error::RecvError;
-use tracing::{error, info, warn};
+use tracing::{error, info, trace, warn};
 
 /// Handles all the raw events being streamed from balancers and fans them out to subscribers.
 pub struct EventBus {
@@ -30,12 +30,12 @@ impl EventBus {
     }
 
     fn handle_event(&self, event: String) {
-        info!("Received event: {}", event);
+        trace!("Received event: {}", event);
         if self.bus_tx.receiver_count() == 0 {
             return;
         }
         match self.bus_tx.send(event) {
-            Ok(count) => info!("Event sent to {count} subscribers"),
+            Ok(count) => trace!("Event sent to {count} subscribers"),
             Err(err) => error!("Error sending event to subscribers: {}", err),
         }
     }

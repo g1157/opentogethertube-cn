@@ -667,7 +667,7 @@ export async function resolveAdd(
 	}
 	const supplied = clientMetadataVideo(value);
 	if (supplied) {
-		return applyExtras(supplied, value);
+		return applyExtras(supplied, value, true);
 	}
 	const video = await resolveMedia(env, value.id, probe);
 	if (video.service !== value.service) {
@@ -679,6 +679,7 @@ export async function resolveAdd(
 export function applyExtras(
 	video: QueueItem,
 	value: { startAt?: number; endAt?: number; subtitleUrl?: string | null },
+	allowClientUrls = false,
 ): QueueItem {
 	const extras: Partial<QueueItem> = {};
 	for (const key of ["startAt", "endAt"] as const) {
@@ -691,7 +692,12 @@ export function applyExtras(
 		}
 	}
 	if (value.subtitleUrl !== undefined) {
-		extras.subtitleUrl = value.subtitleUrl ? mediaUrl(value.subtitleUrl).href : undefined;
+		extras.subtitleUrl = value.subtitleUrl
+			? (allowClientUrls
+					? clientUrl(value.subtitleUrl, "字幕链接")
+					: mediaUrl(value.subtitleUrl)
+				).href
+			: undefined;
 	}
 	const result = { ...video, ...extras };
 	if (result.endAt !== undefined && result.endAt <= (result.startAt ?? 0)) {

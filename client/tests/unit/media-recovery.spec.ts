@@ -632,8 +632,8 @@ describe("probeSourceCors", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("reports allowed when a cors-mode ranged GET succeeds", async () => {
-		const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 206 }));
+	it("reports allowed when a preflight-free cors-mode GET succeeds", async () => {
+		const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
 		vi.stubGlobal("fetch", fetchMock);
 
 		await expect(probeSourceCors("https://media.example/episode.mp4")).resolves.toBe("allowed");
@@ -643,9 +643,10 @@ describe("probeSourceCors", () => {
 			expect.objectContaining({
 				method: "GET",
 				mode: "cors",
-				headers: { Range: "bytes=0-0" },
 			}),
 		);
+		const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
+		expect(init?.headers).toBeUndefined();
 	});
 
 	it("reports denied when CORS fails but the host answers without CORS", async () => {

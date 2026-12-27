@@ -88,9 +88,11 @@ async fn do_harness_discovery(
                             continue;
                         }
                     };
-                    let mut monoliths = monoliths.lock().await;
-                    *monoliths = msg;
-                    info!("updated monoliths: {:?}", *monoliths);
+                    {
+                        let mut monoliths = monoliths.lock().await;
+                        *monoliths = msg;
+                        info!("updated monoliths: {:?}", *monoliths);
+                    }
                     if let Err(e) = updated_tx.send(()).await {
                         error!(
                             "failed to send update notification to discovery task: {}",
@@ -100,6 +102,7 @@ async fn do_harness_discovery(
                 }
                 Some(Err(e)) => {
                     error!("error receiving message from harness: {}", e);
+                    break;
                 }
                 None => {
                     warn!("harness closed connection");

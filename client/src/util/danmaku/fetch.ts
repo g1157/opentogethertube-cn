@@ -7,6 +7,7 @@ import {
 	DANMAKU_MAX_XML_BYTES,
 } from "ott-common/danmaku";
 import { DANMAKU_SOA_MIME } from "ott-common/danmaku-soa";
+import { API_BASE_URL } from "@/common-http";
 import { type DanmakuItem, type DanmakuMode } from "./parse";
 import { parseDanmakuOffThread, parseDanmakuSoaOffThread } from "./parse-async";
 
@@ -130,7 +131,8 @@ async function fetchDanmaku(
 	activeDownloads++;
 	const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 	try {
-		const isSameOriginProxy = url.startsWith("/api/danmaku/");
+		const isSameOriginProxy =
+			url.startsWith("/api/danmaku/") || url.startsWith(`${API_BASE_URL}/danmaku/`);
 		const response = await fetch(url, {
 			signal: controller.signal,
 			...(isSameOriginProxy
@@ -150,13 +152,13 @@ async function fetchDanmaku(
 				DANMAKU_MAX_XML_BYTES,
 				controller.signal,
 			);
-			return await parseDanmakuSoaOffThread(bytes);
+			return await parseDanmakuSoaOffThread(bytes, controller.signal);
 		}
 		const body = await readBoundedText(response, DANMAKU_MAX_XML_BYTES, controller.signal);
 		if (contentType.includes("application/json") || body.trimStart().startsWith("{")) {
-			return await parseDanmakuOffThread("json", body, parseDanmakuJson);
+			return await parseDanmakuOffThread("json", body, parseDanmakuJson, controller.signal);
 		}
-		return await parseDanmakuOffThread("xml", body, parseDanmakuJson);
+		return await parseDanmakuOffThread("xml", body, parseDanmakuJson, controller.signal);
 	} catch {
 		// Failure or admission pressure leaves the layer empty and may be retried later.
 		return null;

@@ -24,6 +24,7 @@ fn default_polling_interval() -> Duration {
 pub struct FlyServiceDiscoverer {
     config: FlyDiscoveryConfig,
     query: String,
+    resolver: Option<TokioAsyncResolver>,
 }
 
 impl FlyServiceDiscoverer {
@@ -33,15 +34,25 @@ impl FlyServiceDiscoverer {
             &config.fly_app
         );
         let query = format!("global.{}.internal", config.fly_app);
-        Self { config, query }
+        let resolver = TokioAsyncResolver::tokio_from_system_conf().ok();
+        Self {
+            config,
+            query,
+            resolver,
+        }
     }
 }
 
 #[async_trait]
 impl ServiceDiscoverer for FlyServiceDiscoverer {
     async fn discover(&mut self) -> anyhow::Result<Vec<ConnectionConfig>> {
-        let resolver =
-            TokioAsyncResolver::tokio_from_system_conf().expect("failed to create resolver");
+        if self.resolver.is_none() {
+            self.resolver = TokioAsyncResolver::tokio_from_system_conf().ok();
+        }
+        let resolver = self
+            .resolver
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("failed to initialize system DNS resolver"))?;
 
         let lookup = resolver.ipv6_lookup(&self.query).await?;
         let instances = lookup

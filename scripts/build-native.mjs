@@ -14,7 +14,10 @@ if (!debug) {
 
 execFileSync("cargo", cargoArgs, { cwd: root, stdio: "inherit" });
 
-const targetDir = path.join(root, "target", profile);
+const cargoTargetRoot = process.env.CARGO_TARGET_DIR
+	? path.resolve(root, process.env.CARGO_TARGET_DIR)
+	: path.join(root, "target");
+const targetDir = path.join(cargoTargetRoot, profile);
 const libName =
 	process.platform === "darwin"
 		? "libott_native.dylib"

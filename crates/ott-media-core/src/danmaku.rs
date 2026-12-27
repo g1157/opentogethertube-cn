@@ -111,11 +111,30 @@ fn strip_invalid_xml_chars(input: &str) -> std::borrow::Cow<'_, str> {
 fn contains_unsafe_xml_decl(xml: &str) -> bool {
     let bytes = xml.as_bytes();
     let mut i = 0usize;
+    let mut in_tag = false;
+    let mut quote: Option<u8> = None;
+
     while i < bytes.len() {
-        let Some(rel) = bytes[i..].windows(2).position(|w| w == b"<!") else {
-            return false;
-        };
-        i += rel;
+        if let Some(q) = quote {
+            if bytes[i] == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if in_tag {
+            match bytes[i] {
+                b'"' | b'\'' => quote = Some(bytes[i]),
+                b'>' => in_tag = false,
+                _ => {}
+            }
+            i += 1;
+            continue;
+        }
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
         let rest = &bytes[i..];
         if rest.starts_with(b"<!--") {
             if let Some(end) = rest[4..].windows(3).position(|w| w == b"-->") {
@@ -131,18 +150,79 @@ fn contains_unsafe_xml_decl(xml: &str) -> bool {
             }
             return false;
         }
-        // Check DOCTYPE or ENTITY case-insensitively
-        let upper_prefix: String = rest
-            .iter()
-            .take(12)
-            .map(|&b| (b as char).to_ascii_uppercase())
-            .collect();
-        if upper_prefix.starts_with("<!DOCTYPE") || upper_prefix.starts_with("<!ENTITY") {
-            return true;
+        if rest.starts_with(b"<?") {
+            if let Some(end) = rest[2..].windows(2).position(|w| w == b"?>") {
+                i += 2 + end + 2;
+                continue;
+            }
+            return false;
         }
-        i += 2;
+        if rest.starts_with(b"<!") {
+            let mut j = 2usize;
+            while j < rest.len() && rest[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            let after_ws = &rest[j..];
+            let upper_prefix: String = after_ws
+                .iter()
+                .take(8)
+                .map(|&b| (b as char).to_ascii_uppercase())
+                .collect();
+            if upper_prefix.starts_with("DOCTYPE") || upper_prefix.starts_with("ENTITY") {
+                return true;
+            }
+            i += 2;
+            continue;
+        }
+        in_tag = true;
+        i += 1;
     }
     false
+}
+
+/// Decodes standard XML entities (`&lt;`, `&gt;`, `&amp;`, `&quot;`, `&apos;`, numeric refs)
+/// while preserving bare `&` or unrecognized entities verbatim (matching `common/danmaku.ts`).
+fn decode_xml_entities_lenient(raw: &str) -> std::borrow::Cow<'_, str> {
+    if !raw.contains('&') {
+        return std::borrow::Cow::Borrowed(raw);
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after_amp = &rest[amp + 1..];
+        if let Some(semi) = after_amp.find(';') {
+            let entity = &after_amp[..semi];
+            let decoded = match entity {
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "amp" => Some('&'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                    u32::from_str_radix(&entity[2..], 16)
+                        .ok()
+                        .and_then(char::from_u32)
+                        .filter(|&c| !is_invalid_xml_char(c))
+                }
+                _ if entity.starts_with('#') => entity[1..]
+                    .parse::<u32>()
+                    .ok()
+                    .and_then(char::from_u32)
+                    .filter(|&c| !is_invalid_xml_char(c)),
+                _ => None,
+            };
+            if let Some(ch) = decoded {
+                out.push(ch);
+                rest = &after_amp[semi + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = after_amp;
+    }
+    out.push_str(rest);
+    std::borrow::Cow::Owned(out)
 }
 
 struct RawComment {
@@ -204,7 +284,8 @@ fn parse_raw_comments(xml: &str) -> Result<Vec<RawComment>, DanmakuParseError> {
             }
             Ok(Event::Text(e)) => {
                 if in_d && !has_nested && !text_overflowed && current_meta.is_some() {
-                    if let Ok(unescaped) = e.unescape() {
+                    if let Ok(raw) = std::str::from_utf8(e.as_ref()) {
+                        let unescaped = decode_xml_entities_lenient(raw);
                         let normalized = unescaped.replace("\r\n", "\n").replace('\r', "\n");
                         let units: usize = normalized.chars().map(char::len_utf16).sum();
                         if current_utf16_len + units > DANMAKU_MAX_TEXT_UTF16_UNITS {
@@ -232,9 +313,7 @@ fn parse_raw_comments(xml: &str) -> Result<Vec<RawComment>, DanmakuParseError> {
             }
             Ok(Event::End(e)) => {
                 if in_d {
-                    if d_depth > 1 {
-                        d_depth -= 1;
-                    } else if e.name().as_ref() == b"d" {
+                    if e.name().as_ref() == b"d" {
                         in_d = false;
                         d_depth = 0;
                         if !has_nested && !text_overflowed && !current_text.is_empty() {
@@ -250,6 +329,8 @@ fn parse_raw_comments(xml: &str) -> Result<Vec<RawComment>, DanmakuParseError> {
                                 });
                             }
                         }
+                    } else if d_depth > 1 {
+                        d_depth -= 1;
                     }
                 }
             }
@@ -272,7 +353,7 @@ fn extract_p_meta(e: &quick_xml::events::BytesStart<'_>) -> Option<(f64, Danmaku
             let val = attr.unescape_value().ok()?;
             let mut parts = val.split(',');
             let time = parts.next()?.trim().parse::<f64>().ok()?;
-            if !time.is_finite() {
+            if !time.is_finite() || time < 0.0 || time > f64::from(f32::MAX) {
                 return None;
             }
             let mode_num = parts.next()?.trim().parse::<i32>().ok()?;
@@ -424,5 +505,22 @@ mod tests {
             parse_danmaku_xml_str(smuggled),
             Err(DanmakuParseError::UnsafeXmlDeclaration)
         ));
+    }
+
+    #[test]
+    fn recovers_after_unclosed_nested_tag_and_preserves_bare_ampersands() {
+        let xml = r#"<i>
+            <d p="1.0,1,25,16777215">a<br>b</d>
+            <d p="2.0,1,25,16777215">Q&A &amp; R&B &nbsp;</d>
+            <d p="-5.0,1,25,16777215">negative dropped</d>
+        </i>"#;
+        let items = parse_danmaku_xml_str(xml).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].time, 2.0);
+        assert_eq!(items[0].text, "Q&A & R&B &nbsp;");
+
+        let pi_ok =
+            r#"<?pi <!DOCTYPE ignored?><i><d p="1,1,25,16777215" title="<!DOCTYPE">ok</d></i>"#;
+        assert_eq!(parse_danmaku_xml_str(pi_ok).unwrap().len(), 1);
     }
 }

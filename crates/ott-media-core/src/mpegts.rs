@@ -25,8 +25,6 @@ pub fn parse_mpegts_prefix(prefix: &[u8]) -> ParseStep {
 
     let mut pmt_pid: Option<u16> = None;
     let mut streams: Vec<ProbedStreamInfo> = Vec::new();
-    let mut first_pts: Option<u64> = None;
-    let mut last_pts: Option<u64> = None;
 
     let mut off = start;
     while off + TS_PACKET_SIZE <= prefix.len() {
@@ -50,33 +48,19 @@ pub fn parse_mpegts_prefix(prefix: &[u8]) -> ParseStep {
                 pmt_pid = parse_pat_pmt_pid(payload);
             } else if Some(pid) == pmt_pid && pusi && streams.is_empty() {
                 streams = parse_pmt_streams(payload);
-            } else if pusi
-                && payload.len() >= 14
-                && payload[0] == 0
-                && payload[1] == 0
-                && payload[2] == 1
-            {
-                if let Some(pts) = parse_pes_pts(payload) {
-                    if first_pts.is_none() {
-                        first_pts = Some(pts);
-                    }
-                    last_pts = Some(pts);
-                }
             }
         }
         off += TS_PACKET_SIZE;
     }
 
-    let duration = match (first_pts, last_pts) {
-        (Some(a), Some(b)) if b > a => Some((b - a) as f64 / 90_000.0),
-        _ => None,
-    };
-
+    // Do not derive total media duration from the leading 64 KiB prefix PTS span:
+    // a multi-hour TS file spans only ~0.2-0.5s in its initial 64 KiB, which would
+    // cause players/rooms to auto-skip after 1 second.
     ParseStep::Parsed(ContainerMetadata {
         demuxer: "mpegts".to_owned(),
         format_name: "mpegts".to_owned(),
         mime: Some("video/mp2t".to_owned()),
-        duration,
+        duration: None,
         title: None,
         streams,
     })
@@ -89,7 +73,11 @@ fn parse_pat_pmt_pid(payload: &[u8]) -> Option<u16> {
         return None;
     }
     let section_len = (usize::from(sec[1] & 0x0F) << 8) | usize::from(sec[2]);
-    let end = (3 + section_len).min(sec.len()).saturating_sub(4);
+    let end = if 3 + section_len <= sec.len() {
+        (3 + section_len).saturating_sub(4)
+    } else {
+        sec.len()
+    };
     let mut pos = 8;
     while pos + 4 <= end {
         let program_num = (u16::from(sec[pos]) << 8) | u16::from(sec[pos + 1]);
@@ -115,13 +103,30 @@ fn parse_pmt_streams(payload: &[u8]) -> Vec<ProbedStreamInfo> {
     }
     let section_len = (usize::from(sec[1] & 0x0F) << 8) | usize::from(sec[2]);
     let prog_info_len = (usize::from(sec[10] & 0x0F) << 8) | usize::from(sec[11]);
-    let end = (3 + section_len).min(sec.len()).saturating_sub(4);
+    let end = if 3 + section_len <= sec.len() {
+        (3 + section_len).saturating_sub(4)
+    } else {
+        sec.len()
+    };
     let mut pos = 12 + prog_info_len;
     let mut idx = 0u32;
+    let mut seen_video = false;
+    let mut seen_audio = false;
     while pos + 5 <= end {
         let stream_type = sec[pos];
         let es_info_len = (usize::from(sec[pos + 3] & 0x0F) << 8) | usize::from(sec[pos + 4]);
         if let Some((codec_type, codec_name)) = map_ts_stream_type(stream_type) {
+            let is_default = match codec_type {
+                "video" if !seen_video => {
+                    seen_video = true;
+                    true
+                }
+                "audio" if !seen_audio => {
+                    seen_audio = true;
+                    true
+                }
+                _ => false,
+            };
             out.push(ProbedStreamInfo {
                 index: idx,
                 codec_type: codec_type.to_owned(),
@@ -131,7 +136,7 @@ fn parse_pmt_streams(payload: &[u8]) -> Vec<ProbedStreamInfo> {
                 height: None,
                 channels: None,
                 duration: None,
-                is_default: idx == 0,
+                is_default,
                 attached_pic: false,
             });
             idx += 1;
@@ -154,19 +159,25 @@ fn map_ts_stream_type(stream_type: u8) -> Option<(&'static str, &'static str)> {
     }
 }
 
-fn parse_pes_pts(pes: &[u8]) -> Option<u64> {
-    if pes.len() < 14 {
-        return None;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mpegts_prefix_omits_bogus_short_pts_duration() {
+        let mut buf = vec![0u8; TS_PACKET_SIZE * 4];
+        for i in 0..4 {
+            buf[i * TS_PACKET_SIZE] = TS_SYNC_BYTE;
+            buf[i * TS_PACKET_SIZE + 1] = 0x41; // PUSI + PID 0x100
+            buf[i * TS_PACKET_SIZE + 2] = 0x00;
+            buf[i * TS_PACKET_SIZE + 3] = 0x10; // payload only
+        }
+        match parse_mpegts_prefix(&buf) {
+            ParseStep::Parsed(meta) => {
+                assert_eq!(meta.demuxer, "mpegts");
+                assert_eq!(meta.duration, None);
+            }
+            other => panic!("expected Parsed, got {other:?}"),
+        }
     }
-    let pts_dts_flags = (pes[7] >> 6) & 0x03;
-    if pts_dts_flags < 2 {
-        return None;
-    }
-    let b = &pes[9..14];
-    let pts = ((u64::from(b[0] & 0x0E)) << 29)
-        | (u64::from(b[1]) << 22)
-        | ((u64::from(b[2] & 0xFE)) << 14)
-        | (u64::from(b[3]) << 7)
-        | (u64::from(b[4]) >> 1);
-    Some(pts)
 }

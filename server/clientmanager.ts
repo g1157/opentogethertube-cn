@@ -26,6 +26,7 @@ import {
 	ClientNotFoundInRoomException,
 	LengthOutOfRangeException,
 	MissingToken,
+	RoomNotFoundException,
 } from "./exceptions.js";
 import {
 	getVoiceIceServers,
@@ -890,8 +891,12 @@ async function onClientMessage(client: Client, msg: ClientMessage) {
 			return;
 		}
 	} catch (err) {
+		const action =
+			typeof msg === "object" && msg !== null && "action" in msg
+				? String((msg as { action: unknown }).action)
+				: "<invalid>";
 		log.error(
-			`Failed to process client (id=${client.id}, room=${client.room}) message (action=${msg.action}): ${err}`,
+			`Failed to process client (id=${client.id}, room=${client.room}) message (action=${action}): ${err}`,
 		);
 		if (err instanceof MissingToken) {
 			// The connection cannot be authorized at all, so there is nothing to recover.
@@ -990,10 +995,11 @@ function onBalancerConnect(conn: BalancerConnection) {
 
 function onBalancerDisconnect(conn: BalancerConnection) {
 	log.info(`Disconnected from balancer ${conn.id}`);
-	// We can't immediately remove the balancer clients from the connections array because that would mess up the index of the other clients, so we have to do it later
+	// Match by connection object identity rather than conn.id so a stale socket closing after a
+	// rapid reconnect never kicks clients already attached to the newer balancer connection.
 	const leavingClients: BalancerClient[] = [];
 	for (const client of connections) {
-		if (client instanceof BalancerClient && client.conn.id === conn.id) {
+		if (client instanceof BalancerClient && client.conn === conn) {
 			log.debug(`Kicking balancer client ${client.id}`);
 			leavingClients.push(client);
 		}
@@ -1027,7 +1033,15 @@ async function onBalancerMessage(conn: BalancerConnection, message: MsgB2M) {
 		unload: async message => {
 			log.debug(`Balancer requested to unload room ${message.payload.room}`);
 			const msg = message.payload;
-			await roommanager.unloadRoom(msg.room, UnloadReason.Commanded);
+			try {
+				await roommanager.unloadRoom(msg.room, UnloadReason.Commanded);
+			} catch (err) {
+				if (err instanceof RoomNotFoundException) {
+					log.debug(`Balancer unload ignored for already-unloaded room ${msg.room}`);
+					return;
+				}
+				throw err;
+			}
 		},
 		join: async message => {
 			const msg = message.payload;
@@ -1117,10 +1131,10 @@ async function broadcast(roomName: string, msg: ServerMessage) {
 		queueSyncSize.observe(size);
 		queueFanoutBytes.inc(size * clients.length);
 	}
-	const balancers = new Set<string>();
+	const balancers = new Set<BalancerConnection>();
 	for (const client of [...clients]) {
 		if (client instanceof BalancerClient) {
-			balancers.add(client.conn.id);
+			balancers.add(client.conn);
 		} else {
 			try {
 				client.sendRaw(text);
@@ -1134,13 +1148,8 @@ async function broadcast(roomName: string, msg: ServerMessage) {
 		}
 	}
 
-	// broadcast to balancers
-	for (const balancerId of balancers) {
-		const conn = balancerManager.getConnection(balancerId);
-		if (!conn) {
-			log.error(`Balancer ${balancerId} not found`);
-			continue;
-		}
+	// broadcast to balancers using each client's active connection reference
+	for (const conn of balancers) {
 		conn.send({
 			type: "room_msg",
 			payload: {
@@ -1306,7 +1315,7 @@ export function sweepDeadClients() {
 	}
 }
 
-setInterval(sweepDeadClients, 10000);
+setInterval(sweepDeadClients, 10000).unref();
 
 /**
  * Accrue estimated relayed volume while voice is active. Accounting in the unit Cloudflare bills

@@ -162,7 +162,9 @@ async fn fetch_range_slice(
     length: u64,
     max_budget: usize,
 ) -> Result<Vec<u8>, MediaProbeError> {
-    let clamped_len = (length as usize).min(max_budget);
+    let clamped_len = usize::try_from(length)
+        .unwrap_or(max_budget)
+        .min(max_budget);
     if clamped_len == 0 {
         return Err(MediaProbeError::ByteBudgetExceeded(MAX_TOTAL_PROBE_BYTES));
     }
@@ -186,8 +188,17 @@ async fn fetch_range_slice(
         .client
         .send_checked(Method::GET, ctx.url.as_str(), headers, 0, Some(ctx.timeout))
         .await?;
-    if !resp.status().is_success() {
+    if resp.status() != StatusCode::PARTIAL_CONTENT {
         return Err(MediaProbeError::UpstreamStatus(resp.status().as_u16()));
+    }
+    let expected_prefix = format!("bytes {offset}-");
+    let content_range_ok = resp
+        .headers()
+        .get("content-range")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|cr| cr.trim().starts_with(&expected_prefix));
+    if !content_range_ok {
+        return Err(MediaProbeError::UnrecognizedContainer);
     }
     read_prefix_bytes(resp, clamped_len).await
 }
@@ -324,9 +335,11 @@ pub async fn probe_direct_media(
                 if remaining_budget == 0 {
                     break;
                 }
-                let chunk =
-                    fetch_range_slice(&range_ctx, hint.offset, hint.length, remaining_budget)
-                        .await?;
+                let Ok(chunk) =
+                    fetch_range_slice(&range_ctx, hint.offset, hint.length, remaining_budget).await
+                else {
+                    break;
+                };
                 downloaded += chunk.len() as u64;
                 match parse_mp4_moov_chunk(&chunk, hint.offset, total_size, is_quicktime) {
                     ParseStep::Parsed(meta) => {

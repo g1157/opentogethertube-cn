@@ -5,12 +5,13 @@ use axum::http::header::{
     ACCESS_CONTROL_MAX_AGE, AUTHORIZATION, ORIGIN, VARY,
 };
 use axum::http::{HeaderMap, HeaderValue};
+use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 /// Verifies `Authorization: Bearer <key>` or `X-API-Key: <key>` in constant time.
 /// Fails closed if `expected_key` is `None` or empty.
 pub fn is_authorized(headers: &HeaderMap, expected_key: Option<&str>) -> bool {
-    let Some(expected) = expected_key.filter(|k| !k.is_empty()) else {
+    let Some(expected) = expected_key.map(str::trim).filter(|k| !k.is_empty()) else {
         return false;
     };
     let provided = headers
@@ -24,8 +25,10 @@ pub fn is_authorized(headers: &HeaderMap, expected_key: Option<&str>) -> bool {
         .map(str::trim);
 
     match provided {
-        Some(token) if token.len() == expected.len() => {
-            token.as_bytes().ct_eq(expected.as_bytes()).into()
+        Some(token) if !token.is_empty() => {
+            let ha = Sha256::digest(token.as_bytes());
+            let hb = Sha256::digest(expected.as_bytes());
+            ha.as_slice().ct_eq(hb.as_slice()).into()
         }
         _ => false,
     }

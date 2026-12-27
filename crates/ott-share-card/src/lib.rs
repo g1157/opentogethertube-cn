@@ -100,6 +100,7 @@ fn build_font_cache() -> FontCache {
 fn detect_cjk_capability(db: &fontdb::Database) -> bool {
     const CJK_FAMILIES: &[&str] = &[
         "noto sans cjk",
+        "noto serif cjk",
         "noto sans sc",
         "pingfang",
         "microsoft yahei",
@@ -107,7 +108,16 @@ fn detect_cjk_capability(db: &fontdb::Database) -> bool {
         "hiragino sans gb",
         "stheiti",
         "simhei",
+        "simsun",
+        "nsimsun",
+        "dengxian",
         "source han sans",
+        "sarasa",
+        "harmonyos sans",
+        "misans",
+        "lxgw",
+        "yu gothic",
+        "malgun gothic",
         "arial unicode",
     ];
     for face in db.faces() {
@@ -135,6 +145,12 @@ pub fn render_svg_to_png(svg: &str) -> Result<Vec<u8>, ShareCardError> {
     let cache = font_cache();
     let opts = usvg::Options {
         fontdb: cache.db.clone(),
+        // Defense-in-depth: disallow external file/URL and embedded data-URI image decoding
+        // inside share-card SVGs so untrusted inputs cannot read local files or trigger pixel bombs.
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _| None),
+            resolve_string: Box::new(|_, _| None),
+        },
         ..usvg::Options::default()
     };
 
@@ -162,7 +178,7 @@ pub fn render_svg_to_png(svg: &str) -> Result<Vec<u8>, ShareCardError> {
         let mut encoder = png::Encoder::new(&mut png_bytes, width, height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_compression(png::Compression::Fast);
+        encoder.set_compression(png::Compression::Default);
         let mut writer = encoder
             .write_header()
             .map_err(|e| ShareCardError::PngEncode(e.to_string()))?;

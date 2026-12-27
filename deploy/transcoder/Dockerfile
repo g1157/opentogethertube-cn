@@ -1,14 +1,16 @@
 # Multi-stage Rust build for ott-transcoder (build context: repository root)
 # Example: docker build -f deploy/transcoder/Dockerfile -t ott-transcoder .
 FROM rust:1.88-bookworm AS builder
+ARG TARGETARCH
 
 WORKDIR /src
-COPY Cargo.toml Cargo.lock .cargo ./
+COPY Cargo.toml Cargo.lock ./
+COPY .cargo ./.cargo
 COPY crates ./crates
 
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-	--mount=type=cache,target=/src/target \
-	cargo build --release -p ott-transcoder \
+RUN --mount=type=cache,id=ott-transcoder-registry-${TARGETARCH},target=/usr/local/cargo/registry \
+	--mount=type=cache,id=ott-transcoder-target-${TARGETARCH},target=/src/target \
+	cargo build --release --locked -p ott-transcoder \
 	&& cp /src/target/release/ott-transcoder /usr/local/bin/ott-transcoder \
 	&& strip /usr/local/bin/ott-transcoder
 

@@ -1,5 +1,5 @@
 import axios from "axios";
-import { assertPublicMediaUrl } from "../ffprobe.js";
+import { assertPublicMediaUrl, createPublicMediaAgents } from "../ffprobe.js";
 import { getNativeAddon } from "../native-bridge.js";
 
 function isAxiosMocked(): boolean {
@@ -78,12 +78,15 @@ export async function probeCors(
 			}
 		}
 	}
+	const { httpAgent, httpsAgent } = createPublicMediaAgents();
 	try {
 		await assertPublicMediaUrl(link);
 		const response = await axios.get(link, {
 			timeout: PROBE_TIMEOUT_MS,
 			responseType: "arraybuffer",
 			maxContentLength: PROBE_MAX_BYTES,
+			httpAgent,
+			httpsAgent,
 			headers: {
 				Range: "bytes=0-0",
 				...(requestOrigin ? { Origin: requestOrigin } : {}),
@@ -95,5 +98,8 @@ export async function probeCors(
 		return corsFromHeaders(response.headers as Record<string, unknown>, requestOrigin);
 	} catch {
 		return undefined;
+	} finally {
+		httpAgent.destroy();
+		httpsAgent.destroy();
 	}
 }

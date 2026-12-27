@@ -123,11 +123,17 @@ router.get("/version", (_req, res) => {
 });
 
 function isLocalOrAdmin(req: express.Request): boolean {
-	// req.ip respects the trust proxy setting. Behind a local reverse proxy every
-	// request's socket address is 127.0.0.1, but req.ip is the real client address,
-	// so socket-based "local" checks would expose metrics to everyone.
+	if (safeCompareApiKey(req.get("apikey"))) {
+		return true;
+	}
+	// If trust_proxy is 0 but forwarding headers are present, the request arrived via an
+	// unconfigured local reverse proxy; fail closed instead of treating it as local loopback.
+	const hasForwardingHeaders = Boolean(req.get("x-forwarded-for") || req.get("x-real-ip"));
+	if (conf.get("trust_proxy") === 0 && hasForwardingHeaders) {
+		return false;
+	}
 	const local = req.ip === "127.0.0.1" || req.ip === "::1" || req.ip === "::ffff:127.0.0.1";
-	return local || safeCompareApiKey(req.get("apikey"));
+	return local;
 }
 
 router.get(

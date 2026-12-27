@@ -47,6 +47,7 @@ where
 
 pub struct DnsServiceDiscoverer {
     config: DnsDiscoveryConfig,
+    resolver: Option<TokioAsyncResolver>,
 }
 
 impl DnsServiceDiscoverer {
@@ -55,24 +56,35 @@ impl DnsServiceDiscoverer {
             "Creating DnsServiceDiscoverer, DNS server: {:?}",
             config.dns_server
         );
-        Self { config }
+        let resolver = build_dns_resolver(config.dns_server);
+        Self { config, resolver }
+    }
+}
+
+fn build_dns_resolver(dns_server: Option<SocketAddr>) -> Option<TokioAsyncResolver> {
+    match dns_server {
+        None => TokioAsyncResolver::tokio_from_system_conf().ok(),
+        Some(server) => {
+            let mut resolver_config = ResolverConfig::new();
+            resolver_config.add_name_server(NameServerConfig::new(server, Protocol::Udp));
+            Some(TokioAsyncResolver::tokio(
+                resolver_config,
+                ResolverOpts::default(),
+            ))
+        }
     }
 }
 
 #[async_trait]
 impl ServiceDiscoverer for DnsServiceDiscoverer {
     async fn discover(&mut self) -> anyhow::Result<Vec<ConnectionConfig>> {
-        let resolver = match self.config.dns_server {
-            None => {
-                TokioAsyncResolver::tokio_from_system_conf().expect("failed to create resolver")
-            }
-            Some(server) => {
-                let mut resolver_config = ResolverConfig::new();
-                resolver_config.add_name_server(NameServerConfig::new(server, Protocol::Udp));
-
-                TokioAsyncResolver::tokio(resolver_config, ResolverOpts::default())
-            }
-        };
+        if self.resolver.is_none() {
+            self.resolver = build_dns_resolver(self.config.dns_server);
+        }
+        let resolver = self
+            .resolver
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("failed to initialize system DNS resolver"))?;
 
         let lookup = resolver.ipv4_lookup(&self.config.query).await?;
         let instances = lookup

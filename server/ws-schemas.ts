@@ -155,7 +155,13 @@ export const clientMessageSchema = z.discriminatedUnion("action", [
 	}),
 	z.object({
 		action: z.literal("kickme"),
-		reason: z.number().optional(),
+		reason: z
+			.number()
+			.int()
+			.refine(code => code === 1000 || (code >= 3000 && code <= 4999), {
+				message: "Invalid WebSocket close code",
+			})
+			.optional(),
 	}),
 	z.object({
 		action: z.literal("status"),

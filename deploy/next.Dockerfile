@@ -10,7 +10,7 @@ COPY crates ./crates
 ARG TARGETARCH
 RUN --mount=type=cache,id=ott-cargo-registry-${TARGETARCH},target=/usr/local/cargo/registry \
     --mount=type=cache,id=ott-cargo-target-${TARGETARCH},target=/src/target \
-    cargo build --release -p ott-native -p ott-balancer-bin \
+    cargo build --release --locked -p ott-native -p ott-balancer-bin \
     && mkdir -p /out \
     && cp /src/target/release/libott_native.so /out/ott-native.node \
     && cp /src/target/release/ott-balancer-bin /out/ott-balancer-bin \

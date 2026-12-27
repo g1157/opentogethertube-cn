@@ -30,6 +30,27 @@ struct BoxHeader {
     total_len: u64, // 0 means "until EOF"
 }
 
+fn next_box_slice(buf: &[u8], off: usize) -> Option<([u8; 4], &[u8], usize)> {
+    let hdr = read_box_header(buf, off)?;
+    let body_start = off.checked_add(usize::try_from(hdr.header_len).ok()?)?;
+    if body_start > buf.len() {
+        return None;
+    }
+    let end = if hdr.total_len == 0 {
+        buf.len()
+    } else {
+        usize::try_from(hdr.total_len)
+            .ok()
+            .and_then(|len| off.checked_add(len))
+            .unwrap_or(buf.len())
+            .min(buf.len())
+    };
+    if end < body_start {
+        return None;
+    }
+    Some((hdr.kind, &buf[body_start..end], end))
+}
+
 fn read_box_header(buf: &[u8], off: usize) -> Option<BoxHeader> {
     let size32 = read_u32_be(buf, off)?;
     let kind: [u8; 4] = buf.get(off + 4..off + 8)?.try_into().ok()?;
@@ -86,37 +107,42 @@ pub fn parse_mp4_prefix(prefix: &[u8], total_file_size: Option<u64>) -> ParseSte
     let mut off: u64 = 0;
 
     while (off as usize) + 8 <= prefix.len() {
-        let Some(hdr) = read_box_header(prefix, off as usize) else {
+        let off_usize = match usize::try_from(off) {
+            Ok(v) => v,
+            Err(_) => break,
+        };
+        let Some(hdr) = read_box_header(prefix, off_usize) else {
             break;
         };
 
         if &hdr.kind == b"ftyp" {
             recognized_ftyp = true;
-            let body_start = (off + hdr.header_len) as usize;
-            let body_end = if hdr.total_len == 0 {
-                prefix.len()
-            } else {
-                ((off + hdr.total_len) as usize).min(prefix.len())
-            };
-            if body_start + 4 <= body_end {
-                let brand = &prefix[body_start..body_start + 4];
-                if brand == b"qt  " {
-                    is_quicktime = true;
-                } else if brand == b"M4A " || brand == b"M4B " {
-                    is_audio_brand = true;
+            if let Some((_, ftyp_body, _)) = next_box_slice(prefix, off_usize) {
+                if let Some(brand) = ftyp_body.get(0..4) {
+                    if brand == b"qt  " {
+                        is_quicktime = true;
+                    } else if brand == b"M4A " || brand == b"M4B " {
+                        is_audio_brand = true;
+                    }
                 }
             }
         } else if &hdr.kind == b"moov" {
+            let body_start_u64 = off.saturating_add(hdr.header_len);
             let box_end = if hdr.total_len == 0 {
-                total_file_size.unwrap_or(prefix.len() as u64)
+                total_file_size
+                    .filter(|&total| total >= body_start_u64)
+                    .unwrap_or(prefix.len() as u64)
             } else {
                 off.saturating_add(hdr.total_len)
             };
-            if box_end <= prefix.len() as u64 {
-                let body = &prefix[(off + hdr.header_len) as usize..box_end as usize];
+            if box_end >= body_start_u64 && box_end <= prefix.len() as u64 {
+                let body = &prefix[body_start_u64 as usize..box_end as usize];
                 if let Some(meta) = parse_moov_body(body, is_quicktime, is_audio_brand) {
                     return ParseStep::Parsed(meta);
                 }
+                return ParseStep::NotRecognized;
+            }
+            if box_end < body_start_u64 {
                 return ParseStep::NotRecognized;
             }
             // `moov` starts inside the prefix but extends beyond it.
@@ -181,16 +207,20 @@ pub fn parse_mp4_moov_chunk(
             break;
         };
         if &hdr.kind == b"moov" {
+            let body_start_u64 = (off as u64).saturating_add(hdr.header_len);
             let box_end = if hdr.total_len == 0 {
                 chunk.len() as u64
             } else {
                 (off as u64).saturating_add(hdr.total_len)
             };
-            if box_end <= chunk.len() as u64 {
-                let body = &chunk[off + hdr.header_len as usize..box_end as usize];
+            if box_end >= body_start_u64 && box_end <= chunk.len() as u64 {
+                let body = &chunk[body_start_u64 as usize..box_end as usize];
                 if let Some(meta) = parse_moov_body(body, is_quicktime, false) {
                     return ParseStep::Parsed(meta);
                 }
+                return ParseStep::NotRecognized;
+            }
+            if box_end < body_start_u64 {
                 return ParseStep::NotRecognized;
             }
             // Need the rest of the `moov` box.
@@ -271,14 +301,10 @@ fn parse_moov_body(
 
     let mut off = 0usize;
     while off + 8 <= body.len() {
-        let hdr = read_box_header(body, off)?;
-        let end = if hdr.total_len == 0 {
-            body.len()
-        } else {
-            (off + hdr.total_len as usize).min(body.len())
+        let Some((kind, child, end)) = next_box_slice(body, off) else {
+            break;
         };
-        let child = &body[off + hdr.header_len as usize..end];
-        match &hdr.kind {
+        match &kind {
             b"mvhd" => {
                 if let Some(d) = parse_mvhd(child) {
                     movie_duration = Some(d);
@@ -305,6 +331,22 @@ fn parse_moov_body(
             break;
         }
         off = end;
+    }
+
+    // Only classify still-image video tracks (`png` / `mjpeg`) as attached cover art when
+    // accompanied by another primary video stream or in an audio-focused container (`M4A`/audio).
+    let has_primary_video = streams
+        .iter()
+        .any(|s| s.codec_type == "video" && !matches!(s.codec_name.as_str(), "mjpeg" | "png"));
+    let has_audio_track = streams.iter().any(|s| s.codec_type == "audio");
+    for s in &mut streams {
+        if s.codec_type == "video" {
+            s.attached_pic = match s.codec_name.as_str() {
+                "png" => has_primary_video || has_audio_track || is_audio_brand,
+                "mjpeg" => has_primary_video || is_audio_brand,
+                _ => false,
+            };
+        }
     }
 
     // Backfill duration if `mvhd` came after `trak`.
@@ -429,14 +471,10 @@ fn parse_trak(body: &[u8], index: u32) -> Option<ProbedStreamInfo> {
 
     let mut off = 0usize;
     while off + 8 <= body.len() {
-        let hdr = read_box_header(body, off)?;
-        let end = if hdr.total_len == 0 {
-            body.len()
-        } else {
-            (off + hdr.total_len as usize).min(body.len())
+        let Some((kind, child, end)) = next_box_slice(body, off) else {
+            break;
         };
-        let child = &body[off + hdr.header_len as usize..end];
-        match &hdr.kind {
+        match &kind {
             b"tkhd" => {
                 let (w, h, en) = parse_tkhd(child);
                 tkhd_width = w;
@@ -469,8 +507,6 @@ fn parse_trak(body: &[u8], index: u32) -> Option<ProbedStreamInfo> {
         _ => return None,
     };
 
-    let attached_pic = codec_type == "video" && matches!(codec_name.as_str(), "mjpeg" | "png");
-
     Some(ProbedStreamInfo {
         index,
         codec_type: codec_type.to_owned(),
@@ -493,7 +529,7 @@ fn parse_trak(body: &[u8], index: u32) -> Option<ProbedStreamInfo> {
         },
         duration,
         is_default: enabled,
-        attached_pic,
+        attached_pic: false,
     })
 }
 
@@ -508,16 +544,10 @@ fn parse_mdia(
 ) {
     let mut off = 0usize;
     while off + 8 <= body.len() {
-        let Some(hdr) = read_box_header(body, off) else {
+        let Some((kind, child, end)) = next_box_slice(body, off) else {
             break;
         };
-        let end = if hdr.total_len == 0 {
-            body.len()
-        } else {
-            (off + hdr.total_len as usize).min(body.len())
-        };
-        let child = &body[off + hdr.header_len as usize..end];
-        match &hdr.kind {
+        match &kind {
             b"mdhd" => *duration = parse_mdhd(child),
             b"hdlr" => {
                 if let Some(h) = child.get(8..12) {
@@ -547,16 +577,10 @@ fn parse_minf(
 ) {
     let mut off = 0usize;
     while off + 8 <= body.len() {
-        let Some(hdr) = read_box_header(body, off) else {
+        let Some((kind, child, end)) = next_box_slice(body, off) else {
             break;
         };
-        let end = if hdr.total_len == 0 {
-            body.len()
-        } else {
-            (off + hdr.total_len as usize).min(body.len())
-        };
-        let child = &body[off + hdr.header_len as usize..end];
-        if &hdr.kind == b"stbl" {
+        if &kind == b"stbl" {
             parse_stbl(child, codec_name, stsd_width, stsd_height, channels);
         }
         if end <= off {
@@ -575,16 +599,10 @@ fn parse_stbl(
 ) {
     let mut off = 0usize;
     while off + 8 <= body.len() {
-        let Some(hdr) = read_box_header(body, off) else {
+        let Some((kind, child, end)) = next_box_slice(body, off) else {
             break;
         };
-        let end = if hdr.total_len == 0 {
-            body.len()
-        } else {
-            (off + hdr.total_len as usize).min(body.len())
-        };
-        let child = &body[off + hdr.header_len as usize..end];
-        if &hdr.kind == b"stsd" {
+        if &kind == b"stsd" {
             parse_stsd(child, codec_name, stsd_width, stsd_height, channels);
         }
         if end <= off {
@@ -605,13 +623,13 @@ fn parse_stsd(
     if body.len() < 16 {
         return;
     }
-    let Some(entry_hdr) = read_box_header(body, 8) else {
+    if read_u32_be(body, 4).unwrap_or(0) == 0 {
+        return;
+    }
+    let Some((kind, entry, _)) = next_box_slice(body, 8) else {
         return;
     };
-    *codec_name = map_mp4_fourcc(&entry_hdr.kind).to_owned();
-    let entry_start = 8 + entry_hdr.header_len as usize;
-    let entry_end = (8 + entry_hdr.total_len as usize).min(body.len());
-    let entry = &body[entry_start..entry_end];
+    *codec_name = map_mp4_fourcc(&kind).to_owned();
 
     // VisualSampleEntry: width at offset 24 (u16), height at offset 26 (u16) after 8-byte header
     if matches!(
@@ -657,14 +675,10 @@ fn map_mp4_fourcc(fourcc: &[u8; 4]) -> &'static str {
 fn parse_udta_title(body: &[u8]) -> Option<String> {
     let mut off = 0usize;
     while off + 8 <= body.len() {
-        let hdr = read_box_header(body, off)?;
-        let end = if hdr.total_len == 0 {
-            body.len()
-        } else {
-            (off + hdr.total_len as usize).min(body.len())
+        let Some((kind, child, end)) = next_box_slice(body, off) else {
+            break;
         };
-        let child = &body[off + hdr.header_len as usize..end];
-        if &hdr.kind == b"meta" {
+        if &kind == b"meta" {
             if let Some(t) = parse_meta_title(child) {
                 return Some(t);
             }
@@ -679,21 +693,20 @@ fn parse_udta_title(body: &[u8]) -> Option<String> {
 
 fn parse_meta_title(body: &[u8]) -> Option<String> {
     // `meta` is usually a FullBox (4-byte version+flags) followed by sub-boxes, though QuickTime may omit flags.
-    let start = if body.len() >= 12 && body.get(8..12) == Some(b"hdlr") {
+    let start = if body.len() >= 12
+        && (body.get(8..12) == Some(b"hdlr")
+            || (body.get(0..4) == Some(&[0, 0, 0, 0]) && read_box_header(body, 4).is_some()))
+    {
         4
     } else {
         0
     };
     let mut off = start;
     while off + 8 <= body.len() {
-        let hdr = read_box_header(body, off)?;
-        let end = if hdr.total_len == 0 {
-            body.len()
-        } else {
-            (off + hdr.total_len as usize).min(body.len())
+        let Some((kind, child, end)) = next_box_slice(body, off) else {
+            break;
         };
-        let child = &body[off + hdr.header_len as usize..end];
-        if &hdr.kind == b"ilst" {
+        if &kind == b"ilst" {
             return parse_ilst_title(child);
         }
         if end <= off {
@@ -707,27 +720,21 @@ fn parse_meta_title(body: &[u8]) -> Option<String> {
 fn parse_ilst_title(body: &[u8]) -> Option<String> {
     let mut off = 0usize;
     while off + 8 <= body.len() {
-        let hdr = read_box_header(body, off)?;
-        let end = if hdr.total_len == 0 {
-            body.len()
-        } else {
-            (off + hdr.total_len as usize).min(body.len())
+        let Some((kind, child, end)) = next_box_slice(body, off) else {
+            break;
         };
-        let child = &body[off + hdr.header_len as usize..end];
-        if &hdr.kind == b"\xa9nam" {
+        if &kind == b"\xa9nam" {
             // Contains a `data` box with 8-byte type/locale header before UTF-8 payload.
             let mut inner = 0usize;
             while inner + 8 <= child.len() {
-                let data_hdr = read_box_header(child, inner)?;
-                let data_end = (inner + data_hdr.total_len as usize).min(child.len());
-                if &data_hdr.kind == b"data" {
-                    let payload_start = inner + data_hdr.header_len as usize + 8;
-                    if payload_start < data_end {
-                        if let Ok(s) = std::str::from_utf8(&child[payload_start..data_end]) {
-                            let trimmed = s.trim();
-                            if !trimmed.is_empty() {
-                                return Some(trimmed.to_owned());
-                            }
+                let Some((data_kind, data_body, data_end)) = next_box_slice(child, inner) else {
+                    break;
+                };
+                if &data_kind == b"data" && data_body.len() > 8 {
+                    if let Ok(s) = std::str::from_utf8(&data_body[8..]) {
+                        let trimmed = s.trim();
+                        if !trimmed.is_empty() {
+                            return Some(trimmed.to_owned());
                         }
                     }
                 }
@@ -796,5 +803,38 @@ mod tests {
             }
             other => panic!("expected NeedRange, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn handles_malformed_size64_and_zero_length_boxes_without_panicking() {
+        // 64-bit box with size64 = u64::MAX inside moov at non-zero offset
+        let mut moov = Vec::new();
+        moov.extend_from_slice(&8u32.to_be_bytes());
+        moov.extend_from_slice(b"free");
+        moov.extend_from_slice(&1u32.to_be_bytes());
+        moov.extend_from_slice(b"trak");
+        moov.extend_from_slice(&u64::MAX.to_be_bytes());
+        let _ = parse_moov_body(&moov, false, false);
+
+        // stsd entry with size32 == 0 ("until EOF")
+        let mut stsd = vec![0u8; 20];
+        stsd[4..8].copy_from_slice(&1u32.to_be_bytes());
+        stsd[8..12].copy_from_slice(&0u32.to_be_bytes());
+        stsd[12..16].copy_from_slice(b"avc1");
+        let mut codec = String::new();
+        let mut w = None;
+        let mut h = None;
+        let mut ch = None;
+        parse_stsd(&stsd, &mut codec, &mut w, &mut h, &mut ch);
+        assert_eq!(codec, "h264");
+
+        // moov with size32 == 0 and mismatched smaller total_file_size
+        let mut prefix = Vec::new();
+        prefix.extend_from_slice(&16u32.to_be_bytes());
+        prefix.extend_from_slice(b"ftypisom\x00\x00\x02\x00");
+        prefix.extend_from_slice(&0u32.to_be_bytes());
+        prefix.extend_from_slice(b"moov");
+        prefix.extend_from_slice(&[0u8; 16]);
+        let _ = parse_mp4_prefix(&prefix, Some(8));
     }
 }

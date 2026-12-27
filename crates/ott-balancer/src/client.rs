@@ -33,7 +33,10 @@ impl ClientSendHandle {
 
     pub async fn send(&self, msg: impl Into<SocketMessage>) -> anyhow::Result<()> {
         let timer = HISTOGRAM_CLIENT_SEND_SECONDS.start_timer();
-        let result = self.unicast_tx.send(msg.into()).await;
+        let result = self
+            .unicast_tx
+            .send_timeout(msg.into(), Duration::from_secs(2))
+            .await;
         timer.observe_duration();
         if result.is_err() {
             COUNTER_CLIENT_SEND_ERRORS.inc();
@@ -150,6 +153,7 @@ pub struct BalancerClient {
     pub edge_region: Region,
     pub token: String,
     pub reconnect: bool,
+    pub monolith_id: Option<MonolithId>,
     /// The Sender used to send outbound messages to this client.
     unicast_tx: tokio::sync::mpsc::Sender<SocketMessage>,
 }
@@ -165,6 +169,7 @@ impl BalancerClient {
             edge_region: new_client.edge_region,
             token: new_client.token,
             reconnect: new_client.reconnect,
+            monolith_id: None,
             unicast_tx,
         }
     }
@@ -204,79 +209,130 @@ pub async fn client_entry<'r>(
         .record("edge_region", client.edge_region.to_string());
     info!("client connected");
 
-    let result = tokio::time::timeout(Duration::from_secs(20), stream.next()).await;
-    let Ok(Some(Ok(message))) = result else {
-        close(
-            &mut stream,
-            CloseFrame {
-                code: CloseCode::Library(4004),
-                reason: "did not send auth token".into(),
-            },
-        )
-        .await?;
-        return Ok(());
-    };
-
-    let mut client_link;
-    match message {
-        Message::Text(text) => {
-            let jd = &mut serde_json::Deserializer::from_str(&text);
-            let message: ClientMessage = match serde_path_to_error::deserialize(jd) {
-                Ok(msg) => msg,
-                Err(err) => {
-                    warn!("failed to deserialize client message: {:?}", err);
-                    close(
-                        &mut stream,
-                        CloseFrame {
-                            code: CloseCode::Protocol,
-                            reason: "failed to deserialize message".into(),
-                        },
-                    )
-                    .await?;
-                    return Ok(());
-                }
-            };
-
-            match message {
-                ClientMessage::Auth(message) => {
-                    debug!("client authenticated, handing off to balancer");
-                    let client = client.into_new_client(message.token);
-                    let Ok(rx) = balancer.send_client(client).await else {
-                        error!("failed to send client to balancer");
-                        close(
-                            &mut stream,
-                            CloseFrame {
-                                code: CloseCode::Library(4000),
-                                reason: "failed to send client to balancer".into(),
-                            },
-                        )
-                        .await?;
-                        return Ok(());
-                    };
-                    client_link = rx;
-                }
-                _ => {
-                    debug!("did not send auth token");
-                    stream
-                        .close(Some(CloseFrame {
-                            code: CloseCode::Library(4004),
-                            reason: "did not send auth token".into(),
-                        }))
-                        .await?;
-                    return Ok(());
-                }
-            }
-        }
-        _ => {
+    let auth_deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let auth_text = loop {
+        let remaining = auth_deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            close(
+                &mut stream,
+                CloseFrame {
+                    code: CloseCode::Library(4004),
+                    reason: "did not send auth token".into(),
+                },
+            )
+            .await?;
             return Ok(());
         }
-    }
+        let result = tokio::time::timeout(remaining, stream.next()).await;
+        match result {
+            Ok(Some(Ok(Message::Ping(ping)))) => {
+                if stream.send(Message::Pong(ping)).await.is_err() {
+                    return Ok(());
+                }
+                continue;
+            }
+            Ok(Some(Ok(Message::Pong(_)))) => continue,
+            Ok(Some(Ok(Message::Text(text)))) => break text,
+            Ok(Some(Ok(Message::Close(_)))) | Ok(None) => return Ok(()),
+            _ => {
+                close(
+                    &mut stream,
+                    CloseFrame {
+                        code: CloseCode::Library(4004),
+                        reason: "did not send auth token".into(),
+                    },
+                )
+                .await?;
+                return Ok(());
+            }
+        }
+    };
+
+    let jd = &mut serde_json::Deserializer::from_str(&auth_text);
+    let message: ClientMessage = match serde_path_to_error::deserialize(jd) {
+        Ok(msg) => msg,
+        Err(err) => {
+            warn!("failed to deserialize client message: {:?}", err);
+            close(
+                &mut stream,
+                CloseFrame {
+                    code: CloseCode::Protocol,
+                    reason: "failed to deserialize message".into(),
+                },
+            )
+            .await?;
+            return Ok(());
+        }
+    };
+
+    let mut client_link = match message {
+        ClientMessage::Auth(message) => {
+            let Some(token) = message
+                .token
+                .map(|t| t.trim().to_owned())
+                .filter(|t| !t.is_empty())
+            else {
+                debug!("empty or null auth token");
+                close(
+                    &mut stream,
+                    CloseFrame {
+                        code: CloseCode::Library(4004),
+                        reason: "did not send auth token".into(),
+                    },
+                )
+                .await?;
+                return Ok(());
+            };
+            debug!("client authenticated, handing off to balancer");
+            let client = client.into_new_client(token);
+            let Ok(rx) = balancer.send_client(client).await else {
+                error!("failed to send client to balancer");
+                close(
+                    &mut stream,
+                    CloseFrame {
+                        code: CloseCode::Library(4000),
+                        reason: "failed to send client to balancer".into(),
+                    },
+                )
+                .await?;
+                return Ok(());
+            };
+            rx
+        }
+        _ => {
+            debug!("did not send auth token");
+            close(
+                &mut stream,
+                CloseFrame {
+                    code: CloseCode::Library(4004),
+                    reason: "did not send auth token".into(),
+                },
+            )
+            .await?;
+            return Ok(());
+        }
+    };
 
     let mut already_sent_close = false;
-    let mut last_edge_pong_at: Option<tokio::time::Instant> = None;
+    let mut edge_pong_bucket = TokenBucket::new(EDGE_PONG_BURST_CAPACITY);
     let mut message_budget = MessageBudget::new();
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(10));
+    heartbeat.tick().await;
+    let mut is_alive = true;
     loop {
         tokio::select! {
+            _ = heartbeat.tick() => {
+                if !is_alive {
+                    warn!(client_id = %client_id, "client missed websocket pong heartbeat; disconnecting");
+                    break;
+                }
+                is_alive = false;
+                if let Err(err) = stream.send(Message::Ping(Vec::new())).await {
+                    debug!("Error sending heartbeat ping to client: {:?}", err);
+                    break;
+                }
+            }
+
             msg = client_link.outbound_recv() => {
                 match msg {
                     Ok(SocketMessage::Message(msg)) => {
@@ -314,20 +370,37 @@ pub async fn client_entry<'r>(
 
             Some(msg) = stream.next() => {
                 if let Ok(msg) = msg {
-                    if let Message::Ping(ping) = msg {
-                        if let Err(err) = stream.send(Message::Pong(ping)).await {
-                            error!("Error sending pong to client: {:?}", err);
+                    is_alive = true;
+                    match &msg {
+                        Message::Ping(ping) => {
+                            if let Err(err) = stream.send(Message::Pong(ping.clone())).await {
+                                error!("Error sending pong to client: {:?}", err);
+                                break;
+                            }
+                            continue;
+                        }
+                        Message::Pong(_) => continue,
+                        Message::Binary(_) => {
+                            let _ = close(
+                                &mut stream,
+                                CloseFrame {
+                                    code: CloseCode::Unsupported,
+                                    reason: "binary frames not supported".into(),
+                                },
+                            )
+                            .await;
+                            already_sent_close = true;
                             break;
                         }
-                        continue;
+                        _ => {}
                     }
 
                     // Enforce the per-connection message budget at the edge so a flooding
                     // socket never reaches the monolith. Mirrors `server/clientmanager.ts`:
                     // 40 general messages (10/s refill) and a separate 5-message chat bucket
                     // (0.5/s refill) keyed on numeric `RoomRequestType.ChatRequest` (11).
-                    if matches!(msg, Message::Text(_) | Message::Binary(_)) {
-                        let is_chat = matches!(&msg, Message::Text(text) if is_chat_message(text));
+                    if let Message::Text(ref text) = msg {
+                        let is_chat = is_chat_message(text);
                         if !message_budget.consume(is_chat) {
                             COUNTER_RATE_LIMITED.inc();
                             let error = Message::Text(TOO_MANY_REQUESTS_MESSAGE.to_owned());
@@ -337,17 +410,20 @@ pub async fn client_entry<'r>(
                             }
                             continue;
                         }
-                    }
 
-                    // Answer application-level latency probes (`{"action":"ping","t0":...}`) right at
-                    // the Rust edge (rate-limited to 1/s) to eliminate Node.js GC jitter from RTT estimates.
-                    if let Message::Text(ref text) = msg {
-                        if let Some(pong_payload) = try_edge_pong(text, &mut last_edge_pong_at) {
-                            if let Err(err) = stream.send(Message::Text(pong_payload)).await {
-                                error!("Error sending edge pong to client: {:?}", err);
-                                break;
+                        // Answer application-level latency probes (`{"action":"ping","t0":...}`) right at
+                        // the Rust edge (allowing the 4-probe join burst, 1/s steady-state) and drop
+                        // excess probes at the edge rather than forwarding them to Node.
+                        match try_edge_pong(text, &mut edge_pong_bucket) {
+                            EdgePongAction::Reply(pong_payload) => {
+                                if let Err(err) = stream.send(Message::Text(pong_payload)).await {
+                                    error!("Error sending edge pong to client: {:?}", err);
+                                    break;
+                                }
+                                continue;
                             }
-                            continue;
+                            EdgePongAction::Drop => continue,
+                            EdgePongAction::NotPing => {}
                         }
                     }
 
@@ -435,6 +511,8 @@ const MESSAGE_BUCKET_CAPACITY: f64 = 40.0;
 const MESSAGE_BUCKET_REFILL_PER_SEC: f64 = 10.0;
 const CHAT_BUCKET_CAPACITY: f64 = 5.0;
 const CHAT_BUCKET_REFILL_PER_SEC: f64 = 0.5;
+const EDGE_PONG_BURST_CAPACITY: f64 = 4.0;
+const EDGE_PONG_REFILL_PER_SEC: f64 = 1.0;
 const CHAT_REQUEST_TYPE: u64 = 11;
 const TOO_MANY_REQUESTS_MESSAGE: &str =
     r#"{"action":"error","name":"TooManyRequests","message":"Too many requests. Slow down."}"#;
@@ -500,7 +578,7 @@ impl MessageBudget {
 
 /// True when the text frame is a room chat request (numeric `RoomRequestType.ChatRequest`).
 fn is_chat_message(text: &str) -> bool {
-    if text.len() > 256 * 1024 || !text.contains("\"req\"") {
+    if text.len() > 256 * 1024 {
         return false;
     }
     let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
@@ -514,32 +592,44 @@ fn is_chat_message(text: &str) -> bool {
             == Some(CHAT_REQUEST_TYPE)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum EdgePongAction {
+    Reply(String),
+    Drop,
+    NotPing,
+}
+
 /// Fast-path edge responder for client latency probes (`{"action":"ping","t0":123456}`).
-/// Rate-limited to at most 1 pong/sec per connection to match `server/clientmanager.ts`.
-fn try_edge_pong(text: &str, last_pong_at: &mut Option<tokio::time::Instant>) -> Option<String> {
-    if text.len() > 256 || !text.contains("\"ping\"") {
-        return None;
+/// Allows the client's 4-probe join calibration burst, then refills at 1/s and drops excess
+/// probes at the edge rather than leaking them to Node.
+fn try_edge_pong(text: &str, bucket: &mut TokenBucket) -> EdgePongAction {
+    if text.len() > 256 {
+        return EdgePongAction::NotPing;
     }
-    let val: serde_json::Value = serde_json::from_str(text).ok()?;
-    if val.get("action")?.as_str()? != "ping" {
-        return None;
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(text) else {
+        return EdgePongAction::NotPing;
+    };
+    if val.get("action").and_then(|v| v.as_str()) != Some("ping") {
+        return EdgePongAction::NotPing;
     }
-    let t0 = val.get("t0")?.as_f64()?;
+    let Some(t0) = val.get("t0").and_then(|v| v.as_f64()) else {
+        return EdgePongAction::NotPing;
+    };
     if !t0.is_finite() {
-        return None;
+        return EdgePongAction::NotPing;
     }
-    let now = tokio::time::Instant::now();
-    if let Some(prev) = *last_pong_at {
-        if now.duration_since(prev) < Duration::from_secs(1) {
-            return None;
-        }
+    if !bucket.take_at(
+        Instant::now(),
+        EDGE_PONG_BURST_CAPACITY,
+        EDGE_PONG_REFILL_PER_SEC,
+    ) {
+        return EdgePongAction::Drop;
     }
-    *last_pong_at = Some(now);
     let server_time = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64;
-    Some(
+    EdgePongAction::Reply(
         serde_json::json!({
             "action": "pong",
             "t0": t0,
@@ -677,19 +767,44 @@ mod test {
     }
 
     #[test]
-    fn edge_pong_replies_once_per_second_and_ignores_malformed_probes() {
-        let mut last = None;
-        let pong = try_edge_pong(r#"{"action":"ping","t0":123.5}"#, &mut last)
-            .expect("first probe should be answered");
-        let parsed: serde_json::Value = serde_json::from_str(&pong).expect("pong json");
-        assert_eq!(parsed["action"], "pong");
-        assert_eq!(parsed["t0"], 123.5);
-        assert!(parsed["serverTime"].as_u64().is_some());
+    fn edge_pong_allows_join_burst_drops_excess_and_ignores_malformed_probes() {
+        let mut bucket = TokenBucket::new(EDGE_PONG_BURST_CAPACITY);
+        for i in 0..4 {
+            let payload = format!(r#"{{"action":"ping","t0":{}}}"#, 123.5 + i as f64);
+            match try_edge_pong(&payload, &mut bucket) {
+                EdgePongAction::Reply(pong) => {
+                    let parsed: serde_json::Value = serde_json::from_str(&pong).expect("pong json");
+                    assert_eq!(parsed["action"], "pong");
+                    assert!(parsed["serverTime"].as_u64().is_some());
+                }
+                other => panic!("expected Reply for burst probe {i}, got {other:?}"),
+            }
+        }
 
-        assert!(try_edge_pong(r#"{"action":"ping","t0":124}"#, &mut last).is_none());
-        assert!(try_edge_pong(r#"{"action":"status"}"#, &mut last).is_none());
-        assert!(try_edge_pong(r#"{"action":"ping"}"#, &mut last).is_none());
-        assert!(try_edge_pong(r#"{"action":"ping","t0":"124"}"#, &mut last).is_none());
-        assert!(try_edge_pong("not json ping", &mut last).is_none());
+        // 5th rapid probe is dropped at the edge (not forwarded to Node).
+        assert_eq!(
+            try_edge_pong(r#"{"action":"ping","t0":128}"#, &mut bucket),
+            EdgePongAction::Drop
+        );
+        assert_eq!(
+            try_edge_pong(r#"{"action":"status"}"#, &mut bucket),
+            EdgePongAction::NotPing
+        );
+        assert_eq!(
+            try_edge_pong(r#"{"action":"ping"}"#, &mut bucket),
+            EdgePongAction::NotPing
+        );
+        assert_eq!(
+            try_edge_pong(r#"{"action":"ping","t0":"124"}"#, &mut bucket),
+            EdgePongAction::NotPing
+        );
+        assert_eq!(
+            try_edge_pong("not json ping", &mut bucket),
+            EdgePongAction::NotPing
+        );
+        // Unicode-escaped chat requests must still be classified as chat.
+        assert!(is_chat_message(
+            r#"{"action":"\u0072eq","request":{"type":11,"text":"hi"}}"#
+        ));
     }
 }

@@ -62,10 +62,17 @@ gateway_trust_proxy=$((10#$trust_proxy + 1))
 balancing_region="${BALANCING_REGION:-unknown}"
 config_path=/tmp/ott-balancer.toml
 
+public_port="${PORT:-8080}"
+if ! [[ "$public_port" =~ ^[0-9]+$ ]] || [ "$public_port" -lt 1 ] || [ "$public_port" -gt 65535 ]; then
+	log "PORT must be an integer between 1 and 65535, got '${public_port}'"
+	exit 1
+fi
+node_port=$((public_port == 8081 ? 8082 : 8081))
+
 (
 	umask 077
 	{
-		printf 'port = 8080\n'
+		printf 'port = %s\n' "$public_port"
 		printf 'api_key = "%s"\n' "$(toml_escape "$OPENTOGETHERTUBE_API_KEY")"
 		if [ -n "${OTT_HOSTNAME:-}" ]; then
 			printf 'hostname = "%s"\n' "$(toml_escape "$OTT_HOSTNAME")"
@@ -78,10 +85,10 @@ config_path=/tmp/ott-balancer.toml
 )
 chmod 600 "$config_path"
 
-log "OTT_RUST_GATEWAY is enabled: Node on 127.0.0.1:8081 (balancing 127.0.0.1:3002), Rust gateway on :8080"
+log "OTT_RUST_GATEWAY is enabled: Node on 127.0.0.1:${node_port} (balancing 127.0.0.1:3002), Rust gateway on :${public_port}"
 log "Node trust proxy set to ${gateway_trust_proxy} (${trust_proxy} configured external hop(s) + Rust gateway)"
 
-export PORT=8081
+export PORT="$node_port"
 export OTT_BIND_HOST=127.0.0.1
 export BALANCING_ENABLED=true
 export BALANCING_PORT=3002
@@ -91,22 +98,38 @@ export TRUST_PROXY="$gateway_trust_proxy"
 node --conditions=lean ts-out/server/app.js &
 node_pid=$!
 
+# Wait briefly for Node's internal HTTP/balancing listener before exposing the public gateway
+# so the balancer connects immediately instead of hitting an initial 5-second retry backoff.
+ready=false
+for _ in $(seq 1 50); do
+	if ! kill -0 "$node_pid" 2>/dev/null; then
+		break
+	fi
+	if curl -fsS --max-time 1 "http://127.0.0.1:${node_port}/api/status" >/dev/null 2>&1; then
+		ready=true
+		break
+	fi
+	sleep 0.2
+done
+if [ "$ready" != "true" ] && ! kill -0 "$node_pid" 2>/dev/null; then
+	wait "$node_pid" || exit $?
+	exit 1
+fi
+
 /app/bin/ott-balancer-bin --config-path "$config_path" &
 balancer_pid=$!
 
 shutdown=false
 stop_children() {
-	local pid
-	for pid in "${node_pid:-}" "${balancer_pid:-}"; do
-		if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-			kill -TERM "$pid" 2>/dev/null || true
-		fi
-	done
-	for pid in "${node_pid:-}" "${balancer_pid:-}"; do
-		if [ -n "$pid" ]; then
-			wait "$pid" 2>/dev/null || true
-		fi
-	done
+	# Stop the public edge first so inbound traffic halts while Node flushes room snapshots.
+	if [ -n "${balancer_pid:-}" ] && kill -0 "$balancer_pid" 2>/dev/null; then
+		kill -TERM "$balancer_pid" 2>/dev/null || true
+		wait "$balancer_pid" 2>/dev/null || true
+	fi
+	if [ -n "${node_pid:-}" ] && kill -0 "$node_pid" 2>/dev/null; then
+		kill -TERM "$node_pid" 2>/dev/null || true
+		wait "$node_pid" 2>/dev/null || true
+	fi
 }
 
 handle_signal() {

@@ -69,11 +69,13 @@ impl Client {
     /// Send the auth message to the balancer.
     pub async fn auth(&mut self) {
         let auth = ClientMessage::Auth(ClientMessageAuth {
-            token: rand::thread_rng()
-                .sample_iter(&Alphanumeric)
-                .take(40)
-                .map(char::from)
-                .collect(),
+            token: Some(
+                rand::thread_rng()
+                    .sample_iter(&Alphanumeric)
+                    .take(40)
+                    .map(char::from)
+                    .collect(),
+            ),
         });
 
         self.send(auth).await;

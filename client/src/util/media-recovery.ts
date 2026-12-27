@@ -524,13 +524,13 @@ export async function probeSourceCors(
 	const timer = setTimeout(() => controller.abort(), SOURCE_PROBE_TIMEOUT_MS);
 	try {
 		try {
+			// Use a CORS-safelisted simple GET (no Range header) so JS fetch never triggers an
+			// OPTIONS preflight that CDNs without Access-Control-Allow-Headers: range reject.
 			const response = await fetch(url, {
 				method: "GET",
 				mode: "cors",
 				cache: "no-store",
 				credentials: "omit",
-				// Mirror the media element: some hosts only answer ranged GETs with ACAO.
-				headers: { Range: "bytes=0-0" },
 				referrerPolicy,
 				signal: controller.signal,
 			});
@@ -538,6 +538,7 @@ export async function probeSourceCors(
 			if (body) {
 				void body.cancel().catch(() => undefined);
 			}
+			controller.abort();
 			return "allowed";
 		} catch {
 			// A CORS rejection and a network failure both reject; ask again without CORS.

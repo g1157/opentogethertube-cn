@@ -95,6 +95,9 @@ export function encodeDanmakuSoaBinary(items: readonly DanmakuComment[]): Uint8A
 		encodedTexts[i] = encoded;
 		blobLen += encoded.byteLength;
 	}
+	if (blobLen > DANMAKU_MAX_XML_BYTES) {
+		throw new Error("Danmaku SoA text blob exceeds size limit");
+	}
 
 	const timesOffset = 8;
 	const colorsOffset = timesOffset + count * 4;

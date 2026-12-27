@@ -11,6 +11,7 @@ import { getMimeType, isSupportedMimeType } from "../mime.js";
 import {
 	type FfprobeStrategy,
 	assertPublicMediaUrl,
+	createPublicMediaAgents,
 	OnDiskPreviewFfprobe,
 	probeMediaInfo,
 	RunFfprobe,
@@ -156,11 +157,14 @@ export default class DirectVideoAdapter extends ServiceAdapter {
 		} else {
 			const controller = new AbortController();
 			const timeout = setTimeout(() => controller.abort(), MANIFEST_TIMEOUT_MS);
+			const { httpAgent, httpsAgent } = createPublicMediaAgents();
 			try {
 				const response = await axios.get<unknown>(link, {
 					// A redirect can turn a public URL into an intranet one; refuse instead of following.
 					maxRedirects: 0,
 					maxContentLength: MAX_MANIFEST_BYTES,
+					httpAgent,
+					httpsAgent,
 					timeout: MANIFEST_TIMEOUT_MS,
 					signal: controller.signal,
 					responseType: "json",
@@ -176,6 +180,8 @@ export default class DirectVideoAdapter extends ServiceAdapter {
 			} finally {
 				clearTimeout(timeout);
 				controller.abort();
+				httpAgent.destroy();
+				httpsAgent.destroy();
 			}
 		}
 		const manifest = CustomMediaManifestSchema.parse(json);
@@ -220,35 +226,43 @@ export default class DirectVideoAdapter extends ServiceAdapter {
 		// Fast path: single-connection Rust Range container probe + CORS/Referer diagnosis
 		// (zero ffprobe process fork, pinned DNS SSRF closure).
 		let usedNativeProbe = false;
+		let nativeAccessProbed = false;
 		try {
 			const nativeOutcome = await probeDirectMediaNative(link, appOrigin, 10_000);
-			if (nativeOutcome?.metadata) {
-				usedNativeProbe = true;
-				const meta = nativeOutcome.metadata;
-				fileInfo = {
-					format: {
-						format_name: meta.formatName,
-						duration: meta.duration,
-						tags: meta.title ? { title: meta.title } : undefined,
-					},
-					streams: meta.streams.map(stream => ({
-						codec_type: stream.codecType,
-						codec_name: stream.codecName,
-						width: stream.width,
-						height: stream.height,
-						duration: stream.duration,
-						disposition: { attached_pic: stream.attachedPic ? 1 : 0 },
-					})),
-				};
-				cors = nativeOutcome.cors;
-				mediaAccess = nativeOutcome.mediaAccess;
+			if (nativeOutcome) {
+				if (nativeOutcome.cors !== undefined || nativeOutcome.mediaAccess !== undefined) {
+					cors = nativeOutcome.cors;
+					mediaAccess = nativeOutcome.mediaAccess;
+					nativeAccessProbed = true;
+				}
+				if (nativeOutcome.metadata) {
+					usedNativeProbe = true;
+					const meta = nativeOutcome.metadata;
+					fileInfo = {
+						format: {
+							format_name: meta.formatName,
+							duration: meta.duration,
+							tags: meta.title ? { title: meta.title } : undefined,
+						},
+						streams: meta.streams.map(stream => ({
+							codec_type: stream.codecType,
+							codec_name: stream.codecName,
+							width: stream.width,
+							height: stream.height,
+							duration: stream.duration,
+							disposition: { attached_pic: stream.attachedPic ? 1 : 0 },
+						})),
+					};
+				}
 			}
 		} catch (e) {
 			log.debug(`Rust fast probe skipped/failed for ${link}: ${String(e)}`);
 		}
 
 		if (!usedNativeProbe) {
-			const accessPromise = probeMediaAccess(link, appOrigin);
+			const accessPromise = nativeAccessProbed
+				? Promise.resolve({ cors, mediaAccess })
+				: probeMediaAccess(link, appOrigin);
 			try {
 				const [info, access] = await Promise.all([
 					probeMediaInfo(this.ffprobe, link),

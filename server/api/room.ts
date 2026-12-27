@@ -90,208 +90,216 @@ import { fromZodError } from "zod-validation-error";
 import { UnloadReason } from "../generated.js";
 import { generateClaimSecret, hashClaimSecret, verifyClaimSecret } from "../room-claim.js";
 import { assertQueueBatchSize } from "../queue-limits.js";
+import { asyncHandler } from "../util/async-handler.js";
 
 const router = express.Router();
 const log = getLogger("api/room");
 
-router.get("/list", async (req, res, next) => {
-	if (!(await consumeRateLimitPoints(res, req.ip, 5))) {
-		return;
-	}
-	const isAuthorized = safeCompareApiKey(req.get("apikey"));
-	if (req.get("apikey") && !isAuthorized) {
-		log.warn(
-			`Unauthorized request to room list endpoint: ip=${req.ip} forward-ip=${(
-				req.headers["x-forwarded-for"] ?? "not-present"
-			).toString()} user-agent=${req.headers["user-agent"]}`,
-		);
-		res.status(400).json({
-			success: false,
-			error: "apikey is invalid",
-		});
-		return;
-	}
-	const parsePagination = (value: unknown, fallback: number): number | null => {
-		if (value === undefined) {
-			return fallback;
-		}
-		if (typeof value !== "string" || !INTEGER_QUERY_RE.test(value)) {
-			return null;
-		}
-		const number = Number(value);
-		return Number.isSafeInteger(number) ? number : null;
-	};
-	const requestedLimit = parsePagination(req.query.limit, ROOM_LIST_DEFAULT_LIMIT);
-	const requestedOffset = parsePagination(req.query.offset, 0);
-	if (requestedLimit === null || requestedOffset === null) {
-		res.status(400).json({ success: false, error: "limit and offset must be integers" });
-		return;
-	}
-	const { limit, offset } = normalizeRoomListPagination(requestedLimit, requestedOffset);
-	let rawQuery = "";
-	if (req.query.q !== undefined) {
-		if (typeof req.query.q !== "string") {
-			res.status(400).json({ success: false, error: "q must be a string" });
+router.get(
+	"/list",
+	asyncHandler(async (req, res, next) => {
+		if (!(await consumeRateLimitPoints(res, req.ip, 5))) {
 			return;
 		}
-		rawQuery = req.query.q.trim();
-		if (rawQuery.length > MAX_ROOM_LIST_QUERY_LENGTH) {
+		const isAuthorized = safeCompareApiKey(req.get("apikey"));
+		if (req.get("apikey") && !isAuthorized) {
+			log.warn(
+				`Unauthorized request to room list endpoint: ip=${req.ip} forward-ip=${(
+					req.headers["x-forwarded-for"] ?? "not-present"
+				).toString()} user-agent=${req.headers["user-agent"]}`,
+			);
 			res.status(400).json({
 				success: false,
-				error: `q must be at most ${MAX_ROOM_LIST_QUERY_LENGTH} characters`,
+				error: "apikey is invalid",
 			});
 			return;
 		}
-	}
-	let openOnly = false;
-	if (req.query.open !== undefined) {
-		if (req.query.open === "1") {
-			openOnly = true;
-		} else if (req.query.open !== "0") {
-			res.status(400).json({ success: false, error: "open must be 0 or 1" });
+		const parsePagination = (value: unknown, fallback: number): number | null => {
+			if (value === undefined) {
+				return fallback;
+			}
+			if (typeof value !== "string" || !INTEGER_QUERY_RE.test(value)) {
+				return null;
+			}
+			const number = Number(value);
+			return Number.isSafeInteger(number) ? number : null;
+		};
+		const requestedLimit = parsePagination(req.query.limit, ROOM_LIST_DEFAULT_LIMIT);
+		const requestedOffset = parsePagination(req.query.offset, 0);
+		if (requestedLimit === null || requestedOffset === null) {
+			res.status(400).json({ success: false, error: "limit and offset must be integers" });
 			return;
 		}
-	}
-	const searchQuery = rawQuery.toLowerCase();
-	const matchesSearch = (room: Room): boolean =>
-		searchQuery === "" ||
-		room.name.toLowerCase().includes(searchQuery) ||
-		room.title.toLowerCase().includes(searchQuery) ||
-		room.description.toLowerCase().includes(searchQuery);
-	if (req.query.view === "open-names") {
-		try {
-			const page = await getOpenRoomNames(limit, offset, {
-				q: searchQuery,
-				open: openOnly,
-			});
-			const live = new Map(roommanager.rooms.map(room => [room.name.toLowerCase(), room]));
-			page.names = page.names.filter(name => {
-				const room = live.get(name.toLowerCase());
-				return (
-					!room ||
-					(room.visibility === Visibility.Public &&
-						!room.hasPassword &&
-						!room.isTemporary &&
-						matchesSearch(room))
+		const { limit, offset } = normalizeRoomListPagination(requestedLimit, requestedOffset);
+		let rawQuery = "";
+		if (req.query.q !== undefined) {
+			if (typeof req.query.q !== "string") {
+				res.status(400).json({ success: false, error: "q must be a string" });
+				return;
+			}
+			rawQuery = req.query.q.trim();
+			if (rawQuery.length > MAX_ROOM_LIST_QUERY_LENGTH) {
+				res.status(400).json({
+					success: false,
+					error: `q must be at most ${MAX_ROOM_LIST_QUERY_LENGTH} characters`,
+				});
+				return;
+			}
+		}
+		let openOnly = false;
+		if (req.query.open !== undefined) {
+			if (req.query.open === "1") {
+				openOnly = true;
+			} else if (req.query.open !== "0") {
+				res.status(400).json({ success: false, error: "open must be 0 or 1" });
+				return;
+			}
+		}
+		const searchQuery = rawQuery.toLowerCase();
+		const matchesSearch = (room: Room): boolean =>
+			searchQuery === "" ||
+			room.name.toLowerCase().includes(searchQuery) ||
+			room.title.toLowerCase().includes(searchQuery) ||
+			room.description.toLowerCase().includes(searchQuery);
+		if (req.query.view === "open-names") {
+			try {
+				const page = await getOpenRoomNames(limit, offset, {
+					q: searchQuery,
+					open: openOnly,
+				});
+				const live = new Map(
+					roommanager.rooms.map(room => [room.name.toLowerCase(), room]),
 				);
-			});
-			res.set("Cache-Control", "no-store").json(page);
-		} catch (error) {
-			next(error);
+				page.names = page.names.filter(name => {
+					const room = live.get(name.toLowerCase());
+					return (
+						!room ||
+						(room.visibility === Visibility.Public &&
+							!room.hasPassword &&
+							!room.isTemporary &&
+							matchesSearch(room))
+					);
+				});
+				res.set("Cache-Control", "no-store").json(page);
+			} catch (error) {
+				next(error);
+			}
+			return;
 		}
-		return;
-	}
-	let rooms: RoomListItem[] = [];
-	const loadedNames = new Set(roommanager.rooms.map(room => room.name.toLowerCase()));
-	for (const room of roommanager.rooms) {
-		if (openOnly) {
-			if (room.visibility !== Visibility.Public || room.hasPassword) {
+		let rooms: RoomListItem[] = [];
+		const loadedNames = new Set(roommanager.rooms.map(room => room.name.toLowerCase()));
+		for (const room of roommanager.rooms) {
+			if (openOnly) {
+				if (room.visibility !== Visibility.Public || room.hasPassword) {
+					continue;
+				}
+			} else if (room.visibility !== Visibility.Public && !isAuthorized) {
 				continue;
 			}
-		} else if (room.visibility !== Visibility.Public && !isAuthorized) {
-			continue;
+			if (!matchesSearch(room)) {
+				continue;
+			}
+			const obj: RoomListItem = {
+				name: room.name,
+				title: room.title,
+				description: room.description,
+				isTemporary: room.isTemporary,
+				visibility: room.visibility,
+				queueMode: room.queueMode,
+				currentSource: room.currentSource,
+				users: room.users.length,
+				hasPassword: room.hasPassword,
+				// Only a loaded room knows this; saved-room rows below never set it.
+				isPlaying: room.isPlaying,
+				owner: room.owner
+					? {
+							username: room.owner.username,
+							avatarUrl: avatarUrlForUser(room.owner),
+						}
+					: null,
+			};
+			rooms.push(obj);
 		}
-		if (!matchesSearch(room)) {
-			continue;
-		}
-		const obj: RoomListItem = {
-			name: room.name,
-			title: room.title,
-			description: room.description,
-			isTemporary: room.isTemporary,
-			visibility: room.visibility,
-			queueMode: room.queueMode,
-			currentSource: room.currentSource,
-			users: room.users.length,
-			hasPassword: room.hasPassword,
-			// Only a loaded room knows this; saved-room rows below never set it.
-			isPlaying: room.isPlaying,
-			owner: room.owner
-				? {
-						username: room.owner.username,
-						avatarUrl: avatarUrlForUser(room.owner),
+		// At most rooms.length live entries can sort before a saved row. Skip only
+		// rows guaranteed to precede this page; exclude live duplicates *before* SQL OFFSET.
+		const savedStart = Math.max(0, offset - rooms.length);
+		const pageStart = offset - savedStart;
+		let resultStart = pageStart;
+		const includeUnlisted = isAuthorized && !openOnly;
+		const hasFilter = searchQuery !== "" || openOnly;
+		if (hasFilter) {
+			// Filtered directories merge live rooms with matching saved rows before paging.
+			// Fetching offset + limit candidates bounds work and keeps pages duplicate-free.
+			const ROOM_LIST_FILTERED_CANDIDATE_LIMIT = 500;
+			const targetCount = Math.min(ROOM_LIST_FILTERED_CANDIDATE_LIMIT, offset + limit);
+			resultStart = offset;
+			const excluded = loadedNames.size > 0 ? [...loadedNames] : [];
+			try {
+				let savedOffset = 0;
+				let savedCount = 0;
+				while (savedCount < targetCount) {
+					const batchLimit = Math.min(ROOM_LIST_MAX_LIMIT, targetCount - savedCount);
+					const batch = await storage.getPermanentRoomList(
+						includeUnlisted,
+						batchLimit,
+						savedOffset,
+						excluded,
+						{ q: searchQuery, open: openOnly },
+					);
+					rooms.push(...batch.filter(room => !loadedNames.has(room.name.toLowerCase())));
+					savedCount += batch.length;
+					if (batch.length < batchLimit) {
+						break;
 					}
-				: null,
-		};
-		rooms.push(obj);
-	}
-	// At most rooms.length live entries can sort before a saved row. Skip only
-	// rows guaranteed to precede this page; exclude live duplicates *before* SQL OFFSET.
-	const savedStart = Math.max(0, offset - rooms.length);
-	const pageStart = offset - savedStart;
-	let resultStart = pageStart;
-	const includeUnlisted = isAuthorized && !openOnly;
-	const hasFilter = searchQuery !== "" || openOnly;
-	if (hasFilter) {
-		// Filtered directories merge live rooms with matching saved rows before paging.
-		// Fetching offset + limit candidates bounds work and keeps pages duplicate-free.
-		const ROOM_LIST_FILTERED_CANDIDATE_LIMIT = 500;
-		const targetCount = Math.min(ROOM_LIST_FILTERED_CANDIDATE_LIMIT, offset + limit);
-		resultStart = offset;
-		const excluded = loadedNames.size > 0 ? [...loadedNames] : [];
-		try {
-			let savedOffset = 0;
-			let savedCount = 0;
-			while (savedCount < targetCount) {
-				const batchLimit = Math.min(ROOM_LIST_MAX_LIMIT, targetCount - savedCount);
-				const batch = await storage.getPermanentRoomList(
-					includeUnlisted,
-					batchLimit,
-					savedOffset,
-					excluded,
-					{ q: searchQuery, open: openOnly },
-				);
-				rooms.push(...batch.filter(room => !loadedNames.has(room.name.toLowerCase())));
-				savedCount += batch.length;
-				if (batch.length < batchLimit) {
-					break;
+					savedOffset += batch.length;
 				}
-				savedOffset += batch.length;
+			} catch (error) {
+				next(error);
+				return;
 			}
-		} catch (error) {
-			next(error);
-			return;
-		}
-	} else {
-		const activeCount = rooms.filter(room => room.users > 0).length;
-		const excluded = savedStart > 0 && loadedNames.size > 0 ? [...loadedNames] : undefined;
-		try {
-			let savedOffset = savedStart;
-			let remaining = pageStart + limit - activeCount;
-			while (remaining > 0) {
-				const batchLimit = Math.min(ROOM_LIST_MAX_LIMIT, remaining);
-				const batch = excluded
-					? await storage.getPermanentRoomList(
-							isAuthorized,
-							batchLimit,
-							savedOffset,
-							excluded,
-						)
-					: await storage.getPermanentRoomList(isAuthorized, batchLimit, savedOffset);
-				const saved = batch.filter(room => !loadedNames.has(room.name.toLowerCase()));
-				rooms.push(...saved);
-				remaining -= saved.length;
-				if (batch.length < batchLimit) {
-					break;
+		} else {
+			const activeCount = rooms.filter(room => room.users > 0).length;
+			const excluded = savedStart > 0 && loadedNames.size > 0 ? [...loadedNames] : undefined;
+			try {
+				let savedOffset = savedStart;
+				let remaining = pageStart + limit - activeCount;
+				while (remaining > 0) {
+					const batchLimit = Math.min(ROOM_LIST_MAX_LIMIT, remaining);
+					const batch = excluded
+						? await storage.getPermanentRoomList(
+								isAuthorized,
+								batchLimit,
+								savedOffset,
+								excluded,
+							)
+						: await storage.getPermanentRoomList(isAuthorized, batchLimit, savedOffset);
+					const saved = batch.filter(room => !loadedNames.has(room.name.toLowerCase()));
+					rooms.push(...saved);
+					remaining -= saved.length;
+					if (batch.length < batchLimit) {
+						break;
+					}
+					savedOffset += batch.length;
 				}
-				savedOffset += batch.length;
+			} catch (error) {
+				next(error);
+				return;
 			}
-		} catch (error) {
-			next(error);
-			return;
 		}
-	}
-	// A public directory does not grant access to a password-protected media source,
-	// and must never leak embedded credentials (like Emby api_key) in public room metadata.
-	if (!isAuthorized) {
-		rooms = rooms.map(room => ({
-			...room,
-			currentSource: room.hasPassword ? null : sanitizePublicVideoSource(room.currentSource),
-		}));
-	}
-	rooms = _.orderBy(rooms, ["users", "name"], ["desc", "asc"]);
-	res.json(rooms.slice(resultStart, resultStart + limit));
-});
+		// A public directory does not grant access to a password-protected media source,
+		// and must never leak embedded credentials (like Emby api_key) in public room metadata.
+		if (!isAuthorized) {
+			rooms = rooms.map(room => ({
+				...room,
+				currentSource: room.hasPassword
+					? null
+					: sanitizePublicVideoSource(room.currentSource),
+			}));
+		}
+		rooms = _.orderBy(rooms, ["users", "name"], ["desc", "asc"]);
+		res.json(rooms.slice(resultStart, resultStart + limit));
+	}),
+);
 
 const generateRoom: RequestHandler<unknown, OttResponseBody<OttApiResponseRoomGenerate>> = async (
 	req,
@@ -1223,10 +1231,16 @@ const promoteRoomHandler = async (
 	if (room.owner && room.owner.id !== req.user.id) {
 		throw new PermissionDeniedException("configure-room.promote");
 	}
+	const previousOwner = room.owner;
 	if (!room.owner) {
 		room.owner = req.user;
 	}
-	await room.promote();
+	try {
+		await room.promote();
+	} catch (err) {
+		room.owner = previousOwner;
+		throw err;
+	}
 	log.info(`Temporary room kept as permanent: name=${room.name} owner=${req.user.id}`);
 	res.json({ success: true, room: room.name });
 };
@@ -1251,6 +1265,9 @@ const setRoomPasswordHandler: RequestHandler<{ name: string }> = async (req, res
 };
 
 const verifyRoomPasswordHandler: RequestHandler<{ name: string }> = async (req, res) => {
+	if (!(await consumeRateLimitPoints(res, req.ip, 5))) {
+		return;
+	}
 	const body = RoomPasswordVerifySchema.parse(req.body);
 	const room = (await roommanager.getRoom(req.params.name)).unwrap();
 	if (room.owner && req.user && (await storage.hasBlocked(room.owner.id, req.user.id))) {

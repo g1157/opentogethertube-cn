@@ -142,6 +142,14 @@ export async function main() {
 			sameSite: "lax",
 		},
 	};
+	if (conf.get("trust_proxy") > 0) {
+		log.warn(
+			`Trusting ${conf.get(
+				"trust_proxy",
+			)} layers of reverse proxy, X-Forwarded-* headers will be trusted.`,
+		);
+		app.set("trust proxy", conf.get("trust_proxy"));
+	}
 	if (
 		conf.get("env") === "production" &&
 		// biome-ignore lint/complexity/noExtraBooleanCast: biome migration
@@ -149,12 +157,6 @@ export async function main() {
 		!conf.get("hostname").includes("localhost") &&
 		conf.get("trust_proxy") > 0
 	) {
-		log.warn(
-			`Trusting ${conf.get(
-				"trust_proxy",
-			)} layers of reverse proxy, X-Forwarded-* headers will be trusted.`,
-		);
-		app.set("trust proxy", conf.get("trust_proxy"));
 		// @ts-expect-error
 		sessionOpts.cookie.secure = true;
 	}

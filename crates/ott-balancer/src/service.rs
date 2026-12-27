@@ -15,7 +15,8 @@ use hyper::service::Service;
 use hyper::StatusCode;
 use hyper::{body::Incoming as IncomingBody, Request, Response};
 
-type ServiceBody = BoxBody<Bytes, hyper::Error>;
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+type ServiceBody = BoxBody<Bytes, BoxError>;
 
 fn boxed_full(bytes: impl Into<Bytes>) -> ServiceBody {
     http_body_util::BodyExt::boxed(Full::new(bytes.into()).map_err(|never| match never {}))
@@ -28,14 +29,17 @@ use once_cell::sync::Lazy;
 use ott_balancer_protocol::{Region, RoomName};
 use ott_common::websocket::{is_websocket_upgrade, upgrade};
 use prometheus::{
-    register_histogram_vec, register_int_counter_vec, register_int_gauge, Encoder, HistogramVec,
-    IntCounterVec, IntGauge, TextEncoder,
+    register_histogram_vec, register_int_counter, register_int_counter_vec, register_int_gauge,
+    Encoder, HistogramVec, IntCounter, IntCounterVec, IntGauge, TextEncoder,
 };
 use reqwest::Url;
 use route_recognizer::Router;
+use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 use tokio::sync::RwLock;
 use tokio::task::JoinHandle;
-use tracing::{debug, error, field, info, span, trace, warn, Level};
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use tracing::{debug, error, field, info, span, trace, warn, Instrument, Level};
 
 use crate::balancer::{BalancerContext, BalancerLink};
 use crate::client::client_entry;
@@ -48,6 +52,36 @@ static NOTFOUND: &[u8] = b"Not Found";
 /// API bodies are small; a balancer must not turn an unauthenticated upload into an
 /// unbounded allocation. Larger payloads get a 413 before any upstream connection.
 const MAX_PROXY_REQUEST_BYTES: usize = 16 * 1024 * 1024;
+const MAX_WS_PAYLOAD_BYTES: usize = 256 * 1024;
+
+fn client_ws_config() -> WebSocketConfig {
+    let mut cfg = WebSocketConfig::default();
+    cfg.max_message_size = Some(MAX_WS_PAYLOAD_BYTES);
+    cfg.max_frame_size = Some(MAX_WS_PAYLOAD_BYTES);
+    cfg
+}
+
+/// Rejects dot-segments (`.` / `..`) and percent-encoded path traversal / separator bytes
+/// before routing so WHATWG URL normalization during proxying can never rewrite a request
+/// into a different route (e.g. `/api/status/./metrics` or `/api/room/x/../../status/metrics`).
+fn has_unsafe_path_segments(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    if lower.contains("%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || lower.contains('\\')
+    {
+        return true;
+    }
+    path.split('/').any(|seg| seg == "." || seg == "..")
+}
+
+fn bad_request() -> Response<ServiceBody> {
+    Response::builder()
+        .status(StatusCode::BAD_REQUEST)
+        .body(boxed_full("Bad Request"))
+        .expect("failed to build BAD_REQUEST")
+}
 
 static ROUTER: Lazy<Router<&'static str>> = Lazy::new(|| {
     let mut router = Router::new();
@@ -94,7 +128,7 @@ impl Service<Request<IncomingBody>> for BalancerService {
             .and_then(Result::ok)
             .map(Region::from)
             .unwrap_or_default();
-        let _request_span = span!(
+        let request_span = span!(
             Level::INFO,
             "http_request",
             request_id = request_id,
@@ -103,11 +137,15 @@ impl Service<Request<IncomingBody>> for BalancerService {
             edge_region = ?edge_region,
             path = %req.uri().path(),
             handler = field::Empty,
-        )
-        .entered();
+        );
 
         fn mk_response(s: String) -> anyhow::Result<Response<ServiceBody>, hyper::Error> {
             Ok(Response::builder().body(boxed_full(s)).unwrap())
+        }
+
+        if has_unsafe_path_segments(req.uri().path()) {
+            warn!(path = %req.uri().path(), "rejecting request with unsafe path segments");
+            return Box::pin(async move { Ok(bad_request()) }.instrument(request_span));
         }
 
         let ctx: Arc<RwLock<BalancerContext>> = self.ctx.clone();
@@ -117,15 +155,18 @@ impl Service<Request<IncomingBody>> for BalancerService {
 
         let Ok(route) = ROUTER.recognize(req.uri().path()) else {
             warn!("no route found for {}", req.uri().path());
-            return Box::pin(async move { Ok(not_found()) });
+            return Box::pin(async move { Ok(not_found()) }.instrument(request_span));
         };
         let handler = **route.handler();
-        tracing::Span::current().record("handler", handler);
-        match handler {
-            "status" | "health" | "balancing_status" | "balancer_metrics" => {
-                trace!("inbound request")
+        request_span.record("handler", handler);
+        {
+            let _enter = request_span.enter();
+            match handler {
+                "status" | "health" | "balancing_status" | "balancer_metrics" => {
+                    trace!("inbound request")
+                }
+                _ => info!("inbound request"),
             }
-            _ => info!("inbound request"),
         }
 
         Box::pin(async move {
@@ -274,35 +315,22 @@ impl Service<Request<IncomingBody>> for BalancerService {
                         .unwrap())
                 }
                 "room" => {
-                    let Some(room_name) = route.params().find("room_name") else {
+                    let Some(raw_room_name) = route.params().find("room_name") else {
                         return Ok(not_found());
                     };
-
-                    let room_name: RoomName = room_name.to_owned().into();
-
-                    let selected_monolith = {
-                        let ctx_read = ctx.read().await;
-                        if ctx_read.monoliths.is_empty() {
-                            None
-                        } else if let Some(locator) = ctx_read.rooms_to_monoliths.get(&room_name) {
-                            info!(
-                                "found room {} in monolith {}",
-                                room_name,
-                                locator.monolith_id()
-                            );
-                            ctx_read
-                                .monoliths
-                                .get(&locator.monolith_id())
-                                .map(|monolith| monolith.proxy_target())
-                        } else {
-                            ctx_read
-                                .select_monolith(&room_name)
-                                .ok()
-                                .map(|monolith| monolith.proxy_target())
-                        }
-                    };
+                    let decoded_room = url::form_urlencoded::parse(
+                        format!("r={raw_room_name}").as_bytes(),
+                    )
+                    .next()
+                    .map(|(_, v)| v.into_owned())
+                    .unwrap_or_else(|| raw_room_name.to_owned());
+                    let room_name: RoomName = decoded_room.into();
+                    let has_subpath = route.params().find("").is_some();
 
                     if is_websocket_upgrade(&req) {
+                        if has_subpath || raw_room_name.eq_ignore_ascii_case("list") {
+                            return Ok(not_found());
+                        }
                         if !is_allowed_websocket_origin(&req) {
                             let origin = req
                                 .headers()
@@ -319,13 +347,16 @@ impl Service<Request<IncomingBody>> for BalancerService {
                             return Ok(forbidden());
                         }
                         let reconnect = is_reconnect_request(req.uri());
-                        let ctx_read = ctx.read().await;
-                        if ctx_read.monoliths.is_empty() {
+                        let has_monoliths = {
+                            let ctx_read = ctx.read().await;
+                            !ctx_read.monoliths.is_empty()
+                        };
+                        if !has_monoliths {
                             debug!(message = "no monoliths", request_id, room = %room_name);
                             return Ok(no_monoliths());
                         }
                         debug!(message = "upgrading to websocket", request_id, room = %room_name);
-                        let (response, websocket) = match upgrade(req, None) {
+                        let (response, websocket) = match upgrade(req, Some(client_ws_config())) {
                             Ok((response, websocket)) => (response, websocket),
                             Err(err) => {
                                 error!(message = "failed to upgrade websocket: {:?}", request_id, room = %room_name, error = %err);
@@ -358,22 +389,46 @@ impl Service<Request<IncomingBody>> for BalancerService {
 
                         // Return the response so the spawned future can continue.
                         Ok(response.map(box_infallible_body))
-                    } else if let Some(monolith) = selected_monolith {
-                        info!("proxying request to monolith {}", monolith.id());
-                        debug!(event = "proxy", balancer_id = %*BALANCER_ID,  direction = "tx", room = %room_name, node_id = %monolith.id());
-                        match proxy_request(req, monolith, peer_addr, None).await {
-                            Ok(res) => Ok(res),
-                            Err(err) => {
-                                COUNTER_PROXY_REQUEST_ERRORS
-                                    .with_label_values(&["room"])
-                                    .inc();
-                                error!("error proxying request: {}", err);
-                                Ok(bad_gateway())
-                            }
-                        }
                     } else {
-                        debug!(message = "no monoliths", request_id, room = %room_name);
-                        Ok(no_monoliths())
+                        let selected_monolith = {
+                            let ctx_read = ctx.read().await;
+                            if ctx_read.monoliths.is_empty() {
+                                None
+                            } else if let Some(locator) = ctx_read.rooms_to_monoliths.get(&room_name)
+                            {
+                                info!(
+                                    "found room {} in monolith {}",
+                                    room_name,
+                                    locator.monolith_id()
+                                );
+                                ctx_read
+                                    .monoliths
+                                    .get(&locator.monolith_id())
+                                    .map(|monolith| monolith.proxy_target())
+                            } else {
+                                ctx_read
+                                    .select_monolith(&room_name)
+                                    .ok()
+                                    .map(|monolith| monolith.proxy_target())
+                            }
+                        };
+                        if let Some(monolith) = selected_monolith {
+                            info!("proxying request to monolith {}", monolith.id());
+                            debug!(event = "proxy", balancer_id = %*BALANCER_ID,  direction = "tx", room = %room_name, node_id = %monolith.id());
+                            match proxy_request(req, monolith, peer_addr, None).await {
+                                Ok(res) => Ok(res),
+                                Err(err) => {
+                                    COUNTER_PROXY_REQUEST_ERRORS
+                                        .with_label_values(&["room"])
+                                        .inc();
+                                    error!("error proxying request: {}", err);
+                                    Ok(bad_gateway())
+                                }
+                            }
+                        } else {
+                            debug!(message = "no monoliths", request_id, room = %room_name);
+                            Ok(no_monoliths())
+                        }
                     }
                 }
                 "other" => {
@@ -419,7 +474,8 @@ impl Service<Request<IncomingBody>> for BalancerService {
                 _ => Ok(not_found()),
             };
             res
-        })
+        }
+        .instrument(request_span))
     }
 }
 
@@ -528,14 +584,13 @@ async fn proxy_request(
         for (k, v) in response_headers.iter() {
             builder = builder.header(k, v);
         }
-        // Stream the upstream response body chunk-by-chunk without buffering the full payload.
-        let upstream_stream = res.bytes_stream().filter_map(|chunk| async move {
-            match chunk {
-                Ok(bytes) => Some(Ok(Frame::data(bytes))),
-                Err(err) => {
-                    warn!("upstream proxy stream terminated early: {err}");
-                    None
-                }
+        // Stream the upstream response body chunk-by-chunk without buffering the full payload,
+        // propagating stream errors so truncated upstream transfers abort instead of terminating cleanly.
+        let upstream_stream = res.bytes_stream().map(|chunk| match chunk {
+            Ok(bytes) => Ok(Frame::data(bytes)),
+            Err(err) => {
+                warn!("upstream proxy stream terminated early: {err}");
+                Err(Box::new(err) as BoxError)
             }
         });
         let streamed_body = http_body_util::BodyExt::boxed(StreamBody::new(upstream_stream));
@@ -823,8 +878,12 @@ async fn try_serve_static_from<B>(
         return None;
     }
     let path = req.uri().path();
-    let lower_path = path.to_ascii_lowercase();
-    if lower_path == "/api" || lower_path.starts_with("/api/") || is_room_share_route(path) {
+    let trimmed_leading = path.trim_start_matches('/');
+    let lower_trimmed = trimmed_leading.to_ascii_lowercase();
+    if lower_trimmed == "api"
+        || lower_trimmed.starts_with("api/")
+        || is_room_share_route(&format!("/{trimmed_leading}"))
+    {
         return None;
     }
     let head_only = req.method() == hyper::Method::HEAD;
@@ -919,12 +978,15 @@ async fn try_serve_static_from<B>(
                         .ok()
                         .filter(|meta| meta.is_file())
                         .map(|meta| meta.len());
-                    if let Some(encoded_len) = encoded_len {
-                        let bytes = if head_only {
-                            Vec::new()
+                    if let Some(encoded_meta_len) = encoded_len {
+                        let (bytes, len) = if head_only {
+                            (Vec::new(), encoded_meta_len)
                         } else {
                             match read_static_file(Path::new(&encoded_path)).await {
-                                Some(bytes) => bytes,
+                                Some(bytes) => {
+                                    let len = bytes.len() as u64;
+                                    (bytes, len)
+                                }
                                 None => return None,
                             }
                         };
@@ -933,7 +995,7 @@ async fn try_serve_static_from<B>(
                             .header("Content-Type", static_content_type(content_type_path))
                             .header("Content-Encoding", encoding)
                             .header("Vary", "Accept-Encoding")
-                            .header("Content-Length", encoded_len);
+                            .header("Content-Length", len);
                         builder = static_security_and_cache_headers(builder, relative);
                         return builder.body(boxed_full(bytes)).ok();
                     }
@@ -987,12 +1049,16 @@ async fn try_serve_static_from<B>(
         return None;
     }
     let index_path = static_dir.join("index.html");
-    let index_bytes = if head_only {
-        Vec::new()
+    let (index_bytes, index_len) = if head_only {
+        (
+            Vec::new(),
+            tokio::fs::metadata(&index_path).await.ok()?.len(),
+        )
     } else {
-        read_static_file(&index_path).await?
+        let bytes = read_static_file(&index_path).await?;
+        let len = bytes.len() as u64;
+        (bytes, len)
     };
-    let index_len = tokio::fs::metadata(&index_path).await.ok()?.len();
     let builder = Response::builder()
         .status(StatusCode::OK)
         .header("Content-Type", "text/html; charset=utf-8")
@@ -1042,7 +1108,7 @@ fn is_authorized<B>(req: &Request<B>) -> bool {
 }
 
 fn is_authorized_with_key<B>(req: &Request<B>, api_key: Option<&str>) -> bool {
-    let Some(api_key) = api_key else {
+    let Some(api_key) = api_key.map(str::trim).filter(|k| !k.is_empty()) else {
         return false;
     };
     let headers = req.headers();
@@ -1160,16 +1226,11 @@ fn is_reconnect_request(uri: &hyper::Uri) -> bool {
     false
 }
 
-/// Timing-safe comparison so the apikey endpoint cannot be used as a byte oracle.
+/// Timing-safe comparison via SHA-256 digests so neither key length nor content leaks.
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
+    let ha = Sha256::digest(a);
+    let hb = Sha256::digest(b);
+    ha.as_slice().ct_eq(hb.as_slice()).into()
 }
 
 static GAUGE_CLIENTS: Lazy<IntGauge> = Lazy::new(|| {
@@ -1208,8 +1269,8 @@ pub(crate) static GAUGE_HEALTHY: Lazy<IntGauge> = Lazy::new(|| {
     .unwrap()
 });
 
-static COUNTER_HTTP_REQUESTS: Lazy<IntGauge> = Lazy::new(|| {
-    register_int_gauge!("balancer_http_requests", "Number of HTTP requests received").unwrap()
+static COUNTER_HTTP_REQUESTS: Lazy<IntCounter> = Lazy::new(|| {
+    register_int_counter!("balancer_http_requests", "Number of HTTP requests received").unwrap()
 });
 
 static COUNTER_PROXY_REQUEST_ERRORS: Lazy<IntCounterVec> = Lazy::new(|| {
@@ -2245,9 +2306,11 @@ mod test {
         // API, room share-card routes, and unknown file-like paths stay on the monolith.
         for path in [
             "/api/status",
+            "//api/status",
             "/api/status/metrics",
             "/API/room/foo",
             "/room/foo",
+            "//room/foo",
             "/room/foo/",
             "/rooms/foo",
             "/r/foo",
@@ -2263,5 +2326,32 @@ mod test {
         assert!(static_request(&dir, "POST", "/index.html", &[])
             .await
             .is_none());
+    }
+
+    #[test]
+    fn rejects_dot_segments_encoded_traversal_and_empty_api_keys() {
+        for unsafe_path in [
+            "/api/status/./metrics",
+            "/api/status/a/../metrics",
+            "/api/room/x/../../status/metrics",
+            "/api/status/%2e/metrics",
+            "/api/status/%2fmetrics",
+            "/api/status/..\\metrics",
+        ] {
+            assert!(
+                has_unsafe_path_segments(unsafe_path),
+                "expected {unsafe_path} to be rejected"
+            );
+        }
+        assert!(!has_unsafe_path_segments("/api/status/metrics"));
+        assert!(!has_unsafe_path_segments("/api/room/my.room-1"));
+
+        let req = Request::builder()
+            .header("apikey", "")
+            .header("Authorization", "Bearer ")
+            .body(())
+            .unwrap();
+        assert!(!is_authorized_with_key(&req, Some("")));
+        assert!(!is_authorized_with_key(&req, Some("   ")));
     }
 }

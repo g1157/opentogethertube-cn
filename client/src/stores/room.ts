@@ -146,7 +146,7 @@ export const useRoomStore = defineStore("room", {
 				return;
 			}
 			const anchor = anchorFromServerTime(this.playbackAnchorServerTime);
-			if (anchor !== null && anchor !== this.playbackStartTime) {
+			if (anchor !== null && anchor.valueOf() !== this.playbackStartTime?.valueOf()) {
 				this.playbackStartTime = anchor;
 			}
 		},

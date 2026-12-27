@@ -43,6 +43,35 @@ pub enum NetGuardError {
     HttpStatus(u16),
 }
 
+fn is_allowed_ip(ip: IpAddr, allow_loopback: bool) -> bool {
+    if !is_private_ip(ip) {
+        return true;
+    }
+    if allow_loopback {
+        return match ip {
+            IpAddr::V4(v4) => v4.is_loopback(),
+            IpAddr::V6(v6) => {
+                v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+            }
+        };
+    }
+    false
+}
+
+fn is_disallowed_hostname(bare: &str, allow_loopback: bool) -> bool {
+    let normalized = bare.trim_end_matches('.');
+    if normalized.is_empty() {
+        return true;
+    }
+    if normalized.ends_with(".local") || normalized.ends_with(".internal") {
+        return true;
+    }
+    if !allow_loopback && (normalized == "localhost" || normalized.ends_with(".localhost")) {
+        return true;
+    }
+    false
+}
+
 /// Validates syntax, scheme, credentials, hostname suffixes, and literal IP addresses.
 pub fn validate_url(raw: &str, allow_loopback: bool) -> Result<Url, NetGuardError> {
     let trimmed = raw.trim();
@@ -66,19 +95,15 @@ pub fn validate_url(raw: &str, allow_loopback: bool) -> Result<Url, NetGuardErro
         .unwrap_or(host)
         .to_ascii_lowercase();
 
-    if !allow_loopback
-        && (bare == "localhost"
-            || bare.ends_with(".localhost")
-            || bare.ends_with(".local")
-            || bare.ends_with(".internal"))
-    {
-        return Err(NetGuardError::PrivateHostname);
-    }
-
     if let Ok(ip) = bare.parse::<IpAddr>() {
-        if !allow_loopback && is_private_ip(ip) {
+        if !is_allowed_ip(ip, allow_loopback) {
             return Err(NetGuardError::PrivateIp);
         }
+        return Ok(parsed);
+    }
+
+    if is_disallowed_hostname(&bare, allow_loopback) {
+        return Err(NetGuardError::PrivateHostname);
     }
 
     Ok(parsed)
@@ -120,18 +145,13 @@ impl PinnedPublicResolver {
             .to_ascii_lowercase();
 
         if let Ok(ip) = bare.parse::<IpAddr>() {
-            if !self.allow_loopback && is_private_ip(ip) {
+            if !is_allowed_ip(ip, self.allow_loopback) {
                 return Err(NetGuardError::PrivateIp);
             }
             return Ok(vec![ip]);
         }
 
-        if !self.allow_loopback
-            && (bare == "localhost"
-                || bare.ends_with(".localhost")
-                || bare.ends_with(".local")
-                || bare.ends_with(".internal"))
-        {
+        if is_disallowed_hostname(&bare, self.allow_loopback) {
             return Err(NetGuardError::PrivateHostname);
         }
 
@@ -144,7 +164,10 @@ impl PinnedPublicResolver {
         if ips.is_empty() {
             return Err(NetGuardError::DnsResolutionFailed);
         }
-        if !self.allow_loopback && ips.iter().any(|ip| is_private_ip(*ip)) {
+        if ips
+            .iter()
+            .any(|ip| !is_allowed_ip(*ip, self.allow_loopback))
+        {
             return Err(NetGuardError::PrivateIp);
         }
         Ok(ips)
@@ -189,8 +212,13 @@ mod tests {
         assert!(validate_url("http://user:pass@example.com/a.mp4", false).is_err());
         assert!(validate_url("file:///etc/passwd", false).is_err());
         assert!(validate_url("http://service.internal/a.mp4", false).is_err());
+        assert!(validate_url("http://service.internal./a.mp4", false).is_err());
         assert!(validate_url("http://localhost:8080/a.mp4", false).is_err());
+        assert!(validate_url("http://localhost.:8080/a.mp4", false).is_err());
         assert!(validate_url("http://127.0.0.1:8080/a.mp4", true).is_ok());
+        assert!(validate_url("http://169.254.169.254/latest/meta-data", true).is_err());
+        assert!(validate_url("http://10.0.0.1/a.mp4", true).is_err());
+        assert!(validate_url("http://metadata.google.internal./a", true).is_err());
 
         let v6 = validate_url("http://[2001:4860:4860::8888]/a.mp4", false).unwrap();
         assert_eq!(v6.host_str(), Some("[2001:4860:4860::8888]"));

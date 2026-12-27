@@ -105,24 +105,15 @@ impl Balancer {
                 }
                 msg = self.monolith_msg_rx.recv() => {
                     if let Some(msg) = msg {
-                        let ctx = self.ctx.clone();
-                        let handle = tokio::task::Builder::new().name("dispatch monolith message").spawn(async move {
-                            let id = *msg.id();
-                            match dispatch_monolith_message(ctx, msg).await {
-                                Ok(_) => {},
-                                Err(err) => error!("failed to dispatch monolith message {}: {:?}", id, err)
-                            }
-                        });
-                        match handle {
-                            Ok(handle) => {
-                                tasks.push(handle);
-                            }
-                            Err(err) => {
-                                error!("failed to spawn dispatch monolith message task: {:?}", err);
-                            }
+                        let id = *msg.id();
+                        // Process monolith messages in FIFO order so Loaded/Unloaded/RoomMsg/Kick/End
+                        // never overtake one another across concurrent tasks.
+                        if let Err(err) = dispatch_monolith_message(self.ctx.clone(), msg).await {
+                            error!("failed to dispatch monolith message {}: {:?}", id, err);
                         }
                     } else {
-                        warn!("monolith message channel closed")
+                        warn!("monolith message channel closed");
+                        break;
                     }
                 }
                 // process completed tasks
@@ -281,7 +272,10 @@ impl BalancerContext {
         let id = monolith.id();
         let region = monolith.region().to_string();
         self.monoliths.insert(id, monolith);
-        self.monoliths_by_region.entry(region).or_default().push(id);
+        let region_entry = self.monoliths_by_region.entry(region).or_default();
+        if !region_entry.contains(&id) {
+            region_entry.push(id);
+        }
     }
 
     pub fn remove_monolith(&mut self, monolith_id: MonolithId) -> anyhow::Result<()> {
@@ -582,33 +576,47 @@ pub async fn join_client(
         room_broadcast_rx,
         client_outbound_unicast_rx,
     );
-    let client = BalancerClient::new(new_client, client_outbound_unicast_tx);
+    let client_id = new_client.id;
+    let client_room = new_client.room.clone();
+    let client_token = new_client.token.clone();
+    let client_reconnect = new_client.reconnect;
+    let mut client = BalancerClient::new(new_client, client_outbound_unicast_tx);
+    client.monolith_id = Some(monolith_id);
+
+    // Register client BEFORE sending B2MJoin so fast loopback M2BKick / initial sync replies
+    // can never race ahead of ctx.clients insertion and get dropped.
+    {
+        let mut ctx_write = ctx.write().await;
+        let monolith = ctx_write
+            .monoliths
+            .get_mut(&monolith_id)
+            .ok_or_else(|| anyhow::anyhow!("monolith not found"))?;
+        monolith.add_client(&client_room, client_id);
+        ctx_write.clients.insert(client_id, client);
+    }
+
     match send_handle
         .send(B2MJoin {
-            room: client.room.clone(),
-            client: client.id,
-            token: client.token.clone(),
-            reconnect: client.reconnect,
+            room: client_room.clone(),
+            client: client_id,
+            token: client_token,
+            reconnect: client_reconnect,
         })
         .await
     {
-        Ok(_) => {
-            let mut ctx_write = ctx.write().await;
-            let monolith = ctx_write
-                .monoliths
-                .get_mut(&monolith_id)
-                .ok_or_else(|| anyhow::anyhow!("monolith not found"))?;
-            monolith.add_client(&client.room, client.id);
-            ctx_write.clients.insert(client.id, client);
-        }
+        Ok(_) => {}
         Err(MonolithSendError::SendTimeoutError(err)) => {
             error!(
                 "failed to send join message to monolith, due to channel issue: {:?}, ",
                 err
             );
             let mut ctx_write = ctx.write().await;
+            ctx_write.clients.remove(&client_id);
+            if let Some(monolith) = ctx_write.monoliths.get_mut(&monolith_id) {
+                monolith.remove_client(client_id);
+            }
             if should_create_room {
-                let _ = ctx_write.remove_room(&client.room, monolith_id);
+                let _ = ctx_write.remove_room(&client_room, monolith_id);
             }
             warn!("removing bad monolith");
             ctx_write.remove_monolith(monolith_id)?;
@@ -616,16 +624,25 @@ pub async fn join_client(
         }
         Err(err) => {
             warn!("failed to send join message to monolith: {:?}", err);
+            let mut ctx_write = ctx.write().await;
+            ctx_write.clients.remove(&client_id);
+            if let Some(monolith) = ctx_write.monoliths.get_mut(&monolith_id) {
+                monolith.remove_client(client_id);
+            }
             if should_create_room {
-                let mut ctx_write = ctx.write().await;
-                let _ = ctx_write.remove_room(&client.room, monolith_id);
+                let _ = ctx_write.remove_room(&client_room, monolith_id);
             }
             return Err(anyhow::anyhow!("failed to send join message to monolith"));
         }
     }
-    client_link_tx
-        .send(link)
-        .map_err(|_| anyhow::anyhow!("receiver closed"))?;
+    if client_link_tx.send(link).is_err() {
+        let mut ctx_write = ctx.write().await;
+        ctx_write.clients.remove(&client_id);
+        if let Some(monolith) = ctx_write.monoliths.get_mut(&monolith_id) {
+            monolith.remove_client(client_id);
+        }
+        return Err(anyhow::anyhow!("receiver closed"));
+    }
     info!("client added");
     Ok(())
 }
@@ -640,11 +657,18 @@ pub async fn leave_client(ctx: Arc<RwLock<BalancerContext>>, id: ClientId) -> an
             anyhow::bail!("client not found in context");
         };
         let room_name = removed.room.clone();
-        let Some(locator) = ctx_write.rooms_to_monoliths.get(&removed.room) else {
-            warn!("room not found in rooms_to_monoliths");
-            return Ok(());
+        let monolith_id = match removed.monolith_id.or_else(|| {
+            ctx_write
+                .rooms_to_monoliths
+                .get(&removed.room)
+                .map(|locator| locator.monolith_id())
+        }) {
+            Some(mid) => mid,
+            None => {
+                warn!("room not found in rooms_to_monoliths");
+                return Ok(());
+            }
         };
-        let monolith_id = locator.monolith_id();
         let send_handle = if let Some(monolith) = ctx_write.monoliths.get_mut(&monolith_id) {
             monolith.remove_client(id);
             Some(monolith.send_handle())
@@ -990,7 +1014,7 @@ pub async fn dispatch_monolith_message(
                     };
                     client
                         .send(Message::Close(Some(CloseFrame {
-                            code: CloseCode::Library(msg.reason),
+                            code: CloseCode::from(msg.reason),
                             reason: "".into(),
                         })))
                         .await?;

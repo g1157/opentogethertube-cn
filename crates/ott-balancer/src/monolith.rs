@@ -145,6 +145,8 @@ impl BalancerMonolith {
             proxy_port: m.proxy_port,
             http_client: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(5))
+                .timeout(Duration::from_secs(60))
                 .build()
                 .expect("failed to build http client"),
         }
@@ -330,7 +332,10 @@ impl Room {
     /// Broadcast a message to all clients in this room.
     pub fn broadcast(&self, msg: impl Into<SocketMessage>) -> anyhow::Result<()> {
         debug!(event = "broadcast", node_id = %self.name, direction = "tx");
-        self.broadcast_tx.send(msg.into())?;
+        if self.broadcast_tx.receiver_count() == 0 {
+            return Ok(());
+        }
+        let _ = self.broadcast_tx.send(msg.into());
         Ok(())
     }
 }

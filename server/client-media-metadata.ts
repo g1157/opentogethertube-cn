@@ -14,6 +14,7 @@ import type {
 } from "ott-common/models/video.js";
 import { BadApiArgumentException } from "./exceptions.js";
 import { isSupportedMimeType } from "./mime.js";
+import { conf } from "./ott-config.js";
 
 /**
  * Metadata may only ride along with a source whose identity is a URL. Service adapters
@@ -147,6 +148,10 @@ export function videoFromClientMetadata(video: VideoAdd): Video | undefined {
 			"metadata",
 			"only direct, hls and dash sources accept client metadata",
 		);
+	}
+	const enabledServices = conf.get("info_extractor.services");
+	if (Array.isArray(enabledServices) && !enabledServices.includes(video.service)) {
+		throw new BadApiArgumentException("service", `service ${video.service} is disabled`);
 	}
 	if (
 		typeof video.id !== "string" ||

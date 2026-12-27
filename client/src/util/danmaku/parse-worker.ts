@@ -22,7 +22,7 @@ type ParseWorkerRequest =
 interface ParseWorkerResponse {
 	id: number;
 	ok: boolean;
-	items?: DanmakuComment[];
+	items?: DanmakuComment[] | null;
 	error?: string;
 }
 
@@ -71,7 +71,7 @@ self.onmessage = (event: MessageEvent<ParseWorkerRequest>) => {
 			msg.kind === "soa"
 				? decodeDanmakuSoaBinary(msg.buffer)
 				: msg.kind === "json"
-					? (parseDanmakuJsonInWorker(msg.body) ?? [])
+					? parseDanmakuJsonInWorker(msg.body)
 					: parseDanmakuXmlText(msg.body.replaceAll("\r\n", "\n").replaceAll("\r", "\n"));
 		const response: ParseWorkerResponse = { id: msg.id, ok: true, items };
 		self.postMessage(response);

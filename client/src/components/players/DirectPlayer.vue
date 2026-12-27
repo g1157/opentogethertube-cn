@@ -375,6 +375,8 @@ function setVideoTrack(idx: number): void {
 		return;
 	}
 	activeMediaUrl = source.url;
+	corsProbe = undefined;
+	corsFallbackPending = false;
 	native.recovery.retry();
 	qualities.currentVideoTrack.value = idx;
 }

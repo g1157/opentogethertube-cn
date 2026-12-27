@@ -109,7 +109,11 @@ pub fn parse_mkv_prefix(prefix: &[u8], total_file_size: Option<u64>) -> ParseSte
         return ParseStep::NotRecognized;
     };
     pos += sz_len;
-    let ebml_end = (pos + ebml_size as usize).min(prefix.len());
+    let ebml_end = usize::try_from(ebml_size)
+        .ok()
+        .and_then(|sz| pos.checked_add(sz))
+        .unwrap_or(prefix.len())
+        .min(prefix.len());
     parse_ebml_header(&prefix[pos..ebml_end], &mut doc_type);
     pos = ebml_end;
 
@@ -137,7 +141,7 @@ pub fn parse_mkv_prefix(prefix: &[u8], total_file_size: Option<u64>) -> ParseSte
     let mut seek_info_pos: Option<u64> = None;
     let mut seek_tracks_pos: Option<u64> = None;
 
-    while pos + 2 < prefix.len() {
+    while pos + 2 <= prefix.len() {
         let Some((el_id, el_id_len)) = read_vint_id(prefix, pos) else {
             break;
         };
@@ -182,11 +186,12 @@ pub fn parse_mkv_prefix(prefix: &[u8], total_file_size: Option<u64>) -> ParseSte
             };
             if let Some(rel) = target_rel {
                 let abs = seg_off.saturating_add(rel);
-                if abs >= prefix.len() as u64 {
+                let in_bounds = total_file_size.is_none_or(|t| abs < t);
+                if abs >= prefix.len() as u64 && in_bounds {
                     let len = total_file_size
                         .map(|t| t.saturating_sub(abs).min(256 * 1024))
                         .unwrap_or(128 * 1024)
-                        .max(16 * 1024);
+                        .max(1);
                     return ParseStep::NeedRange(ByteRangeHint {
                         offset: abs,
                         length: len,
@@ -222,7 +227,11 @@ pub fn parse_mkv_extra_chunk(
         return None;
     };
     let ebml_start = id_len + sz_len;
-    let ebml_end = (ebml_start + ebml_size as usize).min(prefix.len());
+    let ebml_end = usize::try_from(ebml_size)
+        .ok()
+        .and_then(|sz| ebml_start.checked_add(sz))
+        .unwrap_or(prefix.len())
+        .min(prefix.len());
     parse_ebml_header(&prefix[ebml_start..ebml_end], &mut doc_type);
 
     let mut timestamp_scale: u64 = 1_000_000;
@@ -230,9 +239,51 @@ pub fn parse_mkv_extra_chunk(
     let mut title: Option<String> = None;
     let mut streams: Vec<ProbedStreamInfo> = Vec::new();
 
-    // Scan extra chunk for top-level Info / Tracks elements.
+    // First extract any Info/Tracks already present in the leading prefix so merging never loses them.
+    let mut p = ebml_end;
+    if p + 4 < prefix.len() {
+        if let Some((seg_id, seg_id_len)) = read_vint_id(prefix, p) {
+            if seg_id == ID_SEGMENT {
+                if let Some((_, seg_sz_len)) = read_vint_size(prefix, p + seg_id_len) {
+                    p += seg_id_len + seg_sz_len;
+                    while p + 2 <= prefix.len() {
+                        let Some((el_id, el_id_len)) = read_vint_id(prefix, p) else {
+                            break;
+                        };
+                        if el_id == ID_CLUSTER {
+                            break;
+                        }
+                        let Some((Some(el_size), el_sz_len)) =
+                            read_vint_size(prefix, p + el_id_len)
+                        else {
+                            break;
+                        };
+                        let body_start = p + el_id_len + el_sz_len;
+                        let body_end = (body_start as u64).saturating_add(el_size);
+                        if body_end > prefix.len() as u64 {
+                            break;
+                        }
+                        let body = &prefix[body_start..body_end as usize];
+                        match el_id {
+                            ID_INFO => parse_info(
+                                body,
+                                &mut timestamp_scale,
+                                &mut raw_duration,
+                                &mut title,
+                            ),
+                            ID_TRACKS => parse_tracks(body, &mut streams),
+                            _ => {}
+                        }
+                        p = body_end as usize;
+                    }
+                }
+            }
+        }
+    }
+
+    // Scan extra chunk for top-level Info / Tracks elements and fill in missing pieces.
     let mut pos = 0usize;
-    while pos + 2 < extra.len() {
+    while pos + 2 <= extra.len() {
         let Some((el_id, el_id_len)) = read_vint_id(extra, pos) else {
             break;
         };
@@ -247,7 +298,7 @@ pub fn parse_mkv_extra_chunk(
         let body = &extra[body_start..body_end as usize];
         match el_id {
             ID_INFO => parse_info(body, &mut timestamp_scale, &mut raw_duration, &mut title),
-            ID_TRACKS => parse_tracks(body, &mut streams),
+            ID_TRACKS if streams.is_empty() => parse_tracks(body, &mut streams),
             _ => {}
         }
         pos = body_end as usize;
@@ -296,7 +347,7 @@ fn build_mkv_metadata(
 
 fn parse_ebml_header(body: &[u8], doc_type: &mut String) {
     let mut pos = 0usize;
-    while pos + 2 < body.len() {
+    while pos + 2 <= body.len() {
         let Some((id, id_len)) = read_vint_id(body, pos) else {
             break;
         };
@@ -304,7 +355,11 @@ fn parse_ebml_header(body: &[u8], doc_type: &mut String) {
             break;
         };
         let start = pos + id_len + sz_len;
-        let end = (start + sz as usize).min(body.len());
+        let end = usize::try_from(sz)
+            .ok()
+            .and_then(|s| start.checked_add(s))
+            .unwrap_or(body.len())
+            .min(body.len());
         if id == ID_DOC_TYPE {
             if let Ok(s) = std::str::from_utf8(&body[start..end]) {
                 let clean = s.trim_end_matches('\0').trim();
@@ -323,7 +378,7 @@ fn parse_seek_head(
     seek_tracks_pos: &mut Option<u64>,
 ) {
     let mut pos = 0usize;
-    while pos + 2 < body.len() {
+    while pos + 2 <= body.len() {
         let Some((id, id_len)) = read_vint_id(body, pos) else {
             break;
         };
@@ -331,7 +386,11 @@ fn parse_seek_head(
             break;
         };
         let start = pos + id_len + sz_len;
-        let end = (start + sz as usize).min(body.len());
+        let end = usize::try_from(sz)
+            .ok()
+            .and_then(|s| start.checked_add(s))
+            .unwrap_or(body.len())
+            .min(body.len());
         if id == ID_SEEK {
             let mut target_id: Option<u32> = None;
             let mut target_pos: Option<u64> = None;
@@ -372,7 +431,7 @@ fn parse_info(
     title: &mut Option<String>,
 ) {
     let mut pos = 0usize;
-    while pos + 2 < body.len() {
+    while pos + 2 <= body.len() {
         let Some((id, id_len)) = read_vint_id(body, pos) else {
             break;
         };
@@ -380,7 +439,11 @@ fn parse_info(
             break;
         };
         let start = pos + id_len + sz_len;
-        let end = (start + sz as usize).min(body.len());
+        let end = usize::try_from(sz)
+            .ok()
+            .and_then(|s| start.checked_add(s))
+            .unwrap_or(body.len())
+            .min(body.len());
         match id {
             ID_TIMESTAMP_SCALE => {
                 let scale = read_uint(&body[start..end]);
@@ -437,7 +500,7 @@ fn parse_track_entry(body: &[u8], fallback_index: u32) -> Option<ProbedStreamInf
     let mut channels = None;
 
     let mut pos = 0usize;
-    while pos + 2 < body.len() {
+    while pos + 2 <= body.len() {
         let Some((id, id_len)) = read_vint_id(body, pos) else {
             break;
         };
@@ -445,7 +508,11 @@ fn parse_track_entry(body: &[u8], fallback_index: u32) -> Option<ProbedStreamInf
             break;
         };
         let start = pos + id_len + sz_len;
-        let end = (start + sz as usize).min(body.len());
+        let end = usize::try_from(sz)
+            .ok()
+            .and_then(|s| start.checked_add(s))
+            .unwrap_or(body.len())
+            .min(body.len());
         let slice = &body[start..end];
         match id {
             ID_TRACK_NUMBER => _track_number = Some(read_uint(slice) as u32),
@@ -486,7 +553,7 @@ fn parse_track_entry(body: &[u8], fallback_index: u32) -> Option<ProbedStreamInf
 
 fn parse_video_settings(body: &[u8], width: &mut Option<u32>, height: &mut Option<u32>) {
     let mut pos = 0usize;
-    while pos + 2 < body.len() {
+    while pos + 2 <= body.len() {
         let Some((id, id_len)) = read_vint_id(body, pos) else {
             break;
         };
@@ -494,7 +561,11 @@ fn parse_video_settings(body: &[u8], width: &mut Option<u32>, height: &mut Optio
             break;
         };
         let start = pos + id_len + sz_len;
-        let end = (start + sz as usize).min(body.len());
+        let end = usize::try_from(sz)
+            .ok()
+            .and_then(|s| start.checked_add(s))
+            .unwrap_or(body.len())
+            .min(body.len());
         match id {
             ID_PIXEL_WIDTH => *width = Some(read_uint(&body[start..end]) as u32),
             ID_PIXEL_HEIGHT => *height = Some(read_uint(&body[start..end]) as u32),
@@ -506,7 +577,7 @@ fn parse_video_settings(body: &[u8], width: &mut Option<u32>, height: &mut Optio
 
 fn parse_audio_settings(body: &[u8], channels: &mut Option<u32>) {
     let mut pos = 0usize;
-    while pos + 2 < body.len() {
+    while pos + 2 <= body.len() {
         let Some((id, id_len)) = read_vint_id(body, pos) else {
             break;
         };
@@ -514,7 +585,11 @@ fn parse_audio_settings(body: &[u8], channels: &mut Option<u32>) {
             break;
         };
         let start = pos + id_len + sz_len;
-        let end = (start + sz as usize).min(body.len());
+        let end = usize::try_from(sz)
+            .ok()
+            .and_then(|s| start.checked_add(s))
+            .unwrap_or(body.len())
+            .min(body.len());
         if id == ID_CHANNELS {
             *channels = Some(read_uint(&body[start..end]) as u32);
         }

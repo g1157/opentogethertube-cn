@@ -32,7 +32,9 @@ export function initBalancerConnections() {
 
 	gossipDebounced();
 
+	const bindHost = conf.get("bind_host");
 	wss = new WebSocketServer({
+		host: bindHost || undefined,
 		port: conf.get("balancing.port"),
 	});
 	wss.on("connection", ws => {
@@ -90,6 +92,15 @@ class BalancerManager {
 		} catch (e) {
 			log.error(`Balancer did not send init message in time: ${e}`);
 			return;
+		}
+
+		// Evict any stale connection claiming the same balancer id before registering the new one
+		// so reconnects cannot blackhole broadcasts or kick newly joined clients on old socket close.
+		for (const existing of [...this.balancerConnections]) {
+			if (existing !== conn && existing.id === conn.id) {
+				log.warn(`Replacing stale balancer connection for id ${conn.id}`);
+				existing.disconnect(1001, "Replaced by newer balancer connection");
+			}
 		}
 
 		conn.on("message", msg => this.onBalancerMessage(conn, msg));
@@ -334,14 +345,14 @@ export class BalancerConnectionReal extends BalancerConnection {
 }
 
 export function validateB2M(message: unknown): message is MsgB2M {
-	if (typeof message !== "object" || message === null) {
+	if (typeof message !== "object" || message === null || Array.isArray(message)) {
 		return false;
 	}
 	const msg = message as MsgB2M;
 	if (typeof msg.type !== "string") {
 		return false;
 	}
-	if (typeof msg.payload !== "object") {
+	if (typeof msg.payload !== "object" || msg.payload === null || Array.isArray(msg.payload)) {
 		return false;
 	}
 	switch (msg.type) {
@@ -356,7 +367,10 @@ export function validateB2M(message: unknown): message is MsgB2M {
 			return typeof msg.payload.client === "string";
 		case "client_msg":
 			return (
-				typeof msg.payload.client_id === "string" && typeof msg.payload.payload === "object"
+				typeof msg.payload.client_id === "string" &&
+				typeof msg.payload.payload === "object" &&
+				msg.payload.payload !== null &&
+				!Array.isArray(msg.payload.payload)
 			);
 		case "load":
 			return typeof msg.payload.room === "string";

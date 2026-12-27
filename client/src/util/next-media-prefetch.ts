@@ -113,6 +113,8 @@ export function createNextMediaPrefetch(options: NextMediaPrefetchOptions) {
 		if (!candidate.url) {
 			return;
 		}
+		// Abort any previously in-flight warm-up so queue reordering never leaks an un-abortable controller.
+		inFlight?.abort();
 		const started = performance.now();
 		let read = 0;
 		let ok = false;
@@ -177,7 +179,6 @@ export function createNextMediaPrefetch(options: NextMediaPrefetchOptions) {
 						}
 						try {
 							const segResp = await fetchImpl(targetUrl, {
-								headers: { Range: `bytes=0-${PREFETCH_BYTES - 1}` },
 								...(policy ? { referrerPolicy: policy } : {}),
 								signal,
 							});

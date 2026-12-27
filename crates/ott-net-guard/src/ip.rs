@@ -21,41 +21,40 @@ pub fn is_private_ipv4(ip: Ipv4Addr) -> bool {
         || a >= 224
 }
 
-/// Returns `true` if the IPv6 address is non-public, including IPv4-mapped, NAT64,
-/// deprecated IPv4-compatible, Teredo, 6to4, ULA, link-local, site-local, and multicast.
+/// Returns `true` if the IPv6 address is non-public.
+///
+/// Uses a strict allowlist approach: only global unicast `2000::/3` (minus RFC 6890 / RFC 9637
+/// special-purpose blocks) and public IPv4 addresses embedded in `::ffff:0:0/96` (IPv4-mapped)
+/// or `64:ff9b::/96` (well-known NAT64) are considered public.
 pub fn is_private_ipv6(ip: Ipv6Addr) -> bool {
     let bits = u128::from(ip);
-    if bits == 0 || bits == 1 {
-        return true; // :: and ::1
-    }
     let top96 = bits >> 32;
-    if top96 == 0 {
-        return true; // ::/96 deprecated IPv4-compatible
-    }
     if top96 == 0xffff {
         return is_private_ipv4(Ipv4Addr::from((bits & 0xffff_ffff) as u32));
     }
     if top96 == 0x0064_ff9b_0000_0000_0000_0000 {
         return is_private_ipv4(Ipv4Addr::from((bits & 0xffff_ffff) as u32)); // 64:ff9b::/96 NAT64
     }
-    let top48 = bits >> 80;
-    if top48 == 0x0064_ff9b_0001 {
-        return true; // 64:ff9b:1::/48 local-use NAT64
-    }
-    let top64 = bits >> 64;
-    if top64 == 0x0100_0000_0000_0000 {
-        return true; // 100::/64 discard-only
-    }
-    let top32 = bits >> 96;
-    if top32 == 0x2001_0000 || top32 == 0x2001_0db8 {
-        return true; // 2001::/32 Teredo, 2001:db8::/32 documentation
-    }
+
+    // Only global unicast 2000::/3 is publicly routable on the Internet.
     let top16 = (bits >> 112) as u16;
-    top16 == 0x2002 // 6to4
-        || (top16 & 0xfe00) == 0xfc00 // fc00::/7 ULA
-        || (top16 & 0xffc0) == 0xfe80 // fe80::/10 link-local
-        || (top16 & 0xffc0) == 0xfec0 // fec0::/10 deprecated site-local
-        || (top16 & 0xff00) == 0xff00 // ff00::/8 multicast
+    if (top16 & 0xe000) != 0x2000 {
+        return true;
+    }
+
+    // Reject special-purpose blocks inside 2000::/3:
+    // - 2001::/23 (IETF protocol assignments: Teredo 2001::/32, Benchmarking 2001:2::/48,
+    //   ORCHID/ORCHIDv2 2001:10::/28, 2001:20::/28, etc.)
+    // - 2001:db8::/32 (documentation)
+    // - 2002::/16 (6to4)
+    // - 3fff::/20 (RFC 9637 documentation)
+    let top32 = (bits >> 96) as u32;
+    let is_ietf_special = (top32 & 0xffff_fe00) == 0x2001_0000;
+    let is_doc_2001 = top32 == 0x2001_0db8;
+    let is_6to4 = top16 == 0x2002;
+    let is_doc_3fff = (top32 & 0xffff_f000) == 0x3fff_0000;
+
+    is_ietf_special || is_doc_2001 || is_6to4 || is_doc_3fff
 }
 
 /// Returns `true` if an `IpAddr` must be rejected for public outbound requests.
@@ -113,8 +112,13 @@ mod tests {
             "64:ff9b:1::1",
             "100::1",
             "2001::1",
+            "2001:2::1",
+            "2001:20::1",
             "2001:db8::1",
             "2002:7f00:1::1",
+            "3fff::1",
+            "::ffff:0:127.0.0.1",
+            "5f00::1",
             "fc00::1",
             "fd00::1",
             "fe80::1",

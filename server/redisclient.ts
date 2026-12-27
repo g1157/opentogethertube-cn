@@ -54,6 +54,7 @@ function buildOptions(): RedisClientOptions<redis.RedisDefaultModules> {
 /** Commands the application actually awaits; generated methods bypass `sendCommand`. */
 const TIMED_COMMANDS = [
 	"get",
+	"getDel",
 	"set",
 	"setEx",
 	"exists",
@@ -348,9 +349,14 @@ export async function registerRedisMetrics(): Promise<void> {
 	});
 
 	await collectRedisMetrics();
-	setInterval(async () => {
-		await collectRedisMetrics();
+	const timer = setInterval(async () => {
+		try {
+			await collectRedisMetrics();
+		} catch (err) {
+			log.warn(`Failed to collect redis metrics: ${String(err)}`);
+		}
 	}, 1000 * 60);
+	timer.unref();
 }
 
 async function collectRedisMetrics() {

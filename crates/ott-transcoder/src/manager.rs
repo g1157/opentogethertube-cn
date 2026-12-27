@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -55,6 +55,7 @@ pub struct CachedSubtitle {
 
 pub struct WorkerHandle {
     pub start_seg: u32,
+    pub cursor_seg: Arc<AtomicU32>,
     pub exited: Arc<AtomicBool>,
     kill_tx: Option<tokio::sync::oneshot::Sender<()>>,
 }
@@ -104,13 +105,6 @@ impl Session {
         self.last_access_ms.load(Ordering::Acquire)
     }
 
-    pub fn highest_produced(&self) -> Option<u32> {
-        self.produced_segments
-            .lock()
-            .ok()
-            .and_then(|set| set.iter().next_back().copied())
-    }
-
     pub fn record_produced_file(&self, filename: &str, size_bytes: u64) {
         if filename == "init.mp4" {
             self.init_ready.store(true, Ordering::Release);
@@ -121,6 +115,13 @@ impl Session {
                         if let Ok(mut set) = self.produced_segments.lock() {
                             if set.insert(idx) {
                                 self.cached_bytes.fetch_add(size_bytes, Ordering::Relaxed);
+                            }
+                        }
+                        if let Ok(guard) = self.worker_lock.try_lock() {
+                            if let Some(w) = guard.as_ref() {
+                                if !w.is_exited() && idx >= w.start_seg {
+                                    w.cursor_seg.fetch_max(idx, Ordering::AcqRel);
+                                }
                             }
                         }
                     }
@@ -191,6 +192,8 @@ pub struct TranscoderState {
     pub sessions: DashMap<String, Arc<Session>>,
     pub dedup_index: DashMap<String, String>,
     pub probe_slots: Semaphore,
+    pub worker_admission_lock: Mutex<()>,
+    pub shutdown_tx: watch::Sender<bool>,
     pub metrics: TranscoderMetrics,
     _watcher: Option<RecommendedWatcher>,
 }
@@ -209,10 +212,13 @@ impl TranscoderState {
             ..SafeHttpConfig::default()
         })?;
         let pinned_proxy = PinnedLoopbackProxy::start(http.resolver()).await?;
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
         let sessions: DashMap<String, Arc<Session>> = DashMap::new();
         let state = Arc::new(Self {
             probe_slots: Semaphore::new(config.max_probes),
+            worker_admission_lock: Mutex::new(()),
+            shutdown_tx,
             config,
             http,
             pinned_proxy,
@@ -224,21 +230,34 @@ impl TranscoderState {
 
         // Attach filesystem event watcher so segment completions wake waiters in <1ms.
         let watcher = start_cache_watcher(state.clone());
-        // Store watcher inside a leaked Box or Arc? Better: start watcher in background task holding it.
         if let Some(w) = watcher {
+            let mut rx = shutdown_rx.clone();
             tokio::spawn(async move {
                 let _keep_alive = w;
-                std::future::pending::<()>().await;
+                while !*rx.borrow() {
+                    if rx.changed().await.is_err() {
+                        break;
+                    }
+                }
             });
         }
 
         // Background idle cleanup loop.
         let cleanup_state = state.clone();
+        let mut cleanup_shutdown = shutdown_rx;
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(60));
             loop {
-                interval.tick().await;
-                cleanup_state.cleanup_idle_sessions().await;
+                tokio::select! {
+                    _ = interval.tick() => {
+                        cleanup_state.cleanup_idle_sessions().await;
+                    }
+                    _ = cleanup_shutdown.changed() => {
+                        if *cleanup_shutdown.borrow() {
+                            break;
+                        }
+                    }
+                }
             }
         });
 
@@ -351,18 +370,20 @@ impl TranscoderState {
         requested_audio_index: Option<u32>,
     ) -> Result<ProbeSummary, (u16, &'static str, String)> {
         let rw_timeout_us = (self.config.probe_timeout.as_micros()).to_string();
+        let proxy_url = self.pinned_proxy.proxy_url();
         let mut cmd = Command::new("ffprobe");
         cmd.kill_on_drop(true)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::null())
+            // Pass loopback proxy credentials via env (owner-only /proc/<pid>/environ) rather than CLI args.
+            .env("http_proxy", &proxy_url)
+            .env("https_proxy", &proxy_url)
             .args([
                 "-v",
                 "error",
                 "-protocol_whitelist",
                 "http,https,tcp,tls,httpproxy",
-                "-http_proxy",
-                &self.pinned_proxy.proxy_url(),
                 "-user_agent",
                 ott_net_guard::client::DEFAULT_BROWSER_UA,
                 "-rw_timeout",
@@ -505,9 +526,19 @@ impl TranscoderState {
     }
 
     pub async fn start_worker(&self, session: &Arc<Session>, start_seg: u32) -> anyhow::Result<()> {
+        let mut guard = session.worker_lock.lock().await;
+        self.start_worker_locked(session, &mut guard, start_seg)
+            .await
+    }
+
+    async fn start_worker_locked(
+        &self,
+        session: &Arc<Session>,
+        guard: &mut Option<WorkerHandle>,
+        start_seg: u32,
+    ) -> anyhow::Result<()> {
         self.enforce_max_workers(&session.id).await;
 
-        let mut guard = session.worker_lock.lock().await;
         if let Some(mut old) = guard.take() {
             old.stop();
         }
@@ -518,6 +549,7 @@ impl TranscoderState {
             .dir
             .join(format!("seg_%05d.{}", pipeline.segment_ext));
         let dummy_playlist = session.dir.join(format!("worker_{start_seg}.m3u8"));
+        let proxy_url = self.pinned_proxy.proxy_url();
 
         let mut args: Vec<String> = vec![
             "-hide_banner".into(),
@@ -525,8 +557,6 @@ impl TranscoderState {
             "warning".into(),
             "-protocol_whitelist".into(),
             "http,https,tcp,tls,httpproxy".into(),
-            "-http_proxy".into(),
-            self.pinned_proxy.proxy_url(),
             "-max_redirects".into(),
             "0".into(),
             "-user_agent".into(),
@@ -583,7 +613,9 @@ impl TranscoderState {
 
         match pipeline.segment_type {
             SegmentType::Fmp4 => {
-                let init_exists = session.dir.join("init.mp4").exists();
+                let init_exists = tokio::fs::try_exists(session.dir.join("init.mp4"))
+                    .await
+                    .unwrap_or(false);
                 let init_name = if init_exists {
                     format!("init_{start_seg}.mp4")
                 } else {
@@ -642,10 +674,13 @@ impl TranscoderState {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
+            .env("http_proxy", &proxy_url)
+            .env("https_proxy", &proxy_url)
             .args(&args)
             .spawn()?;
 
         let exited = Arc::new(AtomicBool::new(false));
+        let cursor_seg = Arc::new(AtomicU32::new(start_seg));
         let last_stderr = Arc::new(std::sync::Mutex::new(String::new()));
         let (kill_tx, kill_rx) = tokio::sync::oneshot::channel::<()>();
 
@@ -660,6 +695,7 @@ impl TranscoderState {
 
         *guard = Some(WorkerHandle {
             start_seg,
+            cursor_seg,
             exited,
             kill_tx: Some(kill_tx),
         });
@@ -677,23 +713,21 @@ impl TranscoderState {
             return Ok(file_path);
         }
 
-        // Single-flight decision: start or reposition worker if it is not heading toward `seg_index`.
-        let need_start = {
-            let guard = session.worker_lock.lock().await;
+        // Hold `worker_lock` across the check-and-spawn decision so concurrent viewers seeking
+        // to the same segment do not thrash/restart FFmpeg repeatedly.
+        {
+            let mut guard = session.worker_lock.lock().await;
             if file_is_ready(&file_path).await {
                 return Ok(file_path);
             }
-            let highest = session.highest_produced();
             let heading_here = guard.as_ref().is_some_and(|w| {
-                !w.is_exited()
-                    && seg_index >= w.start_seg
-                    && seg_index <= highest.unwrap_or(w.start_seg).max(w.start_seg) + 5
+                let cursor = w.cursor_seg.load(Ordering::Acquire).max(w.start_seg);
+                !w.is_exited() && seg_index >= w.start_seg && seg_index <= cursor.saturating_add(5)
             });
-            !heading_here
-        };
-
-        if need_start {
-            self.start_worker(session, seg_index).await?;
+            if !heading_here {
+                self.start_worker_locked(session, &mut guard, seg_index)
+                    .await?;
+            }
         }
 
         self.wait_for_ready_file(session, &file_path).await?;
@@ -706,15 +740,14 @@ impl TranscoderState {
             return Ok(file_path);
         }
 
-        let need_start = {
-            let guard = session.worker_lock.lock().await;
+        {
+            let mut guard = session.worker_lock.lock().await;
             if file_is_ready(&file_path).await {
                 return Ok(file_path);
             }
-            guard.as_ref().is_none_or(|w| w.is_exited())
-        };
-        if need_start {
-            self.start_worker(session, 0).await?;
+            if guard.as_ref().is_none_or(|w| w.is_exited()) {
+                self.start_worker_locked(session, &mut guard, 0).await?;
+            }
         }
 
         self.wait_for_ready_file(session, &file_path).await?;
@@ -796,6 +829,7 @@ impl TranscoderState {
     }
 
     async fn enforce_max_workers(&self, exclude_id: &str) {
+        let _admission = self.worker_admission_lock.lock().await;
         let mut active: Vec<(u64, Arc<Session>)> = Vec::new();
         for entry in self.sessions.iter() {
             let s = entry.value();
@@ -815,9 +849,10 @@ impl TranscoderState {
         let to_evict = active.len() + 1 - self.config.max_workers;
         for (_, victim) in active.into_iter().take(to_evict) {
             info!(session_id = %victim.id, "evicting idle FFmpeg worker for MAX_WORKERS");
-            let mut guard = victim.worker_lock.lock().await;
-            if let Some(mut w) = guard.take() {
-                w.stop();
+            if let Ok(mut guard) = victim.worker_lock.try_lock() {
+                if let Some(mut w) = guard.take() {
+                    w.stop();
+                }
             }
         }
     }
@@ -889,7 +924,10 @@ impl TranscoderState {
 
     pub async fn destroy_session(&self, session: &Arc<Session>) {
         self.sessions.remove(&session.id);
-        self.dedup_index.remove(&session.dedup_key);
+        self.dedup_index
+            .remove_if(&session.dedup_key, |_, existing_id| {
+                existing_id == &session.id
+            });
         {
             let mut guard = session.worker_lock.lock().await;
             if let Some(mut w) = guard.take() {
@@ -901,6 +939,7 @@ impl TranscoderState {
     }
 
     pub async fn shutdown(&self) {
+        let _ = self.shutdown_tx.send(true);
         let all: Vec<Arc<Session>> = self.sessions.iter().map(|e| e.value().clone()).collect();
         for session in all {
             self.destroy_session(&session).await;
@@ -960,7 +999,10 @@ fn spawn_worker_supervisor(
                 if let Ok(mut guard) = err_buf.lock() {
                     guard.push_str(&text);
                     if guard.len() > 1024 {
-                        let start = guard.len() - 1024;
+                        let mut start = guard.len() - 1024;
+                        while start < guard.len() && !guard.is_char_boundary(start) {
+                            start += 1;
+                        }
                         guard.drain(..start);
                     }
                 }

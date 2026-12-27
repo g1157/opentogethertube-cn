@@ -382,8 +382,13 @@ export class BalancerClient extends Client {
 		this.emit("disconnect", this);
 	}
 
-	receiveMessage(msg: ClientMessage) {
-		this.emit("message", this, msg);
+	receiveMessage(msg: unknown) {
+		const result = clientMessageSchema.safeParse(msg);
+		if (!result.success) {
+			this.kick(OttWebsocketError.UNKNOWN);
+			return;
+		}
+		this.emit("message", this, result.data as unknown as ClientMessage);
 	}
 
 	send(msg: ServerMessage) {

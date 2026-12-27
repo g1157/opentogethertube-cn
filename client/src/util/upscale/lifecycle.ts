@@ -934,7 +934,13 @@ export function createUpscaleLifecycle(options: UpscaleLifecycleOptions) {
 		lastFrameAt = Number.NEGATIVE_INFINITY;
 	}
 
+	let attachedVideo: HTMLVideoElement | undefined;
+
 	function attachVideo(video: HTMLVideoElement | undefined) {
+		if (attachedVideo && attachedVideo !== video) {
+			detachVideo(attachedVideo);
+		}
+		attachedVideo = video;
 		if (video) {
 			if (typeof ResizeObserver !== "undefined") {
 				// Sidebar drags and theater mode change the box without resizing the window.
@@ -951,15 +957,19 @@ export function createUpscaleLifecycle(options: UpscaleLifecycleOptions) {
 	}
 
 	function detachVideo(video: HTMLVideoElement | undefined) {
-		if (video) {
-			boxObserver?.disconnect();
-			boxObserver = undefined;
-			video.removeEventListener("loadedmetadata", onLoadedMetadata);
-			video.removeEventListener("seeking", restartMeasurement);
-			video.removeEventListener("waiting", restartMeasurement);
-			video.removeEventListener("pause", restartMeasurement);
-			document.removeEventListener("visibilitychange", restartMeasurement);
-			video.removeEventListener("resize", onVideoResize);
+		const target = video ?? attachedVideo;
+		boxObserver?.disconnect();
+		boxObserver = undefined;
+		document.removeEventListener("visibilitychange", restartMeasurement);
+		if (target) {
+			target.removeEventListener("loadedmetadata", onLoadedMetadata);
+			target.removeEventListener("seeking", restartMeasurement);
+			target.removeEventListener("waiting", restartMeasurement);
+			target.removeEventListener("pause", restartMeasurement);
+			target.removeEventListener("resize", onVideoResize);
+		}
+		if (!video || target === attachedVideo) {
+			attachedVideo = undefined;
 		}
 	}
 

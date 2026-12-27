@@ -1,4 +1,5 @@
-use std::net::Ipv6Addr;
+use std::net::{Ipv4Addr, Ipv6Addr};
+use std::time::Duration;
 use std::{net::SocketAddr, sync::Arc};
 
 use anyhow::Context;
@@ -157,14 +158,19 @@ pub async fn run() -> anyhow::Result<()> {
             loop {
                 if let Err(err) = conman.do_connection_job().await {
                     error!("Error in connection manager: {:?}", err);
+                    if err.to_string().contains("closed") {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
                 }
             }
         });
 
     let bind_addr6: SocketAddr =
         SocketAddr::new(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 0).into(), config.port);
+    let bind_addr4: SocketAddr = SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), config.port);
 
-    let (task_handle_tx, mut task_handle_rx) = tokio::sync::mpsc::channel(10);
+    let (task_handle_tx, mut task_handle_rx) = tokio::sync::mpsc::channel(64);
     let service = BalancerService {
         ctx,
         link: service_link,
@@ -172,20 +178,44 @@ pub async fn run() -> anyhow::Result<()> {
         peer_addr: None,
     };
 
-    // on linux, binding ipv6 will also bind ipv4
-    let listener6 = TcpListener::bind(bind_addr6)
-        .await
-        .context("binding primary inbound socket")?;
+    // Prefer dual-stack IPv6 listener on Linux; fall back to IPv4 when IPv6 is disabled.
+    let (listener, bound_addr) = match TcpListener::bind(bind_addr6).await {
+        Ok(l) => (l, bind_addr6),
+        Err(err) => {
+            tracing::warn!(
+                "Failed to bind IPv6 socket {} ({}); falling back to IPv4 {}",
+                bind_addr6,
+                err,
+                bind_addr4
+            );
+            let l = TcpListener::bind(bind_addr4)
+                .await
+                .context("binding primary inbound socket")?;
+            (l, bind_addr4)
+        }
+    };
 
-    info!("Serving on {}", bind_addr6);
+    info!("Serving on {}", bound_addr);
     let mut tasks = FuturesUnordered::new();
+    let shutdown = shutdown_signal();
+    tokio::pin!(shutdown);
     loop {
-        let accept_fut = Box::pin(listener6.accept());
+        let accept_fut = Box::pin(listener.accept());
 
         let (stream, addr) = tokio::select! {
+            _ = &mut shutdown => {
+                info!("Shutdown signal received; stopping balancer listener");
+                break;
+            }
             stream = accept_fut.fuse() => {
-                let (stream, addr) = stream?;
-                (stream, addr)
+                match stream {
+                    Ok((stream, addr)) => (stream, addr),
+                    Err(err) => {
+                        error!("Error accepting inbound TCP connection (retrying): {:?}", err);
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue;
+                    }
+                }
             }
 
             // process completed tasks
@@ -224,5 +254,30 @@ pub async fn run() -> anyhow::Result<()> {
             Ok(task) => tasks.push(task),
             Err(err) => error!("Error spawning task to serve http: {:?}", err),
         }
+    }
+
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sigterm) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            sigterm.recv().await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
     }
 }

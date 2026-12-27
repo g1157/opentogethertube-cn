@@ -129,15 +129,40 @@ async fn main() -> anyhow::Result<()> {
     };
 
     let router = Router::new()
-        .route("/status", get(status))
-        .route("/state", get(serve_state))
-        .route("/state/stream", get(serve_event_stream))
+        .route("/status", get(status).options(preflight))
+        .route("/state", get(serve_state).options(preflight))
+        .route("/state/stream", get(serve_event_stream).options(preflight))
         .route("/{*path}", options(preflight))
         .with_state(app_state);
 
     let listener = tokio::net::TcpListener::bind(bind_addr).await?;
     info!(addr = %bind_addr, "ott-collector (Axum) listening");
-    axum::serve(listener, router).await?;
+    axum::serve(listener, router)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
 
     Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sigterm) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            sigterm.recv().await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
+    }
 }

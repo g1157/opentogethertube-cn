@@ -498,7 +498,7 @@ router.get(
 				res.status(502).json({ error: "the track is unavailable" });
 				return;
 			}
-			sendCachedTrack(res, cached, wantsSoa);
+			sendCachedTrack(res, cached, wantsSoa, page);
 			return;
 		}
 		const [, showId, lineNumber, episodeNumber] = match;
@@ -561,11 +561,16 @@ router.get(
 			return;
 		}
 		trackCache.set(page, payload);
-		sendCachedTrack(res, payload, wantsSoa);
+		sendCachedTrack(res, payload, wantsSoa, page);
 	}),
 );
 
-function sendCachedTrack(res: express.Response, entry: CachedTrackPayload, wantsSoa: boolean) {
+function sendCachedTrack(
+	res: express.Response,
+	entry: CachedTrackPayload,
+	wantsSoa: boolean,
+	cacheKey?: string,
+) {
 	// Parse upstream XML server-side and serve structured JSON or compact binary SoA so
 	// third-party XML can never execute in this origin if opened directly in a browser tab.
 	res.set("Cache-Control", "private, max-age=86400");
@@ -577,6 +582,10 @@ function sendCachedTrack(res: express.Response, entry: CachedTrackPayload, wants
 				items: DanmakuComment[];
 			};
 			entry.soaBuffer = Buffer.from(encodeDanmakuSoaBinary(parsed.items));
+			if (cacheKey) {
+				// Re-record byte accounting when materializing the second wire format.
+				trackCache.set(cacheKey, entry);
+			}
 		}
 		res.type(DANMAKU_SOA_MIME).send(entry.soaBuffer);
 		return;
@@ -584,6 +593,9 @@ function sendCachedTrack(res: express.Response, entry: CachedTrackPayload, wants
 	if (!entry.jsonBuffer && entry.soaBuffer) {
 		const items = decodeDanmakuSoaBinary(entry.soaBuffer);
 		entry.jsonBuffer = Buffer.from(JSON.stringify({ items }), "utf8");
+		if (cacheKey) {
+			trackCache.set(cacheKey, entry);
+		}
 	}
 	res.type("application/json; charset=utf-8").send(entry.jsonBuffer);
 }

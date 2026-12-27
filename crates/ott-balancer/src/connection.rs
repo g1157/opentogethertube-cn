@@ -212,14 +212,19 @@ async fn connect_and_maintain(
         loop {
             tokio::select! {
                 msg = outbound_rx.recv() => {
-                    if let Some(SocketMessage::Message(msg)) = msg {
-                        debug!(event = "ws", balancer_id = %*BALANCER_ID,  node_id = %monolith_id, direction = "tx");
-                        if let Err(err) = stream.send(msg).await {
-                            error!("Error sending ws message to monolith: {:?}", err);
+                    match msg {
+                        Some(SocketMessage::Message(msg)) => {
+                            debug!(event = "ws", balancer_id = %*BALANCER_ID,  node_id = %monolith_id, direction = "tx");
+                            if let Err(err) = stream.send(msg).await {
+                                error!("Error sending ws message to monolith: {:?}", err);
+                                break;
+                            }
+                        }
+                        #[allow(deprecated)]
+                        Some(SocketMessage::End) | None => {
+                            debug!(node_id = %monolith_id, "Monolith outbound channel closed; exiting connection loop");
                             break;
                         }
-                    } else {
-                        continue;
                     }
                 }
 

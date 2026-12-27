@@ -34,7 +34,7 @@ ott-net-guard = { path = "crates/ott-net-guard" }
 pin-project = "1.1.5"
 prometheus = { version = "0.13.3", features = ["process"] }
 rand = "0.8.5"
-reqwest = { version = "0.12.3", features = ["json", "stream", "rustls-tls"] }
+reqwest = { version = "0.12.3", features = ["json", "stream", "rustls-tls", "gzip", "brotli", "deflate"] }
 route-recognizer = "0.3.1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }

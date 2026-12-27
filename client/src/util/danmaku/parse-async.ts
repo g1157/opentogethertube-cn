@@ -8,12 +8,34 @@ interface PendingJob {
 }
 
 let worker: Worker | null | undefined;
+let workerCrashes = 0;
+let workerRetryAfterMs = 0;
+const MAX_WORKER_RETRIES = 3;
+const WORKER_RETRY_COOLDOWN_MS = 10_000;
 let nextJobId = 1;
 const pending = new Map<number, PendingJob>();
+
+function resetFailedWorker(created: Worker, reason: string) {
+	for (const job of pending.values()) {
+		job.reject(new Error(reason));
+	}
+	pending.clear();
+	created.terminate();
+	workerCrashes += 1;
+	if (workerCrashes >= MAX_WORKER_RETRIES) {
+		worker = null;
+	} else {
+		worker = undefined;
+		workerRetryAfterMs = Date.now() + WORKER_RETRY_COOLDOWN_MS;
+	}
+}
 
 function getParseWorker(): Worker | null {
 	if (worker !== undefined) {
 		return worker;
+	}
+	if (Date.now() < workerRetryAfterMs) {
+		return null;
 	}
 	if (typeof Worker === "undefined") {
 		worker = null;
@@ -24,7 +46,12 @@ function getParseWorker(): Worker | null {
 			type: "module",
 		});
 		created.onmessage = (
-			event: MessageEvent<{ id: number; ok: boolean; items?: DanmakuItem[]; error?: string }>,
+			event: MessageEvent<{
+				id: number;
+				ok: boolean;
+				items?: DanmakuItem[] | null;
+				error?: string;
+			}>,
 		) => {
 			const job = pending.get(event.data.id);
 			if (!job) {
@@ -38,12 +65,10 @@ function getParseWorker(): Worker | null {
 			}
 		};
 		created.onerror = () => {
-			for (const job of pending.values()) {
-				job.reject(new Error("Danmaku worker crashed"));
-			}
-			pending.clear();
-			created.terminate();
-			worker = null;
+			resetFailedWorker(created, "Danmaku worker crashed");
+		};
+		created.onmessageerror = () => {
+			resetFailedWorker(created, "Danmaku worker message deserialization failed");
 		};
 		worker = created;
 		return worker;
@@ -51,6 +76,45 @@ function getParseWorker(): Worker | null {
 		worker = null;
 		return null;
 	}
+}
+
+function runWorkerJob(
+	w: Worker,
+	send: (id: number) => void,
+	signal?: AbortSignal,
+): Promise<DanmakuItem[] | null> {
+	if (signal?.aborted) {
+		return Promise.reject(new Error("Danmaku parse aborted"));
+	}
+	const id = nextJobId++;
+	return new Promise<DanmakuItem[] | null>((resolve, reject) => {
+		const onAbort = () => {
+			if (pending.delete(id)) {
+				reject(new Error("Danmaku parse aborted"));
+			}
+		};
+		const cleanup = () => {
+			signal?.removeEventListener("abort", onAbort);
+		};
+		pending.set(id, {
+			resolve: items => {
+				cleanup();
+				resolve(items);
+			},
+			reject: err => {
+				cleanup();
+				reject(err);
+			},
+		});
+		signal?.addEventListener("abort", onAbort, { once: true });
+		try {
+			send(id);
+		} catch (err) {
+			pending.delete(id);
+			cleanup();
+			reject(err instanceof Error ? err : new Error(String(err)));
+		}
+	});
 }
 
 /**
@@ -62,6 +126,7 @@ export async function parseDanmakuOffThread(
 	kind: "xml" | "json",
 	body: string,
 	fallbackJson: (text: string) => DanmakuItem[] | null,
+	signal?: AbortSignal,
 ): Promise<DanmakuItem[] | null> {
 	// Mixed CDATA/comment XML keeps DOMParser semantics when `<!` appears in browser context.
 	if (kind === "xml" && body.includes("<!")) {
@@ -75,18 +140,17 @@ export async function parseDanmakuOffThread(
 	if (!w) {
 		return kind === "json" ? fallbackJson(body) : parseDanmakuXml(body);
 	}
-	const id = nextJobId++;
-	return new Promise<DanmakuItem[] | null>((resolve, reject) => {
-		pending.set(id, { resolve, reject });
-		w.postMessage({ id, kind, body });
-	});
+	return runWorkerJob(w, id => w.postMessage({ id, kind, body }), signal);
 }
 
 /**
  * Decodes a compact binary SoA danmaku payload (`application/x-ott-danmaku-soa`) emitted by
  * Rust `ott-native`, transferring the `ArrayBuffer` zero-copy to the Web Worker for large tracks.
  */
-export async function parseDanmakuSoaOffThread(bytes: Uint8Array): Promise<DanmakuItem[] | null> {
+export async function parseDanmakuSoaOffThread(
+	bytes: Uint8Array,
+	signal?: AbortSignal,
+): Promise<DanmakuItem[] | null> {
 	if (bytes.byteLength < 64 * 1024) {
 		return decodeDanmakuSoaBinary(bytes);
 	}
@@ -98,9 +162,5 @@ export async function parseDanmakuSoaOffThread(bytes: Uint8Array): Promise<Danma
 		bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
 			? bytes.buffer
 			: bytes.slice().buffer;
-	const id = nextJobId++;
-	return new Promise<DanmakuItem[] | null>((resolve, reject) => {
-		pending.set(id, { resolve, reject });
-		w.postMessage({ id, kind: "soa", buffer }, [buffer]);
-	});
+	return runWorkerJob(w, id => w.postMessage({ id, kind: "soa", buffer }, [buffer]), signal);
 }

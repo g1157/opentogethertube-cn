@@ -38,6 +38,7 @@ pub struct HlsManifestSummary {
 }
 
 pub fn parse_hls_manifest(text: &str) -> HlsManifestSummary {
+    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let mut variants = Vec::new();
     let mut segments = Vec::new();
     let mut total_duration = 0.0f64;
@@ -95,17 +96,19 @@ pub fn parse_hls_manifest(text: &str) -> HlsManifestSummary {
         }
     }
 
+    let is_live = variants.is_empty() && !has_endlist;
     HlsManifestSummary {
         variants,
         segments,
         total_duration,
-        is_live: !has_endlist,
+        is_live,
         map_uri,
     }
 }
 
 fn parse_stream_inf_attrs(attrs: &str) -> (u64, Option<u32>, Option<u32>) {
     let mut bandwidth = 0u64;
+    let mut average_bandwidth = 0u64;
     let mut width = None;
     let mut height = None;
 
@@ -119,6 +122,10 @@ fn parse_stream_inf_attrs(attrs: &str) -> (u64, Option<u32>, Option<u32>) {
             if let Ok(bw) = val.parse::<u64>() {
                 bandwidth = bw;
             }
+        } else if key.eq_ignore_ascii_case("AVERAGE-BANDWIDTH") {
+            if let Ok(bw) = val.parse::<u64>() {
+                average_bandwidth = bw;
+            }
         } else if key.eq_ignore_ascii_case("RESOLUTION") {
             if let Some((w_s, h_s)) = val.split_once('x').or_else(|| val.split_once('X')) {
                 if let (Ok(w), Ok(h)) = (w_s.parse::<u32>(), h_s.parse::<u32>()) {
@@ -131,7 +138,15 @@ fn parse_stream_inf_attrs(attrs: &str) -> (u64, Option<u32>, Option<u32>) {
         }
     }
 
-    (bandwidth, width, height)
+    (
+        if bandwidth > 0 {
+            bandwidth
+        } else {
+            average_bandwidth
+        },
+        width,
+        height,
+    )
 }
 
 fn parse_quoted_attr(attrs: &str, name: &str) -> Option<String> {

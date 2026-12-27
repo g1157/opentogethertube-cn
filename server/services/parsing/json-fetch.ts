@@ -22,7 +22,7 @@ export async function fetchPublicJson<T>(
 			{ Accept: "application/json" },
 			false,
 		);
-		if (resp.status >= 400) {
+		if (resp.status < 200 || resp.status >= 300) {
 			throw new Error(`Request failed with status code ${resp.status}`);
 		}
 		return {

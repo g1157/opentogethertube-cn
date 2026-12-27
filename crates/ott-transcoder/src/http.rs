@@ -305,9 +305,6 @@ async fn handle_create_session(
     }
 
     state.sessions.insert(session.id.clone(), session.clone());
-    if state.config.dedup_sessions {
-        state.dedup_index.insert(dedup_key, session.id.clone());
-    }
     state
         .metrics
         .active_sessions
@@ -331,6 +328,10 @@ async fn handle_create_session(
             format!("Failed to start FFmpeg worker: {err}"),
             "WORKER_START_FAILED",
         );
+    }
+
+    if state.config.dedup_sessions {
+        state.dedup_index.insert(dedup_key, session.id.clone());
     }
 
     let proxied_sub = sub_res.map(|s| format!("{base}/sub/{}.{}", session.id, s.ext));
@@ -533,7 +534,13 @@ async fn stream_file(
         _ => return error_response(StatusCode::NOT_FOUND, "File not found", "NOT_FOUND"),
     };
     let total_len = meta.len();
-    let etag = format!("\"{total_len:x}\"");
+    let mtime_secs = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let etag = format!("\"{total_len:x}-{mtime_secs:x}\"");
 
     if let Some(inm) = req_headers.get(IF_NONE_MATCH).and_then(|v| v.to_str().ok()) {
         if inm.trim() == etag {
@@ -547,12 +554,17 @@ async fn stream_file(
     }
 
     // Support HTTP Range for seamless scrubbing and resilient partial transfers.
-    let range = req_headers
-        .get(RANGE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|raw| parse_byte_range(raw, total_len));
-
-    if let Some((start, end)) = range {
+    if let Some(raw_range) = req_headers.get(RANGE).and_then(|v| v.to_str().ok()) {
+        let Some((start, end)) = parse_byte_range(raw_range, total_len) else {
+            return with_cors(Response::builder())
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header(
+                    CONTENT_RANGE,
+                    HeaderValue::from_str(&format!("bytes */{total_len}")).unwrap(),
+                )
+                .body(Body::empty())
+                .unwrap();
+        };
         let slice_len = end - start + 1;
         let builder = with_cors(Response::builder())
             .status(StatusCode::PARTIAL_CONTENT)

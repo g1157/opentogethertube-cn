@@ -223,6 +223,10 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 			console.log("reconnect(): connection is not active, ignoring");
 			return;
 		}
+		if (this.recoveringToken) {
+			console.log("reconnect(): token recovery already in progress, ignoring");
+			return;
+		}
 		console.log("reconnecting...");
 		this.recoveryStart ??= performance.now();
 		this.reconnectAttempts.value += 1;
@@ -316,10 +320,25 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 	}
 
 	private onOpen() {
+		const token = getAuthToken();
+		if (!token || !token.trim()) {
+			if (!this.recoveringToken && this.tokenRecoveryAttempts < MAX_TOKEN_RECOVERIES) {
+				this.tokenRecoveryAttempts += 1;
+				this.closeSocket();
+				this.clearTimers();
+				this.issue.value = "network";
+				this.reconnecting.value = true;
+				setAuthToken(null);
+				void this.recoverMissingToken();
+			} else {
+				this.finishKicked(OttWebsocketError.MISSING_TOKEN);
+			}
+			return;
+		}
 		try {
 			const authMsg: ClientMessageAuthenticate = {
 				action: "auth",
-				token: getAuthToken() as AuthToken,
+				token,
 			};
 			this.socket!.send(JSON.stringify(authMsg));
 		} catch {
@@ -356,6 +375,7 @@ export class OttRoomConnectionReal implements OttRoomConnection {
 				this.finishKicked(OttWebsocketError.MISSING_TOKEN, false);
 				return;
 			}
+			this.recoveringToken = false;
 			this.reconnect();
 		} finally {
 			if (gen === this.connectionGeneration) {

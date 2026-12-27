@@ -168,7 +168,10 @@ pub fn parse_dash_metadata(xml: &str) -> Result<DashMetadata, DashParseError> {
         let ns_uri = resolve_ns(stack, &namespaces, prefix);
 
         if stack.is_empty() {
-            if *root_seen || local != "MPD" || (!ns_uri.is_empty() && ns_uri != DASH_NAMESPACE) {
+            if *root_seen
+                || local != "MPD"
+                || (!ns_uri.is_empty() && !ns_uri.eq_ignore_ascii_case(DASH_NAMESPACE))
+            {
                 return Err(DashParseError::InvalidRoot);
             }
             *root_seen = true;
@@ -197,17 +200,33 @@ pub fn parse_dash_metadata(xml: &str) -> Result<DashMetadata, DashParseError> {
         };
 
         let in_dash_ns = frame.ns_uri == *root_ns;
+        let is_non_video_content = frame
+            .content_type
+            .as_deref()
+            .is_some_and(|ct| !ct.eq_ignore_ascii_case("video"));
+        let is_non_video_mime = frame
+            .mime_type
+            .as_deref()
+            .map(|m| m.trim().to_ascii_lowercase())
+            .is_some_and(|m| {
+                m.starts_with("audio/")
+                    || m.starts_with("text/")
+                    || m.starts_with("image/")
+                    || m == "application/ttml+xml"
+                    || m == "application/mp4"
+                        && frame
+                            .content_type
+                            .as_deref()
+                            .is_some_and(|ct| ct.eq_ignore_ascii_case("text"))
+            });
         if in_dash_ns
             && frame.local == "Representation"
             && stack.len() == 3
             && parent.is_some_and(|p| p.local == "AdaptationSet" && p.ns_uri == frame.ns_uri)
             && stack[1].local == "Period"
             && stack[1].ns_uri == frame.ns_uri
-            && frame.content_type.as_deref() != Some("audio")
-            && !frame
-                .mime_type
-                .as_deref()
-                .is_some_and(|m| m.starts_with("audio/"))
+            && !is_non_video_content
+            && !is_non_video_mime
         {
             if let (Some(w), Some(h)) = (frame.width, frame.height) {
                 if metadata.width.is_none_or(|cur| w > cur) {
@@ -285,21 +304,25 @@ pub fn parse_dash_metadata(xml: &str) -> Result<DashMetadata, DashParseError> {
             }
             Ok(Event::Text(e)) => {
                 if let Some(ref mut title) = active_title {
-                    let part = e.unescape().map_err(|_| DashParseError::InvalidXml)?;
-                    if title.text.len() + part.len() > MAX_TITLE_LENGTH {
-                        return Err(DashParseError::TitleTooLong);
+                    if stack.len() == title.depth {
+                        let part = e.unescape().map_err(|_| DashParseError::InvalidXml)?;
+                        if title.text.len() + part.len() > MAX_TITLE_LENGTH {
+                            return Err(DashParseError::TitleTooLong);
+                        }
+                        title.text.push_str(&part);
                     }
-                    title.text.push_str(&part);
                 }
             }
             Ok(Event::CData(e)) => {
                 if let Some(ref mut title) = active_title {
-                    let part =
-                        std::str::from_utf8(e.as_ref()).map_err(|_| DashParseError::InvalidXml)?;
-                    if title.text.len() + part.len() > MAX_TITLE_LENGTH {
-                        return Err(DashParseError::TitleTooLong);
+                    if stack.len() == title.depth {
+                        let part = std::str::from_utf8(e.as_ref())
+                            .map_err(|_| DashParseError::InvalidXml)?;
+                        if title.text.len() + part.len() > MAX_TITLE_LENGTH {
+                            return Err(DashParseError::TitleTooLong);
+                        }
+                        title.text.push_str(part);
                     }
-                    title.text.push_str(part);
                 }
             }
             Ok(Event::End(_)) => {
@@ -324,6 +347,9 @@ pub fn parse_dash_metadata(xml: &str) -> Result<DashMetadata, DashParseError> {
 
     if !root_seen {
         return Err(DashParseError::InvalidRoot);
+    }
+    if !stack.is_empty() {
+        return Err(DashParseError::InvalidXml);
     }
 
     Ok(metadata)
@@ -361,6 +387,30 @@ mod tests {
         assert!(matches!(
             parse_dash_metadata(evil),
             Err(DashParseError::DoctypeDisallowed)
+        ));
+    }
+
+    #[test]
+    fn accepts_iso_lowercase_namespace_and_rejects_unclosed_xml() {
+        let mpd = r#"<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" mediaPresentationDuration="PT60S">
+  <Period>
+    <AdaptationSet mimeType="video/mp4">
+      <Representation bandwidth="2000000" width="1280" height="720"/>
+    </AdaptationSet>
+    <AdaptationSet mimeType="text/vtt">
+      <Representation bandwidth="9999999" width="9999" height="9999"/>
+    </AdaptationSet>
+  </Period>
+</MPD>"#;
+        let meta = parse_dash_metadata(mpd).unwrap();
+        assert_eq!(meta.duration.as_deref(), Some("PT60S"));
+        assert_eq!(meta.width, Some(1280));
+        assert_eq!(meta.top_bandwidth, 2_000_000);
+
+        let truncated = r#"<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"><Period>"#;
+        assert!(matches!(
+            parse_dash_metadata(truncated),
+            Err(DashParseError::InvalidXml)
         ));
     }
 }

@@ -39,7 +39,7 @@ export async function fetchManifestText(url: string, options: ManifestFetchOptio
 			reqHeaders,
 			false,
 		);
-		if (nativeResp.status >= 400) {
+		if (nativeResp.status < 200 || nativeResp.status >= 300) {
 			throw new BadApiArgumentException(
 				"manifest",
 				`Manifest request failed with HTTP ${nativeResp.status}`,

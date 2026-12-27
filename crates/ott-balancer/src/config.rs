@@ -79,10 +79,19 @@ impl Default for BalancerConfig {
 
 impl BalancerConfig {
     pub fn load(path: &PathBuf) -> Result<(), anyhow::Error> {
-        let config: BalancerConfig = figment::Figment::new()
+        let mut config: BalancerConfig = figment::Figment::new()
             .merge(figment::providers::Toml::file(path))
             .merge(figment::providers::Env::prefixed("BALANCER_"))
             .extract()?;
+
+        config.api_key = config
+            .api_key
+            .map(|k| k.trim().to_owned())
+            .filter(|k| !k.is_empty());
+        config.hostname = config
+            .hostname
+            .map(|h| h.trim().to_owned())
+            .filter(|h| !h.is_empty());
 
         if let Some(region) = figment::providers::Env::var("FLY_REGION") {
             config.region.set(region.into());

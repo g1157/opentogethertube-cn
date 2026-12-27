@@ -26,8 +26,10 @@ interface StoredRoom {
 	snapshot: Snapshot;
 }
 
+const TOKEN_PATTERN = /^[a-f0-9]{64}$/;
+
 const messageSchema = z.discriminatedUnion("action", [
-	z.object({ action: z.literal("auth"), token: z.string().regex(/^[a-f0-9]{64}$/) }),
+	z.object({ action: z.literal("auth"), token: z.unknown() }),
 	z.object({
 		action: z.literal("status"),
 		status: z.nativeEnum(PlayerStatus),
@@ -481,6 +483,11 @@ export class RoomObject extends DurableObject<Env> {
 				}
 				const message = messageSchema.parse(input);
 				if (message.action === "auth") {
+					if (typeof message.token !== "string" || !TOKEN_PATTERN.test(message.token)) {
+						this.close(socket, 4004, "Missing or invalid token");
+						await this.commit();
+						return;
+					}
 					await this.authenticate(socket, attachment, message.token);
 					return;
 				}
@@ -633,11 +640,17 @@ export class RoomObject extends DurableObject<Env> {
 				continue;
 			}
 			for (const message of messages) {
-				this.send(socket, message);
+				if (!this.send(socket, message)) {
+					break;
+				}
 			}
 		}
-		// Failed sends may have removed the last viewer. Persist that pause as well.
-		if (JSON.stringify(room.snapshot) !== this.saved) {
+		// Failed sends may have dropped viewers or queued leave broadcasts; flush them too.
+		if (
+			room.messages.length > 0 ||
+			room.dirty.size > 0 ||
+			JSON.stringify(room.snapshot) !== this.saved
+		) {
 			await this.commit();
 			return;
 		}
