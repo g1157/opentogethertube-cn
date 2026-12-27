@@ -9,11 +9,14 @@ use ott_common::discovery::{ConnectionConfig, ServiceDiscoveryMsg};
 use tokio_tungstenite::{connect_async, WebSocketStream};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
+use tungstenite::client::IntoClientRequest;
+use tungstenite::http::header::{HeaderValue, AUTHORIZATION};
 use tungstenite::protocol::frame::coding::CloseCode;
 use tungstenite::protocol::CloseFrame;
 use tungstenite::Message;
 
 use crate::balancer::BalancerLink;
+use crate::config::BalancerConfig;
 use crate::messages::SocketMessage;
 use crate::monolith::NewMonolith;
 use crate::service::set_discovery_metrics;
@@ -85,25 +88,67 @@ impl MonolithConnectionManager {
     }
 }
 
+const INITIAL_RECONNECT_BACKOFF: Duration = Duration::from_millis(500);
+const MAX_RECONNECT_BACKOFF: Duration = Duration::from_secs(5);
+
+fn build_monolith_ws_request(
+    uri: &str,
+) -> Result<tungstenite::handshake::client::Request, Box<tungstenite::Error>> {
+    let mut request = uri.into_client_request().map_err(Box::new)?;
+    if let Some(api_key) = BalancerConfig::try_get().and_then(|c| c.api_key.as_deref()) {
+        if let Ok(value) = HeaderValue::from_str(&format!("Bearer {api_key}")) {
+            request.headers_mut().insert(AUTHORIZATION, value);
+        }
+    }
+    Ok(request)
+}
+
+async fn sleep_or_cancel(duration: Duration, cancel: &CancellationToken) -> bool {
+    tokio::select! {
+        _ = tokio::time::sleep(duration) => false,
+        _ = cancel.cancelled() => true,
+    }
+}
+
 async fn connect_and_maintain(
     conf: ConnectionConfig,
     link: BalancerLink,
     cancel: CancellationToken,
 ) {
     let mut stream: WebSocketStream<_>;
+    let mut backoff = INITIAL_RECONNECT_BACKOFF;
     loop {
         // start the initial connection as if this is a brand new connection
         loop {
+            let ws_request = match build_monolith_ws_request(conf.uri().as_str()) {
+                Ok(req) => req,
+                Err(err) => {
+                    error!("Invalid monolith WebSocket URI {}: {}", conf.uri(), err);
+                    if sleep_or_cancel(backoff, &cancel).await {
+                        info!(
+                            "Monolith connection cancelled, safely ending: {}",
+                            conf.uri()
+                        );
+                        return;
+                    }
+                    backoff = (backoff * 2).min(MAX_RECONNECT_BACKOFF);
+                    continue;
+                }
+            };
             tokio::select! {
-                result = connect_async(conf.uri()) => {
+                result = connect_async(ws_request) => {
                     match result {
                         Ok((s, _)) => {
                             stream = s;
                             break;
                         },
                         Err(err) => {
-                            error!("Failed to connect to monolith: {}", err);
-                            tokio::time::sleep(Duration::from_secs(5)).await;
+                            error!("Failed to connect to monolith (retry in {:?}): {}", backoff, err);
+                            if sleep_or_cancel(backoff, &cancel).await {
+                                info!("Monolith connection cancelled, safely ending: {}", conf.uri());
+                                return;
+                            }
+                            backoff = (backoff * 2).min(MAX_RECONNECT_BACKOFF);
                             continue;
                         }
                     }
@@ -188,6 +233,7 @@ async fn connect_and_maintain(
                             continue;
                         };
                         info!("Monolith {id} linked to balancer", id = monolith_id);
+                        backoff = INITIAL_RECONNECT_BACKOFF;
                         outbound_rx = rx;
                     }
                     _ => {

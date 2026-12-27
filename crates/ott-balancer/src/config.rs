@@ -110,6 +110,10 @@ impl BalancerConfig {
         debug_assert!(CONFIG.get().is_some(), "config not initialized");
         CONFIG.get().expect("config not initialized")
     }
+
+    pub fn try_get() -> Option<&'static Self> {
+        CONFIG.get()
+    }
 }
 
 #[derive(Debug, Parser)]

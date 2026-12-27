@@ -1,5 +1,5 @@
 import { fetchManifestText } from "./parsing/manifest-fetch.js";
-import { parseHlsManifest } from "./parsing/hls-metadata.js";
+import { parseHlsManifestAsync } from "./parsing/hls-metadata.js";
 import URL from "node:url";
 import { assertPublicMediaUrl } from "../ffprobe.js";
 import { corsFromHeaders } from "./cors-probe.js";
@@ -63,7 +63,7 @@ export default class HlsVideoAdapter extends ServiceAdapter {
 			origin: appOrigin,
 		});
 		const cors = corsFromHeaders(resp.headers as Record<string, unknown>, appOrigin);
-		const manifest = parseHlsManifest(String(resp.data ?? ""));
+		const manifest = await parseHlsManifestAsync(String(resp.data ?? ""));
 
 		let duration = 0;
 		let title: string | undefined;
@@ -100,7 +100,7 @@ export default class HlsVideoAdapter extends ServiceAdapter {
 				accept: HLS_MANIFEST_ACCEPT,
 				origin: appOrigin,
 			});
-			const manifest2 = parseHlsManifest(String(respStreams.data ?? ""));
+			const manifest2 = await parseHlsManifestAsync(String(respStreams.data ?? ""));
 			duration = manifest2.totalDuration;
 			title = manifest2.segments[0]?.title;
 			isLive = manifest2.isLive;

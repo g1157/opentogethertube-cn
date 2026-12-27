@@ -60,19 +60,39 @@ export async function cleanupOrphanSubtitleUploads(
 	onlineRoomNames: readonly string[],
 	graceMs = 60 * 60 * 1000,
 ): Promise<number> {
-	const protectedNames = new Set<string>();
-	const permanentRooms = await DbRoomModel.findAll({ attributes: ["name"] });
-	for (const room of permanentRooms) {
-		protectedNames.add(room.name.toLowerCase());
-	}
-	for (const name of onlineRoomNames) {
-		protectedNames.add(name.toLowerCase());
-	}
 	const cutoff = new Date(Date.now() - graceMs);
 	const candidates = await DbSubtitleUploadModel.findAll({
 		where: { createdAt: { [Op.lt]: cutoff } },
 		attributes: ["id", "roomName"],
 	});
+	if (candidates.length === 0) {
+		return 0;
+	}
+
+	const protectedNames = new Set<string>();
+	for (const name of onlineRoomNames) {
+		protectedNames.add(name.toLowerCase());
+	}
+
+	const candidateRoomNames = [
+		...new Set(
+			candidates
+				.map(row => row.roomName.toLowerCase())
+				.filter(name => !protectedNames.has(name)),
+		),
+	];
+	if (candidateRoomNames.length > 0) {
+		const permanentRooms = await DbRoomModel.findAll({
+			where: Sequelize.where(Sequelize.fn("lower", Sequelize.col("name")), {
+				[Op.in]: candidateRoomNames,
+			}),
+			attributes: ["name"],
+		});
+		for (const room of permanentRooms) {
+			protectedNames.add(room.name.toLowerCase());
+		}
+	}
+
 	const orphanIds = candidates
 		.filter(row => !protectedNames.has(row.roomName.toLowerCase()))
 		.map(row => row.id);

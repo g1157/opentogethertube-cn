@@ -138,11 +138,14 @@ export async function sweepScreeningReminders(now = Date.now()): Promise<Screeni
 				await mapConcurrent(recipients, 4, async userId => {
 					const locale = preferences.get(userId)?.locale;
 					const message = buildScreeningMessage(locale, roomTitle, note.text);
+					const receipt = key + "inapp:" + userId;
+					let claimed = false;
 					try {
-						const receipt = key + "inapp:" + userId;
-						if (await redisClient.get(receipt)) {
+						const lock = await redisClient.set(receipt, "1", { NX: true, EX: ttl });
+						if (lock === null) {
 							return;
 						}
+						claimed = true;
 						await storage.createNotification(userId, {
 							type: "screening",
 							title: message.title,
@@ -151,8 +154,10 @@ export async function sweepScreeningReminders(now = Date.now()): Promise<Screeni
 						});
 						counterNotificationSent.inc({ type: "screening", channel: "inapp" });
 						result.notified++;
-						await redisClient.setEx(receipt, ttl, "1");
 					} catch (error) {
+						if (claimed) {
+							await redisClient.del(receipt).catch(() => undefined);
+						}
 						failed = true;
 						log.error(`Failed to store notification for user ${userId}: ${error}`);
 						counterNotificationFailed.inc({ type: "screening", reason: "inapp-error" });
@@ -163,12 +168,18 @@ export async function sweepScreeningReminders(now = Date.now()): Promise<Screeni
 						const subscriptions =
 							await storage.listPushSubscriptionsForUsers(recipients);
 						await mapConcurrent(subscriptions, 4, async subscription => {
+							const receipt =
+								key + "push:" + subscription.userId + ":" + subscription.id;
+							let claimed = false;
 							try {
-								const receipt =
-									key + "push:" + subscription.userId + ":" + subscription.id;
-								if (await redisClient.get(receipt)) {
+								const lock = await redisClient.set(receipt, "1", {
+									NX: true,
+									EX: ttl,
+								});
+								if (lock === null) {
 									return;
 								}
+								claimed = true;
 								const locale = preferences.get(subscription.userId)?.locale;
 								const message = buildScreeningMessage(locale, roomTitle, note.text);
 								const delivery = await sendPushNotification(subscription, {
@@ -181,11 +192,13 @@ export async function sweepScreeningReminders(now = Date.now()): Promise<Screeni
 									result.pushSent++;
 								}
 								if (delivery === "failed") {
+									await redisClient.del(receipt).catch(() => undefined);
 									failed = true;
-								} else {
-									await redisClient.setEx(receipt, ttl, "1");
 								}
 							} catch (error) {
+								if (claimed) {
+									await redisClient.del(receipt).catch(() => undefined);
+								}
 								failed = true;
 								log.error(`Push delivery failed: ${error}`);
 							}

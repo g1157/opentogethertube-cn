@@ -1,5 +1,6 @@
+import { isDanmakuSoaView } from "ott-common/danmaku-soa";
 import type { DanmakuArea } from "@/stores/settings";
-import type { DanmakuItem } from "./parse";
+import type { DanmakuItem, DanmakuTrack } from "./parse";
 
 /** One on-screen comment, in CSS pixels relative to the video content box. */
 export interface DanmakuRenderItem {
@@ -75,7 +76,7 @@ interface ActiveItem {
  * layer, so the whole scheduler runs headless under test.
  */
 export class DanmakuEngine {
-	private items: DanmakuItem[] = [];
+	private items: DanmakuTrack = [];
 	private config: DanmakuEngineConfig;
 	private measure: (text: string, fontPx: number) => number;
 	private active: ActiveItem[] = [];
@@ -95,7 +96,7 @@ export class DanmakuEngine {
 		this.rebuildLanes();
 	}
 
-	setItems(items: DanmakuItem[]) {
+	setItems(items: DanmakuTrack) {
 		this.items = items;
 		this.reset();
 	}
@@ -105,7 +106,7 @@ export class DanmakuEngine {
 	 * slider shifts one track and reloads it on every drag; a full reset would blank the
 	 * screen and replay it from the right edge each time.
 	 */
-	replaceItems(items: DanmakuItem[]) {
+	replaceItems(items: DanmakuTrack) {
 		this.items = items;
 		if (this.lastTime !== null) {
 			this.scheduleIndex = lowerBound(this.items, this.lastTime);
@@ -217,6 +218,42 @@ export class DanmakuEngine {
 	private spawn(now: number) {
 		const { maxOnScreen, blockScroll, blockTop, blockBottom, blockColored, maxPerSecond } =
 			this.config;
+		if (isDanmakuSoaView(this.items)) {
+			const view = this.items;
+			const len = view.length;
+			while (this.scheduleIndex < len) {
+				const idx = this.scheduleIndex;
+				const time = view.timeAt(idx);
+				if (time > now) {
+					break;
+				}
+				this.scheduleIndex++;
+				if (this.active.length >= maxOnScreen) {
+					continue;
+				}
+				const modeCode = view.modeCodeAt(idx);
+				if (
+					(modeCode === 0 && blockScroll) ||
+					(modeCode === 1 && blockTop) ||
+					(modeCode === 2 && blockBottom) ||
+					(blockColored && view.colorU32At(idx) !== 0xffffff)
+				) {
+					continue;
+				}
+				while (this.spawnTimes.length && time - this.spawnTimes[0] >= 1) {
+					this.spawnTimes.shift();
+				}
+				if (this.spawnTimes.length >= maxPerSecond) {
+					continue;
+				}
+				// Decode UTF-8 text lazily ONLY for comments that pass all filters and enter view.
+				const item = view.materializeAt(idx);
+				if (item && this.place(item, item.time, now)) {
+					this.spawnTimes.push(item.time);
+				}
+			}
+			return;
+		}
 		while (this.scheduleIndex < this.items.length) {
 			const item = this.items[this.scheduleIndex];
 			if (item.time > now) {
@@ -325,7 +362,22 @@ export class DanmakuEngine {
 	}
 }
 
-function lowerBound(items: DanmakuItem[], time: number): number {
+function lowerBound(items: DanmakuTrack, time: number): number {
+	if (isDanmakuSoaView(items)) {
+		const times = items.times;
+		const target = time - items.timeOffset;
+		let low = 0;
+		let high = items.length;
+		while (low < high) {
+			const mid = (low + high) >> 1;
+			if (times[mid] < target) {
+				low = mid + 1;
+			} else {
+				high = mid;
+			}
+		}
+		return low;
+	}
 	let low = 0;
 	let high = items.length;
 	while (low < high) {

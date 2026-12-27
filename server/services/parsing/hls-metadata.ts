@@ -91,3 +91,12 @@ export function parseHlsManifest(text: string): HlsManifestSummary {
 	}
 	return parseHlsFallback(text);
 }
+
+/** Non-blocking HLS `.m3u8` parser that offloads large manifests to a Rust worker thread. */
+export async function parseHlsManifestAsync(text: string): Promise<HlsManifestSummary> {
+	const addon = getNativeAddon();
+	if (addon?.parseHlsManifestJsonAsync) {
+		return JSON.parse(await addon.parseHlsManifestJsonAsync(text)) as HlsManifestSummary;
+	}
+	return parseHlsManifest(text);
+}

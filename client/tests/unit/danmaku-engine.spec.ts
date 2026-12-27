@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { encodeDanmakuSoaBinary, parseDanmakuSoaView } from "ott-common/danmaku-soa";
 import {
 	DanmakuEngine,
 	FIXED_DURATION,
 	type DanmakuEngineConfig,
 	type DanmakuRenderItem,
 } from "@/util/danmaku/engine";
-import type { DanmakuItem } from "@/util/danmaku/parse";
+import { shiftDanmakuTime, type DanmakuItem } from "@/util/danmaku/parse";
 
 const TEXT_WIDTH_RATIO = 0.6;
 const measure = (text: string, fontPx: number) => text.length * fontPx * TEXT_WIDTH_RATIO;
@@ -363,5 +364,32 @@ describe("DanmakuEngine scheduling", () => {
 		// is not replayed).
 		expect(engine.tick(3.05)).toHaveLength(2);
 		expect(engine.activeCount).toBe(2);
+	});
+
+	it("schedules zero-copy SoA tracks with O(1) offset shifting and lazy decoding", () => {
+		const rawItems: DanmakuItem[] = [
+			makeItem({ time: 1, mode: "scroll", color: "#ffffff", text: "第一条" }),
+			makeItem({ time: 2, mode: "top", color: "#ff0000", text: "红色顶部" }),
+			makeItem({ time: 10, mode: "bottom", color: "#00ff00", text: "底部字幕" }),
+		];
+		const encoded = encodeDanmakuSoaBinary(rawItems);
+		const soaView = parseDanmakuSoaView(encoded);
+		expect(soaView.length).toBe(3);
+
+		const engine = new DanmakuEngine(makeConfig({ blockColored: true }), measure);
+		engine.setItems(soaView);
+		engine.tick(0);
+		expect(engine.tick(1.0).map(item => item.text)).toEqual(["第一条"]);
+		const at2 = engine.tick(2.1);
+		// Colored comment at t=2 is filtered out directly on raw Uint32Array color without decoding.
+		expect(at2.map(item => item.text)).toEqual(["第一条"]);
+
+		// O(1) time-offset shift shares the exact same underlying Float32Array buffer.
+		const shifted = shiftDanmakuTime(soaView, 5);
+		expect(shifted.times).toBe(soaView.times);
+		engine.configure({ blockColored: false });
+		engine.setItems(shifted);
+		engine.seekTo(15.1);
+		expect(engine.tick(15.1).map(item => item.text)).toEqual(["底部字幕"]);
 	});
 });

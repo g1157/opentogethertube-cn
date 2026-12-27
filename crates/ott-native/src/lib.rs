@@ -207,6 +207,143 @@ pub fn has_cjk_font() -> bool {
     ott_share_card::has_cjk_font()
 }
 
+/// Non-blocking CJK font detection / font-database warmup on a blocking worker thread.
+#[napi]
+pub async fn has_cjk_font_async() -> napi::Result<bool> {
+    tokio::task::spawn_blocking(ott_share_card::has_cjk_font)
+        .await
+        .map_err(|e| napi::Error::from_reason(format!("font check task panicked: {e}")))
+}
+
+#[napi(object)]
+pub struct NativeSanitizedAvatar {
+    pub content_type: String,
+    pub data: Buffer,
+    pub width: u32,
+    pub height: u32,
+}
+
+const AVATAR_MAX_DECODE_DIM: u32 = 4096;
+const AVATAR_MAX_DECODE_ALLOC: u64 = 32 * 1024 * 1024;
+const AVATAR_DEFAULT_MAX_DIM: u32 = 256;
+const AVATAR_MAX_OUTPUT_BYTES: usize = 256 * 1024;
+
+fn sanitize_avatar_bytes(
+    input: &[u8],
+    expected_content_type: &str,
+    max_dim: u32,
+) -> Result<(String, Vec<u8>, u32, u32), String> {
+    use image::codecs::jpeg::JpegEncoder;
+    use image::codecs::png::PngEncoder;
+    use image::codecs::webp::WebPEncoder;
+    use image::{ImageEncoder, ImageFormat, ImageReader, Limits};
+    use std::io::Cursor;
+
+    let expected_format = match expected_content_type {
+        "image/jpeg" => ImageFormat::Jpeg,
+        "image/png" => ImageFormat::Png,
+        "image/webp" => ImageFormat::WebP,
+        _ => return Err("Unsupported avatar content type".to_owned()),
+    };
+
+    let detected =
+        image::guess_format(input).map_err(|_| "Avatar payload is not a valid image".to_owned())?;
+    if detected != expected_format {
+        return Err("Avatar payload does not match declared content type".to_owned());
+    }
+
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(AVATAR_MAX_DECODE_DIM);
+    limits.max_image_height = Some(AVATAR_MAX_DECODE_DIM);
+    limits.max_alloc = Some(AVATAR_MAX_DECODE_ALLOC);
+
+    let mut reader = ImageReader::with_format(Cursor::new(input), expected_format);
+    reader.limits(limits);
+    let mut img = reader
+        .decode()
+        .map_err(|e| format!("Failed to decode avatar image: {e}"))?;
+
+    let (orig_w, orig_h) = (img.width(), img.height());
+    if orig_w == 0 || orig_h == 0 {
+        return Err("Avatar image has zero dimensions".to_owned());
+    }
+
+    let bound = max_dim.clamp(16, 1024);
+    if orig_w > bound || orig_h > bound {
+        img = img.thumbnail(bound, bound);
+    }
+
+    let width = img.width();
+    let height = img.height();
+    let mut out = Vec::new();
+
+    match expected_format {
+        ImageFormat::Jpeg => {
+            let rgb = img.to_rgb8();
+            let mut encoder = JpegEncoder::new_with_quality(&mut out, 85);
+            encoder
+                .encode(rgb.as_raw(), width, height, image::ExtendedColorType::Rgb8)
+                .map_err(|e| format!("Failed to encode JPEG avatar: {e}"))?;
+        }
+        ImageFormat::Png => {
+            let rgba = img.to_rgba8();
+            let encoder = PngEncoder::new(&mut out);
+            encoder
+                .write_image(
+                    rgba.as_raw(),
+                    width,
+                    height,
+                    image::ExtendedColorType::Rgba8,
+                )
+                .map_err(|e| format!("Failed to encode PNG avatar: {e}"))?;
+        }
+        ImageFormat::WebP => {
+            let rgba = img.to_rgba8();
+            let encoder = WebPEncoder::new_lossless(&mut out);
+            encoder
+                .write_image(
+                    rgba.as_raw(),
+                    width,
+                    height,
+                    image::ExtendedColorType::Rgba8,
+                )
+                .map_err(|e| format!("Failed to encode WebP avatar: {e}"))?;
+        }
+        _ => return Err("Unsupported avatar content type".to_owned()),
+    }
+
+    if out.is_empty() || out.len() > AVATAR_MAX_OUTPUT_BYTES {
+        return Err("Sanitized avatar exceeds maximum allowed size".to_owned());
+    }
+
+    Ok((expected_content_type.to_owned(), out, width, height))
+}
+
+/// Decodes, validates (with strict decompression-bomb limits), optionally downscales, and
+/// re-encodes an uploaded avatar image off-thread to strip EXIF/GPS metadata and polyglot trails.
+#[napi]
+pub async fn sanitize_avatar(
+    input: Buffer,
+    expected_content_type: String,
+    max_dim: Option<u32>,
+) -> napi::Result<NativeSanitizedAvatar> {
+    let bytes = input.to_vec();
+    let max_dim = max_dim.unwrap_or(AVATAR_DEFAULT_MAX_DIM);
+    let (content_type, data, width, height) = tokio::task::spawn_blocking(move || {
+        sanitize_avatar_bytes(&bytes, &expected_content_type, max_dim)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("avatar sanitize task panicked: {e}")))?
+    .map_err(napi::Error::from_reason)?;
+
+    Ok(NativeSanitizedAvatar {
+        content_type,
+        data: Buffer::from(data),
+        width,
+        height,
+    })
+}
+
 /// Renders a 1200x630 share card SVG to PNG on a blocking worker thread (never stalls JS event loop).
 #[napi]
 pub async fn render_share_card_png(svg: String) -> napi::Result<Buffer> {
@@ -301,6 +438,17 @@ pub fn parse_danmaku_xml_soa_native(xml: String) -> napi::Result<NativeDanmakuSo
 pub fn parse_hls_manifest_json(text: String) -> napi::Result<String> {
     let summary = parse_hls_manifest(&text);
     serde_json::to_string(&summary).map_err(|e| napi::Error::from_reason(e.to_string()))
+}
+
+/// Parses an HLS `.m3u8` manifest on a blocking worker thread (never stalls JS event loop).
+#[napi]
+pub async fn parse_hls_manifest_json_async(text: String) -> napi::Result<String> {
+    tokio::task::spawn_blocking(move || {
+        let summary = parse_hls_manifest(&text);
+        serde_json::to_string(&summary).map_err(|e| napi::Error::from_reason(e.to_string()))
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("hls parse task panicked: {e}")))?
 }
 
 /// Parses a DASH `.mpd` manifest on a blocking worker thread (never stalls JS event loop).
@@ -406,4 +554,44 @@ pub fn argon2_needs_rehash(
         .get_decimal("p")
         .is_some_and(|v| v >= target_p);
     !(alg_ok && ver_ok && m_ok && t_ok && p_ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::codecs::png::PngEncoder;
+    use image::ImageEncoder;
+
+    fn make_png(width: u32, height: u32) -> Vec<u8> {
+        let pixels = vec![0x80u8; (width * height * 4) as usize];
+        let mut buf = Vec::new();
+        PngEncoder::new(&mut buf)
+            .write_image(&pixels, width, height, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        buf
+    }
+
+    #[test]
+    fn avatar_sanitizer_strips_trailing_polyglot_and_resizes() {
+        let mut png = make_png(600, 300);
+        let marker = b"SECRET_POLYGLOT_EXIF_TRAILER";
+        png.extend_from_slice(marker);
+
+        let (ct, out, w, h) = sanitize_avatar_bytes(&png, "image/png", 256).unwrap();
+        assert_eq!(ct, "image/png");
+        assert!(w <= 256 && h <= 256);
+        assert_eq!((w, h), (256, 128));
+        assert!(!out.windows(marker.len()).any(|win| win == marker));
+    }
+
+    #[test]
+    fn avatar_sanitizer_rejects_truncated_or_mismatched_images() {
+        let fake_png = [
+            0x89u8, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13,
+        ];
+        assert!(sanitize_avatar_bytes(&fake_png, "image/png", 256).is_err());
+
+        let valid_png = make_png(4, 4);
+        assert!(sanitize_avatar_bytes(&valid_png, "image/jpeg", 256).is_err());
+    }
 }

@@ -4,6 +4,7 @@ import {
 	DANMAKU_MAX_COMMENTS,
 	DANMAKU_MAX_TEXT_LENGTH,
 } from "ott-common/danmaku";
+import { isDanmakuSoaView, type DanmakuSoaView } from "ott-common/danmaku-soa";
 
 /** A comment from a Bilibili-format danmaku XML file. */
 export interface DanmakuItem {
@@ -16,6 +17,9 @@ export interface DanmakuItem {
 }
 
 export type DanmakuMode = "scroll" | "top" | "bottom";
+
+/** Either an eagerly parsed comment array or a zero-copy binary SoA view. */
+export type DanmakuTrack = DanmakuItem[] | DanmakuSoaView;
 
 const DEFAULT_COLOR = "#ffffff";
 const COLOR_MASK = 0xffffff;
@@ -102,7 +106,13 @@ export function parseDanmakuXml(xml: string): DanmakuItem[] {
  * copy of the same episode may start a little earlier or later than the track's source,
  * and this is the correction the settings offer for it.
  */
-export function shiftDanmakuTime(items: DanmakuItem[], offsetSeconds: number): DanmakuItem[] {
+export function shiftDanmakuTime(items: DanmakuItem[], offsetSeconds: number): DanmakuItem[];
+export function shiftDanmakuTime(items: DanmakuSoaView, offsetSeconds: number): DanmakuSoaView;
+export function shiftDanmakuTime(items: DanmakuTrack, offsetSeconds: number): DanmakuTrack;
+export function shiftDanmakuTime(items: DanmakuTrack, offsetSeconds: number): DanmakuTrack {
+	if (isDanmakuSoaView(items)) {
+		return items.withTimeOffset(offsetSeconds);
+	}
 	if (!Number.isFinite(offsetSeconds) || offsetSeconds === 0) {
 		return items;
 	}

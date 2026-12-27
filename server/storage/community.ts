@@ -198,16 +198,6 @@ export async function listCoWatchers(userId: number): Promise<CoWatcherResult[]>
 		return [];
 	}
 	const roomNames = [...new Set(myVisits.map(visit => visit.roomName))];
-	const visits = await DbRoomVisitModel.findAll({
-		where: {
-			roomName: { [Op.in]: roomNames },
-			userId: { [Op.ne]: userId },
-		},
-		attributes: ["userId", "roomName", "lastJoinedAt"],
-	});
-	if (visits.length === 0) {
-		return [];
-	}
 
 	const blocks = await DbUserBlockModel.findAll({
 		where: {
@@ -215,34 +205,65 @@ export async function listCoWatchers(userId: number): Promise<CoWatcherResult[]>
 		},
 		attributes: ["blockerId", "blockedId"],
 	});
-	const excluded = new Set<number>();
+	const excluded = new Set<number>([userId]);
 	for (const block of blocks) {
 		excluded.add(block.blockerId === userId ? block.blockedId : block.blockerId);
 	}
 
-	const aggregate = new Map<number, { rooms: Set<string>; lastSeenAt: number }>();
-	for (const visit of visits) {
-		if (excluded.has(visit.userId)) {
-			continue;
+	const aggregatedRows = (await DbRoomVisitModel.findAll({
+		where: {
+			roomName: { [Op.in]: roomNames },
+			userId: { [Op.notIn]: [...excluded] },
+		},
+		attributes: [
+			"userId",
+			[
+				Sequelize.fn("COUNT", Sequelize.fn("DISTINCT", Sequelize.col("roomName"))),
+				"shared_rooms",
+			],
+			[Sequelize.fn("MAX", Sequelize.col("lastJoinedAt")), "last_seen_at"],
+		],
+		group: ["userId"],
+		order: [
+			[Sequelize.literal("shared_rooms"), "DESC"],
+			[Sequelize.literal("last_seen_at"), "DESC"],
+		],
+		limit: 60,
+		raw: true,
+	})) as unknown as Array<{
+		userId: number;
+		shared_rooms: number | string;
+		last_seen_at: Date | string | number;
+	}>;
+	if (aggregatedRows.length === 0) {
+		return [];
+	}
+
+	const aggregate = new Map<number, { sharedRooms: number; lastSeenAt: number }>();
+	for (const row of aggregatedRows) {
+		const uid = Number(row.userId);
+		const sharedRooms = Number(row.shared_rooms);
+		const lastSeenAt =
+			row.last_seen_at instanceof Date
+				? row.last_seen_at.getTime()
+				: new Date(row.last_seen_at).getTime();
+		if (Number.isFinite(uid) && Number.isFinite(sharedRooms) && Number.isFinite(lastSeenAt)) {
+			aggregate.set(uid, { sharedRooms, lastSeenAt });
 		}
-		const entry = aggregate.get(visit.userId) ?? { rooms: new Set<string>(), lastSeenAt: 0 };
-		entry.rooms.add(visit.roomName);
-		entry.lastSeenAt = Math.max(entry.lastSeenAt, visit.lastJoinedAt.getTime());
-		aggregate.set(visit.userId, entry);
 	}
 	if (aggregate.size === 0) {
 		return [];
 	}
 
 	const users = await DbUserModel.findAll({
-		where: { id: { [Op.in]: [...aggregate.keys()] } },
-		attributes: ["id", "username", "avatarVersion", "profileHidden"],
+		where: {
+			id: { [Op.in]: [...aggregate.keys()] },
+			profileHidden: false,
+		},
+		attributes: ["id", "username", "avatarVersion"],
 	});
 	const results: CoWatcherResult[] = [];
 	for (const user of users) {
-		if (user.profileHidden) {
-			continue;
-		}
 		const entry = aggregate.get(user.id);
 		if (!entry) {
 			continue;
@@ -250,7 +271,7 @@ export async function listCoWatchers(userId: number): Promise<CoWatcherResult[]>
 		results.push({
 			username: user.username,
 			avatarUrl: avatarUrlForUser(user),
-			sharedRooms: entry.rooms.size,
+			sharedRooms: entry.sharedRooms,
 			lastSeenAt: entry.lastSeenAt,
 		});
 	}

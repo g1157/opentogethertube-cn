@@ -100,8 +100,10 @@ const CLIENT_ROOM_REQUEST_TYPES = new Set<RoomRequestType>([
 	RoomRequestType.TransferOwnershipRequest,
 ]);
 
-const connections: Client[] = [];
-const roomJoins: Map<string, Client[]> = new Map();
+const connections = new Set<Client>();
+const connectionsById = new Map<ClientId, Client>();
+const roomJoins = new Map<string, Set<Client>>();
+const roomJoinsByLower = new Map<string, string>();
 const pendingRoomJoins = new Map<Client, Promise<void>>();
 const pendingIdentityUpdates = new WeakMap<Client, Promise<boolean>>();
 const lastUsernameChangedNotifyAt = new WeakMap<Client, number>();
@@ -236,7 +238,7 @@ function relayVoiceSignal(client: Client, msg: ClientMessageSignal): void {
 
 async function setVoicePresence(client: Client, joinedVoice: boolean): Promise<void> {
 	const result = await roommanager.getRoom(client.room, { mustAlreadyBeLoaded: true });
-	if (!connections.includes(client) || !result.ok || !result.value.getUser(client.id)) {
+	if (!connections.has(client) || !result.ok || !result.value.getUser(client.id)) {
 		return;
 	}
 	if (!client.token || !(await tokens.validate(client.token))) {
@@ -244,7 +246,7 @@ async function setVoicePresence(client: Client, joinedVoice: boolean): Promise<v
 		client.kick(OttWebsocketError.MISSING_TOKEN);
 		return;
 	}
-	if (!connections.includes(client)) {
+	if (!connections.has(client)) {
 		return;
 	}
 	if (!isVoiceEnabled() || client.joinStatus !== ClientJoinStatus.Joined) {
@@ -414,7 +416,8 @@ function isReconnectRequest(req: express.Request): boolean {
 
 export function addClient(client: Client) {
 	log.info(`New ${client.clientType} client (${client.id}) joining room ${client.room}`);
-	connections.push(client);
+	connections.add(client);
+	connectionsById.set(client.id, client);
 	client.on("auth", onClientAuth);
 	client.on("reauth", onClientReauth);
 	client.on("message", onClientMessage);
@@ -428,7 +431,7 @@ async function onClientAuth(client: Client, token: AuthToken, session: SessionIn
 		await joining;
 	} catch (error) {
 		log.error(`Failed to finish joining client ${client.id}: ${String(error)}`);
-		if (connections.includes(client)) {
+		if (connections.has(client)) {
 			client.kick(OttWebsocketError.UNKNOWN);
 		}
 	} finally {
@@ -445,7 +448,7 @@ async function onClientAuth(client: Client, token: AuthToken, session: SessionIn
 async function onClientReauth(client: Client, token: AuthToken, session: SessionInfo) {
 	await pendingRoomJoins.get(client);
 	const result = await roommanager.getRoom(client.room, { mustAlreadyBeLoaded: true });
-	if (!connections.includes(client) || !result.ok) {
+	if (!connections.has(client) || !result.ok) {
 		throw new InvalidTokenException();
 	}
 	const room = result.value;
@@ -471,7 +474,7 @@ async function onClientReauth(client: Client, token: AuthToken, session: Session
 	const replacement = new RoomUser(client.id, token);
 	await replacement.updateInfo(client.getClientInfo());
 	if (
-		!connections.includes(client) ||
+		!connections.has(client) ||
 		client.token !== token ||
 		client.session !== session ||
 		room.getUser(client.id) !== user
@@ -495,7 +498,7 @@ async function onClientReauth(client: Client, token: AuthToken, session: Session
 		// the socket back to a token that no longer matches its room membership.
 		log.warn(`Could not publish the identity of client ${client.id}: ${String(error)}`);
 	}
-	if (!connections.includes(client)) {
+	if (!connections.has(client)) {
 		return;
 	}
 	// A full sync gives the client its new role and permissions without a reconnect.
@@ -511,7 +514,7 @@ async function onClientReauth(client: Client, token: AuthToken, session: Session
 
 async function joinAuthenticatedClient(client: Client, token: AuthToken, session: SessionInfo) {
 	const result = await roommanager.getRoom(client.room);
-	if (!connections.includes(client)) {
+	if (!connections.has(client)) {
 		return;
 	}
 	if (!result.ok) {
@@ -533,7 +536,7 @@ async function joinAuthenticatedClient(client: Client, token: AuthToken, session
 		client.kick(OttWebsocketError.ROOM_PASSWORD_REQUIRED);
 		return;
 	}
-	if (!connections.includes(client)) {
+	if (!connections.has(client)) {
 		return;
 	}
 	client.room = room.name;
@@ -552,10 +555,11 @@ async function joinAuthenticatedClient(client: Client, token: AuthToken, session
 	let clients = roomJoins.get(room.name);
 	if (clients === undefined) {
 		log.warn("room joins not present, creating");
-		clients = [];
+		clients = new Set<Client>();
 		roomJoins.set(room.name, clients);
+		roomJoinsByLower.set(room.name.toLowerCase(), room.name);
 	}
-	clients.push(client);
+	clients.add(client);
 
 	// actually join the room
 	try {
@@ -568,7 +572,7 @@ async function joinAuthenticatedClient(client: Client, token: AuthToken, session
 		log.error(`Failed to process join request for client ${client.id}: ${e}`);
 		throw e;
 	}
-	if (!connections.includes(client)) {
+	if (!connections.has(client)) {
 		// Disconnect waits for this operation, then removes the member that joinRoom may have added.
 		return;
 	}
@@ -705,7 +709,7 @@ async function onClientMessage(client: Client, msg: ClientMessage) {
 		if (msg.action !== "reauthenticate") {
 			await pendingIdentityUpdates.get(client);
 		}
-		if (!connections.includes(client)) {
+		if (!connections.has(client)) {
 			return;
 		}
 		if (client.joinStatus !== ClientJoinStatus.Joined) {
@@ -837,7 +841,7 @@ async function onClientMessage(client: Client, msg: ClientMessage) {
 				return;
 			}
 			const result = await roommanager.getRoom(client.room, { mustAlreadyBeLoaded: true });
-			if (!connections.includes(client) || !result.ok) {
+			if (!connections.has(client) || !result.ok) {
 				return;
 			}
 			const room = result.value;
@@ -921,19 +925,18 @@ async function onClientMessage(client: Client, msg: ClientMessage) {
 
 async function onClientDisconnect(client: Client) {
 	log.debug(`Client ${client.id} disconnected`);
-	const index = connections.indexOf(client);
-	if (index !== -1) {
-		const clients = connections.splice(index, 1);
-		if (clients.length !== 1) {
-			log.error("failed to remove client from connections");
-			return;
+	if (connections.delete(client)) {
+		if (connectionsById.get(client.id) === client) {
+			connectionsById.delete(client.id);
 		}
-		const client = clients[0];
 		const joins = roomJoins.get(client.room);
 		if (joins) {
-			const index = joins.indexOf(client);
-			if (index !== -1) {
-				joins.splice(index, 1);
+			joins.delete(client);
+			if (joins.size === 0) {
+				roomJoins.delete(client.room);
+				if (roomJoinsByLower.get(client.room.toLowerCase()) === client.room) {
+					roomJoinsByLower.delete(client.room.toLowerCase());
+				}
 			}
 		}
 	}
@@ -1052,7 +1055,7 @@ async function onBalancerMessage(conn: BalancerConnection, message: MsgB2M) {
 		},
 		leave: async message => {
 			const msg = message.payload;
-			const client = connections.find(c => c.id === msg.client);
+			const client = connectionsById.get(msg.client);
 			if (client instanceof BalancerClient) {
 				client.leave();
 			} else if (client === undefined) {
@@ -1065,7 +1068,7 @@ async function onBalancerMessage(conn: BalancerConnection, message: MsgB2M) {
 		},
 		client_msg: async message => {
 			const msg = message.payload;
-			const client = connections.find(c => c.id === msg.client_id);
+			const client = connectionsById.get(msg.client_id);
 			if (client instanceof BalancerClient) {
 				client.receiveMessage(msg.payload as ClientMessage);
 			} else {
@@ -1129,7 +1132,7 @@ async function broadcast(roomName: string, msg: ServerMessage) {
 	if (msg.action === "sync" && msg.queue) {
 		const size = Buffer.byteLength(text);
 		queueSyncSize.observe(size);
-		queueFanoutBytes.inc(size * clients.length);
+		queueFanoutBytes.inc(size * clients.size);
 	}
 	const balancers = new Set<BalancerConnection>();
 	for (const client of [...clients]) {
@@ -1191,7 +1194,7 @@ const roomUnloadReasons: Record<UnloadReason, OttWebsocketError> = {
 function onRoomUnload(roomName: string, reason: UnloadReason) {
 	const code = roomUnloadReasons[reason];
 	const clients = roomJoins.get(roomName);
-	log.debug(`Room unloaded, kicking ${clients?.length} clients`);
+	log.debug(`Room unloaded, kicking ${clients?.size} clients`);
 	if (clients) {
 		for (const client of [...clients]) {
 			client.kick(code);
@@ -1199,6 +1202,9 @@ function onRoomUnload(roomName: string, reason: UnloadReason) {
 	}
 
 	roomJoins.delete(roomName);
+	if (roomJoinsByLower.get(roomName.toLowerCase()) === roomName) {
+		roomJoinsByLower.delete(roomName.toLowerCase());
+	}
 	voiceParticipants.delete(roomName);
 	roomRelayChannels.delete(roomName);
 	pendingRelayChannels.delete(roomName);
@@ -1226,7 +1232,7 @@ async function onUserModified(token: AuthToken): Promise<void> {
 	for (const client of [...connections]) {
 		if (client.token === token) {
 			const session = await tokens.getSessionInfo(token);
-			if (!connections.includes(client) || client.token !== token) {
+			if (!connections.has(client) || client.token !== token) {
 				continue;
 			}
 			client.session = session;
@@ -1237,7 +1243,7 @@ async function onUserModified(token: AuthToken): Promise<void> {
 		}
 	}
 	for (const client of tokenClients) {
-		if (!connections.includes(client) || client.token !== token) {
+		if (!connections.has(client) || client.token !== token) {
 			continue;
 		}
 		await makeRoomRequest(client, {
@@ -1275,23 +1281,19 @@ function getClientByToken(token: AuthToken, roomName: string): Client {
 }
 
 function getClient(id: ClientId): Client | undefined {
-	for (const client of connections) {
-		if (client.id === id) {
-			return client;
-		}
-	}
-	return undefined;
+	return connectionsById.get(id);
 }
 
 function getClientsInRoom(roomName: string): Client[] {
 	const direct = roomJoins.get(roomName);
 	if (direct) {
-		return direct;
+		return [...direct];
 	}
-	const lower = roomName.toLowerCase();
-	for (const [key, clients] of roomJoins) {
-		if (key.toLowerCase() === lower) {
-			return clients;
+	const canonical = roomJoinsByLower.get(roomName.toLowerCase());
+	if (canonical) {
+		const mapped = roomJoins.get(canonical);
+		if (mapped) {
+			return [...mapped];
 		}
 	}
 	return [];
@@ -1419,7 +1421,7 @@ const gaugeWebsocketConnections = new Gauge({
 	name: "ott_websocket_connections",
 	help: "The number of active websocket connections (deprecated)",
 	collect() {
-		this.set(connections.length);
+		this.set(connections.size);
 	},
 });
 

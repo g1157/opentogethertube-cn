@@ -93,7 +93,6 @@ pub struct MonolithProxyTarget {
     id: MonolithId,
     config: ConnectionConfig,
     proxy_port: u16,
-    http_client: reqwest::Client,
 }
 
 impl MonolithProxyTarget {
@@ -107,10 +106,6 @@ impl MonolithProxyTarget {
 
     pub fn proxy_port(&self) -> u16 {
         self.proxy_port
-    }
-
-    pub fn http_client(&self) -> &reqwest::Client {
-        &self.http_client
     }
 }
 
@@ -126,7 +121,6 @@ pub struct BalancerMonolith {
     client_inbound_tx: tokio::sync::mpsc::Sender<Context<ClientId, SocketMessage>>,
     config: ConnectionConfig,
     proxy_port: u16,
-    http_client: reqwest::Client,
 }
 
 impl BalancerMonolith {
@@ -143,12 +137,6 @@ impl BalancerMonolith {
             client_inbound_tx,
             config: m.config,
             proxy_port: m.proxy_port,
-            http_client: reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .connect_timeout(Duration::from_secs(5))
-                .timeout(Duration::from_secs(60))
-                .build()
-                .expect("failed to build http client"),
         }
     }
 
@@ -173,10 +161,6 @@ impl BalancerMonolith {
         self.proxy_port
     }
 
-    pub fn http_client(&self) -> &reqwest::Client {
-        &self.http_client
-    }
-
     /// Create a cloneable send handle that can be used after releasing the
     /// balancer context lock.
     pub fn send_handle(&self) -> MonolithSendHandle {
@@ -193,7 +177,6 @@ impl BalancerMonolith {
             id: self.id,
             config: self.config.clone(),
             proxy_port: self.proxy_port,
-            http_client: self.http_client.clone(),
         }
     }
 

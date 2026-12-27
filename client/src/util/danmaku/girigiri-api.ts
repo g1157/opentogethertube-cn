@@ -1,6 +1,6 @@
 import { API, API_BASE_URL } from "@/common-http";
 import { loadDanmaku } from "./fetch";
-import type { DanmakuItem } from "./parse";
+import type { DanmakuTrack } from "./parse";
 
 /**
  * The client half of the server-side girigiri bridge (`server/api/danmaku.ts`). girigiri
@@ -78,6 +78,6 @@ export function girigiriTrackUrl(page: string): string {
 	return `${API_BASE_URL}/danmaku/girigiri/track?page=${encodeURIComponent(page)}`;
 }
 
-export function loadGirigiriTrack(page: string): Promise<DanmakuItem[] | null> {
+export function loadGirigiriTrack(page: string): Promise<DanmakuTrack | null> {
 	return loadDanmaku(girigiriTrackUrl(page));
 }

@@ -1,15 +1,13 @@
 import axios from "axios";
-import http from "node:http";
-import https from "node:https";
 import { conf } from "../ott-config.js";
 import { getLogger } from "../logger.js";
 import { ServiceAdapter } from "../serviceadapter.js";
 import { InvalidVideoIdException, OdyseeUnavailableVideo } from "../exceptions.js";
 import type { Video, VideoMetadata, VideoService } from "ott-common/models/video.js";
 import { getMimeType } from "../mime.js";
-import { assertPublicMediaUrl } from "../ffprobe.js";
+import { assertPublicMediaUrl, createPublicMediaAgents } from "../ffprobe.js";
 import { fetchManifestText } from "./parsing/manifest-fetch.js";
-import { parseHlsManifest } from "./parsing/hls-metadata.js";
+import { parseHlsManifestAsync } from "./parsing/hls-metadata.js";
 
 const log = getLogger("odysee");
 
@@ -26,8 +24,7 @@ const AXIOS_TIMEOUT_MS = 10000;
 const RE_ODYSEE_HOST = /(?:^|\.)odysee\.com$/i;
 const RE_ODYCDN_HOST = /(?:^|\.)odycdn\.com$/i;
 
-const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 50 });
-const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 50 });
+const { httpAgent, httpsAgent } = createPublicMediaAgents();
 const httpc = axios.create({
 	timeout: AXIOS_TIMEOUT_MS,
 	maxRedirects: 0,
@@ -491,7 +488,7 @@ async function pickBestHlsVariant(masterUrl: string): Promise<string> {
 			accept: "application/vnd.apple.mpegurl,application/x-mpegurl,*/*",
 		});
 
-		const manifest = parseHlsManifest(String(r.data ?? ""));
+		const manifest = await parseHlsManifestAsync(String(r.data ?? ""));
 		const playlists = [...manifest.variants];
 		if (!playlists.length) {
 			return masterUrl;

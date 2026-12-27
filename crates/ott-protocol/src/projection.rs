@@ -188,7 +188,8 @@ impl RoomFullState {
     }
 
     /// Builds a Redis-safe snapshot (structurally incapable of containing `password_hash`).
-    pub fn build_redis_snapshot(&self) -> RoomStorableSnapshot {
+    /// Uses `real_playback_position(now_ms)` so active playback progress is preserved on restore.
+    pub fn build_redis_snapshot(&self, now_ms: i64) -> RoomStorableSnapshot {
         RoomStorableSnapshot {
             name: self.name.clone(),
             title: self.title.clone(),
@@ -200,7 +201,7 @@ impl RoomFullState {
             queue: self.queue.clone(),
             prev_queue: self.prev_queue.clone(),
             is_playing: false, // Restored rooms always resume paused per architecture §5.5.
-            playback_position: self.playback_position,
+            playback_position: self.real_playback_position(now_ms),
             playback_speed: self.playback_speed,
             grants: self.grants.clone(),
             owner_id: self.owner_id,
@@ -321,7 +322,9 @@ mod tests {
         assert!(!sync_json.contains("claim-secret"));
         assert!(sync_json.contains("\"hasPassword\":true"));
 
-        let redis_json = serde_json::to_string(&room.build_redis_snapshot()).unwrap();
+        let redis_snapshot = room.build_redis_snapshot(12_000);
+        assert!((redis_snapshot.playback_position - 52.5).abs() < 1e-6);
+        let redis_json = serde_json::to_string(&redis_snapshot).unwrap();
         assert!(!redis_json.contains("secret-hash"));
         assert!(!redis_json.contains("claim-secret"));
         assert!(redis_json.contains("\"isPlaying\":false"));

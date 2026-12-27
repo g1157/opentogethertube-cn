@@ -1,8 +1,10 @@
+import { getNativeAddon } from "./native-bridge.js";
 import { conf } from "./ott-config.js";
 
 export const AVATAR_CONTENT_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 export type AvatarContentType = (typeof AVATAR_CONTENT_TYPES)[number];
 export const AVATAR_MAX_BYTES = 256 * 1024;
+export const AVATAR_MAX_DIMENSION = 256;
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const TRAILING_SLASHES = /\/+$/;
@@ -27,6 +29,40 @@ export function detectAvatarContentType(data: Buffer): AvatarContentType | null 
 		return "image/webp";
 	}
 	return null;
+}
+
+/**
+ * Validates and re-encodes an uploaded avatar through Rust `ott-native` (strict 4096px / 32 MiB
+ * decode limits, downscale to <= 256px, strip EXIF/GPS metadata & trailing polyglots).
+ * Falls back to magic-byte verification when the native addon is unavailable.
+ */
+export async function sanitizeAvatarUpload(
+	data: Buffer,
+	contentType: AvatarContentType,
+): Promise<{ contentType: AvatarContentType; data: Buffer } | null> {
+	if (detectAvatarContentType(data) !== contentType) {
+		return null;
+	}
+	const native = getNativeAddon();
+	if (native?.sanitizeAvatar) {
+		try {
+			const sanitized = await native.sanitizeAvatar(data, contentType, AVATAR_MAX_DIMENSION);
+			if (
+				!isAvatarContentType(sanitized.contentType) ||
+				sanitized.data.length === 0 ||
+				sanitized.data.length > AVATAR_MAX_BYTES
+			) {
+				return null;
+			}
+			return {
+				contentType: sanitized.contentType,
+				data: sanitized.data,
+			};
+		} catch {
+			return null;
+		}
+	}
+	return { contentType, data };
 }
 
 export function avatarUrlForUser(user: {

@@ -6,10 +6,10 @@ import {
 	DANMAKU_MAX_TEXT_LENGTH,
 	DANMAKU_MAX_XML_BYTES,
 } from "ott-common/danmaku";
-import { DANMAKU_SOA_MIME } from "ott-common/danmaku-soa";
+import { DANMAKU_SOA_MIME, isDanmakuSoaView, parseDanmakuSoaView } from "ott-common/danmaku-soa";
 import { API_BASE_URL } from "@/common-http";
-import { type DanmakuItem, type DanmakuMode } from "./parse";
-import { parseDanmakuOffThread, parseDanmakuSoaOffThread } from "./parse-async";
+import { type DanmakuItem, type DanmakuMode, type DanmakuTrack } from "./parse";
+import { parseDanmakuOffThread } from "./parse-async";
 
 const VALID_MODES = new Set<DanmakuMode>(["scroll", "top", "bottom"]);
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -53,7 +53,7 @@ const FETCH_TIMEOUT_MS = 10_000;
 const TRACK_CACHE_MAX = 64;
 
 interface TrackEntry {
-	request: Promise<DanmakuItem[] | null>;
+	request: Promise<DanmakuTrack | null>;
 	controller: AbortController;
 	pending: boolean;
 	bytes: number;
@@ -85,7 +85,11 @@ function trimCache(): void {
 	}
 }
 
-export function loadDanmaku(url: string): Promise<DanmakuItem[] | null> {
+/**
+ * Loads a danmaku track, preserving binary `application/x-ott-danmaku-soa` payloads as
+ * zero-copy TypedArray views (`DanmakuSoaView`) so 100k-comment tracks allocate zero JS objects.
+ */
+export function loadDanmakuTrack(url: string): Promise<DanmakuTrack | null> {
 	const cached = tracks.get(url);
 	if (cached) {
 		tracks.delete(url);
@@ -98,33 +102,41 @@ export function loadDanmaku(url: string): Promise<DanmakuItem[] | null> {
 		pending: true,
 		bytes: 0,
 	};
-	entry.request = fetchDanmaku(url, entry.controller).then(items => {
+	entry.request = fetchDanmaku(url, entry.controller).then(track => {
 		entry.pending = false;
 		if (tracks.get(url) !== entry) {
-			return items;
+			return track;
 		}
-		if (items === null) {
+		if (track === null) {
 			evictTrack(url);
 			return null;
 		}
-		// UTF-16 text plus a fixed per-item allowance: accounting, not measured JS heap.
-		entry.bytes = items.reduce(
-			(bytes, item) => bytes + 96 + 2 * (item.text.length + item.color.length),
-			0,
-		);
+		if (isDanmakuSoaView(track)) {
+			entry.bytes = track.byteLength;
+		} else {
+			// UTF-16 text plus a fixed per-item allowance: accounting, not measured JS heap.
+			entry.bytes = track.reduce(
+				(bytes, item) => bytes + 96 + 2 * (item.text.length + item.color.length),
+				0,
+			);
+		}
 		cacheBytes += entry.bytes;
 		trimCache();
-		return items;
+		return track;
 	});
 	tracks.set(url, entry);
 	trimCache();
 	return entry.request;
 }
 
+export function loadDanmaku(url: string): Promise<DanmakuTrack | null> {
+	return loadDanmakuTrack(url);
+}
+
 async function fetchDanmaku(
 	url: string,
 	controller: AbortController,
-): Promise<DanmakuItem[] | null> {
+): Promise<DanmakuTrack | null> {
 	if (activeDownloads >= DANMAKU_MAX_CONCURRENT_DOWNLOADS) {
 		return null;
 	}
@@ -152,7 +164,7 @@ async function fetchDanmaku(
 				DANMAKU_MAX_XML_BYTES,
 				controller.signal,
 			);
-			return await parseDanmakuSoaOffThread(bytes, controller.signal);
+			return parseDanmakuSoaView(bytes);
 		}
 		const body = await readBoundedText(response, DANMAKU_MAX_XML_BYTES, controller.signal);
 		if (contentType.includes("application/json") || body.trimStart().startsWith("{")) {

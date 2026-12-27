@@ -18,6 +18,7 @@ pub type SubscriberId = u64;
 
 const SYNC_DEBOUNCE: Duration = Duration::from_millis(50);
 const REDIS_SNAPSHOT_DEBOUNCE: Duration = Duration::from_secs(5);
+const PERSIST_RETRY_MAX_BACKOFF: Duration = Duration::from_secs(30);
 const PERSIST_IO_TIMEOUT: Duration = Duration::from_secs(3);
 const SUBSCRIBER_QUEUE_CAP: usize = 64;
 
@@ -108,7 +109,7 @@ impl RoomHandle {
         initial_state: RoomFullState,
         sink: Arc<dyn RoomPersistenceSink>,
         shutdown_token: CancellationToken,
-    ) -> Self {
+    ) -> (Self, tokio::task::JoinHandle<()>) {
         let (tx, rx) = mpsc::channel(256);
         let actor = RoomActor {
             state: initial_state,
@@ -117,10 +118,11 @@ impl RoomHandle {
             subscribers: HashMap::new(),
             sync_deadline: None,
             redis_deadline: None,
+            persist_failures: 0,
             shutdown_token,
         };
-        tokio::spawn(actor.run());
-        Self { tx }
+        let join = tokio::spawn(actor.run());
+        (Self { tx }, join)
     }
 
     pub async fn subscribe(&self, id: SubscriberId) -> Option<mpsc::Receiver<Arc<str>>> {
@@ -202,6 +204,7 @@ struct RoomActor {
     subscribers: HashMap<SubscriberId, mpsc::Sender<Arc<str>>>,
     sync_deadline: Option<tokio::time::Instant>,
     redis_deadline: Option<tokio::time::Instant>,
+    persist_failures: u32,
     shutdown_token: CancellationToken,
 }
 
@@ -365,8 +368,10 @@ impl RoomActor {
 
     /// Runs cancellable, timeout-bounded persistence checkpoints without blocking other rooms.
     async fn flush_persistence(&mut self) {
+        let mut any_failed = false;
+
         if self.state.dirty.storable {
-            let snapshot = self.state.build_redis_snapshot();
+            let snapshot = self.state.build_redis_snapshot(now_ms());
             self.state.dirty.storable = false;
             match tokio::time::timeout(PERSIST_IO_TIMEOUT, self.sink.save_redis_snapshot(snapshot))
                 .await
@@ -375,10 +380,12 @@ impl RoomActor {
                 Ok(Err(err)) => {
                     warn!(room = %self.state.name, error = %err, "Redis snapshot failed; retaining dirty flag");
                     self.state.dirty.storable = true;
+                    any_failed = true;
                 }
                 Err(_) => {
                     warn!(room = %self.state.name, "Redis snapshot timed out and was cancelled");
                     self.state.dirty.storable = true;
+                    any_failed = true;
                 }
             }
         }
@@ -396,6 +403,7 @@ impl RoomActor {
                 Ok(Ok(())) => {}
                 _ => {
                     self.state.dirty.persistent_settings = true;
+                    any_failed = true;
                 }
             }
         }
@@ -413,8 +421,19 @@ impl RoomActor {
                 Ok(Ok(())) => {}
                 _ => {
                     self.state.dirty.persistent_prev_queue = true;
+                    any_failed = true;
                 }
             }
+        }
+
+        if any_failed {
+            let shift = self.persist_failures.min(4);
+            self.persist_failures = self.persist_failures.saturating_add(1);
+            let backoff =
+                (REDIS_SNAPSHOT_DEBOUNCE * (1u32 << shift)).min(PERSIST_RETRY_MAX_BACKOFF);
+            self.redis_deadline = Some(tokio::time::Instant::now() + backoff);
+        } else {
+            self.persist_failures = 0;
         }
     }
 

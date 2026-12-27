@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadDanmaku } from "@/util/danmaku/fetch";
 import * as parser from "@/util/danmaku/parse";
 import { DANMAKU_MAX_XML_BYTES } from "ott-common/danmaku";
+import {
+	DANMAKU_SOA_MIME,
+	type DanmakuSoaView,
+	encodeDanmakuSoaBinary,
+	isDanmakuSoaView,
+} from "ott-common/danmaku-soa";
 
 const XML = `<i><d p="1,1,25,16777215,0,0,0,0">hi</d></i>`;
 
@@ -185,5 +191,39 @@ describe("danmaku resource boundaries", () => {
 		);
 		expect(await loadDanmaku("https://danmu.example/deadline-cleanup.xml")).toHaveLength(1);
 		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("returns a zero-copy DanmakuSoaView for binary SoA responses", async () => {
+		const soaBytes = encodeDanmakuSoaBinary([
+			{ time: 1.5, mode: "scroll", color: "#ffffff", text: "零拷贝弹幕" },
+			{ time: 4.0, mode: "top", color: "#ff8800", text: "顶部弹幕" },
+		]);
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				async () =>
+					new Response(new Uint8Array(soaBytes), {
+						status: 200,
+						headers: { "Content-Type": DANMAKU_SOA_MIME },
+					}),
+			),
+		);
+		const track = await loadDanmaku("/api/danmaku/girigiri/track?page=%2Fsoa-test%2F");
+		expect(track).not.toBeNull();
+		expect(isDanmakuSoaView(track)).toBe(true);
+		const view = track as DanmakuSoaView;
+		expect(view.length).toBe(2);
+		expect(view.materializeAt(0)).toEqual({
+			time: 1.5,
+			mode: "scroll",
+			color: "#ffffff",
+			text: "零拷贝弹幕",
+		});
+		expect(view.materializeAt(1)).toEqual({
+			time: 4.0,
+			mode: "top",
+			color: "#ff8800",
+			text: "顶部弹幕",
+		});
 	});
 });

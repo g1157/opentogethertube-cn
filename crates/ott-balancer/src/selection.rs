@@ -1,9 +1,10 @@
 use std::hash::Hash;
+use std::sync::{Arc, RwLock};
 
 use crate::monolith::BalancerMonolith;
 use enum_dispatch::enum_dispatch;
 use hashring::HashRing;
-use ott_balancer_protocol::RoomName;
+use ott_balancer_protocol::{MonolithId, RoomName};
 use rand::seq::IteratorRandom;
 use serde::Deserialize;
 
@@ -27,7 +28,7 @@ pub trait MonolithSelection: std::fmt::Debug {
     }
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Clone)]
 #[enum_dispatch]
 pub enum MonolithSelectionStrategy {
     MinRooms(MinRoomsSelector),
@@ -99,13 +100,71 @@ impl Default for HashRingSelectorConfig {
 
 impl From<HashRingSelectorConfig> for HashRingSelector {
     fn from(config: HashRingSelectorConfig) -> Self {
-        HashRingSelector { config }
+        HashRingSelector {
+            config,
+            cache: Arc::new(RwLock::new(None)),
+        }
     }
 }
 
-#[derive(Debug, Default, Copy, Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct RingNodeKey {
+    monolith_id: MonolithId,
+    idx: usize,
+}
+
+struct CachedHashRing {
+    /// Sorted list of monolith IDs currently indexed in `ring`.
+    monolith_ids: Vec<MonolithId>,
+    ring: HashRing<RingNodeKey>,
+}
+
+impl std::fmt::Debug for CachedHashRing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CachedHashRing")
+            .field("monoliths", &self.monolith_ids.len())
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct HashRingSelector {
     pub config: HashRingSelectorConfig,
+    cache: Arc<RwLock<Option<CachedHashRing>>>,
+}
+
+impl Default for HashRingSelector {
+    fn default() -> Self {
+        Self::from(HashRingSelectorConfig::default())
+    }
+}
+
+impl HashRingSelector {
+    fn cache_matches(cached: &CachedHashRing, monoliths: &[&BalancerMonolith]) -> bool {
+        if cached.monolith_ids.len() != monoliths.len() {
+            return false;
+        }
+        monoliths
+            .iter()
+            .all(|m| cached.monolith_ids.binary_search(&m.id()).is_ok())
+    }
+
+    fn build_cached_ring(&self, monoliths: &[&BalancerMonolith]) -> CachedHashRing {
+        let weight = self.config.weight.max(1);
+        let mut monolith_ids: Vec<MonolithId> = monoliths.iter().map(|m| m.id()).collect();
+        monolith_ids.sort_unstable();
+        monolith_ids.dedup();
+        let mut ring = HashRing::new();
+        ring.batch_add(
+            monolith_ids
+                .iter()
+                .flat_map(|&monolith_id| {
+                    (0..weight).map(move |idx| RingNodeKey { monolith_id, idx })
+                })
+                .collect(),
+        );
+        CachedHashRing { monolith_ids, ring }
+    }
 }
 
 impl MonolithSelection for HashRingSelector {
@@ -114,35 +173,42 @@ impl MonolithSelection for HashRingSelector {
         room: &RoomName,
         monoliths: Vec<&'a BalancerMonolith>,
     ) -> anyhow::Result<&'a BalancerMonolith> {
-        let weight = self.config.weight.max(1);
-        let mut ring = HashRing::new();
-        ring.batch_add(
-            monoliths
-                .iter()
-                // This makes it so that each monolith is added to the ring 5 times with different hashes to spread the load more evenly
-                .flat_map(|m| std::iter::repeat_n(m, weight).enumerate())
-                .map(|(i, m)| RingNode {
-                    monolith: m,
-                    idx: i,
-                })
-                .collect(),
-        );
+        if monoliths.is_empty() {
+            anyhow::bail!("ring hash empty");
+        }
 
-        let node = ring.get(room).ok_or(anyhow::anyhow!("ring hash empty"))?;
+        let target_id = {
+            let guard = self.cache.read().unwrap_or_else(|e| e.into_inner());
+            if let Some(cached) = guard.as_ref() {
+                if Self::cache_matches(cached, &monoliths) {
+                    cached.ring.get(room).map(|n| n.monolith_id)
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        };
 
-        Ok(node.monolith)
-    }
-}
+        let selected_id = match target_id {
+            Some(id) => id,
+            None => {
+                let rebuilt = self.build_cached_ring(&monoliths);
+                let id = rebuilt
+                    .ring
+                    .get(room)
+                    .ok_or_else(|| anyhow::anyhow!("ring hash empty"))?
+                    .monolith_id;
+                let mut guard = self.cache.write().unwrap_or_else(|e| e.into_inner());
+                *guard = Some(rebuilt);
+                id
+            }
+        };
 
-struct RingNode<'a> {
-    monolith: &'a BalancerMonolith,
-    idx: usize,
-}
-
-impl Hash for RingNode<'_> {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.monolith.id().hash(state);
-        self.idx.hash(state);
+        monoliths
+            .into_iter()
+            .find(|m| m.id() == selected_id)
+            .ok_or_else(|| anyhow::anyhow!("ring hash empty"))
     }
 }
 

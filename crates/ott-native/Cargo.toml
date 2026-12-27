@@ -9,6 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 argon2 = { version = "0.5", features = ["std"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 napi = { version = "2", default-features = false, features = ["napi8", "async", "tokio_rt", "serde-json"] }
 napi-derive = "2"
 ott-media-core.workspace = true

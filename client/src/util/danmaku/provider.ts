@@ -1,6 +1,6 @@
 import { danmuApiProvider } from "./danmu-api";
 import { girigiriProvider } from "./girigiri";
-import type { DanmakuItem } from "./parse";
+import type { DanmakuTrack } from "./parse";
 
 /**
  * A source of external comment tracks. Providers are deliberately small and in-repo:
@@ -14,7 +14,7 @@ export interface DanmakuProvider {
 	/** Returns the track URL for this video, or null when it does not recognise it. */
 	resolve(videoUrl: string): string | null;
 	/** Loads and parses a track URL; resolves to null on any failure, never throws. */
-	load(url: string): Promise<DanmakuItem[] | null>;
+	load(url: string): Promise<DanmakuTrack | null>;
 }
 
 /**

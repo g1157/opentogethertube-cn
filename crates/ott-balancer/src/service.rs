@@ -1,19 +1,23 @@
+use std::error::Error as StdError;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{anyhow, Context};
 use bytes::Bytes;
-use futures_util::{Future, StreamExt};
+use futures_util::Future;
 use http_body_util::combinators::BoxBody;
-use http_body_util::{BodyExt, Full, Limited, StreamBody};
-use hyper::body::Frame;
+use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::header::{HeaderMap, HeaderName, HeaderValue};
 use hyper::service::Service;
 use hyper::StatusCode;
 use hyper::{body::Incoming as IncomingBody, Request, Response};
+use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::client::legacy::Client as HyperClient;
+use hyper_util::rt::TokioExecutor;
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 type ServiceBody = BoxBody<Bytes, BoxError>;
@@ -55,10 +59,11 @@ const MAX_PROXY_REQUEST_BYTES: usize = 16 * 1024 * 1024;
 const MAX_WS_PAYLOAD_BYTES: usize = 256 * 1024;
 
 fn client_ws_config() -> WebSocketConfig {
-    let mut cfg = WebSocketConfig::default();
-    cfg.max_message_size = Some(MAX_WS_PAYLOAD_BYTES);
-    cfg.max_frame_size = Some(MAX_WS_PAYLOAD_BYTES);
-    cfg
+    WebSocketConfig {
+        max_message_size: Some(MAX_WS_PAYLOAD_BYTES),
+        max_frame_size: Some(MAX_WS_PAYLOAD_BYTES),
+        ..Default::default()
+    }
 }
 
 /// Rejects dot-segments (`.` / `..`) and percent-encoded path traversal / separator bytes
@@ -538,6 +543,27 @@ impl Drop for ProxyRequestInFlightGuard {
     }
 }
 
+static PROXY_CLIENT: Lazy<HyperClient<HttpConnector, ServiceBody>> = Lazy::new(|| {
+    let mut connector = HttpConnector::new();
+    connector.set_connect_timeout(Some(Duration::from_secs(5)));
+    connector.set_nodelay(true);
+    HyperClient::builder(TokioExecutor::new())
+        .pool_idle_timeout(Duration::from_secs(30))
+        .pool_max_idle_per_host(16)
+        .build(connector)
+});
+
+fn is_length_limit_error(err: &(dyn StdError + 'static)) -> bool {
+    let mut current: Option<&(dyn StdError + 'static)> = Some(err);
+    while let Some(source) = current {
+        if source.is::<LengthLimitError>() {
+            return true;
+        }
+        current = source.source();
+    }
+    false
+}
+
 async fn proxy_request(
     in_req: Request<IncomingBody>,
     target: MonolithProxyTarget,
@@ -549,8 +575,21 @@ async fn proxy_request(
         .start_timer();
     let _in_flight_guard = ProxyRequestInFlightGuard::new();
     let response = async {
-        let client = target.http_client();
         let (parts, body) = in_req.into_parts();
+        if let Some(cl) = parts
+            .headers
+            .get(hyper::header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<usize>().ok())
+        {
+            if cl > MAX_PROXY_REQUEST_BYTES {
+                return Ok(Response::builder()
+                    .status(StatusCode::PAYLOAD_TOO_LARGE)
+                    .body(boxed_full(Bytes::from_static(b"request body too large")))
+                    .expect("failed to build payload-too-large response"));
+            }
+        }
+
         let mut url: Url = target.config().uri().clone();
         url.set_scheme("http")
             .map_err(|_| anyhow!("failed to set proxy request scheme to http"))?;
@@ -558,42 +597,52 @@ async fn proxy_request(
             .map_err(|_| anyhow!("failed to set proxy request port to monolith proxy port"))?;
         url.set_path(parts.uri.path());
         url.set_query(parts.uri.query());
+        let uri: hyper::Uri = url
+            .as_str()
+            .parse()
+            .context("failed to encode proxy upstream URI")?;
 
-        let body: Bytes = match Limited::new(body, MAX_PROXY_REQUEST_BYTES).collect().await {
-            Ok(collected) => collected.to_bytes(),
-            Err(_) => {
-                return Ok(Response::builder()
-                    .status(StatusCode::PAYLOAD_TOO_LARGE)
-                    .body(boxed_full(Bytes::from_static(b"request body too large")))
-                    .expect("failed to build payload-too-large response"));
-            }
-        };
-        let out_body: reqwest::Body = reqwest::Body::from(body);
+        // Stream the request body directly to the monolith with a hard 16 MiB cap (zero buffering).
+        let streamed_req_body: ServiceBody = Limited::new(body, MAX_PROXY_REQUEST_BYTES).boxed();
         let mut headers = parts.headers;
         prepare_proxy_headers(&mut headers, peer_addr, inject_api_key)?;
-        let req = client
-            .request(parts.method, url)
-            .headers(headers)
-            .body(out_body)
-            .build()?;
-        let res = client.execute(req).await?;
-        let status = res.status();
-        let mut response_headers = res.headers().clone();
-        remove_hop_by_hop_headers(&mut response_headers);
-        let mut builder = Response::builder().status(status);
-        for (k, v) in response_headers.iter() {
+        let mut req_builder = Request::builder().method(parts.method).uri(uri);
+        if let Some(out_headers) = req_builder.headers_mut() {
+            *out_headers = headers;
+        }
+        let out_req = req_builder
+            .body(streamed_req_body)
+            .context("failed to build upstream proxy request")?;
+
+        let res = match tokio::time::timeout(Duration::from_secs(60), PROXY_CLIENT.request(out_req))
+            .await
+        {
+            Ok(Ok(res)) => res,
+            Ok(Err(err)) => {
+                if is_length_limit_error(&err) {
+                    return Ok(Response::builder()
+                        .status(StatusCode::PAYLOAD_TOO_LARGE)
+                        .body(boxed_full(Bytes::from_static(b"request body too large")))
+                        .expect("failed to build payload-too-large response"));
+                }
+                return Err(err.into());
+            }
+            Err(_) => anyhow::bail!("upstream monolith proxy request timed out"),
+        };
+
+        let (mut resp_parts, resp_body) = res.into_parts();
+        remove_hop_by_hop_headers(&mut resp_parts.headers);
+        let mut builder = Response::builder().status(resp_parts.status);
+        for (k, v) in resp_parts.headers.iter() {
             builder = builder.header(k, v);
         }
-        // Stream the upstream response body chunk-by-chunk without buffering the full payload,
-        // propagating stream errors so truncated upstream transfers abort instead of terminating cleanly.
-        let upstream_stream = res.bytes_stream().map(|chunk| match chunk {
-            Ok(bytes) => Ok(Frame::data(bytes)),
-            Err(err) => {
+        // Stream the upstream response body zero-copy directly to the client.
+        let streamed_body: ServiceBody = resp_body
+            .map_err(|err| {
                 warn!("upstream proxy stream terminated early: {err}");
-                Err(Box::new(err) as BoxError)
-            }
-        });
-        let streamed_body = http_body_util::BodyExt::boxed(StreamBody::new(upstream_stream));
+                Box::new(err) as BoxError
+            })
+            .boxed();
         builder
             .body(streamed_body)
             .context("failed to build proxied response")

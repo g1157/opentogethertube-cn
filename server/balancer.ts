@@ -3,6 +3,7 @@ import EventEmitter from "node:events";
 import WebSocket, { WebSocketServer } from "ws";
 
 import { getLogger } from "./logger.js";
+import { safeCompareApiKey } from "./admin.js";
 import { conf } from "./ott-config.js";
 import { type Result, err, ok, intoResult } from "ott-common/result.js";
 import { replacer } from "ott-common/serialize.js";
@@ -36,6 +37,26 @@ export function initBalancerConnections() {
 	wss = new WebSocketServer({
 		host: bindHost || undefined,
 		port: conf.get("balancing.port"),
+		verifyClient: ({ req }) => {
+			// Enforce shared-secret authentication on the balancer control plane in production
+			// (or whenever an authorization header is presented) using constant-time comparison.
+			const authHeader = req.headers.authorization;
+			const bearer =
+				typeof authHeader === "string" && authHeader.startsWith("Bearer ")
+					? authHeader.slice(7).trim()
+					: undefined;
+			const apiKeyHeader =
+				typeof req.headers.apikey === "string" ? req.headers.apikey.trim() : undefined;
+			const provided = bearer ?? apiKeyHeader;
+			if (provided !== undefined) {
+				return safeCompareApiKey(provided);
+			}
+			if (conf.get("env") === "production" && conf.get("api_key")) {
+				log.warn("Rejecting unauthenticated balancer control connection in production");
+				return false;
+			}
+			return true;
+		},
 	});
 	wss.on("connection", ws => {
 		log.debug("New balancer connection");

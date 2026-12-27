@@ -35,7 +35,7 @@ import { loadGirigiriTrack } from "@/util/danmaku/girigiri-api";
 import { girigiriProvider } from "@/util/danmaku/girigiri";
 import { findDanmakuProvider, type DanmakuSource } from "@/util/danmaku/provider";
 import { danmakuBandDpr, danmakuCanvasBand, danmakuCanvasDpr } from "@/util/danmaku/canvas-size";
-import { shiftDanmakuTime, type DanmakuItem } from "@/util/danmaku/parse";
+import { shiftDanmakuTime, type DanmakuTrack } from "@/util/danmaku/parse";
 import type { RoomDanmakuSource } from "ott-common/models/types";
 import { useDanmaku } from "../composables";
 
@@ -77,7 +77,7 @@ function fontSpec(fontPx: number): string {
 }
 
 let engine: DanmakuEngine | null = null;
-let items: DanmakuItem[] | null = null;
+let items: DanmakuTrack | null = null;
 let loadGeneration = 0;
 let frameRequest = 0;
 /** Last time passed to the engine; a fixed comment can outlive many clock ticks. */
@@ -89,7 +89,7 @@ let lastToastedTrack: string | null = null;
  * edit moves the same track: the shift is applied from these, with no refetch, no blank
  * screen and no repeated announcement. */
 let loadedIdentity: string | null = null;
-let baseItems: DanmakuItem[] | null = null;
+let baseItems: DanmakuTrack | null = null;
 const clock = new DanmakuClock();
 let running = false;
 let frameWidth = 0;
@@ -565,7 +565,7 @@ function detachVideo(video: HTMLVideoElement | undefined) {
 }
 
 /** Loads the track a stored binding points at, whichever provider it belongs to. */
-function loadBindingTrack(binding: DanmakuBinding): Promise<DanmakuItem[] | null> {
+function loadBindingTrack(binding: DanmakuBinding): Promise<DanmakuTrack | null> {
 	if (binding.provider === "girigiri") {
 		if (binding.page) {
 			return loadGirigiriTrack(binding.page);
@@ -610,7 +610,7 @@ function sameRoomTrack(a: RoomDanmakuSource, b: RoomDanmakuSource): boolean {
  * best-effort match that is remembered for the next visit; an explicit binding never
  * gets here, because the user's own choice must not be silently replaced by a match.
  */
-async function loadFromAggregator(): Promise<DanmakuItem[] | null> {
+async function loadFromAggregator(): Promise<DanmakuTrack | null> {
 	const binding = await autoMatch(props.videoUrl);
 	if (!binding) {
 		return null;
@@ -664,7 +664,7 @@ async function load() {
 	// A previous source's probe must not leave its indicator behind.
 	matching.value = false;
 	matchQuery.value = null;
-	let loaded: DanmakuItem[] | null = null;
+	let loaded: DanmakuTrack | null = null;
 	if (effective) {
 		// A chosen track is final: when it fails, the matcher stands down instead of
 		// quietly replacing the choice.

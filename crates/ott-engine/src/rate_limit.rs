@@ -30,6 +30,9 @@ impl TokenBucket {
     }
 
     pub fn try_consume(&mut self, cost: f64) -> bool {
+        if !cost.is_finite() || cost < 0.0 {
+            return false;
+        }
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_refill).as_secs_f64();
         self.tokens = (self.tokens + elapsed * self.refill_per_sec).min(self.capacity);
@@ -40,5 +43,20 @@ impl TokenBucket {
         } else {
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_negative_and_non_finite_costs() {
+        let mut bucket = TokenBucket::chat_ws();
+        assert!(!bucket.try_consume(-5.0));
+        assert!(!bucket.try_consume(f64::NAN));
+        assert!(!bucket.try_consume(f64::INFINITY));
+        assert!(bucket.try_consume(5.0));
+        assert!(!bucket.try_consume(1.0));
     }
 }

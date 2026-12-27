@@ -8,10 +8,18 @@ import type { User } from "../../../models/user.js";
 import { Room, RoomUser } from "../../../room.js";
 import type { AuthToken } from "ott-common/models/types.js";
 
-const PNG_BYTES = Buffer.from([
+// Minimal valid 1x1 PNG and 1x1 baseline JPEG images for end-to-end Rust avatar sanitization tests.
+const PNG_BYTES = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
+	"base64",
+);
+const JPEG_BYTES = Buffer.from(
+	"/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==",
+	"base64",
+);
+const TRUNCATED_PNG_BYTES = Buffer.from([
 	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
 ]);
-const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 
 function binaryParser(res: any, callback: (err: Error | null, body?: Buffer) => void) {
 	const chunks: Buffer[] = [];
@@ -48,12 +56,13 @@ describe("Avatar API", () => {
 		await user.destroy();
 	});
 
-	it("uploads, serves with versioned caching, and exposes the avatar in rooms", async () => {
+	it("uploads, sanitizes polyglot trailers, serves with versioned caching, and exposes the avatar in rooms", async () => {
+		const polyglotTrailer = Buffer.from("POLYGLOT_EXIF_PAYLOAD");
 		const uploaded = await request(app)
 			.put("/api/user/account/avatar")
 			.set("Authorization", "Bearer token")
 			.set("Content-Type", "image/png")
-			.send(PNG_BYTES)
+			.send(Buffer.concat([PNG_BYTES, polyglotTrailer]))
 			.expect(200);
 		expect(uploaded.body).toMatchObject({ success: true });
 		expect(uploaded.body.avatarUrl).toMatch(
@@ -69,7 +78,8 @@ describe("Avatar API", () => {
 		expect(image.headers["content-type"]).toContain("image/png");
 		expect(image.headers["cache-control"]).toContain("immutable");
 		expect(image.headers["x-content-type-options"]).toBe("nosniff");
-		expect(Buffer.compare(image.body, PNG_BYTES)).toBe(0);
+		expect(image.body.subarray(0, 8).equals(PNG_BYTES.subarray(0, 8))).toBe(true);
+		expect(image.body.includes(polyglotTrailer)).toBe(false);
 
 		const unversioned = await request(app).get(`/api/user/avatar/${user.id}`).expect(200);
 		expect(unversioned.headers["cache-control"]).toContain("max-age=60");
@@ -90,7 +100,7 @@ describe("Avatar API", () => {
 		expect(account.body.avatarUrl).toBe(avatarUrl);
 	});
 
-	it("rejects mismatched or unsupported image payloads", async () => {
+	it("rejects mismatched, truncated, or unsupported image payloads", async () => {
 		const mismatched = await request(app)
 			.put("/api/user/account/avatar")
 			.set("Authorization", "Bearer token")
@@ -98,6 +108,13 @@ describe("Avatar API", () => {
 			.send(JPEG_BYTES);
 		expect(mismatched.status).toBe(400);
 		expect(mismatched.body.error.name).toBe("InvalidAvatar");
+		const truncated = await request(app)
+			.put("/api/user/account/avatar")
+			.set("Authorization", "Bearer token")
+			.set("Content-Type", "image/png")
+			.send(TRUNCATED_PNG_BYTES);
+		expect(truncated.status).toBe(400);
+		expect(truncated.body.error.name).toBe("InvalidAvatar");
 		const unsupported = await request(app)
 			.put("/api/user/account/avatar")
 			.set("Authorization", "Bearer token")

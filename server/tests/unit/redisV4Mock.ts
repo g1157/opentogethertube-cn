@@ -81,14 +81,44 @@ const v4Client = {
 };
 
 /**
- * A version of set that supports the EX option. Doesn't any other options.
+ * A version of set that supports EX and atomic NX options matching node-redis v4.
  */
-async function setFixed(key: string, value: string, opts: Record<string, any>): Promise<"OK"> {
+async function setFixed(
+	key: string,
+	value: string,
+	opts?: Record<string, any>,
+): Promise<"OK" | null> {
 	const set: any = promisify(client.set).bind(client);
 	const extras: any[] = [];
-	// eslint-disable-next-line no-prototype-builtins
 	if (opts !== undefined && Object.hasOwn(opts, "EX")) {
 		extras.push("EX", clampTtlSeconds(opts.EX));
+	}
+	if (opts !== undefined && opts.NX) {
+		// Serialize per key so concurrent SET NX calls observe atomic Redis semantics.
+		const prev = getDelLocks.get(key) ?? Promise.resolve();
+		let release!: () => void;
+		const current = new Promise<void>(resolve => {
+			release = resolve;
+		});
+		const tail = (async () => {
+			await prev;
+			await current;
+		})();
+		getDelLocks.set(key, tail);
+		await prev;
+		try {
+			const existing = await get(key);
+			if (existing !== null) {
+				return null;
+			}
+			await set(key, value, ...extras);
+			return "OK";
+		} finally {
+			release();
+			if (getDelLocks.get(key) === tail) {
+				getDelLocks.delete(key);
+			}
+		}
 	}
 	await set(key, value, ...extras);
 	return "OK";

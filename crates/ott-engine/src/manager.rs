@@ -8,8 +8,13 @@ use tokio_util::sync::CancellationToken;
 
 use crate::room_actor::{RoomHandle, RoomPersistenceSink};
 
+struct ManagedRoom {
+    handle: RoomHandle,
+    join: tokio::task::JoinHandle<()>,
+}
+
 pub struct RoomEngineManager {
-    rooms: DashMap<String, RoomHandle>,
+    rooms: DashMap<String, ManagedRoom>,
     sink: Arc<dyn RoomPersistenceSink>,
     shutdown_token: CancellationToken,
 }
@@ -28,20 +33,22 @@ impl RoomEngineManager {
         self.rooms
             .entry(key)
             .or_insert_with(|| {
-                RoomHandle::spawn(
+                let (handle, join) = RoomHandle::spawn(
                     RoomFullState::new(name, is_temporary),
                     self.sink.clone(),
                     self.shutdown_token.child_token(),
-                )
+                );
+                ManagedRoom { handle, join }
             })
             .value()
+            .handle
             .clone()
     }
 
     pub fn get(&self, name: &str) -> Option<RoomHandle> {
         self.rooms
             .get(&name.to_ascii_lowercase())
-            .map(|e| e.value().clone())
+            .map(|e| e.value().handle.clone())
     }
 
     pub fn active_room_count(&self) -> usize {
@@ -50,11 +57,17 @@ impl RoomEngineManager {
 
     pub async fn shutdown(&self) {
         self.shutdown_token.cancel();
-        let handles: Vec<RoomHandle> = self.rooms.iter().map(|e| e.value().clone()).collect();
-        for handle in handles {
-            handle.shutdown().await;
+        let keys: Vec<String> = self.rooms.iter().map(|e| e.key().clone()).collect();
+        let mut joins = Vec::with_capacity(keys.len());
+        for key in keys {
+            if let Some((_, managed)) = self.rooms.remove(&key) {
+                managed.handle.shutdown().await;
+                joins.push(managed.join);
+            }
         }
-        self.rooms.clear();
+        for join in joins {
+            let _ = join.await;
+        }
     }
 }
 

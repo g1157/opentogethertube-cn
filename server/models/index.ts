@@ -67,10 +67,20 @@ function getDbConfig(): Options {
 	}
 }
 
+const POSTGRES_POOL_OPTIONS: Sequelize.PoolOptions = {
+	max: 15,
+	min: 2,
+	idle: 10_000,
+	acquire: 15_000,
+};
+
+const POSTGRES_STATEMENT_TIMEOUT_MS = 15_000;
+
 function buildConnection(config: Sequelize.Options): Sequelize.Sequelize {
 	const heroku = conf.get("heroku");
 	const dbmode = conf.get("db.mode");
 	const dburl: string | null = conf.get("db.url");
+	const env = conf.get("env");
 
 	config.logging = msg => log.silly(msg);
 
@@ -79,8 +89,10 @@ function buildConnection(config: Sequelize.Options): Sequelize.Sequelize {
 		return new Sequelize.Sequelize(dburl, {
 			dialect: "postgres",
 			protocol: "postgres",
+			pool: POSTGRES_POOL_OPTIONS,
 			dialectOptions: {
 				ssl: { rejectUnauthorized: false },
+				statement_timeout: POSTGRES_STATEMENT_TIMEOUT_MS,
 			},
 			logging: msg => log.silly(msg),
 		});
@@ -88,6 +100,10 @@ function buildConnection(config: Sequelize.Options): Sequelize.Sequelize {
 		return new Sequelize.Sequelize(dburl, {
 			dialect: "postgres",
 			protocol: "postgres",
+			pool: POSTGRES_POOL_OPTIONS,
+			dialectOptions: {
+				statement_timeout: POSTGRES_STATEMENT_TIMEOUT_MS,
+			},
 			logging: msg => log.silly(msg),
 		});
 	} else {
@@ -98,18 +114,37 @@ function buildConnection(config: Sequelize.Options): Sequelize.Sequelize {
 		log.info(`Using database: ${config.database}`);
 		if (dbmode === "sqlite") {
 			log.info(`Using storage: ${config.storage}`);
-			return new Sequelize.Sequelize(config.database, "", "", config);
+			const sqliteInstance = new Sequelize.Sequelize(config.database, "", "", {
+				...config,
+				retry: { max: 5 },
+			});
+			sqliteInstance.addHook("afterConnect", (connection: unknown) => {
+				const sqliteConn = connection as {
+					run?: (sql: string, cb?: (err: Error | null) => void) => void;
+				};
+				if (typeof sqliteConn?.run !== "function") {
+					return;
+				}
+				sqliteConn.run("PRAGMA busy_timeout = 5000");
+				if (env !== "test") {
+					sqliteConn.run("PRAGMA journal_mode = WAL");
+					sqliteConn.run("PRAGMA synchronous = NORMAL");
+				}
+			});
+			return sqliteInstance;
 		} else {
 			if (!config.username) {
 				log.error("No username specified.");
 				throw new Error("No username specified.");
 			}
-			return new Sequelize.Sequelize(
-				config.database,
-				config.username,
-				config.password,
-				config,
-			);
+			return new Sequelize.Sequelize(config.database, config.username, config.password, {
+				...config,
+				pool: POSTGRES_POOL_OPTIONS,
+				dialectOptions: {
+					...(config.dialectOptions ?? {}),
+					statement_timeout: POSTGRES_STATEMENT_TIMEOUT_MS,
+				},
+			});
 		}
 	}
 }

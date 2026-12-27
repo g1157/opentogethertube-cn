@@ -54,6 +54,13 @@ export interface NativeDanmakuPayload {
 	buffer: Buffer;
 }
 
+export interface NativeSanitizedAvatar {
+	contentType: string;
+	data: Buffer;
+	width: number;
+	height: number;
+}
+
 export interface NativeMediaAccessProbeOutcome {
 	mediaAccess?: NativeMediaAccessDiagnosis;
 	cors?: boolean;
@@ -95,11 +102,18 @@ export interface OttNativeAddon {
 		allowLoopback?: boolean,
 	): Promise<boolean | null>;
 	hasCjkFont(): boolean;
+	hasCjkFontAsync?(): Promise<boolean>;
+	sanitizeAvatar?(
+		input: Buffer,
+		expectedContentType: string,
+		maxDim?: number,
+	): Promise<NativeSanitizedAvatar>;
 	renderShareCardPng(svg: string): Promise<Buffer>;
 	parseDanmakuXmlJson(xml: string): string;
 	parseDanmakuXmlJsonBuffer(xml: string): Promise<NativeDanmakuPayload>;
 	parseDanmakuXmlSoaBinary(xml: string): Promise<NativeDanmakuPayload>;
 	parseHlsManifestJson(text: string): string;
+	parseHlsManifestJsonAsync?(text: string): Promise<string>;
 	parseDashMetadataJson(xml: string): Promise<string>;
 	argon2Hash(
 		input: Buffer,

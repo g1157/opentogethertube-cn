@@ -14,8 +14,8 @@ import {
 	AVATAR_CONTENT_TYPES,
 	AVATAR_MAX_BYTES,
 	avatarUrlForUser,
-	detectAvatarContentType,
 	isAvatarContentType,
+	sanitizeAvatarUpload,
 } from "../avatar.js";
 import { Op, Sequelize, UniqueConstraintError } from "sequelize";
 import {
@@ -327,7 +327,8 @@ const putAvatar: RequestHandler = async (req, res) => {
 		});
 		return;
 	}
-	if (detectAvatarContentType(body) !== contentType) {
+	const sanitized = await sanitizeAvatarUpload(body, contentType);
+	if (!sanitized) {
 		res.status(400).json({
 			success: false,
 			error: {
@@ -339,7 +340,7 @@ const putAvatar: RequestHandler = async (req, res) => {
 	}
 
 	const version = crypto.randomBytes(8).toString("hex");
-	await storage.saveAvatar(req.user.id, contentType, body, version);
+	await storage.saveAvatar(req.user.id, sanitized.contentType, sanitized.data, version);
 	req.user.avatarVersion = version;
 	if (req.token) {
 		usermanager.notifyUserModified(req.token, req.user.id);

@@ -18,16 +18,40 @@ export interface ManifestFetchOptions {
 	timeoutMs?: number;
 }
 
+function hasCustomAxiosAdapter(http?: AxiosInstance): boolean {
+	return typeof http?.defaults?.adapter === "function";
+}
+
+function extractAxiosHeaders(http?: AxiosInstance): Record<string, string> {
+	const out: Record<string, string> = {};
+	const sources = [http?.defaults?.headers?.common, http?.defaults?.headers];
+	for (const source of sources) {
+		if (!source || typeof source !== "object") {
+			continue;
+		}
+		for (const [k, v] of Object.entries(source)) {
+			if (typeof v === "string" && v.trim().length > 0) {
+				out[k] = v;
+			}
+		}
+	}
+	return out;
+}
+
 /** A total deadline complements Axios' socket inactivity timeout. */
 export async function fetchManifestText(url: string, options: ManifestFetchOptions = {}) {
 	await assertPublicMediaUrl(url);
 	const accept = options.accept ?? "application/dash+xml,text/plain;q=0.9,*/*;q=0.8";
 	const timeoutMs = options.timeoutMs ?? MANIFEST_REQUEST_TIMEOUT_MS;
 
-	// Use the Rust pinned-DNS HTTP/2 client in production when no custom Axios mock is injected.
-	const native = process.env.NODE_ENV !== "test" && !options.http ? getNativeAddon() : null;
+	// Use the Rust pinned-DNS HTTP/2 client in production unless a custom Axios mock adapter is injected.
+	const native =
+		process.env.NODE_ENV !== "test" && !hasCustomAxiosAdapter(options.http)
+			? getNativeAddon()
+			: null;
 	if (native) {
 		const reqHeaders: Record<string, string> = {
+			...extractAxiosHeaders(options.http),
 			Accept: accept,
 			...(options.origin ? { Origin: options.origin } : {}),
 		};

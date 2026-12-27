@@ -861,7 +861,7 @@ async function fileExists(filename: string): Promise<boolean> {
 async function detectCjkFont(): Promise<boolean> {
 	const native = getNativeAddon();
 	if (native) {
-		return native.hasCjkFont();
+		return native.hasCjkFontAsync ? await native.hasCjkFontAsync() : native.hasCjkFont();
 	}
 	for (const filename of CJK_FONT_PATHS) {
 		if (await fileExists(filename)) {
