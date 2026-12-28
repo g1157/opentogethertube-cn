@@ -375,7 +375,7 @@ export function loadSavedMediaServers(): SavedMediaServerProfile[] {
 		try {
 			host = new URL(legacyServer).host;
 		} catch {
-			// Keep raw server string if unparseable.
+			// Keep raw server string if unparsable.
 		}
 		return [
 			{

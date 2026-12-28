@@ -1,9 +1,13 @@
 # 版本记录（简体中文分支）
 
--   **v1.7.9（2026-12-29）**
+-   **v1.7.10（2026-12-29）**
+    -   `v1.7.9` 因 `client/src/util/emby.ts` 注释英文拼写未通过 `typos` 门禁，未发布镜像；`v1.7.10` 修正该注释后正式发布。
     -   **Emby / Jellyfin / Airtrove 统一媒体库与影院级 UI 重构** 重写媒体服务器协议层 `client/src/util/emby.ts` 与弹窗界面：统一兼容 Jellyfin（含 12.4 `camelCase` 响应）、Emby 与 Airtrove 的 `Authorization: MediaBrowser` + `X-Emby-*` 双头鉴权，新增多服务器书签记忆（不落盘敏感凭据）、Jellyfin Quick Connect 6 位验证码免密登录、首页「继续观看」与「最近添加」影院货架、水平媒体库切换、实时检索与排序筛选、独立 `MediaInspectorDrawer`（多版本/音轨/外挂字幕/转码档位与原画直连合成修复）以及 `MediaSeriesView`（季切换与整季/从本集起批量入队）。
     -   **单人缓冲停播与首帧黑屏修复** 服务端 `room-buffer-gate.ts` 对单人房间取消 2 秒共享宽限期跳过，确保单人观看卡顿缓冲时立即暂停房间时钟；客户端 `OmniPlayer.vue` 修正缓冲状态在 seek 暂停/门控保持/恢复态被静默吞掉的问题，并在退出缓冲前要求已具备足够前向缓冲（`readyState >= 3` 且前向缓冲 `>= 1.5s`，末尾除外），避免误报 `HAVE_CURRENT_DATA` 提前放行；`media-recovery.ts`、`native-video-player.ts` 与 `HlsPlayer.vue` 新增首帧 PTS 缝隙跨跳与解码器唤醒（`nudgeInitialFrame`），`video-render-loop.ts` 监听 `loadeddata`/`canplay` 及时绘制首帧，消除有缓存却首帧黑屏的问题。
-    -   **验证与升级** 本地通过全量 `yarn lint-ci`、`yarn build` 与客户端/服务端回归单测（`emby`、`EmbyBrowser`、`media-recovery`、`buffer-gate` 等）。相对 `v1.7.8` **无新增数据库迁移或必填环境变量**；备份数据库与 `.env` 后拉取 `v1.7.9` 镜像原地重建即可。
+    -   **验证与升级** 本地通过全量 `yarn lint-ci`、`yarn build` 与客户端/服务端回归单测（`emby`、`EmbyBrowser`、`media-recovery`、`buffer-gate` 等）。相对 `v1.7.8` **无新增数据库迁移或必填环境变量**；备份数据库与 `.env` 后拉取 `v1.7.10` 镜像原地重建即可。
+
+-   **v1.7.9（2026-12-29）**
+    -   未发布镜像：`Publish Image` 的 `typos` 检查因 `client/src/util/emby.ts` 注释英文拼写失败，已取消，由 `v1.7.10` 取代。
 
 -   **v1.7.8（2026-12-27）**
     -   **Rust 网关、媒体核与安全加固** 集中修复 Rust 与 Node 侧多处边界缺陷：`ott-balancer` 修复路径穿越绕过鉴权、补齐 WS 帧大小上限与在途代理请求指标收尾；`ott-media-core`/`ott-net-guard` 加固容器与清单解析及重定向边界；`ott-transcoder` 清理会话并发与超时边界；客户端修复重连 token 恢复、HLS 播放恢复与字幕状态竞争。
