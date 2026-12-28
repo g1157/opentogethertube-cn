@@ -41,6 +41,8 @@ export function startVideoRenderLoop(
 		}
 		video.removeEventListener("pause", redraw);
 		video.removeEventListener("seeked", redraw);
+		video.removeEventListener("loadeddata", redraw);
+		video.removeEventListener("canplay", redraw);
 		document.removeEventListener("visibilitychange", onVisibilityChange);
 		canvas.removeEventListener("webglcontextlost", onContextLost);
 		release();
@@ -110,6 +112,8 @@ export function startVideoRenderLoop(
 		}
 		video.addEventListener("pause", redraw);
 		video.addEventListener("seeked", redraw);
+		video.addEventListener("loadeddata", redraw);
+		video.addEventListener("canplay", redraw);
 		document.addEventListener("visibilitychange", onVisibilityChange);
 		canvas.addEventListener("webglcontextlost", onContextLost);
 		frameRequest = video.requestVideoFrameCallback(frame);

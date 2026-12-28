@@ -638,6 +638,45 @@ describe("media error recovery", () => {
 		expect(nativeMediaError(error(3))).toEqual({ type: "decode" });
 		expect(nativeMediaError(error(4))).toEqual({ type: "unsupported", retryable: false });
 	});
+
+	it("nudges past a leading PTS gap when buffered media starts after 0s and readyState stays at HAVE_METADATA", () => {
+		recovery.reset();
+		media.currentTime = 0;
+		Object.defineProperties(media, {
+			readyState: { configurable: true, value: 1 },
+			buffered: {
+				configurable: true,
+				value: { length: 1, start: () => 0.4, end: () => 25 },
+			},
+		});
+
+		expect(recovery.nudgeInitialFrame()).toBe(true);
+		expect(media.currentTime).toBeCloseTo(0.45, 2);
+		// Bounded to one nudge per target so it cannot loop.
+		media.currentTime = 0;
+		expect(recovery.nudgeInitialFrame()).toBe(false);
+	});
+
+	it("wakes a sleeping decoder when buffered data sits at HAVE_METADATA for over 1.2s", () => {
+		recovery.reset();
+		media.currentTime = 0;
+		Object.defineProperties(media, {
+			readyState: { configurable: true, value: 1 },
+			duration: { configurable: true, value: 600 },
+			buffered: {
+				configurable: true,
+				value: { length: 1, start: () => 0, end: () => 20 },
+			},
+		});
+
+		// First observation starts the grace timer without seeking immediately.
+		expect(recovery.nudgeInitialFrame()).toBe(false);
+		expect(media.currentTime).toBe(0);
+
+		vi.setSystemTime(Date.now() + 1300);
+		expect(recovery.nudgeInitialFrame()).toBe(true);
+		expect(media.currentTime).toBeCloseTo(0.05, 2);
+	});
 });
 
 describe("probeSourceReachability", () => {

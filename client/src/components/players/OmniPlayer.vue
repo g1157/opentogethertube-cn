@@ -431,6 +431,7 @@ import {
 import { useI18n } from "vue-i18n";
 import { useSettingsStore, useRoomStore, useUsersStore, useAppStore } from "@/store";
 import { isEdgePreview } from "@/edge-preview";
+import { mediaBufferWindow } from "@/util/media-buffer";
 import { mediaSourceKey } from "@/util/media-access";
 import { getSearchEnabled } from "@/util/backend-status";
 import { useGrants } from "../composables/grants";
@@ -623,6 +624,7 @@ const showLoadingNotice = computed(
 function onLoadingState(state: MediaLoadingState) {
 	loadingState.value = state;
 	emit("loading-state", state);
+	maybeResumeFromBuffering();
 }
 
 function embeddedPlayerReady() {
@@ -841,10 +843,62 @@ async function onApiReady() {
 	emit("apiready");
 }
 
+const BUFFER_RESUME_MIN_SECONDS = 1.5;
+
+/**
+ * When a native `<video>` is already marked `buffering` while the room is playing or held by
+ * the buffer gate, a stale `loadeddata` / `seeked` at `HAVE_CURRENT_DATA` with almost zero
+ * buffered runway must NOT prematurely report `ready` and release the gate back into a stall.
+ */
+function hasEnoughBufferToLeaveBuffering(): boolean {
+	if (
+		!usesNativeVideo.value ||
+		appStore.playerStatus !== PlayerStatus.buffering ||
+		(!roomStore.isPlaying && !roomStore.bufferingGateHeld)
+	) {
+		return true;
+	}
+	const media = player.value?.getVideoElement?.();
+	if (!media || media.ended) {
+		return true;
+	}
+	if (media.readyState < 2) {
+		return false;
+	}
+	const win = mediaBufferWindow(media);
+	if (win.ahead === null) {
+		return true;
+	}
+	const remaining =
+		Number.isFinite(media.duration) && media.duration > 0
+			? Math.max(0, media.duration - media.currentTime)
+			: Number.POSITIVE_INFINITY;
+	if (remaining <= BUFFER_RESUME_MIN_SECONDS + 0.5) {
+		return true;
+	}
+	return media.readyState >= 3 && win.ahead >= BUFFER_RESUME_MIN_SECONDS;
+}
+
+function maybeResumeFromBuffering() {
+	if (
+		appStore.playerStatus !== PlayerStatus.buffering ||
+		(!roomStore.isPlaying && !roomStore.bufferingGateHeld) ||
+		player.value?.isSeeking?.() ||
+		player.value?.isRecovering?.()
+	) {
+		return;
+	}
+	if (hasEnoughBufferToLeaveBuffering()) {
+		onReady();
+	}
+}
+
 function onReady() {
 	embeddedPlayerReady();
 	currentPlaybackError.value = null;
-	playerState.setStatus(PlayerStatus.ready);
+	if (hasEnoughBufferToLeaveBuffering()) {
+		playerState.setStatus(PlayerStatus.ready);
+	}
 	emit("ready");
 }
 
@@ -884,11 +938,16 @@ function onBuffering() {
 		loadingState.value = { phase: "buffering", currentTime: null, bufferAhead: null };
 	}
 	currentPlaybackError.value = null;
-	// A paused element that reports buffering (a paused seek, a paused buffer, a room-wide
-	// pause) is not a viewer waiting for playback. The one exception is a retry out of the
-	// error state: its first buffering event is what clears the error overlay.
+	// Ignore paused buffering only when the room itself is intentionally paused (not playing
+	// and not held by the buffer gate). During a seek-hold, recovery reload, or buffer-gate
+	// pause, the `<video>` element is temporarily paused while genuinely waiting for media data.
 	const media = player.value?.getVideoElement?.();
-	if (!media?.paused || appStore.playerStatus === PlayerStatus.error) {
+	if (
+		!media?.paused ||
+		roomStore.isPlaying ||
+		roomStore.bufferingGateHeld ||
+		appStore.playerStatus === PlayerStatus.error
+	) {
 		playerState.setStatus(PlayerStatus.buffering);
 	}
 	emit("buffering");
@@ -954,6 +1013,7 @@ function onDuration(duration: number) {
 
 function onBufferSpans(spans: TimeRanges) {
 	playerState.setBufferSpans(spans);
+	maybeResumeFromBuffering();
 }
 
 onBeforeUnmount(() => {

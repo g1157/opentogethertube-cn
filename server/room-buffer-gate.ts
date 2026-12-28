@@ -197,9 +197,11 @@ export class RoomBufferGate {
 			this.state.waitingOn = waiting.map(user => user.id);
 			return;
 		}
+		// A solo viewer should not lose the first 2 seconds of a seek/resume to the shared-room
+		// start grace window; manual play overrides still honor cooldownUntil.
 		if (
 			!this.host.isPlaying() ||
-			Date.now() - this.host.getLastPlayAt() < BUFFER_GATE_START_GRACE_MS ||
+			(!soloViewer && Date.now() - this.host.getLastPlayAt() < BUFFER_GATE_START_GRACE_MS) ||
 			Date.now() < this.cooldownUntil
 		) {
 			return;

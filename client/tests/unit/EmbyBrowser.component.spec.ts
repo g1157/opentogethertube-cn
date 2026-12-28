@@ -61,6 +61,12 @@ function installFetch(
 		if (url.endsWith("/Users/user-1/Views")) {
 			return jsonResponse({ Items: [{ Id: "view-1", Name: "Movies" }] });
 		}
+		if (url.includes("/Users/user-1/Items/Resume")) {
+			return jsonResponse({ Items: [] });
+		}
+		if (url.includes("/Users/user-1/Items/Latest")) {
+			return jsonResponse([]);
+		}
 		if (url.includes("/Users/user-1/Items")) {
 			if (itemsFor) {
 				return jsonResponse(itemsFor(url));
@@ -362,42 +368,29 @@ describe("EmbyBrowser component", () => {
 		});
 	});
 
-	it("gives transcoding and unverified tiles visually different backgrounds", async () => {
+	it("shows clean poster cards and reveals verified playability status in the inspector", async () => {
 		installFetch(
 			{
-				Container: "mp4",
-				DirectStreamUrl: "/videos/1/original.mp4?api_key=token-1",
+				Container: "mkv",
+				DirectStreamUrl: "/videos/1/original.mkv?api_key=token-1",
+				TranscodingUrl: "/videos/1/master.m3u8?api_key=token-1",
+				TranscodingSubProtocol: "hls",
+				MediaStreams: [
+					{ Type: "Video", Codec: "hevc", Width: 1920, Height: 1080 },
+					{ Type: "Audio", Codec: "dts" },
+				],
 			},
 			() => ({
 				Items: [
 					{
 						...ITEM,
-						Id: "item-mkv",
-						Name: "Rip",
-						MediaSources: [
-							{
-								Container: "mkv",
-								MediaStreams: [
-									{ Type: "Video", Codec: "hevc" },
-									{ Type: "Audio", Codec: "dts" },
-								],
-							},
-						],
-					},
-					{
-						...ITEM,
-						Id: "item-url",
-						Name: "Link",
-						MediaSources: [{ Container: "m3u8" }],
-					},
-					{
-						...ITEM,
-						Id: "item-mp4",
-						Name: "Clean",
-						MediaSources: [{ Container: "mp4" }],
+						Id: "item-1",
+						Name: "Clean Film",
+						CommunityRating: 8.6,
+						MediaSources: [{ Container: "mkv" }],
 					},
 				],
-				TotalRecordCount: 3,
+				TotalRecordCount: 1,
 			}),
 		);
 		mountComponent(EmbyBrowser, { props: { modelValue: true } });
@@ -406,29 +399,25 @@ describe("EmbyBrowser component", () => {
 		await connect();
 		await vi.waitFor(
 			() => {
-				expect(document.querySelector('[data-cy="emby-item-item-mkv"]')).not.toBeNull();
+				expect(document.querySelector('[data-cy="emby-item-item-1"]')).not.toBeNull();
 			},
 			{ timeout: 5000 },
 		);
 
-		const tile = (id: string) =>
-			document.querySelector<HTMLElement>(`[data-cy="emby-item-${id}"]`)!;
-		expect(tile("item-mkv").classList.contains("emby-tile-transcode")).toBe(true);
-		expect(tile("item-url").classList.contains("emby-tile-unknown")).toBe(true);
-		expect(tile("item-mp4").classList.contains("emby-tile-direct")).toBe(true);
-
-		// The teal palette's `secondary` is amber, i.e. the same hue as `warning`; the
-		// unverified badge must therefore drop the role colour for neutral grey.
-		const unverifiedBadge = tile("item-url").querySelector<HTMLElement>(".emby-tile-badge")!;
-		expect(unverifiedBadge.classList.contains("emby-badge-unknown")).toBe(true);
-		expect(
-			tile("item-mp4")
-				.querySelector(".emby-tile-badge")!
-				.classList.contains("emby-badge-unknown"),
-		).toBe(false);
+		const card = document.querySelector<HTMLElement>('[data-cy="emby-item-item-1"]')!;
+		expect(card.textContent).toContain("8.6");
+		card.click();
+		await vi.waitFor(
+			() => {
+				expect(document.querySelector('[data-cy="emby-selected"]')?.textContent).toContain(
+					"服务端转码 HLS",
+				);
+			},
+			{ timeout: 5000 },
+		);
 	});
 
-	it("splits the server address into scheme, host and port", async () => {
+	it("normalizes pasted web UI URLs into the API endpoint and connects seamlessly", async () => {
 		const fetchMock = installFetch({
 			Container: "mp4",
 			DirectStreamUrl: "/videos/1/original.mp4?api_key=token-1",
@@ -436,14 +425,14 @@ describe("EmbyBrowser component", () => {
 		mountComponent(EmbyBrowser, { props: { modelValue: true } });
 		await flush();
 
-		// Pasting the web UI address must not leave "http://" or "/web/index.html" in a host field.
-		input('[data-cy="emby-host"]').value = "http://192.168.1.10/web/index.html";
+		// Pasting a full web UI URL with port must strip /web/index.html automatically.
+		input('[data-cy="emby-host"]').value = "http://192.168.1.10:8096/web/index.html";
 		input('[data-cy="emby-host"]').dispatchEvent(new Event("input"));
 		await flush();
-		expect(input('[data-cy="emby-host"]').value).toBe("192.168.1.10");
+		expect(document.querySelector('[data-cy="emby-endpoint"]')?.textContent).toContain(
+			"http://192.168.1.10:8096",
+		);
 
-		input('[data-cy="emby-port"]').value = "8096";
-		input('[data-cy="emby-port"]').dispatchEvent(new Event("input"));
 		input('[data-cy="emby-username"]').value = "alice";
 		input('[data-cy="emby-username"]').dispatchEvent(new Event("input"));
 		await flush();
@@ -706,7 +695,7 @@ describe("EmbyBrowser component", () => {
 		});
 		vi.stubGlobal("fetch", fetchMock);
 
-		const { wrapper } = mountComponent(EmbyBrowser, { props: { modelValue: true } });
+		mountComponent(EmbyBrowser, { props: { modelValue: true } });
 		await flush();
 		await connect();
 		await vi.waitFor(() => {
@@ -730,12 +719,8 @@ describe("EmbyBrowser component", () => {
 		await flush();
 		expect(document.querySelector('[data-cy="emby-clear-search"]')).toBeNull();
 
-		// Switch library via the VSelect component model update and verify seriesContext clears.
-		const librarySelect = wrapper.findComponent('[data-cy="emby-library"]');
-		(librarySelect as unknown as { vm: { $emit: (e: string, v: string) => void } }).vm.$emit(
-			"update:modelValue",
-			"view-2",
-		);
+		// Switch library via the horizontal library pill tab and verify seriesContext clears.
+		document.querySelector<HTMLElement>('[data-cy="media-tab-view-2"]')!.click();
 		await flush();
 		await vi.waitFor(() => {
 			expect(document.querySelector('[data-cy="emby-series-bar"]')).toBeNull();
@@ -746,6 +731,109 @@ describe("EmbyBrowser component", () => {
 			.at(-1)!;
 		expect(lastItemsCall).toContain("ParentId=view-2");
 		expect(lastItemsCall).not.toContain("ParentId=series-1");
+	});
+
+	it("connects to a Jellyfin 12.4 server, shows seasons, and batch-queues a season", async () => {
+		const fetchMock = vi.fn(async (input: string | URL | Request) => {
+			const url = String(input);
+			if (url.endsWith("/Users/AuthenticateByName")) {
+				return jsonResponse({
+					AccessToken: "jf-tok",
+					User: { Id: "u-jf", Name: "Bob" },
+				});
+			}
+			if (url.endsWith("/System/Info/Public")) {
+				// Jellyfin 12.4 returns camelCase fields!
+				return jsonResponse({
+					serverName: "Oracle JF",
+					productName: "Jellyfin Server",
+					version: "12.4.0",
+				});
+			}
+			if (url.endsWith("/Users/u-jf/Views")) {
+				return jsonResponse({ Items: [{ Id: "lib-anime", Name: "Anime" }] });
+			}
+			if (url.includes("/Items/Resume")) {
+				return jsonResponse({ Items: [] });
+			}
+			if (url.includes("/Items/Latest")) {
+				return jsonResponse([{ Id: "ser-1", Name: "Frieren", Type: "Series" }]);
+			}
+			if (url.includes("/Shows/ser-1/Seasons")) {
+				return jsonResponse({
+					Items: [{ Id: "sea-1", Name: "Season 1", IndexNumber: 1, ChildCount: 2 }],
+				});
+			}
+			if (url.includes("/Shows/ser-1/Episodes")) {
+				return jsonResponse({
+					Items: [
+						{
+							Id: "ep-1",
+							Name: "The Journey's End",
+							Type: "Episode",
+							SeriesName: "Frieren",
+							ParentIndexNumber: 1,
+							IndexNumber: 1,
+						},
+						{
+							Id: "ep-2",
+							Name: "It Didn't Have to Be Magic",
+							Type: "Episode",
+							SeriesName: "Frieren",
+							ParentIndexNumber: 1,
+							IndexNumber: 2,
+						},
+					],
+				});
+			}
+			if (url.includes("/PlaybackInfo")) {
+				return jsonResponse({
+					MediaSources: [
+						{
+							Id: "ms-mp4",
+							Container: "mp4",
+							SupportsDirectPlay: true,
+							TranscodingUrl: "/videos/ep/master.m3u8",
+							TranscodingSubProtocol: "hls",
+						},
+					],
+				});
+			}
+			throw new Error("Unexpected Jellyfin request: " + url);
+		});
+		vi.stubGlobal("fetch", fetchMock);
+
+		const { roomStore } = mountComponent(EmbyBrowser, { props: { modelValue: true } });
+		roomStore.name = "anime-room";
+		await flush();
+
+		await connect();
+		await vi.waitFor(() => {
+			expect(document.querySelector('[data-cy="emby-account-chip"]')?.textContent).toContain(
+				"Jellyfin · Oracle JF",
+			);
+			expect(document.querySelector('[data-cy="emby-item-ser-1"]')).not.toBeNull();
+		});
+
+		document.querySelector<HTMLElement>('[data-cy="emby-item-ser-1"]')!.click();
+		await vi.waitFor(() => {
+			expect(document.querySelector('[data-cy="media-season-sea-1"]')).not.toBeNull();
+			expect(document.querySelector('[data-cy="media-queue-season"]')).not.toBeNull();
+		});
+
+		document.querySelector<HTMLElement>('[data-cy="media-queue-season"]')!.click();
+		await vi.waitFor(() => {
+			expect(API.post).toHaveBeenCalledTimes(2);
+		});
+		const [, firstQueued] = API.post.mock.calls[0];
+		expect(firstQueued).toMatchObject({
+			service: "direct",
+			id: "https://emby.example.com/Videos/ep-1/stream.mp4?Static=true&mediaSourceId=ms-mp4&api_key=jf-tok",
+			metadata: {
+				title: "Frieren S01E01 The Journey's End",
+				description: "Jellyfin · Oracle JF",
+			},
+		});
 	});
 
 	it("restores an active Emby session on remount without reconnecting and clears on disconnect", async () => {

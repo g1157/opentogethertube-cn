@@ -355,12 +355,16 @@ function attachSource() {
 
 	engine.on(Hls.Events.BUFFER_APPENDED, () => {
 		if (hls === engine) {
+			native.recovery.nudgeInitialFrame();
+			native.loadingState.refresh();
 			native.reportBuffer(false);
 		}
 	});
 
 	engine.on(Hls.Events.FRAG_BUFFERED, () => {
 		if (hls === engine) {
+			native.recovery.nudgeInitialFrame();
+			native.loadingState.refresh();
 			native.reportBuffer(false);
 		}
 	});

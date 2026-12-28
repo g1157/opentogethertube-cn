@@ -80,6 +80,8 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 	let stallAttemptsAtAnchor = 0;
 	let lastHoleJumpTarget: number | null = null;
 	let lastHoleJumpAt = 0;
+	let lastInitialNudgeTarget: number | null = null;
+	let bufferedWithoutFrameSince: number | null = null;
 
 	function clearTimer() {
 		if (timer !== undefined) {
@@ -110,6 +112,8 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 		stallAttemptsAtAnchor = 0;
 		lastHoleJumpTarget = null;
 		lastHoleJumpAt = 0;
+		lastInitialNudgeTarget = null;
+		bufferedWithoutFrameSince = null;
 		networkAttempts = 0;
 		decodeAttempts = 0;
 		lastError = { type: "network" };
@@ -421,6 +425,89 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 		}
 	}
 
+	/**
+	 * Resolves the "buffered data exists, yet screen stays black with readyState < 2" stall:
+	 * 1. Leading PTS gap: remuxed HLS/MKV/MP4 streams often start their first keyframe slightly
+	 *    after 0s (e.g. buffered = [0.35, 25.0] while currentTime = 0), leaving the decoder stuck
+	 *    at HAVE_METADATA forever. Hopping directly onto `nextStart + 0.05` decodes frame 0.
+	 * 2. Decoder sleep at currentTime: some browsers buffer ahead while paused or freshly loaded
+	 *    at HAVE_METADATA without decoding a frame until nudged. One bounded micro-seek wakes it.
+	 */
+	function nudgeInitialFrame(): boolean {
+		const media = options.media();
+		if (
+			!media ||
+			phase === "scheduled" ||
+			phase === "failed" ||
+			phase === "disposed" ||
+			media.error ||
+			media.seeking ||
+			seek.pending() ||
+			media.readyState >= 2 ||
+			media.readyState < 1
+		) {
+			if (media && media.readyState >= 2) {
+				bufferedWithoutFrameSince = null;
+			}
+			return false;
+		}
+		const win = mediaBufferWindow(media);
+		if (
+			win.ahead === 0 &&
+			win.nextStart !== null &&
+			win.gap !== null &&
+			win.gap > 0 &&
+			win.gap <= HOLE_MAX_GAP_SECONDS
+		) {
+			const target = win.nextStart + HOLE_LANDING_OFFSET_SECONDS;
+			if (
+				lastInitialNudgeTarget !== null &&
+				Math.abs(target - lastInitialNudgeTarget) < 0.05
+			) {
+				return false;
+			}
+			lastInitialNudgeTarget = target;
+			bufferedWithoutFrameSince = null;
+			try {
+				media.currentTime = target;
+				return true;
+			} catch {
+				return false;
+			}
+		}
+		if (win.ahead !== null && win.ahead >= 0.5) {
+			const now = Date.now();
+			if (bufferedWithoutFrameSince === null) {
+				bufferedWithoutFrameSince = now;
+				return false;
+			}
+			if (now - bufferedWithoutFrameSince < 1200) {
+				return false;
+			}
+			const maxPos =
+				Number.isFinite(media.duration) && media.duration > 0
+					? Math.max(0, media.duration - 0.1)
+					: media.currentTime + 0.05;
+			const target = Math.min(media.currentTime + 0.05, maxPos);
+			if (
+				lastInitialNudgeTarget !== null &&
+				Math.abs(target - lastInitialNudgeTarget) < 0.02
+			) {
+				return false;
+			}
+			lastInitialNudgeTarget = target;
+			bufferedWithoutFrameSince = null;
+			try {
+				media.currentTime = target;
+				return true;
+			} catch {
+				return false;
+			}
+		}
+		bufferedWithoutFrameSince = null;
+		return false;
+	}
+
 	function canPlay(): boolean {
 		if (
 			phase === "scheduled" ||
@@ -435,6 +522,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 		}
 		snapshot = undefined;
 		restoredSeekPosition = null;
+		bufferedWithoutFrameSince = null;
 		clearTimer();
 		phase = "ready";
 		startStallWatch();
@@ -538,6 +626,7 @@ export function createMediaRecovery(options: MediaRecoveryOptions) {
 		retry,
 		handleError,
 		restoreMetadata,
+		nudgeInitialFrame,
 		canPlay,
 		play,
 		pause,

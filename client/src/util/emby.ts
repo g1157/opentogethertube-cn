@@ -16,10 +16,30 @@ export const EMBY_SERVER_STORAGE_KEY = "ott-emby-server";
 export const EMBY_USERNAME_STORAGE_KEY = "ott-emby-username";
 export const EMBY_DEVICE_STORAGE_KEY = "ott-emby-device-id";
 export const EMBY_SESSION_STORAGE_KEY = "ott-emby-session";
+export const MEDIA_SERVERS_STORAGE_KEY = "ott-media-servers-v1";
+
+export type MediaServerKind = "emby" | "jellyfin" | "airtrove" | "unknown";
+
+export interface MediaServerPublicInfo {
+	serverName: string;
+	productName: string;
+	version: string;
+	kind: MediaServerKind;
+}
+
+export interface SavedMediaServerProfile {
+	id: string;
+	server: string;
+	serverName: string;
+	serverKind: MediaServerKind;
+	userName: string;
+	lastUsedAt: number;
+}
 
 export interface EmbyPersistedSession {
 	server: string;
 	serverName: string;
+	serverKind?: MediaServerKind;
 	userName: string;
 	token: string;
 	userId: string;
@@ -29,9 +49,11 @@ export interface EmbyPersistedSession {
 export interface EmbyMemorySession extends EmbyPersistedSession {
 	views: EmbyView[];
 	items: EmbyItem[];
+	resumeItems?: EmbyItem[];
+	latestItems?: EmbyItem[];
 	total: number;
 	search: string;
-	seriesContext?: { id: string; name: string };
+	seriesContext?: { id: string; name: string; item?: EmbyItem };
 }
 
 let activeEmbySession: EmbyMemorySession | null = null;
@@ -125,8 +147,11 @@ export interface EmbyAudioTrack {
 
 export interface EmbyMediaSource {
 	Id?: string;
+	Name?: string;
 	Container?: string;
 	Protocol?: string;
+	Size?: number;
+	Bitrate?: number;
 	RunTimeTicks?: number;
 	SupportsDirectPlay?: boolean;
 	SupportsDirectStream?: boolean;
@@ -137,15 +162,30 @@ export interface EmbyMediaSource {
 	MediaStreams?: EmbyMediaStream[];
 }
 
+export interface EmbyUserData {
+	PlaybackPositionTicks?: number;
+	PlayedPercentage?: number;
+	Played?: boolean;
+	UnplayedItemCount?: number;
+}
+
 export interface EmbyItem {
 	Id: string;
 	Name: string;
 	Type?: string;
 	Container?: string;
+	Overview?: string;
+	CommunityRating?: number;
 	ProductionYear?: number;
 	RunTimeTicks?: number;
+	ChildCount?: number;
 	ImageTags?: Record<string, string>;
+	BackdropImageTags?: string[];
+	ParentBackdropImageTags?: string[];
+	ParentBackdropItemId?: string;
+	SeriesPrimaryImageTag?: string;
 	MediaSources?: EmbyMediaSource[];
+	UserData?: EmbyUserData;
 	/** Set on episodes; the tile shows it so a search for a show is readable. */
 	SeriesName?: string;
 	SeriesId?: string;
@@ -244,6 +284,142 @@ export function rememberEmbyUsername(username: string): void {
 	storageSet(EMBY_USERNAME_STORAGE_KEY, username);
 }
 
+export function detectMediaServerKind(
+	productName: string | undefined,
+	serverName?: string,
+): MediaServerKind {
+	const haystack = `${productName ?? ""} ${serverName ?? ""}`.toLowerCase();
+	if (haystack.includes("airtrove") || haystack.includes("airfin")) {
+		return "airtrove";
+	}
+	if (haystack.includes("jellyfin")) {
+		return "jellyfin";
+	}
+	if (haystack.includes("emby")) {
+		return "emby";
+	}
+	return "unknown";
+}
+
+export function mediaServerKindLabel(kind: MediaServerKind | undefined): string {
+	switch (kind) {
+		case "jellyfin":
+			return "Jellyfin";
+		case "airtrove":
+			return "Airtrove";
+		case "emby":
+			return "Emby";
+		default:
+			return "Emby";
+	}
+}
+
+function profileId(server: string, userName: string): string {
+	return `${server.toLowerCase()}::${userName.trim().toLowerCase()}`;
+}
+
+/**
+ * Loads saved media server bookmarks from localStorage (never passwords or tokens).
+ * Migrates any single legacy server/username pair automatically.
+ */
+export function loadSavedMediaServers(): SavedMediaServerProfile[] {
+	try {
+		const raw = localStorage.getItem(MEDIA_SERVERS_STORAGE_KEY);
+		if (raw) {
+			const parsed = JSON.parse(raw) as unknown;
+			if (Array.isArray(parsed)) {
+				const valid = parsed
+					.filter(
+						(entry): entry is SavedMediaServerProfile =>
+							typeof entry === "object" &&
+							entry !== null &&
+							typeof (entry as SavedMediaServerProfile).server === "string" &&
+							(entry as SavedMediaServerProfile).server.length > 0,
+					)
+					.map(
+						(entry): SavedMediaServerProfile => ({
+							id:
+								typeof entry.id === "string" && entry.id.length > 0
+									? entry.id
+									: profileId(entry.server, entry.userName ?? ""),
+							server: entry.server,
+							serverName:
+								typeof entry.serverName === "string" && entry.serverName.length > 0
+									? entry.serverName
+									: entry.server,
+							serverKind:
+								entry.serverKind === "emby" ||
+								entry.serverKind === "jellyfin" ||
+								entry.serverKind === "airtrove"
+									? entry.serverKind
+									: ("unknown" as MediaServerKind),
+							userName: typeof entry.userName === "string" ? entry.userName : "",
+							lastUsedAt:
+								typeof entry.lastUsedAt === "number" &&
+								Number.isFinite(entry.lastUsedAt)
+									? entry.lastUsedAt
+									: 0,
+						}),
+					);
+				valid.sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+				return valid;
+			}
+		}
+	} catch {
+		// Corrupted localStorage must not block connecting.
+	}
+	const legacyServer = storageGet(EMBY_SERVER_STORAGE_KEY);
+	if (legacyServer) {
+		const legacyUser = storageGet(EMBY_USERNAME_STORAGE_KEY);
+		let host = legacyServer;
+		try {
+			host = new URL(legacyServer).host;
+		} catch {
+			// Keep raw server string if unparseable.
+		}
+		return [
+			{
+				id: profileId(legacyServer, legacyUser),
+				server: legacyServer,
+				serverName: host,
+				serverKind: "unknown",
+				userName: legacyUser,
+				lastUsedAt: 0,
+			},
+		];
+	}
+	return [];
+}
+
+export function upsertSavedMediaServer(input: {
+	server: string;
+	serverName: string;
+	serverKind: MediaServerKind;
+	userName: string;
+}): SavedMediaServerProfile[] {
+	const existing = loadSavedMediaServers();
+	const id = profileId(input.server, input.userName);
+	const next: SavedMediaServerProfile = {
+		id,
+		server: input.server,
+		serverName: input.serverName || input.server,
+		serverKind: input.serverKind,
+		userName: input.userName.trim(),
+		lastUsedAt: Date.now(),
+	};
+	const merged = [next, ...existing.filter(item => item.id !== id)].slice(0, 8);
+	storageSet(MEDIA_SERVERS_STORAGE_KEY, JSON.stringify(merged));
+	rememberEmbyServer(input.server);
+	rememberEmbyUsername(input.userName.trim());
+	return merged;
+}
+
+export function removeSavedMediaServer(id: string): SavedMediaServerProfile[] {
+	const remaining = loadSavedMediaServers().filter(item => item.id !== id);
+	storageSet(MEDIA_SERVERS_STORAGE_KEY, JSON.stringify(remaining));
+	return remaining;
+}
+
 /**
  * Keeps the active Emby session in memory across dialog closes/tab switches and mirrors the
  * login token to sessionStorage (never localStorage) so a same-tab refresh reconnects
@@ -254,12 +430,15 @@ export function saveEmbySession(session: EmbyMemorySession): void {
 		...session,
 		views: [...session.views],
 		items: [...session.items],
+		...(session.resumeItems ? { resumeItems: [...session.resumeItems] } : {}),
+		...(session.latestItems ? { latestItems: [...session.latestItems] } : {}),
 		seriesContext: session.seriesContext ? { ...session.seriesContext } : undefined,
 	};
 	try {
 		const persisted: EmbyPersistedSession = {
 			server: session.server,
 			serverName: session.serverName,
+			...(session.serverKind ? { serverKind: session.serverKind } : {}),
 			userName: session.userName,
 			token: session.token,
 			userId: session.userId,
@@ -293,6 +472,12 @@ export function loadEmbyPersistedSession(): EmbyPersistedSession | null {
 			return {
 				server: parsed.server,
 				serverName: typeof parsed.serverName === "string" ? parsed.serverName : "",
+				serverKind:
+					parsed.serverKind === "emby" ||
+					parsed.serverKind === "jellyfin" ||
+					parsed.serverKind === "airtrove"
+						? parsed.serverKind
+						: undefined,
 				userName: typeof parsed.userName === "string" ? parsed.userName : "",
 				token: parsed.token,
 				userId: parsed.userId,
@@ -314,8 +499,22 @@ export function clearEmbySession(): void {
 	}
 }
 
-function authorizationHeader(deviceId: string): string {
-	return `MediaBrowser Client="OpenTogetherTube", Device="Web", DeviceId="${deviceId}", Version="${EMBY_VERSION}"`;
+function authorizationHeader(deviceId: string, token?: string): string {
+	const base = `MediaBrowser Client="OpenTogetherTube", Device="Web", DeviceId="${deviceId}", Version="${EMBY_VERSION}"`;
+	return token ? `${base}, Token="${token}"` : base;
+}
+
+/**
+ * Send both the modern `Authorization: MediaBrowser` header (required by Jellyfin 10.11+
+ * and Airtrove) and the legacy `X-Emby-Token` header so Emby 4.x, Jellyfin, and reverse
+ * proxies that inspect either header all accept the request seamlessly.
+ */
+function authenticatedHeaders(token: string, deviceId?: string): Record<string, string> {
+	const resolvedDevice = deviceId ?? (typeof window !== "undefined" ? embyDeviceId() : "ott-web");
+	return {
+		Authorization: authorizationHeader(resolvedDevice, token),
+		"X-Emby-Token": token,
+	};
 }
 
 function apiUrl(server: string, path: string): string {
@@ -394,6 +593,7 @@ export async function authenticateEmby(
 	deviceId: string,
 	options: RequestOptions = {},
 ): Promise<EmbyAuthResult> {
+	const authValue = authorizationHeader(deviceId);
 	const body = await requestJson<{
 		AccessToken?: string;
 		ServerId?: string;
@@ -404,7 +604,8 @@ export async function authenticateEmby(
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
-				"X-Emby-Authorization": authorizationHeader(deviceId),
+				Authorization: authValue,
+				"X-Emby-Authorization": authValue,
 			},
 			body: JSON.stringify({ Username: username, Pw: password }),
 		},
@@ -421,24 +622,173 @@ export async function authenticateEmby(
 	};
 }
 
+/** Check whether a Jellyfin server has Quick Connect enabled. Fails soft to false on Emby. */
+export async function isQuickConnectEnabled(
+	server: string,
+	options: RequestOptions = {},
+): Promise<boolean> {
+	try {
+		const res = await requestJson<boolean | { Enabled?: boolean }>(
+			apiUrl(server, "QuickConnect/Enabled"),
+			{ method: "GET" },
+			options,
+		);
+		if (typeof res === "boolean") {
+			return res;
+		}
+		return Boolean(res?.Enabled);
+	} catch {
+		return false;
+	}
+}
+
+export interface QuickConnectState {
+	secret: string;
+	code: string;
+	authenticated: boolean;
+}
+
+export async function initiateQuickConnect(
+	server: string,
+	deviceId: string,
+	options: RequestOptions = {},
+): Promise<QuickConnectState> {
+	const authValue = authorizationHeader(deviceId);
+	const body = await requestJson<{
+		Secret?: string;
+		Code?: string;
+		Authenticated?: boolean;
+	}>(
+		apiUrl(server, "QuickConnect/Initiate"),
+		{
+			method: "POST",
+			headers: {
+				Authorization: authValue,
+				"X-Emby-Authorization": authValue,
+			},
+		},
+		options,
+	);
+	if (!body.Secret || !body.Code) {
+		throw new EmbyError("Quick Connect returned an incomplete response", "http");
+	}
+	return {
+		secret: body.Secret,
+		code: body.Code,
+		authenticated: body.Authenticated === true,
+	};
+}
+
+export async function pollQuickConnect(
+	server: string,
+	secret: string,
+	deviceId: string,
+	options: RequestOptions = {},
+): Promise<boolean> {
+	const authValue = authorizationHeader(deviceId);
+	const query = new URLSearchParams({ secret });
+	const body = await requestJson<{ Authenticated?: boolean }>(
+		apiUrl(server, `QuickConnect/Connect?${query.toString()}`),
+		{
+			method: "GET",
+			headers: {
+				Authorization: authValue,
+				"X-Emby-Authorization": authValue,
+			},
+		},
+		options,
+	);
+	return body.Authenticated === true;
+}
+
+export async function authenticateWithQuickConnect(
+	server: string,
+	secret: string,
+	deviceId: string,
+	options: RequestOptions = {},
+): Promise<EmbyAuthResult> {
+	const authValue = authorizationHeader(deviceId);
+	const body = await requestJson<{
+		AccessToken?: string;
+		ServerId?: string;
+		User?: { Id?: string; Name?: string };
+	}>(
+		apiUrl(server, "Users/AuthenticateWithQuickConnect"),
+		{
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: authValue,
+				"X-Emby-Authorization": authValue,
+			},
+			body: JSON.stringify({ Secret: secret }),
+		},
+		options,
+	);
+	if (!body.AccessToken || !body.User?.Id) {
+		throw new EmbyError("Quick Connect returned an incomplete login response", "http");
+	}
+	return {
+		token: body.AccessToken,
+		userId: body.User.Id,
+		userName: body.User.Name ?? "User",
+		serverId: body.ServerId,
+	};
+}
+
+/** Read public server metadata to identify Emby vs Jellyfin vs Airtrove. Never throws. */
+export async function getMediaServerPublicInfo(
+	server: string,
+	options: RequestOptions = {},
+): Promise<MediaServerPublicInfo> {
+	let fallbackHost = server;
+	try {
+		fallbackHost = new URL(server).host;
+	} catch {
+		// Keep raw server string.
+	}
+	try {
+		const body = await requestJson<{
+			ServerName?: string;
+			serverName?: string;
+			ProductName?: string;
+			productName?: string;
+			Version?: string;
+			version?: string;
+		}>(apiUrl(server, "System/Info/Public"), { method: "GET" }, options);
+		const rawServerName = body.ServerName ?? body.serverName;
+		const serverName =
+			typeof rawServerName === "string" && rawServerName.trim() !== ""
+				? rawServerName.trim()
+				: fallbackHost;
+		const rawProduct = body.ProductName ?? body.productName;
+		const productName = typeof rawProduct === "string" ? rawProduct.trim() : "";
+		const rawVersion = body.Version ?? body.version;
+		const version = typeof rawVersion === "string" ? rawVersion.trim() : "";
+		return {
+			serverName,
+			productName,
+			version,
+			kind: detectMediaServerKind(productName, serverName),
+		};
+	} catch (error) {
+		console.warn("Could not read the media server public info:", error);
+		return {
+			serverName: fallbackHost,
+			productName: "",
+			version: "",
+			kind: "unknown",
+		};
+	}
+}
+
 /** Used for the display name in the queue description; failure is not fatal. */
 export async function getEmbyServerName(
 	server: string,
 	options: RequestOptions = {},
 ): Promise<string> {
-	try {
-		const body = await requestJson<{ ServerName?: string }>(
-			apiUrl(server, "System/Info/Public"),
-			{ method: "GET" },
-			options,
-		);
-		if (typeof body.ServerName === "string" && body.ServerName.trim() !== "") {
-			return body.ServerName.trim();
-		}
-	} catch (error) {
-		console.warn("Could not read the Emby server name:", error);
-	}
-	return new URL(server).host;
+	const info = await getMediaServerPublicInfo(server, options);
+	return info.serverName;
 }
 
 export async function getEmbyViews(
@@ -451,11 +801,150 @@ export async function getEmbyViews(
 		apiUrl(server, `Users/${encodeURIComponent(userId)}/Views`),
 		{
 			method: "GET",
-			headers: { "X-Emby-Token": token },
+			headers: authenticatedHeaders(token),
 		},
 		options,
 	);
 	return (body.Items ?? []).filter(view => typeof view.Id === "string");
+}
+
+const ITEM_LIST_FIELDS =
+	"Overview,CommunityRating,ProductionYear,RunTimeTicks,ImageTags,BackdropImageTags,ParentBackdropImageTags,SeriesInfo,MediaSources,UserData,ChildCount";
+
+export async function getMediaResumeItems(
+	server: string,
+	token: string,
+	userId: string,
+	limit = 12,
+	options: RequestOptions = {},
+): Promise<EmbyItem[]> {
+	try {
+		const query = new URLSearchParams({
+			Limit: String(limit),
+			MediaTypes: "Video",
+			Fields: ITEM_LIST_FIELDS,
+			ImageTypeLimit: "1",
+			EnableImageTypes: "Primary,Backdrop,Thumb",
+		});
+		const body = await requestJson<{ Items?: EmbyItem[] }>(
+			apiUrl(server, `Users/${encodeURIComponent(userId)}/Items/Resume?${query.toString()}`),
+			{
+				method: "GET",
+				headers: authenticatedHeaders(token),
+			},
+			options,
+		);
+		return (body.Items ?? []).filter(item => typeof item.Id === "string");
+	} catch {
+		return [];
+	}
+}
+
+export async function getMediaLatestItems(
+	server: string,
+	token: string,
+	userId: string,
+	params: { parentId?: string; limit?: number } = {},
+	options: RequestOptions = {},
+): Promise<EmbyItem[]> {
+	try {
+		const query = new URLSearchParams({
+			Limit: String(params.limit ?? 18),
+			IncludeItemTypes: "Movie,Series",
+			Fields: ITEM_LIST_FIELDS,
+			ImageTypeLimit: "1",
+			EnableImageTypes: "Primary,Backdrop",
+		});
+		if (params.parentId) {
+			query.set("ParentId", params.parentId);
+		}
+		const body = await requestJson<EmbyItem[] | { Items?: EmbyItem[] }>(
+			apiUrl(server, `Users/${encodeURIComponent(userId)}/Items/Latest?${query.toString()}`),
+			{
+				method: "GET",
+				headers: authenticatedHeaders(token),
+			},
+			options,
+		);
+		const list = Array.isArray(body) ? body : (body.Items ?? []);
+		return list.filter(item => typeof item.Id === "string");
+	} catch {
+		return [];
+	}
+}
+
+export async function getSeriesSeasons(
+	server: string,
+	token: string,
+	userId: string,
+	seriesId: string,
+	options: RequestOptions = {},
+): Promise<EmbyItem[]> {
+	try {
+		const query = new URLSearchParams({
+			userId,
+			Fields: "ImageTags,Overview,ChildCount",
+			EnableImageTypes: "Primary,Backdrop",
+		});
+		const body = await requestJson<{ Items?: EmbyItem[] }>(
+			apiUrl(server, `Shows/${encodeURIComponent(seriesId)}/Seasons?${query.toString()}`),
+			{
+				method: "GET",
+				headers: authenticatedHeaders(token),
+			},
+			options,
+		);
+		return (body.Items ?? []).filter(item => typeof item.Id === "string");
+	} catch {
+		return [];
+	}
+}
+
+export async function getSeriesEpisodes(
+	server: string,
+	token: string,
+	userId: string,
+	seriesId: string,
+	seasonId?: string,
+	options: RequestOptions = {},
+): Promise<EmbyItem[]> {
+	try {
+		const query = new URLSearchParams({
+			userId,
+			Fields: ITEM_LIST_FIELDS,
+			EnableImageTypes: "Primary,Backdrop,Thumb",
+		});
+		if (seasonId) {
+			query.set("seasonId", seasonId);
+		}
+		const body = await requestJson<{ Items?: EmbyItem[] }>(
+			apiUrl(server, `Shows/${encodeURIComponent(seriesId)}/Episodes?${query.toString()}`),
+			{
+				method: "GET",
+				headers: authenticatedHeaders(token),
+			},
+			options,
+		);
+		const episodes = (body.Items ?? []).filter(item => typeof item.Id === "string");
+		if (episodes.length > 0 || seasonId) {
+			return episodes;
+		}
+	} catch {
+		// Fall back to standard ParentId item listing for minimal servers / test mocks.
+	}
+	const fallback = await listEmbyItems(
+		server,
+		token,
+		userId,
+		{
+			parentId: seasonId ?? seriesId,
+			itemTypes: "Episode",
+			sortBy: "ParentIndexNumber,IndexNumber",
+			limit: 200,
+		},
+		options,
+	);
+	return fallback.items;
 }
 
 export interface EmbyItemsResult {
@@ -478,8 +967,9 @@ export async function listEmbyItems(
 		 * each indistinguishable from the next. Browsing a series asks for episodes only.
 		 */
 		itemTypes?: string;
-		/** Emby sort fields; browsing a series needs season/episode order, not titles. */
+		/** Emby/Jellyfin sort fields; browsing a series needs season/episode order, not titles. */
 		sortBy?: string;
+		sortOrder?: "Ascending" | "Descending";
 	},
 	options: RequestOptions = {},
 ): Promise<EmbyItemsResult> {
@@ -487,11 +977,11 @@ export async function listEmbyItems(
 	const query = new URLSearchParams({
 		Recursive: "true",
 		IncludeItemTypes: params.itemTypes ?? "Movie,Series,Episode",
-		Fields: "ProductionYear,RunTimeTicks,ImageTags,SeriesInfo,MediaSources",
+		Fields: ITEM_LIST_FIELDS,
 		ImageTypeLimit: "1",
-		EnableImageTypes: "Primary",
+		EnableImageTypes: "Primary,Backdrop",
 		SortBy: params.sortBy ?? "SortName",
-		SortOrder: "Ascending",
+		SortOrder: params.sortOrder ?? "Ascending",
 		Limit: String(params.limit ?? EMBY_ITEM_LIMIT),
 		StartIndex: String(params.startIndex ?? 0),
 	});
@@ -506,7 +996,7 @@ export async function listEmbyItems(
 		apiUrl(server, `Users/${encodeURIComponent(userId)}/Items?${query.toString()}`),
 		{
 			method: "GET",
-			headers: { "X-Emby-Token": token },
+			headers: authenticatedHeaders(token),
 		},
 		options,
 	);
@@ -566,7 +1056,7 @@ export async function getEmbyPlaybackInfo(
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
-				"X-Emby-Token": token,
+				...authenticatedHeaders(token),
 			},
 			body: JSON.stringify({
 				UserId: userId,
@@ -806,11 +1296,13 @@ function playableFromUrl(
 	raw: string,
 	source: EmbyMediaSource,
 	kind: "direct" | "transcode",
+	token?: string,
 ): PlayableEmbySource | undefined {
 	if (!raw) {
 		return undefined;
 	}
-	const absolute = absoluteUrl(server, raw);
+	const resolved = absoluteUrl(server, raw);
+	const absolute = token ? appendApiKey(resolved, token) : resolved;
 	let url: URL;
 	try {
 		url = new URL(absolute);
@@ -898,8 +1390,10 @@ export interface PlayableSourceResult {
 }
 
 export interface PickPlayableOptions {
-	/** Used only to build a static direct URL if Emby omits `DirectStreamUrl` on a direct-play source. */
+	/** Used to build a static direct URL if omitted and to ensure stream URLs carry api_key. */
 	token?: string;
+	/** Optional MediaSource.Id chosen by the user when an item has multiple versions. */
+	preferredMediaSourceId?: string;
 }
 
 function synthesizeDirectStreamUrl(
@@ -942,13 +1436,19 @@ export function pickPlayableEmbySource(
 	item: EmbyItem,
 	options: PickPlayableOptions = {},
 ): PlayableSourceResult {
-	const sources = playback.MediaSources ?? item.MediaSources ?? [];
+	const allSources = playback.MediaSources ?? item.MediaSources ?? [];
+	const filtered = options.preferredMediaSourceId
+		? allSources.filter(source => source.Id === options.preferredMediaSourceId)
+		: [];
+	const sources = filtered.length > 0 ? filtered : allSources;
 	const candidates: PlayableEmbySource[] = [];
 	for (const source of sources) {
+		// Jellyfin often omits `DirectStreamUrl` even on direct-play MP4s while also returning
+		// a `TranscodingUrl`. Synthesize the static direct URL independently so universal
+		// direct play still wins over transcoding in the ranker below.
 		const rawDirect =
-			source.DirectStreamUrl ||
-			(!source.TranscodingUrl ? synthesizeDirectStreamUrl(item, source, options.token) : "");
-		const direct = playableFromUrl(server, rawDirect, source, "direct");
+			source.DirectStreamUrl || synthesizeDirectStreamUrl(item, source, options.token);
+		const direct = playableFromUrl(server, rawDirect, source, "direct", options.token);
 		if (direct) {
 			candidates.push(direct);
 		}
@@ -957,6 +1457,7 @@ export function pickPlayableEmbySource(
 			source.TranscodingUrl ?? "",
 			source,
 			"transcode",
+			options.token,
 		);
 		if (transcoded) {
 			candidates.push(transcoded);
@@ -1168,24 +1669,73 @@ export function embyItemImageUrl(
 	maxHeight = 360,
 ): string | undefined {
 	const tag = item.ImageTags?.Primary;
-	if (!tag) {
-		return undefined;
+	if (tag) {
+		const query = new URLSearchParams({
+			maxHeight: String(maxHeight),
+			quality: "90",
+			tag,
+		});
+		query.set("api_key", token);
+		return apiUrl(
+			server,
+			`Items/${encodeURIComponent(item.Id)}/Images/Primary?${query.toString()}`,
+		);
 	}
-	const query = new URLSearchParams({
-		maxHeight: String(maxHeight),
-		quality: "90",
-		tag,
-	});
-	query.set("api_key", token);
-	return apiUrl(
-		server,
-		`Items/${encodeURIComponent(item.Id)}/Images/Primary?${query.toString()}`,
-	);
+	if (item.SeriesId && item.SeriesPrimaryImageTag) {
+		const query = new URLSearchParams({
+			maxHeight: String(maxHeight),
+			quality: "90",
+			tag: item.SeriesPrimaryImageTag,
+		});
+		query.set("api_key", token);
+		return apiUrl(
+			server,
+			`Items/${encodeURIComponent(item.SeriesId)}/Images/Primary?${query.toString()}`,
+		);
+	}
+	return undefined;
+}
+
+export function embyItemBackdropUrl(
+	server: string,
+	token: string,
+	item: EmbyItem,
+	maxWidth = 1280,
+): string | undefined {
+	const ownTag = item.BackdropImageTags?.[0];
+	if (ownTag) {
+		const query = new URLSearchParams({
+			maxWidth: String(maxWidth),
+			quality: "85",
+			tag: ownTag,
+		});
+		query.set("api_key", token);
+		return apiUrl(
+			server,
+			`Items/${encodeURIComponent(item.Id)}/Images/Backdrop/0?${query.toString()}`,
+		);
+	}
+	const parentTag = item.ParentBackdropImageTags?.[0];
+	const parentId = item.ParentBackdropItemId ?? item.SeriesId;
+	if (parentTag && parentId) {
+		const query = new URLSearchParams({
+			maxWidth: String(maxWidth),
+			quality: "85",
+			tag: parentTag,
+		});
+		query.set("api_key", token);
+		return apiUrl(
+			server,
+			`Items/${encodeURIComponent(parentId)}/Images/Backdrop/0?${query.toString()}`,
+		);
+	}
+	return undefined;
 }
 
 export interface EmbyVideoOptions {
 	server: string;
 	serverName: string;
+	serverKind?: MediaServerKind;
 	token: string;
 	item: EmbyItem;
 	source: PlayableEmbySource;
@@ -1204,7 +1754,8 @@ export function buildEmbyRawDirectUrl(
 		return undefined;
 	}
 	if (source.DirectStreamUrl) {
-		return absoluteUrl(server, source.DirectStreamUrl);
+		const abs = absoluteUrl(server, source.DirectStreamUrl);
+		return token ? appendApiKey(abs, token) : abs;
 	}
 	if (!token || !source.Id) {
 		return undefined;
@@ -1223,7 +1774,7 @@ export function buildEmbyRawDirectUrl(
 
 /** Build the queue payload. The playback URL necessarily carries this Emby token. */
 export function embyItemToVideoAdd(options: EmbyVideoOptions): VideoAdd {
-	const { server, serverName, token, item, source, subtitleUrl } = options;
+	const { server, serverName, serverKind, token, item, source, subtitleUrl } = options;
 	const videoStream = source.source.MediaStreams?.find(stream => stream.Type === "Video");
 	const ticks = source.source.RunTimeTicks ?? item.RunTimeTicks;
 	const length =
@@ -1252,13 +1803,14 @@ export function embyItemToVideoAdd(options: EmbyVideoOptions): VideoAdd {
 				.filter(Boolean)
 				.join(" ")
 		: item.Name;
+	const brand = mediaServerKindLabel(serverKind);
 	return {
 		service: source.service,
 		id: source.url,
 		...(usableSubtitle ? { subtitleUrl: usableSubtitle } : {}),
 		metadata: {
-			title: title || "Emby",
-			description: `Emby · ${serverName}`,
+			title: title || brand,
+			description: `${brand} · ${serverName}`,
 			mime: source.mime,
 			length,
 			thumbnail: embyItemImageUrl(server, token, item),

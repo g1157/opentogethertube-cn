@@ -432,4 +432,14 @@ describe("room buffering gate", () => {
 		expect(room.bufferingGateHeld).toBe(false);
 		expect(room.isPlaying).toBe(false);
 	});
+
+	it("holds a solo viewer immediately on buffering right after play without a 2s grace skip", async () => {
+		room.bufferGateMode = BufferGateMode.Off;
+		await join("alice");
+		await room.play();
+		// Buffering reported immediately after play/seek (within 2s grace window).
+		await report("alice", PlayerStatus.buffering);
+		expect(room.isPlaying).toBe(false);
+		expect(room.bufferingGateHeld).toBe(true);
+	});
 });

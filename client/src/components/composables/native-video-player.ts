@@ -137,6 +137,7 @@ export function useNativeVideoPlayer(options: UseNativeVideoPlayerOptions) {
 			if (typeof document !== "undefined" && document.hidden) {
 				return;
 			}
+			recovery.nudgeInitialFrame();
 			reportBuffer(false);
 		}, BUFFER_POLL_INTERVAL_MS);
 	}
@@ -247,6 +248,7 @@ export function useNativeVideoPlayer(options: UseNativeVideoPlayerOptions) {
 		ensureBufferPoll();
 		enforceSingleAudioTrack(videoElem.value);
 		recovery.restoreMetadata();
+		recovery.nudgeInitialFrame();
 		reportBuffer(true);
 	}
 
@@ -294,6 +296,7 @@ export function useNativeVideoPlayer(options: UseNativeVideoPlayerOptions) {
 
 	function onProgress() {
 		ensureBufferPoll();
+		recovery.nudgeInitialFrame();
 		if (recovery.isRecovering() || recovery.isSeeking() || options.isPendingReady?.()) {
 			onReady();
 		}

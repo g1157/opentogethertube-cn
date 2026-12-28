@@ -3,6 +3,7 @@ import {
 	EmbyError,
 	analyzeEmbyCompatibility,
 	authenticateEmby,
+	detectMediaServerKind,
 	embyDeviceId,
 	embyItemImageUrl,
 	embyItemToVideoAdd,
@@ -11,11 +12,15 @@ import {
 	formatEmbyEpisodeCode,
 	formatEmbyRuntime,
 	getEmbyPlaybackInfo,
+	getMediaServerPublicInfo,
 	isCurrentBrowserLikelyNonChromium,
+	loadSavedMediaServers,
 	normalizeEmbyServer,
 	pickDefaultEmbySubtitle,
 	pickPlayableEmbySource,
+	removeSavedMediaServer,
 	summarizeEmbyPlaybackMedia,
+	upsertSavedMediaServer,
 	type EmbyItem,
 	type EmbyPlaybackInfo,
 } from "@/util/emby";
@@ -570,5 +575,101 @@ describe("Emby client", () => {
 		// Movies and unnumbered items must not render an "S00E00" that means nothing.
 		expect(formatEmbyEpisodeCode(ITEM)).toBe("");
 		expect(formatEmbyEpisodeCode({ ...ITEM, ParentIndexNumber: 0, IndexNumber: 0 })).toBe("");
+	});
+
+	it("sends modern Authorization: MediaBrowser headers for Jellyfin 10.11+ and Airtrove", async () => {
+		const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+			jsonResponse({ PlaySessionId: "ps", MediaSources: [] }),
+		);
+		await getEmbyPlaybackInfo("https://jf.example.com", "jf-token", "u1", "i1", { fetchImpl });
+		const [, init] = fetchImpl.mock.calls[0];
+		const headers = init?.headers as Record<string, string>;
+		expect(headers.Authorization).toContain("MediaBrowser");
+		expect(headers.Authorization).toContain('Token="jf-token"');
+		expect(headers["X-Emby-Token"]).toBe("jf-token");
+	});
+
+	it("detects Jellyfin 12.4 camelCase public info, Emby, and Airtrove", async () => {
+		expect(detectMediaServerKind("Jellyfin Server")).toBe("jellyfin");
+		expect(detectMediaServerKind("Emby Server")).toBe("emby");
+		expect(detectMediaServerKind("airfin-core", "My Airtrove")).toBe("airtrove");
+
+		const fetchImpl = vi.fn(async () =>
+			jsonResponse({
+				serverName: "Oracle JF",
+				productName: "Jellyfin Server",
+				version: "12.4.0",
+			}),
+		);
+		const info = await getMediaServerPublicInfo("https://jf.117911.xyz", { fetchImpl });
+		expect(info).toEqual({
+			serverName: "Oracle JF",
+			productName: "Jellyfin Server",
+			version: "12.4.0",
+			kind: "jellyfin",
+		});
+	});
+
+	it("prefers direct MP4 on Jellyfin even when TranscodingUrl is also returned without DirectStreamUrl", () => {
+		const playback: EmbyPlaybackInfo = {
+			MediaSources: [
+				{
+					Id: "ms-jf",
+					Container: "mp4",
+					SupportsDirectPlay: true,
+					TranscodingUrl: "/videos/item-1/master.m3u8",
+					TranscodingSubProtocol: "hls",
+				},
+			],
+		};
+		const result = pickPlayableEmbySource("https://jf.117911.xyz", playback, ITEM, {
+			token: "tok-jf",
+		});
+		expect(result.source).toMatchObject({
+			service: "direct",
+			mime: "video/mp4",
+			url: "https://jf.117911.xyz/Videos/item-1/stream.mp4?Static=true&mediaSourceId=ms-jf&api_key=tok-jf",
+		});
+	});
+
+	it("appends api_key to relative Jellyfin transcoding URLs that omit it", () => {
+		const playback: EmbyPlaybackInfo = {
+			MediaSources: [
+				{
+					Id: "ms-mkv",
+					Container: "mkv",
+					TranscodingUrl: "/videos/item-1/master.m3u8?PlaySessionId=abc",
+					TranscodingSubProtocol: "hls",
+				},
+			],
+		};
+		const result = pickPlayableEmbySource("https://jf.117911.xyz", playback, ITEM, {
+			token: "tok-jf",
+		});
+		expect(result.source?.url).toBe(
+			"https://jf.117911.xyz/videos/item-1/master.m3u8?PlaySessionId=abc&api_key=tok-jf",
+		);
+	});
+
+	it("persists and manages multiple saved media server bookmarks without secrets", () => {
+		upsertSavedMediaServer({
+			server: "https://jf.117911.xyz",
+			serverName: "Oracle JF",
+			serverKind: "jellyfin",
+			userName: "alice",
+		});
+		upsertSavedMediaServer({
+			server: "https://win-jf.117911.xyz",
+			serverName: "Win 4060",
+			serverKind: "jellyfin",
+			userName: "alice",
+		});
+		const saved = loadSavedMediaServers();
+		expect(saved).toHaveLength(2);
+		expect(saved.map(s => s.serverName)).toContain("Oracle JF");
+		expect(saved.map(s => s.serverName)).toContain("Win 4060");
+
+		const afterRemove = removeSavedMediaServer(saved[0].id);
+		expect(afterRemove).toHaveLength(1);
 	});
 });

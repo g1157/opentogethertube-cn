@@ -1,5 +1,10 @@
 # 版本记录（简体中文分支）
 
+-   **v1.7.9（2026-12-29）**
+    -   **Emby / Jellyfin / Airtrove 统一媒体库与影院级 UI 重构** 重写媒体服务器协议层 `client/src/util/emby.ts` 与弹窗界面：统一兼容 Jellyfin（含 12.4 `camelCase` 响应）、Emby 与 Airtrove 的 `Authorization: MediaBrowser` + `X-Emby-*` 双头鉴权，新增多服务器书签记忆（不落盘敏感凭据）、Jellyfin Quick Connect 6 位验证码免密登录、首页「继续观看」与「最近添加」影院货架、水平媒体库切换、实时检索与排序筛选、独立 `MediaInspectorDrawer`（多版本/音轨/外挂字幕/转码档位与原画直连合成修复）以及 `MediaSeriesView`（季切换与整季/从本集起批量入队）。
+    -   **单人缓冲停播与首帧黑屏修复** 服务端 `room-buffer-gate.ts` 对单人房间取消 2 秒共享宽限期跳过，确保单人观看卡顿缓冲时立即暂停房间时钟；客户端 `OmniPlayer.vue` 修正缓冲状态在 seek 暂停/门控保持/恢复态被静默吞掉的问题，并在退出缓冲前要求已具备足够前向缓冲（`readyState >= 3` 且前向缓冲 `>= 1.5s`，末尾除外），避免误报 `HAVE_CURRENT_DATA` 提前放行；`media-recovery.ts`、`native-video-player.ts` 与 `HlsPlayer.vue` 新增首帧 PTS 缝隙跨跳与解码器唤醒（`nudgeInitialFrame`），`video-render-loop.ts` 监听 `loadeddata`/`canplay` 及时绘制首帧，消除有缓存却首帧黑屏的问题。
+    -   **验证与升级** 本地通过全量 `yarn lint-ci`、`yarn build` 与客户端/服务端回归单测（`emby`、`EmbyBrowser`、`media-recovery`、`buffer-gate` 等）。相对 `v1.7.8` **无新增数据库迁移或必填环境变量**；备份数据库与 `.env` 后拉取 `v1.7.9` 镜像原地重建即可。
+
 -   **v1.7.8（2026-12-27）**
     -   **Rust 网关、媒体核与安全加固** 集中修复 Rust 与 Node 侧多处边界缺陷：`ott-balancer` 修复路径穿越绕过鉴权、补齐 WS 帧大小上限与在途代理请求指标收尾；`ott-media-core`/`ott-net-guard` 加固容器与清单解析及重定向边界；`ott-transcoder` 清理会话并发与超时边界；客户端修复重连 token 恢复、HLS 播放恢复与字幕状态竞争。
     -   **架构与性能升级** `ott-balancer` 新增 `HashRingSelector` 拓扑缓存（10 节点路由实测 7.76 µs → 564.2 ns，提速 13.8×）、HTTP 代理升级为共享 `hyper_util` 连接池零缓冲流式转发（保留 16 MiB `Content-Length`/`Limited` 413 防护与 60s 超时）、B2M 控制链路补齐 `Authorization: Bearer` 鉴权与 500ms→5s 指数退避重连；`ott-native` 新增 off-thread Rust 头像解码清洗 `sanitize_avatar`（4096×4096 / 32 MiB 解码防炸弹、≤256px 缩放、重编码剥离 EXIF/GPS/polyglot 尾部并拒绝截断伪造载荷）、异步 CJK 字体探测 `has_cjk_font_async` 与异步 HLS 解析 `parse_hls_manifest_json_async`；补齐 `json-fetch`/`manifest-fetch`/`odysee` 绕过 `ott-net-guard` 的缺口；前端弹幕引擎升级为零拷贝 `DanmakuSoaView`（`Float32Array` 直接二分、O(1) 偏移调节、按需惰性解码 UTF-8）；对齐 `ott-protocol`/`ott-engine` 30 个权限位与 `Role::Owner = -1`、持久化失败退避重试与优雅停机；Node 单体升级 O(1) 连接与房间索引、Postgres 连接池/15s `statement_timeout`、SQLite WAL/`busy_timeout`、共看批量 upsert、SQL `GROUP BY` 聚合与原子 `SET NX EX` 通知调度锁。
