@@ -431,7 +431,7 @@ vodRouter.post(
 					fetchPublicVodBuffer(url, { timeoutMs: 12_000, maxBytes: 4 * 1024 * 1024 }),
 				);
 			} catch (error) {
-				res.status(502).json({
+				res.status(422).json({
 					success: false,
 					error: {
 						name: "UpstreamError",
@@ -444,7 +444,7 @@ vodRouter.post(
 				return;
 			}
 			if (fetched.status < 200 || fetched.status >= 300) {
-				res.status(502).json({
+				res.status(422).json({
 					success: false,
 					error: {
 						name: "UpstreamError",
@@ -802,7 +802,7 @@ vodRouter.post(
 							error instanceof Error ? error.message : "详情加载失败",
 							"cms-unreachable",
 						);
-			res.status(502).json({
+			res.status(422).json({
 				success: false,
 				error: { name: cmsErr.code, message: cmsErr.message },
 			});

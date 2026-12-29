@@ -1,5 +1,9 @@
 # 版本记录（简体中文分支）
 
+- **v1.7.12（2026-12-29）**
+    - **在线点播立即播放与上游错误透传修复** 修复 `VodBrowser.vue` 未通过 `useRoomApi(useConnection())` 实例化房间控制器导致「立即播放」调用 `roomapi.playNow` 失败的问题；将 `/api/vod/import` 与 `/api/vod/detail` 在上游点播源不可达时的状态码由 `502` 调整为 `422`，避免经过 Cloudflare 代理时 JSON 错误提示被吞并替换为通用 502 页面。
+    - **验证与升级** 本地通过全量 `yarn lint-ci`、`yarn build` 与客户端/服务端 VOD 单测。相对 `v1.7.11` 无新增数据库迁移或配置项；备份数据库与 `.env` 后拉取 `v1.7.12` 镜像原地重建即可。
+
 - **v1.7.11（2026-12-29）**
     - **原生在线点播搜索与即点即播（零内置第三方源）** 在「添加视频」面板新增「在线点播」入口（`VodBrowser.vue`），支持用户自行导入并本地管理在线源（前端 `localStorage` 持久化，默认空列表；可选服务端环境变量 `VOD_SOURCES_JSON` 预置）。
     - **多协议源解析与线路适配** 新增 `server/vod/` 解析引擎与 `/api/vod/*` 接口，统一支持标准 MacCMS v10 JSON/XML 采集站、TVBox 单仓/多仓配置（兼容 `urls` 与影视仓 `storeHouse`、gzip、JPEG/PNG 马甲图+`**` Base64、Markdown 围栏、JSONC 注释、`2423...2324` AES-CBC 与 `;pk;` AES-ECB、相对路径及 `csp_*` 纯文本 `ext` CMS 抢救）、MoonTV/LibreTV `api_site` 映射，以及 Kazumi v9/v10 公开 API 规则与 `index.json` 规则仓批量勾选导入（自动透明跳过依赖 Android JAR / JS / drpy / WebView 的规则并说明原因）。

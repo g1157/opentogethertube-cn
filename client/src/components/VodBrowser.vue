@@ -659,8 +659,9 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { API } from "@/common-http";
 import { ToastStyle } from "@/models/toast";
+import { useConnection } from "@/plugins/connection";
 import { useRoomStore } from "@/store";
-import * as roomapi from "@/util/roomapi";
+import { useRoomApi } from "@/util/roomapi";
 import toast from "@/util/toast";
 import {
 	buildVodVideoAdd,
@@ -705,6 +706,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const roomStore = useRoomStore();
+const roomapi = useRoomApi(useConnection());
 
 const isOpen = computed({
 	get: () => props.modelValue,
