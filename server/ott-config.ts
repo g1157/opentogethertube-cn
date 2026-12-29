@@ -607,6 +607,20 @@ export const conf = convict({
 		default: null as string | null,
 		nullable: true,
 	},
+	vod: {
+		sources_json: {
+			doc: "Optional JSON string of server-managed VOD CMS sources (TVBox/MoonTV/LibreTV/array format). Never ships default third-party sites.",
+			format: String,
+			default: "",
+			env: "VOD_SOURCES_JSON",
+		},
+		m3u8_proxy_enabled: {
+			doc: "Whether to allow signed M3U8 manifest rewriting and ad-segment filtering for VOD CMS streams (never proxies video segment bytes).",
+			format: Boolean,
+			default: true,
+			env: "VOD_M3U8_PROXY_ENABLED",
+		},
+	},
 	room: {
 		enable_create_temporary: {
 			doc: "Whether to allow creating temporary rooms.",

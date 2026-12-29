@@ -12,6 +12,7 @@ import { conf } from "./ott-config.js";
 import announceapi from "./api/announce.js";
 import dataapi from "./api/data.js";
 import danmakuapi from "./api/danmaku.js";
+import { vodPublicRouter, vodRouter } from "./api/vod.js";
 import subtitleapi from "./api/subtitle.js";
 import avatarapi from "./api/avatar.js";
 import notificationsapi from "./api/notifications.js";
@@ -42,6 +43,8 @@ export function buildApiRouter(): express.Router {
 	router.use("/data", dataapi);
 	// External danmaku search and proxying; guests watch too, so this stays outside auth.
 	router.use("/danmaku", danmakuapi);
+	// HMAC-signed M3U8 manifest cleaner for VOD playback (must work from hls.js XHR without auth headers).
+	router.use("/vod", vodPublicRouter);
 	// Uploaded subtitles use an unguessable id and must load via <track> without auth headers.
 	router.use("/subtitle", subtitleapi);
 	// Public profile avatars are served as <img> sources, including to guests in a room.
@@ -70,6 +73,7 @@ export function buildApiRouter(): express.Router {
 	router.use("/user", usermanager.router);
 	router.use("/user", userapi);
 	router.use("/room", roomapi);
+	router.use("/vod", vodRouter);
 	router.use("/notifications", notificationsapi);
 	router.use("/reports", reportsapi);
 	router.use("/admin/reports", reportsAdminRouter);

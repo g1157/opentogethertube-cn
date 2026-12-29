@@ -43,6 +43,16 @@
 					data-cy="adapter-selector"
 				/>
 				<UiButton
+					v-if="!isEdgePreview"
+					variant="text"
+					:prepend-icon="mdiTelevisionPlay"
+					class="vod-open"
+					data-cy="vod-open"
+					@click="openVod()"
+				>
+					{{ $t("vod-browser.open") }}
+				</UiButton>
+				<UiButton
 					variant="text"
 					:prepend-icon="mdiServerNetwork"
 					class="emby-open"
@@ -218,6 +228,27 @@
 			<div
 				class="manual-search"
 				v-if="
+					!searchEnabled &&
+					videos.length === 0 &&
+					inputAddPreview.length > 0 &&
+					!isAddPreviewInputUrl &&
+					!isEdgePreview
+				"
+			>
+				<span>{{ $t("vod-browser.search-in-vod-for", { search: inputAddPreview }) }}</span>
+				<UiButton
+					color="primary"
+					variant="tonal"
+					:prepend-icon="mdiTelevisionPlay"
+					data-cy="add-preview-vod-search"
+					@click="openVod(inputAddPreview)"
+				>
+					{{ $t("vod-browser.search-in-vod-btn") }}
+				</UiButton>
+			</div>
+			<div
+				class="manual-search"
+				v-if="
 					searchEnabled &&
 					videos.length === 0 &&
 					inputAddPreview.length > 0 &&
@@ -270,11 +301,17 @@
 			@added="onPreviewVideoAdded"
 		/>
 		<EmbyBrowser v-if="hasOpenedEmby" v-model="showEmby" />
+		<VodBrowser
+			v-if="hasOpenedVod"
+			v-model="showVod"
+			:initial-query="vodInitialQuery"
+			@added="onPreviewVideoAdded"
+		/>
 	</div>
 </template>
 
 <script lang="ts" setup>
-import { mdiMagnify, mdiPlus, mdiServerNetwork } from "@mdi/js";
+import { mdiMagnify, mdiPlus, mdiServerNetwork, mdiTelevisionPlay } from "@mdi/js";
 import {
 	defineAsyncComponent,
 	ref,
@@ -285,6 +322,7 @@ import {
 	type Ref,
 } from "vue";
 const EmbyBrowser = defineAsyncComponent(() => import("@/components/EmbyBrowser.vue"));
+const VodBrowser = defineAsyncComponent(() => import("@/components/VodBrowser.vue"));
 import { useRoute } from "vue-router";
 import { useSettingsStore, useAppStore, useRoomStore } from "@/store";
 import { useI18n } from "vue-i18n";
@@ -381,10 +419,19 @@ const addAllSummaryText = computed(() => {
 });
 const showEmby = ref(false);
 const hasOpenedEmby = ref(false);
+const showVod = ref(false);
+const hasOpenedVod = ref(false);
+const vodInitialQuery = ref("");
 
 function openEmby() {
 	hasOpenedEmby.value = true;
 	showEmby.value = true;
+}
+
+function openVod(query = "") {
+	vodInitialQuery.value = query.trim();
+	hasOpenedVod.value = true;
+	showVod.value = true;
 }
 
 watch(showEmby, open => {
@@ -393,9 +440,16 @@ watch(showEmby, open => {
 	}
 });
 
+watch(showVod, open => {
+	if (open) {
+		hasOpenedVod.value = true;
+	}
+});
+
 // Expose programmatic entry points for the command palette and chat video-link clicks.
 defineExpose({
 	openEmby,
+	openVod,
 	setAddPreviewText,
 });
 const videosLoadFailureText = ref("");
