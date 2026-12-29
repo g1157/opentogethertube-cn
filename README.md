@@ -13,12 +13,12 @@
 
 ## ✨ 一眼看全
 
--   🔄 **同步**：首帧就绪才开钟 · 缓冲联动 · ±8% 速率收敛 · 漂移与丢帧可观测
--   📚 **片源**：直链 MP4/HLS/DASH/自定义清单 · **Emby 媒体库**（直连或服务端 HLS 转码）· 相邻集自动探测
--   🎞️ **画质**：四档增强 —— 清晰化 / 影视 / AI 超分 / AI 超分极致，**服务器不需要 GPU**
--   💬 **一起用**：聊天 · 追加式房间便签 · P2P 语音（可选 Cloudflare TURN 中继）
--   📱 **中文与手机**：中文输入法不误发送 · 竖屏精简控件 · 手势与长按 2×
--   🚀 **部署**：GHCR 预构建 `amd64 / arm64` 多架构镜像 · `deploy/init.sh` 一条命令 · 可选单容器 Rust 混合网关 · 升级只改一行
+- 🔄 **同步**：首帧就绪才开钟 · 缓冲联动 · ±8% 速率收敛 · 漂移与丢帧可观测
+- 📚 **片源**：直链 MP4/HLS/DASH/自定义清单 · **Emby 媒体库**（直连或服务端 HLS 转码）· 相邻集自动探测
+- 🎞️ **画质**：四档增强 —— 清晰化 / 影视 / AI 超分 / AI 超分极致，**服务器不需要 GPU**
+- 💬 **一起用**：聊天 · 追加式房间便签 · P2P 语音（可选 Cloudflare TURN 中继）
+- 📱 **中文与手机**：中文输入法不误发送 · 竖屏精简控件 · 手势与长按 2×
+- 🚀 **部署**：GHCR 预构建 `amd64 / arm64` 多架构镜像 · `deploy/init.sh` 一条命令 · 可选单容器 Rust 混合网关 · 升级只改一行
 
 ## 🚀 快速开始
 
@@ -48,11 +48,11 @@ sudo docker compose up -d           # 拉取镜像、迁移数据库、启动应
 
 ## 🔄 同步：不是「差不多」
 
--   **换片先等首帧。** 自动下一集、跳过、立即播放都先停在新片片头，首位观众有画面才启动房间时钟；外嵌播放器与直播源仍立即开始。
--   **空房暂停，回来续上。** 最后一人离开即暂停；重新进入先加载保存位置，本机就绪后再计时；从数据库恢复的房间保持暂停，进房不会自动开播。
--   **缓冲联动（房间设置）。** 有人明确上报缓冲时全房间一起等：15 秒上限、30 秒冷却、后台标签页不计入等待方。
--   **漂移用速率拉回。** ±8% 在 8–30 秒内收敛，超期才硬跳；seek 有冷却，键盘与手势共用同一间隔；长按 = 全房间临时 2 倍速。
--   **出问题看得见。** 播放详情面板：分辨率、缓冲前瞻、丢帧、实测帧率、与房间偏差、增强状态、WebGPU 设备，每秒刷新且不打断播放。
+- **换片先等首帧。** 自动下一集、跳过、立即播放都先停在新片片头，首位观众有画面才启动房间时钟；外嵌播放器与直播源仍立即开始。
+- **空房暂停，回来续上。** 最后一人离开即暂停；重新进入先加载保存位置，本机就绪后再计时；从数据库恢复的房间保持暂停，进房不会自动开播。
+- **缓冲联动（房间设置）。** 有人明确上报缓冲时全房间一起等：15 秒上限、30 秒冷却、后台标签页不计入等待方。
+- **漂移用速率拉回。** ±8% 在 8–30 秒内收敛，超期才硬跳；seek 有冷却，键盘与手势共用同一间隔；长按 = 全房间临时 2 倍速。
+- **出问题看得见。** 播放详情面板：分辨率、缓冲前瞻、丢帧、实测帧率、与房间偏差、增强状态、WebGPU 设备，每秒刷新且不打断播放。
 
 ## 🎞️ 画质增强：四档，各管一类内容
 
@@ -72,26 +72,26 @@ sudo docker compose up -d           # 拉取镜像、迁移数据库、启动应
 
 ## 📚 片源：直链、Emby、防盗链
 
--   **直链** MP4 / HLS / DASH / 自定义媒体清单；添加后探测相邻集数，一键加入「同剧集」。
--   **防盗链兜底**：先试本应用 origin 的 Referer，再试不带 Referer，实测可用才记录策略；必须站内来源或要 Cookie 的源，在添加时就明确提示。
--   **字幕**：Direct 与 HLS 播放器均支持外挂 WebVTT 与 ASS/SSA（浏览器内 libass 渲染，内置精简思源黑体兜底，手机端无中文字体也不出方框），跨域字幕文件需带 `Access-Control-Allow-Origin`。
+- **直链** MP4 / HLS / DASH / 自定义媒体清单；添加后探测相邻集数，一键加入「同剧集」。
+- **防盗链兜底**：先试本应用 origin 的 Referer，再试不带 Referer，实测可用才记录策略；必须站内来源或要 Cookie 的源，在添加时就明确提示。
+- **字幕**：Direct 与 HLS 播放器均支持外挂 WebVTT 与 ASS/SSA（浏览器内 libass 渲染，内置精简思源黑体兜底，手机端无中文字体也不出方框），跨域字幕文件需带 `Access-Control-Allow-Origin`。
 
 ### 🎬 Emby：浏览器直连，服务端不碰视频
 
 填地址、端口、账号即可浏览和搜索：
 
--   🔍 搜索直接搜到**剧集本身**，进入后按季/集排列，不再是一屏分不清的单集。
--   🏷️ 每张片卡标注**直接播放 / 限 Chrome·Edge 直连 / 需要转码 / 待检测 / 不支持**，附分辨率、编码预检与 ASS/VTT 字幕轨选择。
--   🔁 **MKV 不是死路**：Emby 给出转码地址时走它的 HLS；若共享 Emby 关闭转码，Chrome/Edge 可直接零流量直连 MKV，也可在弹窗内**自行填写外部转码网关地址**（模板见 [deploy/transcoder](deploy/transcoder/README.md)，主程序不内置固定地址）实时转为全平台 HLS。
--   🔗 **只给 `.strm` 指针的库也能试**：这类条目 Emby 报不出真实容器与编码，以前会被直接判成「浏览器放不了」；现在会带着「直连尝试」标记把地址交给播放器，`.strm` 指向 MP4/MKV 时照常播放。
--   🔒 服务端不代理视频、不保存密码；直连时播放地址含访问令牌，走自建转码网关时则仅传播会话短链。
+- 🔍 搜索直接搜到**剧集本身**，进入后按季/集排列，不再是一屏分不清的单集。
+- 🏷️ 每张片卡标注**直接播放 / 限 Chrome·Edge 直连 / 需要转码 / 待检测 / 不支持**，附分辨率、编码预检与 ASS/VTT 字幕轨选择。
+- 🔁 **MKV 不是死路**：Emby 给出转码地址时走它的 HLS；若共享 Emby 关闭转码，Chrome/Edge 可直接零流量直连 MKV，也可在弹窗内**自行填写外部转码网关地址**（模板见 [deploy/transcoder](deploy/transcoder/README.md)，主程序不内置固定地址）实时转为全平台 HLS。
+- 🔗 **只给 `.strm` 指针的库也能试**：这类条目 Emby 报不出真实容器与编码，以前会被直接判成「浏览器放不了」；现在会带着「直连尝试」标记把地址交给播放器，`.strm` 指向 MP4/MKV 时照常播放。
+- 🔒 服务端不代理视频、不保存密码；直连时播放地址含访问令牌，走自建转码网关时则仅传播会话短链。
 
 ## 💬 一起用
 
--   **聊天**：实时消息、表情面板、手机发送按钮；中文输入法选词不会误触发发送。
--   **房间便签**：永久房可追加和删除共享笔记，不能改写；还可记录共同进度和下次时间，进入房间不会自动跳回书签。见[使用说明](docs/player-interactions.zh-CN.md)。
--   **房间语音**：P2P 直连，服务器只转发信令；界面显示每路实际是直连、中继、连接中还是失败；配置 Cloudflare TURN Key 后自动签发短期中继凭据。
--   **中文与手机**：默认简体中文（可切换）；权限按房主 / 管理员 / 协管 / 受信任 / 注册 / 未注册逐项配置，支持投票跳过；竖屏把音量与倍速收进设置，单击显隐、双击暂停，聊天栏固定在视频下方且打开输入框时画面保持可见，横屏或全屏展开完整控件。
+- **聊天**：实时消息、表情面板、手机发送按钮；中文输入法选词不会误触发发送。
+- **房间便签**：永久房可追加和删除共享笔记，不能改写；还可记录共同进度和下次时间，进入房间不会自动跳回书签。见[使用说明](docs/player-interactions.zh-CN.md)。
+- **房间语音**：P2P 直连，服务器只转发信令；界面显示每路实际是直连、中继、连接中还是失败；配置 Cloudflare TURN Key 后自动签发短期中继凭据。
+- **中文与手机**：默认简体中文（可切换）；权限按房主 / 管理员 / 协管 / 受信任 / 注册 / 未注册逐项配置，支持投票跳过；竖屏把音量与倍速收进设置，单击显隐、双击暂停，聊天栏固定在视频下方且打开输入框时画面保持可见，横屏或全屏展开完整控件。
 
 ---
 
@@ -120,18 +120,24 @@ sudo docker compose up -d           # 拉取镜像、迁移数据库、启动应
 （v0.15.0）的简体中文版本，保留原作者与贡献者归属；来源与移植范围见 [UPSTREAM.md](docs/upstream.md)，
 字体许可见[字体来源](client/src/assets/fonts/vendor/LICENSES.md)。
 
--   **[Anime4K](https://github.com/bloc97/Anime4K) / [anime4k-webgpu](https://github.com/Anime4KWebBoost/anime4k-webgpu)**
-    ——「AI 超分」的 Mode A / A+A 链：WebGPU 侧调用现成移植，WebGL2 侧由官方 v4.0.1 GLSL 生成，
-    卷积权重逐字不变；本项目做驱动、档位与坐标语义的对齐。
--   **[AMD FidelityFX Super Resolution 1.0](https://github.com/GPUOpen-Effects/FidelityFX-FSR)**
-    ——「清晰化」「影视」档的 EASU 与 CAS 移植自 `ffx_fsr1.h`。
--   **[hls.js](https://github.com/video-dev/hls.js) / [dash.js](https://github.com/Dash-Industry-Forum/dash.js)**
-    ——HLS / DASH 播放、缓冲与码率自适应。
--   **[Vue 3](https://github.com/vuejs/core) / [Tailwind CSS v4](https://tailwindcss.com/) / [Reka UI](https://reka-ui.com/) / [MDI](https://github.com/Templarian/MaterialDesign)**
-    ——界面、组件与图标；以及 [PostgreSQL](https://www.postgresql.org/)、[Redis](https://redis.io/)、
-    [Caddy](https://caddyserver.com/)、[Docker](https://www.docker.com/)、
-    [sponsorblock-api](https://github.com/ajayyy/SponsorBlock)、
-    [Vimeo](https://github.com/vimeo/player.js) / [PeerTube](https://github.com/Chocobozzz/PeerTube) SDK。
+- **[Anime4K](https://github.com/bloc97/Anime4K) / [anime4k-webgpu](https://github.com/Anime4KWebBoost/anime4k-webgpu)**
+  ——「AI 超分」的 Mode A / A+A 链：WebGPU 侧调用现成移植，WebGL2 侧由官方 v4.0.1 GLSL 生成，
+  卷积权重逐字不变；本项目做驱动、档位与坐标语义的对齐。
+- **[AMD FidelityFX Super Resolution 1.0](https://github.com/GPUOpen-Effects/FidelityFX-FSR)**
+  ——「清晰化」「影视」档的 EASU 与 CAS 移植自 `ffx_fsr1.h`。
+- **[hls.js](https://github.com/video-dev/hls.js) / [dash.js](https://github.com/Dash-Industry-Forum/dash.js)**
+  ——HLS / DASH 播放、缓冲与码率自适应。
+- **[tvbox-cross](https://github.com/g1157/tvbox-cross)**
+  ——「在线点播」对 TVBox 单仓/多仓订阅解码（含 `2423`/`;pk;`/马甲图/JSONC）、`csp_*` 纯文本 `ext` CMS 抢救以及 `/play/<token>/index.m3u8` 云播派生与线路排序策略参考自该项目的 Rust 重建实现。
+- **[Kazumi](https://github.com/Predidit/Kazumi) / [KazumiRules](https://github.com/Predidit/KazumiRules)**
+  ——「在线点播」兼容 Kazumi v9/v10 公开 API 规则与 `index.json` 规则仓导入（本项目零内置任何第三方源地址，规则与接口由用户自行导入或配置）。
+- **[LibreTV](https://github.com/LibreSpark/LibreTV) / [MoonTV](https://github.com/senshinya/MoonTV)**
+  ——「在线点播」的 `api_site` 源字典兼容、多源聚合分组浏览交互以及 M3U8 `#EXT-X-DISCONTINUITY` 插播广告切片清洗思路借鉴自这两个开源项目。
+- **[Vue 3](https://github.com/vuejs/core) / [Tailwind CSS v4](https://tailwindcss.com/) / [Reka UI](https://reka-ui.com/) / [MDI](https://github.com/Templarian/MaterialDesign)**
+  ——界面、组件与图标；以及 [PostgreSQL](https://www.postgresql.org/)、[Redis](https://redis.io/)、
+  [Caddy](https://caddyserver.com/)、[Docker](https://www.docker.com/)、
+  [sponsorblock-api](https://github.com/ajayyy/SponsorBlock)、
+  [Vimeo](https://github.com/vimeo/player.js) / [PeerTube](https://github.com/Chocobozzz/PeerTube) SDK。
 
 特别感谢 **[girigiri](https://girigirilove.com/)**：本项目开发与测试的视频源来自该站
 （`ani.girigirilove.com` 及 `ana.` / `akua.` / `danmu.` 等子域，弹幕同样来自其公开接口）。
