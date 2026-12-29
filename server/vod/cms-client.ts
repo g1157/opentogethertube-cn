@@ -17,6 +17,8 @@ const XML_PAGECOUNT_ATTR_RE = /\bpagecount\s*=\s*["'](\d+)["']/i;
 const HTML_DOC_RE = /<!doctype\s+html\b|<html[\s>]|<head[\s>]|<body[\s>]|cf-browser-verification/i;
 const TRANSPORT_ERR_RE =
 	/fetch failed|abort|timeout|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|CERT|SOCKET|private|disallowed/i;
+const NATIVE_POLICY_ERR_RE =
+	/private|disallowed|loopback|blocked|invalid url|exceeds|too many redirects|not allowed/i;
 const BOM_RE = /^\uFEFF/;
 const SEARCH_DISABLED_RE =
 	/(?:暂不支持|不支持|未开启|已关闭)\s*搜索|search\s*(?:is\s*)?(?:not\s*supported|disabled)/i;
@@ -97,20 +99,29 @@ export async function fetchPublicVodBuffer(
 	await assertPublicMediaUrl(targetUrl);
 	const native = process.env.NODE_ENV !== "test" ? getNativeAddon() : null;
 	if (native) {
-		const resp = await native.fetchPublicBounded(
-			targetUrl,
-			maxBytes,
-			timeoutMs,
-			MAX_REDIRECTS,
-			headers,
-			false,
-		);
-		return {
-			url: resp.finalUrl || targetUrl,
-			status: resp.status,
-			headers: normalizeHeadersRecord(resp.headers),
-			body: resp.body,
-		};
+		try {
+			const resp = await native.fetchPublicBounded(
+				targetUrl,
+				maxBytes,
+				timeoutMs,
+				MAX_REDIRECTS,
+				headers,
+				false,
+			);
+			return {
+				url: resp.finalUrl || targetUrl,
+				status: resp.status,
+				headers: normalizeHeadersRecord(resp.headers),
+				body: resp.body,
+			};
+		} catch (error) {
+			const msg = error instanceof Error ? error.message : String(error);
+			if (options.signal?.aborted || NATIVE_POLICY_ERR_RE.test(msg)) {
+				throw error;
+			}
+			// Fall through to the SSRF-guarded OpenSSL/axios path below when rustls
+			// rejects an upstream CDN certificate chain (e.g. Certum G2 roots).
+		}
 	}
 
 	let currentUrl = targetUrl;

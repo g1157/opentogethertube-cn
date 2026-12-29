@@ -312,16 +312,28 @@ vodPublicRouter.get(
 		}
 
 		await assertPublicMediaUrl(targetUrl);
-		const resp = await withUpstreamSlot(() =>
-			fetchPublicVodBuffer(targetUrl, {
-				headers: {
-					"User-Agent": BROWSER_M3U8_UA,
-					Accept: "application/vnd.apple.mpegurl,application/x-mpegurl,text/plain,*/*",
+		let resp;
+		try {
+			resp = await withUpstreamSlot(() =>
+				fetchPublicVodBuffer(targetUrl, {
+					headers: {
+						"User-Agent": BROWSER_M3U8_UA,
+						Accept: "application/vnd.apple.mpegurl,application/x-mpegurl,text/plain,*/*",
+					},
+					timeoutMs: 12_000,
+					maxBytes: MAX_M3U8_BYTES,
+				}),
+			);
+		} catch (error) {
+			res.status(502).json({
+				success: false,
+				error: {
+					name: "UpstreamError",
+					message: error instanceof Error ? error.message : "上游播放清单拉取失败",
 				},
-				timeoutMs: 12_000,
-				maxBytes: MAX_M3U8_BYTES,
-			}),
-		);
+			});
+			return;
+		}
 		if (resp.status < 200 || resp.status >= 300) {
 			res.status(502).json({
 				success: false,

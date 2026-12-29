@@ -1,5 +1,9 @@
 # 版本记录（简体中文分支）
 
+- **v1.7.13（2026-12-29）**
+    - **在线点播 CDN TLS 证书链兼容与 M3U8 上游异常兜底** `server/vod/cms-client.ts` 在 Rust `fetchPublicBounded` 遇到非 SSRF 策略类 TLS/传输握手失败（例如部分国内/亚洲 CDN 使用 Certum G2 等不在 `webpki-roots` 中的证书链，如 `bfikuncdn.com`）时，自动安全回退到同样受 `assertPublicMediaUrl` + `createPublicMediaAgents` 逐跳 DNS 固定保护的 OpenSSL/axios 通道；同时 `GET /api/vod/m3u8` 捕获上游拉取失败并返回结构化 `502 UpstreamError` 而非未捕获 `500`。
+    - **验证与升级** 本地通过全量 `yarn lint-ci`、`yarn build` 与服务端 VOD 单测。相对 `v1.7.12` 无新增数据库迁移或配置项；拉取 `v1.7.13` 镜像原地重建即可。
+
 - **v1.7.12（2026-12-29）**
     - **在线点播立即播放与上游错误透传修复** 修复 `VodBrowser.vue` 未通过 `useRoomApi(useConnection())` 实例化房间控制器导致「立即播放」调用 `roomapi.playNow` 失败的问题；将 `/api/vod/import` 与 `/api/vod/detail` 在上游点播源不可达时的状态码由 `502` 调整为 `422`，避免经过 Cloudflare 代理时 JSON 错误提示被吞并替换为通用 502 页面。
     - **验证与升级** 本地通过全量 `yarn lint-ci`、`yarn build` 与客户端/服务端 VOD 单测。相对 `v1.7.11` 无新增数据库迁移或配置项；备份数据库与 `.env` 后拉取 `v1.7.12` 镜像原地重建即可。
